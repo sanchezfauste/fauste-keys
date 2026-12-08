@@ -48,13 +48,13 @@ Phase 1 plans: 1 foundation (done) · **2 style structure and section transport*
 **Interfaces:**
 - Produces:
   - `pub enum Variation { A, B, C, D }` (`Copy`, `Eq`, `Ord`, serde), `Variation::ALL: [Variation; 4]`, `fn index(self) -> u8` (0–3), `fn from_index(u8) -> Option<Variation>`, `fn next(self) -> Variation` (A→B→C→D→A), `fn letter(self) -> char`.
-  - `pub enum Section { Intro(Variation), Main(Variation), Fill { from: Variation, to: Variation }, Ending(Variation) }` with `fn index(self) -> u8` (Intro 0–3, Main 4–7, Fill 8 + from·4 + to, Ending 24–27), `Section::COUNT = 28`, `fn from_index(u8) -> Option<Section>`, `fn from_marker(&[u8]) -> Option<Section>` (exact, case-sensitive: `Intro A`…`Intro D`, `Main A`…, `Fill In AA`…`Fill In DD`, `Ending A`…; anything else `None`), `fn write_name(self) -> SectionName` where `SectionName` is a `[u8; 10]` + length with `as_str()` (no allocation), `fn is_fill(self) -> bool`.
+  - `pub enum Section { Intro(Variation), Main(Variation), Fill { from: Variation, to: Variation }, Ending(Variation) }` with `fn index(self) -> u8` (Intro 0–3, Main 4–7, Fill 8 + from·4 + to, Ending 24–27), `Section::COUNT = 28`, `fn from_index(u8) -> Option<Section>`, `fn from_marker(&[u8]) -> Option<Section>` (exact, case-sensitive: `Intro A`…`Intro D`, `Main A`…, `Fill In AA`…`Fill In DD`, `Ending A`…; anything else `None`), `fn name(self) -> SectionName` where `SectionName` is a `[u8; 10]` + length with `as_str()` (no allocation), `fn is_fill(self) -> bool`.
   - `pub const BREAK: Section = Section::Fill { from: B, to: A }` (R21: the break is `Fill In BA`).
   - `pub struct SectionSet(u32)` (`Copy`, `Default`): `insert`, `contains`, `is_empty`, `main_for(Variation) -> Option<Variation>`, `fill_toward(Variation) -> Option<Section>`.
 
 - [ ] **Step 1: Write the failing tests** in `tests/it/section.rs`:
   - `section_index_round_trips`: every `Section::from_index(i)` for `i < 28` is `Some(s)` with `s.index() == i`; `from_index(28)` is `None`.
-  - `markers_parse_exactly`: `from_marker(b"Main A") == Some(Main(A))`, `b"Fill In BA"` → `Fill{from:B,to:A}`, `b"Ending C"` → `Ending(C)`; `b"MAIN A"`, `b"Break AA"`, `b"Triplet"`, `b"Main E"`, `b""` → `None`; `write_name` of every section round-trips through `from_marker`.
+  - `markers_parse_exactly`: `from_marker(b"Main A") == Some(Main(A))`, `b"Fill In BA"` → `Fill{from:B,to:A}`, `b"Ending C"` → `Ending(C)`; `b"MAIN A"`, `b"Break AA"`, `b"Triplet"`, `b"Main E"`, `b""` → `None`; `name()` of every section round-trips through `from_marker`.
   - `r22_missing_main_falls_back_down`: set {Main A, Main B}: `main_for(D) == Some(B)`, `main_for(C) == Some(B)`, `main_for(A) == Some(A)`.
   - `r22_missing_main_a_falls_back_upward`: set {Main C, Main D}: `main_for(A) == Some(C)`, `main_for(B) == Some(C)`; empty set: `None`.
   - `r20_fill_fallback_order`: set {Fill In AA, Fill In CC}: `fill_toward(C) == Some(Fill{C,C})`, `fill_toward(D) == Some(Fill{A,A})` (order: target's letter, then A, B, C, D), `fill_toward(B) == Some(Fill{A,A})`; set with only `Fill In BA`: `fill_toward(A) == None` (the break is never a fill).
