@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use fk_model::config::SampleStorage;
-use fk_synth::{Instrument, Preset, Region, Sample, SampleData, SoundBank};
+use fk_synth::{Instrument, Preset, Region, Sample, SampleData, SoundBank, Trigger};
 
 #[test]
 fn i16_samples_convert_to_f32_or_stay_i16() {
@@ -50,6 +50,7 @@ fn regions_match_key_and_velocity_ranges() {
     high.keys = (60, 127);
     high.velocities = (1, 100);
     let inst = Instrument {
+        keyswitch: None,
         name: "i".into(),
         samples: vec![sample],
         regions: vec![low, high],
@@ -64,6 +65,7 @@ fn regions_match_key_and_velocity_ranges() {
 #[test]
 fn find_preset_by_bank_and_program() {
     let inst = Arc::new(Instrument {
+        keyswitch: None,
         name: "i".into(),
         samples: Vec::new(),
         regions: Vec::new(),
@@ -87,4 +89,14 @@ fn find_preset_by_bank_and_program() {
     };
     assert_eq!(bank.find(1024, 25).map(|p| p.name.as_str()), Some("b"));
     assert!(bank.find(0, 25).is_none());
+}
+
+#[test]
+fn region_new_has_neutral_sfz_fields() {
+    let r = Region::new(0, 10);
+    assert_eq!(
+        (r.group, r.off_by, r.trigger, r.rt_decay_db),
+        (0, 0, Trigger::Attack, 0.0)
+    );
+    assert_eq!((r.seq, r.rand, r.sw_last), ((1, 1), (0.0, 1.0), None));
 }

@@ -12,7 +12,7 @@ pub mod testing;
 pub mod voice;
 
 pub use instrument::{
-    Envelope, FilterParams, Instrument, LoadWarning, LoopMode, Preset, Region, Sample, SampleData,
-    SoundBank, VelocityGain, Vibrato,
+    Envelope, FilterParams, Instrument, KeySwitch, LoadWarning, LoopMode, Preset, Region, Sample,
+    SampleData, SoundBank, Trigger, VelocityGain, Vibrato,
 };
 pub use synth::{Buses, CHANNELS, Synth, SynthEvent, SynthSettings};

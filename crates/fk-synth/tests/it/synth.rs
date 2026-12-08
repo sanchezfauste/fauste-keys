@@ -37,6 +37,7 @@ fn instrument(release: f32, edit: impl Fn(&mut Region)) -> Arc<Instrument> {
     r.amp_env.release = release;
     edit(&mut r);
     Arc::new(Instrument {
+        keyswitch: None,
         name: "sine".into(),
         samples: vec![Arc::new(sample)],
         regions: vec![r],
@@ -204,7 +205,10 @@ fn r4_damper_release_after_instrument_swap() {
 
 #[test]
 fn exclusive_class_chokes_same_class() {
-    let inst = instrument(1.0, |r| r.exclusive_class = 1);
+    let inst = instrument(1.0, |r| {
+        r.group = 1;
+        r.off_by = 1;
+    });
     let mut s = ready(16, &inst);
     on(&mut s, 60, 100);
     on(&mut s, 62, 100);
@@ -378,7 +382,10 @@ fn program_change_is_reported() {
 #[test]
 fn render_handle_and_swap_do_not_allocate() {
     let inst = instrument(0.05, |_| {});
-    let other = instrument(0.2, |r| r.exclusive_class = 3);
+    let other = instrument(0.2, |r| {
+        r.group = 3;
+        r.off_by = 3;
+    });
     let mut s = ready(8, &inst);
     let mut b = Buses::new(BLOCK);
     let mut spare = Some(other);
@@ -433,7 +440,10 @@ fn chord_in_a_full_pool_keeps_its_notes() {
 
 #[test]
 fn exclusive_class_spares_the_notes_own_layers() {
-    let inst = instrument(1.0, |r| r.exclusive_class = 1);
+    let inst = instrument(1.0, |r| {
+        r.group = 1;
+        r.off_by = 1;
+    });
     let mut two = (*inst).clone();
     two.regions.push(two.regions[0].clone());
     let mut s = ready(16, &Arc::new(two));

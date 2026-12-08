@@ -307,14 +307,14 @@ impl Synth {
         // Voices newer than this belong to this note: its own layers.
         let first = self.age;
         for (region, r) in inst.matching(key, vel) {
-            if r.exclusive_class != 0 {
+            if r.group != 0 {
                 let fade = self.steal_fade;
                 for v in self.voices.iter_mut().filter(|v| {
                     v.is_active()
                         && v.age <= first
                         && v.group == group
                         && v.channel == ch
-                        && v.exclusive_class() == r.exclusive_class
+                        && v.off_by() == r.group
                 }) {
                     v.fade_out(fade);
                 }
@@ -323,10 +323,9 @@ impl Synth {
             let Some(v) = self.voices.get_mut(slot) else {
                 continue;
             };
-            if let Some(old) = v.take_instrument() {
+            if let Some(old) = v.start(&inst, region, key, vel, params) {
                 retire(&mut self.retired, old);
             }
-            v.start(&inst, region, key, vel, params);
             v.group = group;
             v.channel = ch;
             self.age += 1;

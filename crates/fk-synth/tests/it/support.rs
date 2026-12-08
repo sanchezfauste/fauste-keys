@@ -40,6 +40,7 @@ pub fn sine_instrument(
         r.loop_end = frames;
     }
     Arc::new(Instrument {
+        keyswitch: None,
         name: "sine".into(),
         samples: vec![Arc::new(sample)],
         regions: vec![r],

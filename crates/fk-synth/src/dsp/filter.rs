@@ -1,6 +1,9 @@
 //! A 2-pole low-pass, as a topology-preserving state-variable filter
 //! (stable under fast cutoff changes).
 
+/// Below this magnitude a state is set to 0.
+pub const DENORMAL_FLOOR: f32 = 1e-20;
+
 /// Highest resonance used, as a Q factor.
 const MAX_Q: f32 = 40.0;
 
@@ -73,6 +76,13 @@ impl LowPass {
             self.reset();
             return 0.0;
         }
-        v2
+        // Flush what would decay into denormals (slow on most CPUs).
+        if self.ic1.abs() < DENORMAL_FLOOR {
+            self.ic1 = 0.0;
+        }
+        if self.ic2.abs() < DENORMAL_FLOOR {
+            self.ic2 = 0.0;
+        }
+        if v2.abs() < DENORMAL_FLOOR { 0.0 } else { v2 }
     }
 }

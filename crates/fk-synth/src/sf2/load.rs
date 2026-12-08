@@ -266,6 +266,7 @@ impl Loader<'_, '_> {
         )?;
         let pzones = self.zones(&file.preset_bags, &file.preset_gens, from, to)?;
         let mut inst = Instrument {
+            keyswitch: None,
             name: header.name.clone(),
             samples: Vec::new(),
             regions: Vec::new(),
@@ -408,9 +409,12 @@ fn region(
             op::LOOP_START_COARSE,
         ),
         loop_end: addr(rel(h.loop_end), op::LOOP_END_OFFSET, op::LOOP_END_COARSE),
-        exclusive_class: v(op::EXCLUSIVE_CLASS, 0).clamp(0, 127) as u32,
+        // An exclusive class chokes its own class: group and "off by" alike.
+        group: v(op::EXCLUSIVE_CLASS, 0).clamp(0, 127) as u32,
+        off_by: v(op::EXCLUSIVE_CLASS, 0).clamp(0, 127) as u32,
         reverb_send: v(op::REVERB_SEND, 0).clamp(0, 1000) as f32 / 1000.0,
         chorus_send: v(op::CHORUS_SEND, 0).clamp(0, 1000) as f32 / 1000.0,
+        ..Region::new(sample, frames)
     }
 }
 

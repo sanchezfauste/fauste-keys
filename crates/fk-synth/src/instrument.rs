@@ -118,6 +118,27 @@ pub enum LoopMode {
     Continuous,
     /// Loops while the key is held, then plays to the end.
     UntilRelease,
+    /// Plays to the sample's end; note-off and the damper do not release
+    /// it.
+    OneShot,
+}
+
+/// When a region sounds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Trigger {
+    #[default]
+    Attack,
+    /// On the key's note-off, with the note-on velocity.
+    Release,
+}
+
+/// Keys that select which regions play instead of sounding.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KeySwitch {
+    pub lo: u8,
+    pub hi: u8,
+    /// The switch in force before any switch key is pressed.
+    pub default: Option<u8>,
 }
 
 /// A 2-pole low-pass filter's settings.
@@ -140,12 +161,14 @@ pub struct Vibrato {
 }
 
 /// How velocity sets the gain.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum VelocityGain {
     /// The SoundFont default: concave curve over 96 dB.
     Sf2Concave,
     /// `1 − t + t·(v/127)²`.
     Track(f32),
+    /// The gain at each velocity.
+    Curve(Box<[f32; 128]>),
 }
 
 /// One sample mapped to a key and velocity range.
@@ -172,8 +195,22 @@ pub struct Region {
     pub end: usize,
     pub loop_start: usize,
     pub loop_end: usize,
-    /// Non-zero: a new note of the same class on the channel stops this one.
-    pub exclusive_class: u32,
+    /// Non-zero: starting this region fades the channel's voices whose
+    /// `off_by` equals it.
+    pub group: u32,
+    /// Non-zero: a region of this group starting on the channel fades this
+    /// one.
+    pub off_by: u32,
+    pub trigger: Trigger,
+    /// Release-trigger gain loss per second the key was held, in dB.
+    pub rt_decay_db: f32,
+    /// Round robin (length, position from 1); length 1 always plays.
+    pub seq: (u32, u32),
+    /// Plays when the note's random value is in `lo..hi` (`hi = 1`
+    /// includes 1).
+    pub rand: (f32, f32),
+    /// Plays only while the channel's last key switch is this key.
+    pub sw_last: Option<u8>,
     /// Send levels 0–1.
     pub reverb_send: f32,
     pub chorus_send: f32,
@@ -201,7 +238,13 @@ impl Region {
             end: frames,
             loop_start: 0,
             loop_end: frames,
-            exclusive_class: 0,
+            group: 0,
+            off_by: 0,
+            trigger: Trigger::Attack,
+            rt_decay_db: 0.0,
+            seq: (1, 1),
+            rand: (0.0, 1.0),
+            sw_last: None,
             reverb_send: 0.0,
             chorus_send: 0.0,
         }
@@ -219,6 +262,7 @@ pub struct Instrument {
     pub name: String,
     pub samples: Vec<Arc<Sample>>,
     pub regions: Vec<Region>,
+    pub keyswitch: Option<KeySwitch>,
 }
 
 impl Instrument {

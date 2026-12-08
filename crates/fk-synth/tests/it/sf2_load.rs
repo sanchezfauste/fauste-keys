@@ -119,7 +119,7 @@ fn generators_map_to_the_region() {
         (r.start, r.end, r.loop_start, r.loop_end),
         (32_778, 39_980, 105, 38_995)
     );
-    assert_eq!(r.exclusive_class, 3);
+    assert_eq!((r.group, r.off_by), (3, 3));
     assert!(close(r.reverb_send, 0.5) && close(r.chorus_send, 0.25));
     assert!(
         close(r.vibrato.delay, 0.5)
@@ -444,4 +444,11 @@ fn many_zones_in_a_small_file_stop_at_the_limit() {
             .contains(&LoadWarning::RegionLimit { dropped_presets: 1 })
     );
     assert!(t.elapsed().as_secs_f32() < 2.0, "{:?}", t.elapsed());
+}
+
+#[test]
+fn sf2_exclusive_class_maps_to_group_and_off_by() {
+    let bank = one(&[&[g(57, 3), g(53, 0)]]);
+    let r = &regions(&bank)[0];
+    assert_eq!((r.group, r.off_by), (3, 3));
 }

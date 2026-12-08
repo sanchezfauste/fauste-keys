@@ -108,6 +108,9 @@ pub struct Voice {
     fade: Option<(u32, u32)>,
     out_rate: f32,
     increment: f64,
+    /// The loop has wrapped at least once: the frames before its start
+    /// are read from its end.
+    wrapped: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -154,6 +157,7 @@ impl Default for Voice {
             fade: None,
             out_rate: 48_000.0,
             increment: 1.0,
+            wrapped: false,
         }
     }
 }
@@ -162,7 +166,12 @@ fn db_to_gain(db: f32) -> f32 {
     10f32.powf(db / 20.0)
 }
 
-fn velocity_gain(curve: VelocityGain, vel: u8) -> f32 {
+/// `x` when finite, else `default`.
+fn finite(x: f32, default: f32) -> f32 {
+    if x.is_finite() { x } else { default }
+}
+
+fn velocity_gain(curve: &VelocityGain, vel: u8) -> f32 {
     let v = f32::from(vel.min(127)) / 127.0;
     match curve {
         VelocityGain::Sf2Concave => {
@@ -176,9 +185,14 @@ fn velocity_gain(curve: VelocityGain, vel: u8) -> f32 {
             10f32.powf(-(960.0 * concave) / 200.0)
         }
         VelocityGain::Track(t) => {
-            let t = t.clamp(0.0, 1.0);
+            let t = finite(*t, 1.0).clamp(0.0, 1.0);
             1.0 - t + t * v * v
         }
+        VelocityGain::Curve(table) => finite(
+            table.get(usize::from(vel.min(127))).copied().unwrap_or(0.0),
+            0.0,
+        )
+        .max(0.0),
     }
 }
 
@@ -223,8 +237,8 @@ impl Voice {
         self.instrument.take()
     }
 
-    pub(crate) fn exclusive_class(&self) -> u32 {
-        self.region_ref().map_or(0, |r| r.exclusive_class)
+    pub(crate) fn off_by(&self) -> u32 {
+        self.region_ref().map_or(0, |r| r.off_by)
     }
 
     fn region_ref(&self) -> Option<&Region> {
@@ -232,7 +246,9 @@ impl Voice {
     }
 
     /// Starts region `region` of `instrument` for `key` at `vel`. A region
-    /// or sample that does not exist leaves the voice inactive.
+    /// or sample that does not exist leaves the voice inactive. Returns the
+    /// instrument the voice held before, for the caller to retire (never
+    /// dropped here, so never freed on the audio thread).
     pub fn start(
         &mut self,
         instrument: &Arc<Instrument>,
@@ -240,30 +256,32 @@ impl Voice {
         key: u8,
         vel: u8,
         p: StartParams,
-    ) {
+    ) -> Option<Arc<Instrument>> {
+        let old = self.instrument.take();
         self.active = false;
+        self.wrapped = false;
         self.fade = None;
         self.key_up = false;
         self.held = false;
         self.sostenuto = false;
         self.release_frames = 0;
         let Some(r) = instrument.regions.get(region) else {
-            return;
+            return old;
         };
         let Some(sample) = instrument.samples.get(r.sample) else {
-            return;
+            return old;
         };
         let frames = sample.frames();
         let end = r.end.min(frames);
         let start = r.start.min(end);
         if end == start {
-            return;
+            return old;
         }
-        let loop_ok = r.loop_mode != LoopMode::NoLoop
+        let loop_ok = matches!(r.loop_mode, LoopMode::Continuous | LoopMode::UntilRelease)
             && start <= r.loop_start
             && r.loop_start < r.loop_end
             && r.loop_end <= end;
-        self.loop_mode = if loop_ok {
+        self.loop_mode = if loop_ok || r.loop_mode == LoopMode::OneShot {
             r.loop_mode
         } else {
             LoopMode::NoLoop
@@ -281,11 +299,14 @@ impl Voice {
             48_000.0
         };
         self.rate_ratio = f64::from(sample.rate.max(1)) / f64::from(self.out_rate);
-        self.base_cents =
-            (f32::from(key) - f32::from(r.root_key)) * r.keytrack_cents + r.tune_cents;
-        let gain = db_to_gain(r.gain_db) * velocity_gain(r.velocity_gain, vel) * p.gain;
+        // A future loader's non-finite values must not reach the buses.
+        self.base_cents = (f32::from(key) - f32::from(r.root_key))
+            * finite(r.keytrack_cents, 100.0)
+            + finite(r.tune_cents, 0.0);
+        let gain =
+            db_to_gain(finite(r.gain_db, 0.0)) * velocity_gain(&r.velocity_gain, vel) * p.gain;
         self.gain = if gain.is_finite() { gain.max(0.0) } else { 0.0 };
-        self.pan = r.pan;
+        self.pan = finite(r.pan, 0.0).clamp(-1.0, 1.0);
         self.env = EnvelopeState::new(&r.amp_env, self.out_rate);
         self.filter = r.filter.map(|f| {
             let base = 1200.0 * (f.cutoff_hz.max(1.0) / CENTS_REF_HZ).log2();
@@ -300,11 +321,13 @@ impl Voice {
         });
         self.vibrato = Lfo::new(r.vibrato.delay, r.vibrato.freq_hz, self.out_rate);
         self.vibrato_depth = r.vibrato.depth_cents;
-        self.reverb_send = r.reverb_send;
-        self.chorus_send = r.chorus_send;
+        self.vibrato_depth = finite(self.vibrato_depth, 0.0);
+        self.reverb_send = finite(r.reverb_send, 0.0).clamp(0.0, 1.0);
+        self.chorus_send = finite(r.chorus_send, 0.0).clamp(0.0, 1.0);
         self.region = region;
         self.instrument = Some(Arc::clone(instrument));
         self.active = true;
+        old
     }
 
     /// The key went up (or the pedal let it go): starts the release.
@@ -314,6 +337,9 @@ impl Voice {
         }
         self.key_up = true;
         self.held = false;
+        if self.loop_mode == LoopMode::OneShot {
+            return;
+        }
         self.env.release(time_scale);
         if let Some(f) = &mut self.filter {
             f.env.release(time_scale);
@@ -349,6 +375,8 @@ impl Voice {
             let le = self.loop_end as i64;
             if i >= le {
                 i = ls + (i - ls) % (le - ls);
+            } else if i < ls && self.wrapped {
+                i += le - ls;
             }
         }
         if i < self.start as i64 || i >= self.end as i64 {
@@ -465,6 +493,7 @@ impl Voice {
                 if self.looping {
                     let le = self.loop_end as f64;
                     if self.pos >= le {
+                        self.wrapped = true;
                         let ls = self.loop_start as f64;
                         let len = (self.loop_end - self.loop_start) as f64;
                         self.pos = ls + (self.pos - ls) % len;

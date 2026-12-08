@@ -98,6 +98,7 @@ fn until_release_loop_plays_tail_after_release() {
     r.loop_end = 2000;
     r.amp_env.release = 1.0;
     let inst = Arc::new(Instrument {
+        keyswitch: None,
         name: "s".into(),
         samples: vec![Arc::new(sample)],
         regions: vec![r],
@@ -120,6 +121,7 @@ fn bad_loop_points_are_clamped() {
     r.loop_end = 99_999;
     r.end = 99_999;
     let inst = Arc::new(Instrument {
+        keyswitch: None,
         name: "s".into(),
         samples: vec![Arc::new(sample)],
         regions: vec![r.clone()],
@@ -131,6 +133,7 @@ fn bad_loop_points_are_clamped() {
     r.loop_start = 400;
     r.loop_end = 100;
     let inst = Arc::new(Instrument {
+        keyswitch: None,
         name: "s".into(),
         samples: inst.samples.clone(),
         regions: vec![r],
@@ -153,6 +156,7 @@ fn tiny_samples_do_not_panic() {
             r.loop_mode = mode;
             r.loop_end = frames;
             let inst = Arc::new(Instrument {
+                keyswitch: None,
                 name: "s".into(),
                 samples: vec![Arc::new(sample)],
                 regions: vec![r],
@@ -166,6 +170,7 @@ fn tiny_samples_do_not_panic() {
     }
     // A region pointing at a sample that does not exist is silent.
     let inst = Arc::new(Instrument {
+        keyswitch: None,
         name: "s".into(),
         samples: Vec::new(),
         regions: vec![Region::new(3, 10)],
@@ -203,6 +208,7 @@ fn velocity_gain_sf2_concave() {
     let mut r = Region::new(0, 4800);
     r.velocity_gain = VelocityGain::Sf2Concave;
     let inst = Arc::new(Instrument {
+        keyswitch: None,
         name: "s".into(),
         samples: vec![Arc::new(sample)],
         regions: vec![r],
@@ -260,6 +266,7 @@ fn tiny_loop_at_max_pitch_is_cheap() {
         r.loop_start = loop_start;
         r.loop_end = loop_end;
         let inst = Arc::new(Instrument {
+            keyswitch: None,
             name: "s".into(),
             samples: vec![Arc::new(sample)],
             regions: vec![r],
@@ -275,4 +282,125 @@ fn tiny_loop_at_max_pitch_is_cheap() {
     let normal = time(SR, 0, 8);
     let tiny = time(u32::MAX, 3, 4);
     assert!(tiny < 3.0 * normal, "{tiny} s vs {normal} s");
+}
+
+#[test]
+fn velocity_curve_table_sets_gain() {
+    let sample = Sample::from_i16("s", SR, 1, &[16_384; 4800], SampleStorage::F32);
+    let mut table = Box::new([0.0f32; 128]);
+    table[64] = 0.25;
+    table[127] = 1.0;
+    let mut r = Region::new(0, 4800);
+    r.velocity_gain = VelocityGain::Curve(table);
+    let inst = Arc::new(Instrument {
+        keyswitch: None,
+        name: "s".into(),
+        samples: vec![Arc::new(sample)],
+        regions: vec![r],
+    });
+    let level = |vel: u8| {
+        let mut v = started(&inst, 60, vel);
+        play(&mut v, 100, &VoiceMods::default()).0[50]
+    };
+    assert!((level(64) / level(127) - 0.25).abs() < 1e-4);
+}
+
+#[test]
+fn one_shot_ignores_release() {
+    let sample = Sample::from_i16("s", SR, 1, &[10_000; 1000], SampleStorage::F32);
+    let mut r = Region::new(0, 1000);
+    r.loop_mode = LoopMode::OneShot;
+    let inst = Arc::new(Instrument {
+        keyswitch: None,
+        name: "s".into(),
+        samples: vec![Arc::new(sample)],
+        regions: vec![r],
+    });
+    let mut v = started(&inst, 60, 100);
+    play(&mut v, 100, &VoiceMods::default());
+    v.release(1.0);
+    let (l, _) = play(&mut v, 800, &VoiceMods::default());
+    assert!(
+        v.is_active() && l[799].abs() > 0.1,
+        "keeps playing at full level"
+    );
+    play(&mut v, 200, &VoiceMods::default());
+    assert!(!v.is_active(), "ends at the sample end");
+}
+
+#[test]
+fn non_finite_region_values_are_sanitised() {
+    let sample = Sample::from_i16(
+        "s",
+        SR,
+        1,
+        &crate::support::sine_values(100, 1000, 1.0),
+        SampleStorage::F32,
+    );
+    let mut r = Region::new(0, 1000);
+    r.pan = f32::NAN;
+    r.reverb_send = f32::INFINITY;
+    r.chorus_send = f32::NAN;
+    r.gain_db = f32::NAN;
+    r.tune_cents = f32::INFINITY;
+    r.keytrack_cents = f32::NAN;
+    let inst = Arc::new(Instrument {
+        keyswitch: None,
+        name: "s".into(),
+        samples: vec![Arc::new(sample)],
+        regions: vec![r],
+    });
+    let mut v = started(&inst, 72, 100);
+    let mut buses = vec![vec![0.0f32; 2000]; 6];
+    let [l, r_, rl, rr, cl, cr] = &mut buses[..] else {
+        unreachable!()
+    };
+    let mut bus = BusSlices {
+        dry: [l, r_],
+        reverb: [rl, rr],
+        chorus: [cl, cr],
+    };
+    v.render(&mut bus, &VoiceMods::default());
+    assert!(buses.iter().flatten().all(|x| x.is_finite()));
+    assert!(!v.is_active(), "ends at the sample end, not held forever");
+}
+
+#[test]
+fn start_returns_the_previous_instrument() {
+    let a = sine_instrument(SR, 100, 1000, 60, true);
+    let b = sine_instrument(SR, 50, 1000, 60, true);
+    let mut v = Voice::default();
+    assert!(v.start(&a, 0, 60, 100, params()).is_none());
+    let old = v.start(&b, 0, 60, 100, params());
+    assert!(old.is_some_and(|o| Arc::ptr_eq(&o, &a)));
+}
+
+#[test]
+fn loop_wrap_interpolates_from_the_loop_end() {
+    // Silence before a one-period sine loop: after a wrap the frame before
+    // the loop start must be read from the loop end, not the silence.
+    let mut values = vec![0i16; 300];
+    values.extend(crate::support::sine_values(100, 100, 1.0));
+    let sample = Sample::from_i16("s", SR, 1, &values, SampleStorage::F32);
+    let mut r = Region::new(0, 400);
+    r.loop_mode = LoopMode::Continuous;
+    r.loop_start = 300;
+    r.loop_end = 400;
+    let inst = Arc::new(Instrument {
+        keyswitch: None,
+        name: "s".into(),
+        samples: vec![Arc::new(sample)],
+        regions: vec![r],
+    });
+    let mut v = started(&inst, 61, 127);
+    let (l, _) = play(&mut v, 20_000, &VoiceMods::default());
+    let curv = |x: &[f32]| {
+        x.windows(3)
+            .map(|w| (w[2] - 2.0 * w[1] + w[0]).abs())
+            .fold(0.0f32, f32::max)
+    };
+    let steady =
+        0.5 * std::f32::consts::FRAC_1_SQRT_2 * (2.0 * std::f32::consts::PI * 1.06 / 100.0).powi(2);
+    let seen = curv(&l[1000..]);
+    assert!(seen < steady * 3.0, "{seen} vs {steady}");
 }
