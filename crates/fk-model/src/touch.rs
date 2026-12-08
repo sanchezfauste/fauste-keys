@@ -22,3 +22,27 @@ pub enum VelocityCurve {
     /// Built off the audio thread; the render only reads it.
     Table(Vec<u8>),
 }
+
+impl VelocityCurve {
+    /// Maps a played velocity. 0 (a note-off) stays 0; every other input
+    /// gives 1..=127.
+    pub fn apply(&self, velocity: u8) -> u8 {
+        if velocity == 0 {
+            return 0;
+        }
+        let v = velocity.min(127);
+        let out = match self {
+            Self::Normal => v,
+            Self::Soft => power(v, 0.6),
+            Self::Hard => power(v, 1.6),
+            Self::Fixed(f) => *f,
+            Self::Table(t) => t.get(usize::from(v)).copied().unwrap_or(v),
+        };
+        out.clamp(1, 127)
+    }
+}
+
+fn power(v: u8, exponent: f32) -> u8 {
+    let x = f32::from(v) / 127.0;
+    (127.0 * x.powf(exponent)).round() as u8
+}

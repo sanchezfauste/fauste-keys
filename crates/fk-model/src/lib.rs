@@ -6,3 +6,4 @@ pub mod config;
 pub mod note;
 pub mod recognize;
 pub mod touch;
+pub mod zones;
