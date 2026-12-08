@@ -1,0 +1,188 @@
+# CLAUDE.md — guide for AI agents working on Fauste Keys
+
+This is the **canonical** guide for agents (Claude Code and any other).
+[`AGENTS.md`](AGENTS.md) points here, and the two must never diverge: edit
+this file and keep `AGENTS.md` a pointer.
+
+Fauste Keys is a desktop arranger-keyboard application in Rust (Linux,
+Windows, macOS): it turns any MIDI keyboard into an arranger with style
+accompaniment, a sampler (SF2/SFZ), a MIDI song player and live-performance
+controls. The binding design is
+[`docs/superpowers/specs/2026-12-08-fauste-keys-design.md`](docs/superpowers/specs/2026-12-08-fauste-keys-design.md).
+
+## Non-negotiable rules
+
+1. **Language.**
+   - All code, identifiers, comments, docs, specs, plans and commit messages
+     are in **English**.
+   - Answer the maintainer in the language they write in (usually Spanish).
+   - UI strings are Fluent messages; `crates/fk-app/locales/en-US/main.ftl`
+     is the source. Every new or changed string goes into every locale file
+     (en-US and es-ES written with each change, the others translated in
+     bulk with AI).
+2. **Confidentiality.** Never mention any keyboard, instrument,
+   synthesizer or music-software brand or product (commercial or open
+   source) anywhere: code, comments, docs, specs, plans, commit messages,
+   UI. Describe behaviour in its own terms. MIDI standards, sound and plugin
+   formats, and file-format markers as they appear in the bytes are allowed
+   (spec §1.2).
+3. **Conventions over invention.** Use established music and audio names
+   (spec §1.3 glossary), Rust API guidelines, Conventional Commits, SemVer,
+   Keep a Changelog. Never adopt a vendor's marketing name for a feature.
+4. **No hardcoded product limits.** Anything a user might change is a
+   `Config` field (`crates/fk-model/src/config.rs`) with a documented
+   default, a range in `Config::validate`, and lenient loading. Engine
+   capacities (voices, note tables, queues) are derived from configuration.
+5. **Real-time safety.** Code that runs on the audio callback (the render:
+   sequencers, arranger model calls, synth, effects, the backend render
+   path) never allocates, frees, locks, logs, does I/O or panics. Assets
+   enter through `RenderCommand` and leave through the garbage queue.
+6. **Safety lints.**
+   - `unsafe_code` is forbidden. The one exception will be `fk-plugins`
+     (Phase 4): each use with `#[allow(unsafe_code)]` and a `// SAFETY:`
+     comment, and only `fk-engine` may depend on it.
+   - `unwrap`, `expect` and `panic` are denied outside tests.
+   - `fk-model`, `fk-synth`, `fk-engine` and `fk-backends` deny
+     `clippy::indexing_slicing` (use `get`); prefer `get` everywhere.
+7. **Behaviour lives in `fk-model`.** Arranger rules are pure,
+   allocation-free functions, one test per rule in spec §3 (named
+   `rN_…`). The engine and the UI only execute and display.
+8. **The UI never blocks.** No file-system scans, file loading, dialogs,
+   device enumeration or waits on the UI thread.
+9. **Never crash on bad data.** Untrusted inputs (styles, MIDI files,
+   SoundFonts, SFZ, samples, state files) degrade to "not available" with a
+   log line. Parsers are total and fuzzed.
+10. **Nothing plays by itself** after a start, restart or crash.
+11. **Licence.** `GPL-3.0-or-later` plus the attribution term in `NOTICE`
+    (section 7(b)): the About window must keep showing the author
+    attribution with its link. New crates inherit `license.workspace = true`.
+
+## Commands
+
+```sh
+cargo fmt --all
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace                          # no audio device, MIDI port or display needed
+cargo test -p <crate> --test it <file>::<name>  # focused run (one integration binary per crate)
+cargo deny check                                # after dependency changes
+cargo run -p fk-app                             # run the app (FAUSTE_KEYS_HOME=<dir> for a scratch state)
+cargo test --release -p fk-style --test it corpus:: -- --ignored --nocapture   # parse a style collection (FK_TEST_STYLES=<dir>)
+```
+
+Only commit when fmt, clippy and the whole test suite pass:
+
+```sh
+if cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings \
+   && cargo test --workspace; then git commit ...; fi
+```
+
+## Workflow and skills
+
+The project uses the **superpowers** skills in Claude Code:
+
+| When | Skill |
+|---|---|
+| New feature, phase or behaviour change | `superpowers:brainstorming` → update the spec in `docs/superpowers/specs/` |
+| Turning a spec into work | `superpowers:writing-plans` → `docs/superpowers/plans/YYYY-MM-DD-phaseN-planM-<topic>.md` (English) |
+| Implementing a plan | `superpowers:executing-plans` (inline, the default here) or `superpowers:subagent-driven-development` |
+| Any code | `superpowers:test-driven-development`: watch every new test fail first |
+| Any bug or unexpected output | `superpowers:systematic-debugging` |
+| Before saying "done" | `superpowers:verification-before-completion` |
+| End of a plan | `superpowers:requesting-code-review` with a fresh reviewer on the most capable model; fix Critical and Important findings test-first, defer the Minor ones in the ledger |
+| Merging | `superpowers:finishing-a-development-branch` |
+
+Progress ledgers live in `.superpowers/sdd/<plan>/progress.md` (git-ignored).
+Record every deviation from a plan as
+`Ruling: <decision> — <why> — <cost if wrong>`.
+
+### Hooks and project agents (`.claude/`)
+
+`.claude/settings.json` runs three hooks (bash and `jq`):
+
+- `rustfmt-on-edit.sh` formats each `.rs` file an agent edits.
+- `guard-protected-files.sh` refuses edits to `CHANGELOG.md` and
+  `.release-please-manifest.json` (release-please owns them, once a remote
+  exists).
+- `guard-confidential-names.sh` enforces rule 2: before a commit, a push or
+  `gh` text goes out, it looks for the names listed in a local file
+  (`$FAUSTE_KEYS_FORBIDDEN_NAMES`, else
+  `~/.config/fauste-keys/forbidden-names.txt`; one name per line, whole
+  words, case-insensitive, `=` for case-sensitive). The list is never
+  committed; without it the hook does nothing.
+
+Read-only review agents in `.claude/agents/`:
+
+| When | Agent |
+|---|---|
+| A diff touches code the audio callback runs (render, sequencers, synth, effects, backend render, model functions the render calls) | `rt-safety-reviewer` |
+| At the end of a plan | `docs-sync-checker` |
+
+### Finding code
+
+When a local CodeGraph index exists (`.codegraph/`, git-ignored; built by
+the maintainer with `codegraph init`), use `codegraph_explore` (pass this
+repo as `projectPath`) before grep or reading files.
+
+### Branches and merging
+
+Every change goes on a branch from an up-to-date `master`: `feat/…`,
+`fix/…`, `docs/…`, `ci/…`, `chore/…`. Commit with fmt, clippy and the
+whole suite green.
+
+**There is no remote yet.** Until there is one, a finished branch (plan
+reviewed, suite green) is merged locally with
+`git merge --no-ff <branch>` into `master` and deleted; the merge commit
+message is `Merge branch '<branch>'` followed by a summary, standing in for
+the pull request. When the remote exists: push the branch, open a PR with
+`gh pr create`, wait for CI on all three OSes, merge with
+`gh pr merge --merge --delete-branch`.
+
+### Documentation is part of every change
+
+A change is not done until everything that describes it says the same:
+`README.md`, the user guide in `docs/user/`, the technical docs in
+`docs/technical/`, the spec when behaviour changes, the plan, this file
+when the workflow, commands or layout change, and UI strings in every
+locale file.
+
+## Commits and releases
+
+- Conventional Commits: `type(scope)!: summary`. Types: `feat`, `fix`,
+  `perf`, `refactor`, `docs`, `test`, `build`, `ci`, `chore`, `style`,
+  `revert`. Scopes are crate names without `fk-` (`model`, `midi`,
+  `style`, `synth`, `engine`, `backends`, `control`, `store`, `app`) or
+  areas (`deps`, `ci`, `docs`). `.githooks/commit-msg` checks the subject
+  (`git config core.hooksPath .githooks` once per clone).
+- The body explains *why*. Agent commits end with the co-author trailer the
+  harness provides.
+- SemVer. Once a remote exists, release-please owns `CHANGELOG.md` and the
+  versions.
+
+## Where things are
+
+| Path | Content |
+|---|---|
+| `crates/fk-model` | Config, domain types, pure arranger logic (chords, sections, transposition, zones, velocity curves) |
+| `crates/fk-midi` | MIDI messages and Standard MIDI File reading |
+| `crates/fk-style` | Style file parsing (SMF + `CASM` chord tables) into an immutable `Style` |
+| `crates/fk-synth` | Sampler: SF2/SF3 and SFZ loaders, instrument model, voices, effects |
+| `crates/fk-engine` | The render (sequencers + synth), conductor, loader, telemetry |
+| `crates/fk-backends` | `AudioBackend` trait, cpal, Null, Offline |
+| `crates/fk-control` | MIDI ports, input thread, bindings and learn, shortcuts |
+| `crates/fk-store` | Persistence, migrations, lenient config |
+| `crates/fk-app` | egui UI, services thread, session start-up, logging, locales |
+| `docs/superpowers/specs` | The binding design spec |
+| `docs/superpowers/plans` | Implementation plans |
+| `docs/user`, `docs/technical` | User and technical documentation |
+| `test-data/` | Local corpora for opt-in tests (git-ignored except its README) |
+
+## Testing notes
+
+- Integration tests: one binary per crate. A new test file goes into
+  `crates/<crate>/tests/it/` with a `mod` line in `tests/it/main.rs`.
+- Engine tests use the `Offline` backend and drive time explicitly. Never
+  sleep to wait for audio.
+- `assert_no_alloc` wraps the render in tests.
+- Test fixtures (SMF, style chunks, tiny SF2, SFZ with WAVs) are generated
+  by writer helpers in the tests' support modules, never committed binaries
+  where a writer can produce them.
