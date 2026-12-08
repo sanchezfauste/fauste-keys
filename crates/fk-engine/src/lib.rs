@@ -5,6 +5,7 @@
 #![deny(clippy::indexing_slicing)]
 
 mod command;
+mod keyboard;
 mod output;
 mod render;
 mod telemetry;

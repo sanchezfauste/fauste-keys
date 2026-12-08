@@ -4,17 +4,24 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use fk_backends::AudioCallback;
+use fk_model::chord::Chord;
 use fk_model::config::{ArrangerConfig, Config};
+use fk_model::section::SectionSet;
 use fk_model::touch::VelocityCurve;
+use fk_model::transport::Transport;
 use fk_style::Style;
 use fk_synth::fx::{EffectSettings, Effects};
 use fk_synth::{Buses, Synth, SynthSettings};
 use rtrb::{Consumer, Producer, RingBuffer};
 
+use crate::GROUPS;
 use crate::command::{Garbage, InputEvent, LoggedEvent, RenderCommand, RenderEvent};
+use crate::keyboard::{Context, KeyNews, Keyboard};
 use crate::output::Output;
 use crate::telemetry::{Telemetry, set};
-use crate::{GROUPS, KEYBOARD};
+
+/// The tempo before any style is loaded, BPM × 100.
+const DEFAULT_TEMPO: u32 = 12_000;
 
 /// Everything a render is built from; capacities come from the config.
 #[derive(Clone, Debug)]
@@ -85,6 +92,8 @@ pub struct Render {
     style: Option<Arc<Style>>,
     touch: Box<VelocityCurve>,
     arranger: ArrangerConfig,
+    keyboard: Keyboard,
+    transport: Transport,
 }
 
 impl Render {
@@ -122,6 +131,8 @@ impl Render {
             style: None,
             touch: Box::new(s.touch.clone()),
             arranger: s.arranger.clone(),
+            keyboard: Keyboard::new(&s.arranger, s.input_transpose),
+            transport: Transport::new(SectionSet::default(), DEFAULT_TEMPO, &s.arranger),
         };
         let handle = RenderHandle {
             commands: cmd_tx,
@@ -143,11 +154,16 @@ impl Render {
         self.out.clear_log();
     }
 
+    /// The chord the accompaniment follows.
+    pub fn chord(&self) -> Option<Chord> {
+        self.keyboard.chord()
+    }
+
     /// One pass of at most `max_block` frames into `left`/`right`.
     fn chunk(&mut self, len: usize) {
         self.out.begin(self.frames, len);
         self.apply_commands();
-        self.drain_input();
+        let _news = self.drain_input();
         self.out.hand_off();
         self.out.finish();
         self.effects
@@ -200,17 +216,41 @@ impl Render {
                 discard(&mut self.out, Garbage::Touch(old));
             }
             RenderCommand::SetArranger(a) => self.arranger = a,
-            RenderCommand::Transport(_)
-            | RenderCommand::SetZones(_)
-            | RenderCommand::SetOctave { .. } => {}
+            RenderCommand::SetZones(z) => {
+                self.keyboard.zones = z;
+                self.sync_zones();
+            }
+            RenderCommand::SetOctave { part, octave } => self.keyboard.set_octave(part, octave),
+            RenderCommand::Transport(r) => {
+                let _ = self.transport.request(r, 0.0, &self.arranger);
+                self.sync_zones();
+            }
         }
     }
 
+    /// The zones follow the transport's accompaniment switch (R2).
+    fn sync_zones(&mut self) {
+        self.keyboard.zones.accompaniment = self.transport.accompaniment();
+    }
+
     /// Step 2: live input, each event at the start of the pass.
-    fn drain_input(&mut self) {
+    fn drain_input(&mut self) -> KeyNews {
+        let mut news = KeyNews::default();
         while let Ok(e) = self.input.pop() {
-            self.out.emit(0, KEYBOARD, e.message);
+            let mut ctx = Context {
+                out: &mut self.out,
+                touch: &self.touch,
+                arranger: &self.arranger,
+                transpose: self.transport.transpose(),
+            };
+            let n = self.keyboard.input(e.message, 0, &mut ctx);
+            if n.chord_changed {
+                self.out
+                    .event(RenderEvent::ChordChanged(self.keyboard.chord()));
+            }
+            news.merge(n);
         }
+        news
     }
 
     fn publish(&mut self, started: Instant, frames: usize) {
@@ -224,6 +264,7 @@ impl Render {
         set::commands_deferred(t, c.commands_deferred);
         set::garbage_waiting(t, self.out.garbage_waiting() as u32);
         set::retire_overflows(t, self.out.synth.retire_overflows());
+        set::chord(t, chord_code(self.keyboard.chord()));
         let budget = frames as f64 / f64::from(self.rate);
         if budget > 0.0 {
             let load = started.elapsed().as_secs_f64() / budget * 1000.0;
@@ -281,4 +322,9 @@ impl AudioCallback for Render {
         self.blocks += 1;
         self.publish(started, frames);
     }
+}
+
+/// The chord as one number: root · 64 + type index + 1, or 0 for none.
+fn chord_code(c: Option<Chord>) -> u32 {
+    c.map_or(0, |c| u32::from(c.root.get()) * 64 + c.kind as u32 + 1)
 }

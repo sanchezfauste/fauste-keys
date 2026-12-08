@@ -162,7 +162,7 @@ The transport state (`fk-model::transport::Transport`) holds: the loaded style's
 
 ### 3.3 Chord recognition
 
-- **R6** Chord recognition reads the chord-zone keys whenever they change and yields `Some(chord)` or "no change". In `Fingered`, a set of keys that matches no chord type keeps the previous chord.
+- **R6** Chord recognition reads the chord-zone keys whenever a chord-zone key goes down and yields `Some(chord)` or "no change". In `Fingered`, a set of keys that matches no chord type keeps the previous chord. Lifting keys never changes the chord: lifting a chord finger by finger would otherwise walk through the chords the remaining keys form, ending on the last key's major; releasing them all is R11.
 - **R7** `Fingered`: one key is a major chord; one pitch class in several octaves is 1+8. Otherwise the pitch-class set of the held keys is matched against the chord dictionary (§3.3.1), allowing the perfect fifth to be left out where a type marks it optional. An exact match on any root beats a match that needs the fifth left out (F-A-D is D minor, not F6 without its fifth; 7aug is not 7(b13) without its fifth); within each kind of match the lowest key's pitch class is preferred as root (C-E-G-A is C6, A-C-E-G is Am7), then the earliest type in dictionary order, then the lowest root.
 - **R8** `SingleFinger`: one key = major on that root; the root plus any key below it that is a white key = seventh; plus a black key below = minor; plus both a white and a black key below = minor seventh. More than three keys falls back to `Fingered`.
 - **R9** `FullKeyboard` (Phase 5): chords are read from all held keys with a short recognition window; not in Phase 1.
