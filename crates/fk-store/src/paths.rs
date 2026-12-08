@@ -1,0 +1,37 @@
+//! Where the app keeps its data (spec §5.3).
+
+use std::io;
+use std::path::PathBuf;
+
+/// The app's directories.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AppPaths {
+    pub data: PathBuf,
+    pub logs: PathBuf,
+}
+
+impl AppPaths {
+    /// `FAUSTE_KEYS_HOME` when set, else the platform data directory.
+    pub fn resolve() -> io::Result<AppPaths> {
+        Self::from_home(std::env::var_os("FAUSTE_KEYS_HOME").map(PathBuf::from))
+    }
+
+    /// The paths under `home`, or under the platform data directory when
+    /// `home` is `None`.
+    pub fn from_home(home: Option<PathBuf>) -> io::Result<AppPaths> {
+        let data = match home {
+            Some(home) => home,
+            None => directories::ProjectDirs::from("", "", "fauste-keys")
+                .map(|d| d.data_dir().to_path_buf())
+                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no home directory"))?,
+        };
+        Ok(AppPaths {
+            logs: data.join("logs"),
+            data,
+        })
+    }
+
+    pub fn config_file(&self) -> PathBuf {
+        self.data.join("config.json")
+    }
+}
