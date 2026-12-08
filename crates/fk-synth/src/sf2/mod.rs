@@ -3,7 +3,7 @@
 //! an error.
 
 mod load;
-mod riff;
+pub(crate) mod riff;
 
 pub use load::{LoadOptions, load_sf2};
 

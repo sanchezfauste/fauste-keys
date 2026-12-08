@@ -9,6 +9,8 @@ struct SampleSpec {
     rate: u32,
     root: u8,
     looped: Option<(u32, u32)>,
+    /// SF3: Ogg Vorbis bytes stored instead of `data`.
+    compressed: Option<Vec<u8>>,
 }
 
 struct Header {
@@ -118,6 +120,28 @@ impl Sf2Writer {
             rate,
             root,
             looped,
+            compressed: None,
+        });
+        self
+    }
+
+    /// An SF3 sample: `ogg` is a whole Ogg Vorbis file; `looped` counts
+    /// decoded frames.
+    pub fn compressed_sample(
+        mut self,
+        name: &str,
+        ogg: &[u8],
+        rate: u32,
+        root: u8,
+        looped: Option<(u32, u32)>,
+    ) -> Self {
+        self.samples.push(SampleSpec {
+            name: name.into(),
+            data: Vec::new(),
+            rate,
+            root,
+            looped,
+            compressed: Some(ogg.to_vec()),
         });
         self
     }
@@ -155,21 +179,38 @@ impl Sf2Writer {
         let mut shdr = Vec::new();
         let mut at = 0u32;
         for s in &self.samples {
-            for v in &s.data {
-                smpl.extend_from_slice(&v.to_le_bytes());
-            }
-            smpl.extend_from_slice(&[0; 46 * 2]);
-            let len = s.data.len() as u32;
+            // Uncompressed positions count frames; an SF3 sample's start
+            // and end are byte offsets, its loop relative to its start.
+            let (start, len, kind) = match &s.compressed {
+                Some(bytes) => {
+                    smpl.extend_from_slice(bytes);
+                    if bytes.len() % 2 == 1 {
+                        smpl.push(0);
+                    }
+                    let start = at * 2;
+                    at += (bytes.len() as u32).div_ceil(2);
+                    (start, bytes.len() as u32, 0x11u16)
+                }
+                None => {
+                    for v in &s.data {
+                        smpl.extend_from_slice(&v.to_le_bytes());
+                    }
+                    smpl.extend_from_slice(&[0; 46 * 2]);
+                    let len = s.data.len() as u32;
+                    let start = at;
+                    at += len + 46;
+                    (start, len, 1u16)
+                }
+            };
             let (ls, le) = s.looped.unwrap_or((0, len));
             shdr.extend_from_slice(&name20(&s.name));
-            for v in [at, at + len, at + ls, at + le, s.rate] {
+            for v in [start, start + len, start + ls, start + le, s.rate] {
                 shdr.extend_from_slice(&v.to_le_bytes());
             }
             shdr.push(s.root);
             shdr.push(0);
             shdr.extend_from_slice(&0u16.to_le_bytes());
-            shdr.extend_from_slice(&1u16.to_le_bytes());
-            at += len + 46;
+            shdr.extend_from_slice(&kind.to_le_bytes());
         }
         shdr.extend_from_slice(&name20("EOS"));
         shdr.extend_from_slice(&[0; 26]);
@@ -214,6 +255,94 @@ impl Sf2Writer {
         form.extend(list(b"INFO", &info));
         form.extend(list(b"sdta", &sdta));
         form.extend(list(b"pdta", &pdta));
+        let mut out = Vec::new();
+        chunk(&mut out, b"RIFF", &form);
+        out
+    }
+}
+
+/// Builds a WAV file: PCM 16 or 24 bit, or 32-bit float, with an optional
+/// `smpl` loop (end exclusive here, written inclusive as the format says).
+pub struct WavWriter {
+    rate: u32,
+    channels: u16,
+    bits: u16,
+    float: bool,
+    samples: Vec<f32>,
+    looped: Option<(u32, u32)>,
+}
+
+impl WavWriter {
+    pub fn new(rate: u32, channels: u16) -> WavWriter {
+        WavWriter {
+            rate,
+            channels,
+            bits: 16,
+            float: false,
+            samples: Vec::new(),
+            looped: None,
+        }
+    }
+
+    pub fn bits(mut self, bits: u16) -> Self {
+        self.bits = bits;
+        self
+    }
+
+    pub fn float(mut self, float: bool) -> Self {
+        self.float = float;
+        if float {
+            self.bits = 32;
+        }
+        self
+    }
+
+    /// Interleaved values in −1..1.
+    pub fn samples(mut self, values: &[f32]) -> Self {
+        self.samples = values.to_vec();
+        self
+    }
+
+    pub fn loop_points(mut self, looped: Option<(u32, u32)>) -> Self {
+        self.looped = looped;
+        self
+    }
+
+    pub fn build(&self) -> Vec<u8> {
+        let bytes_per = self.bits / 8;
+        let mut fmt = Vec::new();
+        fmt.extend_from_slice(&(if self.float { 3u16 } else { 1u16 }).to_le_bytes());
+        fmt.extend_from_slice(&self.channels.to_le_bytes());
+        fmt.extend_from_slice(&self.rate.to_le_bytes());
+        let block = self.channels * bytes_per;
+        fmt.extend_from_slice(&(self.rate * u32::from(block)).to_le_bytes());
+        fmt.extend_from_slice(&block.to_le_bytes());
+        fmt.extend_from_slice(&self.bits.to_le_bytes());
+        let mut data = Vec::new();
+        for &x in &self.samples {
+            let x = x.clamp(-1.0, 1.0);
+            match (self.float, self.bits) {
+                (true, _) => data.extend_from_slice(&x.to_le_bytes()),
+                (false, 24) => {
+                    let v = (x * 8_388_607.0).round() as i32;
+                    data.extend_from_slice(&v.to_le_bytes()[..3]);
+                }
+                _ => data.extend_from_slice(&((x * 32767.0).round() as i16).to_le_bytes()),
+            }
+        }
+        let mut form = b"WAVE".to_vec();
+        chunk(&mut form, b"fmt ", &fmt);
+        chunk(&mut form, b"data", &data);
+        if let Some((start, end)) = self.looped {
+            // Header: seven zero fields, then one loop, then no sampler data.
+            let mut smpl = vec![0u8; 28];
+            smpl.extend_from_slice(&1u32.to_le_bytes());
+            smpl.extend_from_slice(&0u32.to_le_bytes());
+            for v in [0u32, 0, start, end.saturating_sub(1), 0, 0] {
+                smpl.extend_from_slice(&v.to_le_bytes());
+            }
+            chunk(&mut form, b"smpl", &smpl);
+        }
         let mut out = Vec::new();
         chunk(&mut out, b"RIFF", &form);
         out

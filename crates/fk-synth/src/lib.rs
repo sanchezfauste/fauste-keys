@@ -3,6 +3,7 @@
 #![deny(clippy::indexing_slicing)]
 
 pub mod channel;
+pub mod decode;
 pub mod dsp;
 mod instrument;
 pub mod sf2;

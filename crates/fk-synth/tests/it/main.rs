@@ -8,6 +8,7 @@
 static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 
 mod channel;
+mod decode;
 mod dsp;
 mod instrument;
 mod sf2_corpus;

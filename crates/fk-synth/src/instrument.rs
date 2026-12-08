@@ -45,6 +45,31 @@ impl Sample {
         }
     }
 
+    /// A sample from interleaved `f32` values, stored as `storage` asks.
+    pub fn from_f32(
+        name: &str,
+        rate: u32,
+        channels: u8,
+        values: &[f32],
+        storage: SampleStorage,
+    ) -> Sample {
+        let data = match storage {
+            SampleStorage::F32 => SampleData::F32(values.into()),
+            SampleStorage::I16 => SampleData::I16(
+                values
+                    .iter()
+                    .map(|v| (v.clamp(-1.0, 1.0) * 32767.0).round() as i16)
+                    .collect(),
+            ),
+        };
+        Sample {
+            name: name.to_owned(),
+            rate,
+            channels: channels.clamp(1, 2),
+            data,
+        }
+    }
+
     fn len(&self) -> usize {
         match &self.data {
             SampleData::F32(v) => v.len(),

@@ -8,6 +8,7 @@ use std::sync::Arc;
 use fk_model::config::{Config, SampleStorage};
 
 use super::{Bag, Gen, Sf2Error, Sf2File, read_sf2};
+use crate::decode::{DecodeError, decode_audio};
 use crate::instrument::{
     Envelope, FilterParams, Instrument, LoadWarning, LoopMode, Preset, Region, Sample, SoundBank,
     VelocityGain, Vibrato,
@@ -213,9 +214,7 @@ impl Loader<'_, '_> {
             return SampleSlot::Unusable;
         };
         if h.kind & SAMPLE_COMPRESSED != 0 {
-            self.warnings
-                .push(LoadWarning::CompressedSample(h.name.clone()));
-            return SampleSlot::Unusable;
+            return self.read_compressed(h);
         }
         let (start, end) = (h.start as usize, h.end as usize);
         let raw = start
@@ -251,6 +250,45 @@ impl Loader<'_, '_> {
             &values,
             self.opts.storage,
         )))
+    }
+
+    /// An SF3 sample: Ogg Vorbis bytes at byte offsets `start..end`.
+    fn read_compressed(&mut self, h: &super::SampleHeader) -> SampleSlot {
+        let bytes = self.file.samples_raw.get(h.start as usize..h.end as usize);
+        let Some(bytes) = bytes.filter(|b| !b.is_empty()) else {
+            self.warnings
+                .push(LoadWarning::SamplePastData(h.name.clone()));
+            return SampleSlot::Unusable;
+        };
+        let left = self.opts.max_sample_bytes.saturating_sub(self.bytes_used);
+        // The decoder counts `f32` values; i16 storage halves the cost.
+        let budget = match self.opts.storage {
+            SampleStorage::F32 => left,
+            SampleStorage::I16 => left.saturating_mul(2),
+        };
+        let decoded = match decode_audio(bytes, "ogg", budget) {
+            Ok(d) => d,
+            Err(DecodeError::TooLarge) => return SampleSlot::NoMemory,
+            Err(_) => {
+                self.warnings
+                    .push(LoadWarning::CompressedSample(h.name.clone()));
+                return SampleSlot::Unusable;
+            }
+        };
+        let rate = if decoded.rate == 0 {
+            44_100
+        } else {
+            decoded.rate
+        };
+        let sample = Sample::from_f32(
+            &h.name,
+            rate,
+            decoded.channels,
+            &decoded.samples,
+            self.opts.storage,
+        );
+        self.bytes_used += sample.bytes() as u64;
+        SampleSlot::Loaded(Arc::new(sample))
     }
 
     /// The instrument of preset `p`, or `None` when its zones are bad or
@@ -375,7 +413,16 @@ fn region(
     let addr = |base: i64, fine: u16, coarse: u16| {
         (base + i64::from(v(fine, 0)) + 32_768 * i64::from(v(coarse, 0))).clamp(0, len) as usize
     };
-    let rel = |x: u32| i64::from(x) - i64::from(h.start);
+    // Loop points count from the sample's start. In an SF3 sample `start`
+    // is a byte offset, so a loop point that is already relative is kept.
+    let rel = |x: u32| {
+        let r = i64::from(x) - i64::from(h.start);
+        if h.kind & SAMPLE_COMPRESSED != 0 && !(0..=len).contains(&r) {
+            i64::from(x)
+        } else {
+            r
+        }
+    };
     Region {
         keys,
         velocities: vels,
