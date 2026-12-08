@@ -1,0 +1,17 @@
+[package]
+name = "fk-backends"
+description = "Audio backends: the callback trait, cpal output, and the Null and Offline backends"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
+
+[lints]
+workspace = true
