@@ -1,0 +1,658 @@
+//! The conductor (spec §2.2): owns the application state, turns UI and
+//! control commands into render commands, answers the render's program
+//! changes through the sound map, drops what the render lets go of, and
+//! publishes snapshots. `step` does one round of work at the time it is
+//! given, so tests drive it; `spawn` runs it on its own thread.
+
+use std::collections::{HashSet, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use arc_swap::ArcSwap;
+use crossbeam_channel::{Receiver, Sender, TrySendError};
+use fk_midi::MidiMessage;
+use fk_model::config::Config;
+use fk_model::control::{ActionState, Binding, ControlAction, ControlEvent, SoundChoice};
+use fk_model::soundmap::{Fallback, SoundMap, SoundRequest};
+use fk_model::tap::TapTempo;
+use fk_model::transport::Request;
+use fk_model::zones::{KeyboardPart, ZoneSettings};
+use fk_synth::LoadOptions;
+use fk_synth::fx::EffectSettings;
+
+use crate::audio::AudioOut;
+use crate::command::{RenderCommand, RenderEvent, SoundAdjust};
+use crate::loader::{Job, Loaded, Loader};
+use crate::render::RenderLink;
+use crate::snapshot::{AppSnapshot, PartSound, SourceInfo, StyleInfo, Substitution, TransportView};
+use crate::sounds::{Resolution, Sources, resolve_sound};
+use crate::telemetry::Telemetry;
+use crate::{ACCOMPANIMENT, KEYBOARD, SONG};
+
+/// The General MIDI program each keyboard part starts with when no sound
+/// was chosen: Right 1 piano, Right 2 strings, Right 3 piano, Left pad.
+const KEYBOARD_DEFAULTS: [u8; 4] = [0, 48, 0, 89];
+
+/// What the UI and the services thread ask of the conductor.
+#[derive(Clone, Debug)]
+pub enum Command {
+    Control(ControlAction),
+    Transport(Request),
+    OpenStyle(PathBuf),
+    AddSource(PathBuf),
+    RemoveSource(usize),
+    SetKeyboardSound {
+        part: KeyboardPart,
+        sound: SoundChoice,
+    },
+    SetZones(ZoneSettings),
+    SetOctave {
+        part: KeyboardPart,
+        octave: i8,
+    },
+    /// CC7 of a keyboard part, 0–127.
+    SetPartVolume {
+        part: KeyboardPart,
+        value: u8,
+    },
+    SetGroupVolume {
+        group: u8,
+        gain: f32,
+    },
+    /// A new configuration; what the render can change live is applied.
+    SetConfig(Box<Config>),
+    /// Starts (or with `None` cancels) learning a control for an action.
+    Learn(Option<ControlAction>),
+    /// The MIDI input ports and whether each is connected.
+    SetPorts(Vec<(String, bool)>),
+}
+
+/// The other threads' ends of the conductor.
+#[derive(Clone)]
+pub struct ConductorHandle {
+    commands: Sender<Command>,
+    /// Control events from the MIDI input thread.
+    pub control: Sender<ControlEvent>,
+    pub snapshot: Arc<ArcSwap<AppSnapshot>>,
+    /// The bindings the input thread matches against.
+    pub bindings: Arc<ArcSwap<Vec<Binding>>>,
+    /// Whether the input thread should report the next control instead of
+    /// acting on it.
+    pub learning: Arc<AtomicBool>,
+    pub telemetry: Arc<Telemetry>,
+    /// Commands refused because the channel was full.
+    pub commands_dropped: Arc<AtomicU64>,
+}
+
+impl ConductorHandle {
+    /// Sends without waiting; a full channel drops the command and counts
+    /// it.
+    pub fn send(&self, cmd: Command) -> bool {
+        match self.commands.try_send(cmd) {
+            Ok(()) => true,
+            Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) => {
+                self.commands_dropped.fetch_add(1, Ordering::Relaxed);
+                false
+            }
+        }
+    }
+}
+
+pub struct Conductor {
+    config: Config,
+    revision: u64,
+    sound_map: SoundMap,
+    link: RenderLink,
+    loader: Loader,
+    commands: Receiver<Command>,
+    control: Receiver<ControlEvent>,
+    snapshot: Arc<ArcSwap<AppSnapshot>>,
+    bindings: Arc<ArcSwap<Vec<Binding>>>,
+    learning: Arc<AtomicBool>,
+    audio: Option<AudioOut>,
+    start: Instant,
+    sources: Sources,
+    style: Option<StyleInfo>,
+    style_sounds: Vec<PartSound>,
+    keyboard: [Option<String>; 4],
+    substitutions: Vec<Substitution>,
+    reported: HashSet<(u16, u8)>,
+    loading: Vec<PathBuf>,
+    messages: VecDeque<String>,
+    ports: Vec<(String, bool)>,
+    learn: Option<ControlAction>,
+    transport: TransportView,
+    tap: TapTempo,
+    retry: VecDeque<RenderCommand>,
+    dropped: u64,
+    changed: bool,
+}
+
+impl Conductor {
+    pub fn new(
+        mut config: Config,
+        sound_map: SoundMap,
+        link: RenderLink,
+        loader: Loader,
+        now: Instant,
+    ) -> (Conductor, ConductorHandle) {
+        for w in config.validate() {
+            tracing::warn!("{}: {}", w.field, w.message);
+        }
+        let cap = config.tuning.conductor_queue_capacity as usize;
+        let (tx, commands) = crossbeam_channel::bounded(cap);
+        let (control_tx, control) = crossbeam_channel::bounded(cap);
+        let bindings = Arc::new(ArcSwap::from_pointee(config.controls.bindings.clone()));
+        let learning = Arc::new(AtomicBool::new(false));
+        let snapshot = Arc::new(ArcSwap::from_pointee(AppSnapshot::default()));
+        let handle = ConductorHandle {
+            commands: tx,
+            control: control_tx,
+            snapshot: Arc::clone(&snapshot),
+            bindings: Arc::clone(&bindings),
+            learning: Arc::clone(&learning),
+            telemetry: Arc::clone(&link.telemetry),
+            commands_dropped: Arc::new(AtomicU64::new(0)),
+        };
+        let transport = TransportView {
+            sync_start: config.arranger.sync_start,
+            sync_stop: config.arranger.sync_stop,
+            ..TransportView::default()
+        };
+        let mut c = Conductor {
+            config,
+            revision: 0,
+            sound_map,
+            link,
+            loader,
+            commands,
+            control,
+            snapshot,
+            bindings,
+            learning,
+            audio: None,
+            start: now,
+            sources: Sources::default(),
+            style: None,
+            style_sounds: Vec::new(),
+            keyboard: [None, None, None, None],
+            substitutions: Vec::new(),
+            reported: HashSet::new(),
+            loading: Vec::new(),
+            messages: VecDeque::new(),
+            ports: Vec::new(),
+            learn: None,
+            transport,
+            tap: TapTempo::new(),
+            retry: VecDeque::new(),
+            dropped: 0,
+            changed: true,
+        };
+        let sources: Vec<PathBuf> = c.config.sound.sources.iter().map(PathBuf::from).collect();
+        for path in sources {
+            c.load_source(path);
+        }
+        c.publish();
+        (c, handle)
+    }
+
+    /// The device output; the conductor steps it with every round.
+    pub fn attach_audio(&mut self, audio: AudioOut) {
+        self.audio = Some(audio);
+        self.changed = true;
+    }
+
+    /// One round of work; whether anything changed.
+    pub fn step(&mut self, now: Instant) -> bool {
+        self.flush();
+        while let Ok(cmd) = self.commands.try_recv() {
+            self.command(cmd, now);
+        }
+        while let Ok(e) = self.control.try_recv() {
+            self.control_event(e, now);
+        }
+        for loaded in self.loader.poll() {
+            self.loaded(loaded);
+        }
+        while let Ok(e) = self.link.events.pop() {
+            self.render_event(e);
+        }
+        // Dropped here, never on the audio thread.
+        while self.link.garbage.pop().is_ok() {}
+        if let Some(audio) = &mut self.audio
+            && audio.step(now)
+        {
+            self.changed = true;
+        }
+        self.flush();
+        let changed = self.changed;
+        if changed {
+            self.publish();
+        }
+        changed
+    }
+
+    /// Runs the conductor every `tick` (sooner when a command arrives)
+    /// until every handle is gone.
+    pub fn spawn(mut self, tick: Duration) -> std::io::Result<JoinHandle<()>> {
+        std::thread::Builder::new()
+            .name("fk-conductor".to_owned())
+            .spawn(move || {
+                loop {
+                    match self.commands.recv_timeout(tick) {
+                        Ok(cmd) => self.command(cmd, Instant::now()),
+                        Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
+                        Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
+                    }
+                    self.step(Instant::now());
+                }
+            })
+    }
+
+    fn command(&mut self, cmd: Command, now: Instant) {
+        self.changed = true;
+        match cmd {
+            Command::Control(a) => self.action(a, now),
+            Command::Transport(r) => self.request(r),
+            Command::OpenStyle(path) => {
+                self.loading.push(path.clone());
+                self.loader.submit(Job::Style {
+                    path,
+                    max_bytes: self.config.limits.max_style_file_bytes,
+                });
+            }
+            Command::AddSource(path) => self.load_source(path),
+            Command::RemoveSource(i) => {
+                if let Some(s) = self.sources.remove(i) {
+                    let p = s.path.to_string_lossy().into_owned();
+                    self.config.sound.sources.retain(|x| *x != p);
+                    self.revision += 1;
+                    self.resolve_all();
+                }
+            }
+            Command::SetKeyboardSound { part, sound } => {
+                let i = part_index(part);
+                if let Some(slot) = self.config.sound.keyboard.get_mut(i) {
+                    *slot = Some(sound);
+                    self.revision += 1;
+                }
+                self.install_keyboard(part);
+            }
+            Command::SetZones(z) => {
+                self.config.arranger.split_point = z.split_point;
+                self.revision += 1;
+                self.send(RenderCommand::SetZones(z));
+            }
+            Command::SetOctave { part, octave } => {
+                self.send(RenderCommand::SetOctave { part, octave });
+            }
+            Command::SetPartVolume { part, value } => self.send(RenderCommand::Channel {
+                group: KEYBOARD as u8,
+                msg: MidiMessage::ControlChange {
+                    ch: part_index(part) as u8,
+                    cc: 7,
+                    value: value.min(127),
+                },
+            }),
+            Command::SetGroupVolume { group, gain } => {
+                self.send(RenderCommand::SetGroupVolume { group, gain });
+            }
+            Command::SetConfig(cfg) => self.set_config(*cfg),
+            Command::Learn(a) => {
+                self.learn = a;
+                self.learning.store(a.is_some(), Ordering::Relaxed);
+            }
+            Command::SetPorts(p) => self.ports = p,
+        }
+    }
+
+    fn control_event(&mut self, e: ControlEvent, now: Instant) {
+        self.changed = true;
+        match e {
+            ControlEvent::Action(a) => self.action(a, now),
+            ControlEvent::Learned(source) => {
+                let Some(action) = self.learn.take() else {
+                    return;
+                };
+                self.learning.store(false, Ordering::Relaxed);
+                let b = &mut self.config.controls.bindings;
+                // One control per action, one action per control.
+                b.retain(|x| x.source != source && x.action != action);
+                b.push(Binding { source, action });
+                self.bindings.store(Arc::new(b.clone()));
+                self.revision += 1;
+            }
+            ControlEvent::PortLost(name) => self.port(name, false),
+            ControlEvent::PortFound(name) => self.port(name, true),
+        }
+    }
+
+    fn port(&mut self, name: String, connected: bool) {
+        match self.ports.iter_mut().find(|(n, _)| *n == name) {
+            Some(p) => p.1 = connected,
+            None => self.ports.push((name, connected)),
+        }
+    }
+
+    fn action(&mut self, a: ControlAction, now: Instant) {
+        if a == ControlAction::TapTempo {
+            let us = now.duration_since(self.start).as_micros();
+            let us = u64::try_from(us).unwrap_or(u64::MAX);
+            if let Some(tempo) = self.tap.tap(us, self.config.arranger.tap_taps) {
+                self.request(Request::SetTempo(tempo));
+            }
+            return;
+        }
+        let state = ActionState {
+            tempo: self.link.telemetry.tempo(),
+            accompaniment: self.transport.accompaniment,
+            sync_start: self.transport.sync_start,
+            sync_stop: self.transport.sync_stop,
+        };
+        if let Some(r) = a.request(&state) {
+            self.request(r);
+        }
+    }
+
+    fn request(&mut self, r: Request) {
+        match r {
+            Request::Accompaniment(on) => self.transport.accompaniment = on,
+            Request::SetSyncStart(on) => self.transport.sync_start = on,
+            Request::SetSyncStop(on) => self.transport.sync_stop = on,
+            Request::ToggleMute(p) if p < 8 => self.transport.mutes ^= 1 << p,
+            _ => {}
+        }
+        self.send(RenderCommand::Transport(r));
+    }
+
+    fn set_config(&mut self, mut cfg: Config) {
+        for w in cfg.validate() {
+            tracing::warn!("{}: {}", w.field, w.message);
+        }
+        if cfg.arranger != self.config.arranger {
+            self.send(RenderCommand::SetArranger(cfg.arranger.clone()));
+        }
+        if cfg.midi.touch != self.config.midi.touch {
+            self.send(RenderCommand::SetTouch(Box::new(cfg.midi.touch.clone())));
+        }
+        if cfg.sound != self.config.sound {
+            self.send(RenderCommand::SetEffects(EffectSettings::from_config(&cfg)));
+        }
+        if cfg.controls.bindings != self.config.controls.bindings {
+            self.bindings.store(Arc::new(cfg.controls.bindings.clone()));
+        }
+        self.config = cfg;
+        self.revision += 1;
+    }
+
+    fn load_source(&mut self, path: PathBuf) {
+        let left = self
+            .config
+            .limits
+            .max_sample_memory_bytes
+            .saturating_sub(self.sources.memory());
+        let mut options = LoadOptions::from_config(&self.config);
+        options.max_sample_bytes = left;
+        self.loading.push(path.clone());
+        self.loader.submit(Job::Source { path, options });
+    }
+
+    fn loaded(&mut self, l: Loaded) {
+        self.changed = true;
+        match l {
+            Loaded::Style { path, result } => {
+                self.loading.retain(|p| *p != path);
+                match result {
+                    Ok(style) => {
+                        self.style = Some(StyleInfo {
+                            name: stem(&path),
+                            path,
+                            sections: style.sections.iter().map(|s| s.section).collect(),
+                            tempo: style.tempo,
+                        });
+                        self.style_sounds.clear();
+                        self.substitutions.clear();
+                        self.reported.clear();
+                        self.send(RenderCommand::LoadStyle(style));
+                    }
+                    Err(e) => self.message(&path, &e),
+                }
+            }
+            Loaded::Source { path, result } => {
+                self.loading.retain(|p| *p != path);
+                match result {
+                    Ok(bank) => {
+                        for w in &bank.warnings {
+                            tracing::warn!("{}: {w:?}", path.display());
+                        }
+                        let p = path.to_string_lossy().into_owned();
+                        if !self.config.sound.sources.contains(&p) {
+                            self.config.sound.sources.push(p);
+                            self.revision += 1;
+                        }
+                        self.sources.add(path, bank);
+                        self.resolve_all();
+                    }
+                    Err(e) => self.message(&path, &e),
+                }
+            }
+        }
+    }
+
+    fn message(&mut self, path: &Path, e: &str) {
+        let name = path.file_name().map_or_else(
+            || path.display().to_string(),
+            |n| n.to_string_lossy().into_owned(),
+        );
+        let m = format!("{name}: {e}");
+        tracing::warn!("{m}");
+        self.messages.push_back(m);
+        while self.messages.len() > self.config.ui.max_messages as usize {
+            self.messages.pop_front();
+        }
+    }
+
+    fn render_event(&mut self, e: RenderEvent) {
+        if let RenderEvent::ProgramChange {
+            group,
+            channel,
+            bank,
+            program,
+        } = e
+            && usize::from(group) != KEYBOARD
+        {
+            self.changed = true;
+            self.resolve_part(group, channel, bank, program);
+        }
+    }
+
+    /// Answers a part's program change through the sound map.
+    fn resolve_part(&mut self, group: u8, channel: u8, bank: u16, program: u8) {
+        let req = SoundRequest {
+            msb: (bank >> 7) as u8,
+            lsb: (bank & 0x7F) as u8,
+            program,
+            drum: usize::from(group) == SONG && channel == 9,
+        };
+        let r = resolve_sound(
+            &self.sound_map,
+            &req,
+            &self.config.sound.drum_bank_msbs,
+            &self.sources,
+        );
+        if !matches!(r.level, Fallback::Exact | Fallback::SameMsbProgram)
+            && self.reported.insert((bank, program))
+        {
+            self.substitutions.push(Substitution {
+                bank,
+                program,
+                level: r.level,
+            });
+        }
+        if usize::from(group) == ACCOMPANIMENT {
+            let sound = r.sound.and_then(|s| self.sources.describe(s)).map(|d| d.1);
+            let entry = PartSound {
+                channel,
+                bank,
+                program,
+                sound,
+                level: r.level,
+            };
+            match self.style_sounds.iter_mut().find(|p| p.channel == channel) {
+                Some(p) => *p = entry,
+                None => {
+                    self.style_sounds.push(entry);
+                    self.style_sounds.sort_by_key(|p| p.channel);
+                }
+            }
+        }
+        self.install(group, channel, r);
+    }
+
+    fn install(&mut self, group: u8, channel: u8, r: Resolution) {
+        self.send(RenderCommand::SetInstrument {
+            group,
+            channel,
+            instrument: r.instrument,
+            adjust: r.adjust,
+        });
+    }
+
+    fn install_keyboard(&mut self, part: KeyboardPart) {
+        let i = part_index(part);
+        let chosen = self
+            .config
+            .sound
+            .keyboard
+            .get(i)
+            .cloned()
+            .flatten()
+            .and_then(|c| self.sources.find_choice(&c));
+        let sound = chosen.or_else(|| {
+            let req = SoundRequest {
+                msb: 0,
+                lsb: 0,
+                program: KEYBOARD_DEFAULTS.get(i).copied().unwrap_or(0),
+                drum: false,
+            };
+            self.sound_map
+                .resolve(&req, &self.config.sound.drum_bank_msbs, &self.sources)
+                .sound
+        });
+        if let Some(slot) = self.keyboard.get_mut(i) {
+            *slot = sound.and_then(|s| self.sources.describe(s)).map(|d| d.1);
+        }
+        self.send(RenderCommand::SetInstrument {
+            group: KEYBOARD as u8,
+            channel: i as u8,
+            instrument: sound.and_then(|s| self.sources.instrument(s)),
+            adjust: SoundAdjust::NEUTRAL,
+        });
+    }
+
+    /// After the sources change: every keyboard part and style part again.
+    fn resolve_all(&mut self) {
+        for part in KeyboardPart::ALL {
+            self.install_keyboard(part);
+        }
+        let parts: Vec<(u8, u16, u8)> = self
+            .style_sounds
+            .iter()
+            .map(|p| (p.channel, p.bank, p.program))
+            .collect();
+        self.substitutions.clear();
+        self.reported.clear();
+        for (channel, bank, program) in parts {
+            self.resolve_part(ACCOMPANIMENT as u8, channel, bank, program);
+        }
+    }
+
+    /// Queues a render command; one the render's queue refuses waits in
+    /// the retry list, and past its capacity it is dropped and counted.
+    fn send(&mut self, cmd: RenderCommand) {
+        if self.retry.is_empty() {
+            match self.link.commands.push(cmd) {
+                Ok(()) => {}
+                Err(rtrb::PushError::Full(cmd)) => self.wait(cmd),
+            }
+        } else {
+            self.wait(cmd);
+        }
+    }
+
+    fn wait(&mut self, cmd: RenderCommand) {
+        if self.retry.len() < self.config.tuning.conductor_queue_capacity as usize {
+            self.retry.push_back(cmd);
+        } else {
+            // Dropped on this thread; its assets with it.
+            self.dropped += 1;
+            self.changed = true;
+        }
+    }
+
+    fn flush(&mut self) {
+        while let Some(cmd) = self.retry.pop_front() {
+            if let Err(rtrb::PushError::Full(cmd)) = self.link.commands.push(cmd) {
+                self.retry.push_front(cmd);
+                break;
+            }
+            self.changed = true;
+        }
+    }
+
+    fn publish(&mut self) {
+        self.changed = false;
+        let snap = AppSnapshot {
+            config: Arc::new(self.config.clone()),
+            config_revision: self.revision,
+            style: self.style.clone(),
+            style_sounds: self.style_sounds.clone(),
+            sources: self
+                .sources
+                .list()
+                .iter()
+                .map(|s| SourceInfo {
+                    path: s.path.clone(),
+                    name: s.name.clone(),
+                    presets: s
+                        .bank
+                        .presets
+                        .iter()
+                        .map(|p| (p.bank, p.program, p.name.clone()))
+                        .collect(),
+                    memory: s.memory,
+                    warnings: s.bank.warnings.len(),
+                })
+                .collect(),
+            keyboard: self.keyboard.clone(),
+            substitutions: self.substitutions.clone(),
+            loading: self.loading.clone(),
+            messages: self.messages.iter().cloned().collect(),
+            audio: self.audio.as_ref().map(AudioOut::report),
+            ports: self.ports.clone(),
+            learn: self.learn,
+            transport: self.transport,
+            counters: crate::snapshot::Counters {
+                render_commands_dropped: self.dropped,
+                render_commands_waiting: self.retry.len(),
+            },
+        };
+        self.snapshot.store(Arc::new(snap));
+    }
+}
+
+fn part_index(part: KeyboardPart) -> usize {
+    KeyboardPart::ALL
+        .iter()
+        .position(|p| *p == part)
+        .unwrap_or(0)
+}
+
+fn stem(path: &Path) -> String {
+    path.file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}

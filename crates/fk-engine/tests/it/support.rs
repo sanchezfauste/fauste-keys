@@ -161,6 +161,8 @@ pub fn style_file() -> Vec<u8> {
         (0, meta(0x58, &[4, 2, 24, 8])),
         (0, meta(0x06, b"SFF1")),
         (0, meta(0x06, b"SInt")),
+        // Setup: the bass part asks for program 33.
+        (0, vec![0xC8, 33]),
         (bar, meta(0x06, b"Main A")),
         (0, vec![0x99, 36, 100]),
         (240, vec![0x89, 36, 0]),

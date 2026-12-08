@@ -81,6 +81,30 @@ pub struct RenderHandle {
     pub telemetry: Arc<Telemetry>,
 }
 
+/// The render's queues the conductor keeps: everything but MIDI input,
+/// which goes to the input thread.
+pub struct RenderLink {
+    pub commands: Producer<RenderCommand>,
+    pub events: Consumer<RenderEvent>,
+    pub garbage: Consumer<Garbage>,
+    pub telemetry: Arc<Telemetry>,
+}
+
+impl RenderHandle {
+    /// The conductor's part and the input thread's part.
+    pub fn split(self) -> (RenderLink, Producer<InputEvent>) {
+        (
+            RenderLink {
+                commands: self.commands,
+                events: self.events,
+                garbage: self.garbage,
+                telemetry: self.telemetry,
+            },
+            self.input,
+        )
+    }
+}
+
 pub struct Render {
     out: Output,
     effects: Effects,
