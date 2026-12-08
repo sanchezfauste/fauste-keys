@@ -5,9 +5,11 @@
 pub mod channel;
 pub mod dsp;
 mod instrument;
+mod synth;
 pub mod voice;
 
 pub use instrument::{
     Envelope, FilterParams, Instrument, LoadWarning, LoopMode, Preset, Region, Sample, SampleData,
     SoundBank, VelocityGain, Vibrato,
 };
+pub use synth::{Buses, CHANNELS, Synth, SynthEvent, SynthSettings};

@@ -8,4 +8,5 @@ mod channel;
 mod dsp;
 mod instrument;
 mod support;
+mod synth;
 mod voice;

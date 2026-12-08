@@ -58,7 +58,6 @@ pub fn max_step(x: &[f32]) -> f32 {
         .fold(0.0, f32::max)
 }
 
-#[allow(dead_code, reason = "used by the synth tests (Task 5)")]
 pub fn rms(x: &[f32]) -> f32 {
     if x.is_empty() {
         return 0.0;

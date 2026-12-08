@@ -70,10 +70,6 @@ impl BusSlices<'_> {
 
 /// A voice of the pool.
 #[derive(Clone, Debug)]
-#[expect(
-    dead_code,
-    reason = "the synth's bookkeeping fields are read in Task 5"
-)]
 pub struct Voice {
     instrument: Option<Arc<Instrument>>,
     region: usize,
@@ -203,23 +199,15 @@ impl Voice {
         self.key_up && !self.held
     }
 
-    #[expect(dead_code, reason = "used by the synth (Task 5)")]
-    pub(crate) fn instrument(&self) -> Option<&Arc<Instrument>> {
-        self.instrument.as_ref()
-    }
-
     /// Takes the instrument out of an ended voice.
-    #[expect(dead_code, reason = "used by the synth (Task 5)")]
     pub(crate) fn take_instrument(&mut self) -> Option<Arc<Instrument>> {
         self.instrument.take()
     }
 
-    #[expect(dead_code, reason = "used by the synth (Task 5)")]
     pub(crate) fn exclusive_class(&self) -> u32 {
         self.region_ref().map_or(0, |r| r.exclusive_class)
     }
 
-    #[expect(dead_code, reason = "used by the synth (Task 5)")]
     fn region_ref(&self) -> Option<&Region> {
         self.instrument.as_ref()?.regions.get(self.region)
     }
