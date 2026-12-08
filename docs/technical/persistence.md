@@ -69,6 +69,7 @@ fields, unknown fields are ignored with a warning, and then
 | `tuning.release_tail_limit_ms` | 10000 | 100..=60000 |
 | `tuning.conductor_tick_ms` | 10 | 1..=100 |
 | `tuning.sounding_notes_per_part` | 64 | 8..=512 |
+| `tuning.render_queue_capacity` | 256 | 16..=8192 |
 
 ## The sound map file
 

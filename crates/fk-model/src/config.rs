@@ -303,6 +303,9 @@ pub struct Tuning {
     pub conductor_tick_ms: u32,
     /// Sounding notes tracked per accompaniment part. Default 64; 8..=512.
     pub sounding_notes_per_part: u32,
+    /// Capacity of the render's command, event and garbage queues. Default
+    /// 256; 16..=8192.
+    pub render_queue_capacity: u32,
 }
 
 impl Default for Tuning {
@@ -314,6 +317,7 @@ impl Default for Tuning {
             release_tail_limit_ms: 10_000,
             conductor_tick_ms: 10,
             sounding_notes_per_part: 64,
+            render_queue_capacity: 256,
         }
     }
 }
@@ -445,6 +449,13 @@ impl Config {
             1,
             1024,
             "tuning.max_commands_per_block",
+            &mut w,
+        );
+        clamp_to(
+            &mut t.render_queue_capacity,
+            16,
+            8192,
+            "tuning.render_queue_capacity",
             &mut w,
         );
         clamp_to(

@@ -111,3 +111,16 @@ fn master_chain_settings_have_defaults_and_ranges() {
     );
     assert_eq!(w.len(), 3);
 }
+
+#[test]
+fn render_queue_capacity_defaults_and_clamps() {
+    let mut c = Config::default();
+    assert_eq!(c.tuning.render_queue_capacity, 256);
+    c.tuning.render_queue_capacity = 4;
+    let w = c.validate();
+    assert_eq!(c.tuning.render_queue_capacity, 16);
+    assert_eq!(w[0].field, "tuning.render_queue_capacity");
+    c.tuning.render_queue_capacity = 100_000;
+    c.validate();
+    assert_eq!(c.tuning.render_queue_capacity, 8192);
+}

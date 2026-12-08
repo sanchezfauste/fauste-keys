@@ -879,3 +879,17 @@ fn retire_overflow_is_counted() {
     assert_eq!(out.len() as u64 + s.retire_overflows(), 48);
     drop(rounds);
 }
+
+#[test]
+fn kept_instrument_leaves_with_the_next_hand_off() {
+    let mut s = Synth::new(&settings(4));
+    let inst = instrument(0.01, |_| {});
+    s.keep(inst.clone());
+    let mut out = Vec::new();
+    s.retire_into(&mut |a| {
+        out.push(a);
+        Ok(())
+    });
+    assert_eq!(out.len(), 1);
+    assert!(Arc::ptr_eq(&out[0], &inst));
+}

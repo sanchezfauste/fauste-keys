@@ -1,0 +1,284 @@
+//! The render (spec §4.1), called by the audio backend once per block.
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use fk_backends::AudioCallback;
+use fk_model::config::{ArrangerConfig, Config};
+use fk_model::touch::VelocityCurve;
+use fk_style::Style;
+use fk_synth::fx::{EffectSettings, Effects};
+use fk_synth::{Buses, Synth, SynthSettings};
+use rtrb::{Consumer, Producer, RingBuffer};
+
+use crate::command::{Garbage, InputEvent, LoggedEvent, RenderCommand, RenderEvent};
+use crate::output::Output;
+use crate::telemetry::{Telemetry, set};
+use crate::{GROUPS, KEYBOARD};
+
+/// Everything a render is built from; capacities come from the config.
+#[derive(Clone, Debug)]
+pub struct RenderSettings {
+    pub sample_rate: u32,
+    /// The most frames one internal pass renders; a device buffer larger
+    /// than this is processed in chunks.
+    pub max_block: usize,
+    pub synth: SynthSettings,
+    pub effects: EffectSettings,
+    pub arranger: ArrangerConfig,
+    pub touch: VelocityCurve,
+    /// Semitones added to every incoming key.
+    pub input_transpose: i8,
+    /// Capacity of the command, event and garbage queues.
+    pub queue_capacity: usize,
+    /// Capacity of the MIDI input queue.
+    pub input_capacity: usize,
+    pub max_commands_per_block: usize,
+    pub sounding_notes_per_part: usize,
+    /// Events kept by [`Render::event_log`]; 0 keeps none.
+    pub event_log: usize,
+}
+
+impl RenderSettings {
+    pub fn from_config(cfg: &Config, sample_rate: u32, max_block: usize) -> RenderSettings {
+        let max_block = max_block.max(1);
+        RenderSettings {
+            sample_rate,
+            max_block,
+            synth: SynthSettings::from_config(cfg, sample_rate, max_block, GROUPS),
+            effects: EffectSettings::from_config(cfg),
+            arranger: cfg.arranger.clone(),
+            touch: cfg.midi.touch.clone(),
+            input_transpose: cfg.midi.input_transpose,
+            queue_capacity: cfg.tuning.render_queue_capacity as usize,
+            input_capacity: cfg.tuning.midi_queue_capacity as usize,
+            max_commands_per_block: cfg.tuning.max_commands_per_block as usize,
+            sounding_notes_per_part: cfg.tuning.sounding_notes_per_part as usize,
+            event_log: 0,
+        }
+    }
+}
+
+/// The other ends of the render's queues.
+pub struct RenderHandle {
+    pub commands: Producer<RenderCommand>,
+    pub input: Producer<InputEvent>,
+    pub events: Consumer<RenderEvent>,
+    pub garbage: Consumer<Garbage>,
+    pub telemetry: Arc<Telemetry>,
+}
+
+pub struct Render {
+    out: Output,
+    effects: Effects,
+    left: Vec<f32>,
+    right: Vec<f32>,
+    commands: Consumer<RenderCommand>,
+    input: Consumer<InputEvent>,
+    telemetry: Arc<Telemetry>,
+    rate: u32,
+    max_block: usize,
+    max_commands: usize,
+    /// Frames rendered since the render was built.
+    frames: u64,
+    blocks: u64,
+    style: Option<Arc<Style>>,
+    touch: Box<VelocityCurve>,
+    arranger: ArrangerConfig,
+}
+
+impl Render {
+    pub fn new(s: &RenderSettings) -> (Render, RenderHandle) {
+        let max_block = s.max_block.max(1);
+        let q = s.queue_capacity.max(1);
+        let (cmd_tx, cmd_rx) = RingBuffer::new(q);
+        let (in_tx, in_rx) = RingBuffer::new(s.input_capacity.max(1));
+        let (ev_tx, ev_rx) = RingBuffer::new(q);
+        let (gb_tx, gb_rx) = RingBuffer::new(q);
+        let telemetry = Arc::new(Telemetry::default());
+        set::section(&telemetry, u32::MAX);
+        let mut synth_settings = s.synth.clone();
+        synth_settings.max_block = max_block;
+        let out = Output::new(
+            Synth::new(&synth_settings),
+            Buses::new(max_block),
+            s.event_log,
+            ev_tx,
+            gb_tx,
+        );
+        let render = Render {
+            out,
+            effects: Effects::new(&s.effects, s.sample_rate, max_block),
+            left: vec![0.0; max_block],
+            right: vec![0.0; max_block],
+            commands: cmd_rx,
+            input: in_rx,
+            telemetry: Arc::clone(&telemetry),
+            rate: s.sample_rate.max(1),
+            max_block,
+            max_commands: s.max_commands_per_block.max(1),
+            frames: 0,
+            blocks: 0,
+            style: None,
+            touch: Box::new(s.touch.clone()),
+            arranger: s.arranger.clone(),
+        };
+        let handle = RenderHandle {
+            commands: cmd_tx,
+            input: in_tx,
+            events: ev_rx,
+            garbage: gb_rx,
+            telemetry,
+        };
+        (render, handle)
+    }
+
+    /// The messages sent to the synth so far (up to the configured
+    /// capacity).
+    pub fn event_log(&self) -> &[LoggedEvent] {
+        self.out.log()
+    }
+
+    pub fn clear_event_log(&mut self) {
+        self.out.clear_log();
+    }
+
+    /// One pass of at most `max_block` frames into `left`/`right`.
+    fn chunk(&mut self, len: usize) {
+        self.out.begin(self.frames, len);
+        self.apply_commands();
+        self.drain_input();
+        self.out.hand_off();
+        self.out.finish();
+        self.effects
+            .process(&self.out.buses, len, &mut self.left, &mut self.right);
+        self.frames += len as u64;
+    }
+
+    /// Step 1: commands, at most `max_commands` per pass. A command that
+    /// would let go of something waits while the garbage queue is full.
+    fn apply_commands(&mut self) {
+        for _ in 0..self.max_commands {
+            let Ok(next) = self.commands.peek() else {
+                return;
+            };
+            if releases(next, self) && self.out.garbage_room() == 0 {
+                self.out.counters.commands_deferred += 1;
+                return;
+            }
+            let Ok(cmd) = self.commands.pop() else {
+                return;
+            };
+            self.apply(cmd);
+        }
+        if !self.commands.is_empty() {
+            self.out.counters.commands_deferred += 1;
+        }
+    }
+
+    fn apply(&mut self, cmd: RenderCommand) {
+        match cmd {
+            RenderCommand::SetInstrument {
+                group,
+                channel,
+                instrument,
+            } => self
+                .out
+                .set_instrument(usize::from(group), channel, instrument),
+            RenderCommand::Channel { group, msg } => self.out.emit(0, usize::from(group), msg),
+            RenderCommand::SetEffects(e) => self.effects.set(&e),
+            RenderCommand::SetGroupVolume { group, gain } => {
+                self.out.synth.set_group_gain(usize::from(group), gain);
+            }
+            RenderCommand::LoadStyle(style) => {
+                if let Some(old) = self.style.replace(style) {
+                    discard(&mut self.out, Garbage::Style(old));
+                }
+            }
+            RenderCommand::SetTouch(touch) => {
+                let old = std::mem::replace(&mut self.touch, touch);
+                discard(&mut self.out, Garbage::Touch(old));
+            }
+            RenderCommand::SetArranger(a) => self.arranger = a,
+            RenderCommand::Transport(_)
+            | RenderCommand::SetZones(_)
+            | RenderCommand::SetOctave { .. } => {}
+        }
+    }
+
+    /// Step 2: live input, each event at the start of the pass.
+    fn drain_input(&mut self) {
+        while let Ok(e) = self.input.pop() {
+            self.out.emit(0, KEYBOARD, e.message);
+        }
+    }
+
+    fn publish(&mut self, started: Instant, frames: usize) {
+        let t = &self.telemetry;
+        let c = &self.out.counters;
+        set::voices(t, self.out.synth.active_voices() as u32);
+        set::blocks(t, self.blocks);
+        set::events_dropped(t, c.events_dropped);
+        set::sysex_ignored(t, c.sysex_ignored);
+        set::foreign_channel_events(t, c.foreign_channel_events);
+        set::commands_deferred(t, c.commands_deferred);
+        set::garbage_waiting(t, self.out.garbage_waiting() as u32);
+        set::retire_overflows(t, self.out.synth.retire_overflows());
+        let budget = frames as f64 / f64::from(self.rate);
+        if budget > 0.0 {
+            let load = started.elapsed().as_secs_f64() / budget * 1000.0;
+            set::load_permille(t, load.min(f64::from(u32::MAX)) as u32);
+        }
+    }
+}
+
+/// Whether applying `cmd` lets go of something that must leave through
+/// the garbage queue.
+fn releases(cmd: &RenderCommand, r: &Render) -> bool {
+    match cmd {
+        RenderCommand::SetInstrument { .. } | RenderCommand::SetTouch(_) => true,
+        RenderCommand::LoadStyle(_) => r.style.is_some(),
+        _ => false,
+    }
+}
+
+/// Puts `g` in the garbage queue; the caller checked there is room.
+fn discard(out: &mut Output, g: Garbage) {
+    if let Err(g) = out.throw(g) {
+        // Not reachable (room was checked and this is the only producer);
+        // leaking beats freeing on the audio thread.
+        std::mem::forget(g);
+    }
+}
+
+impl AudioCallback for Render {
+    fn process(&mut self, out: &mut [f32], frames: usize, channels: usize) {
+        let started = Instant::now();
+        let channels = channels.max(1);
+        let frames = frames.min(out.len() / channels);
+        let mut done = 0;
+        while done < frames {
+            let len = (frames - done).min(self.max_block);
+            self.chunk(len);
+            let dst = out
+                .get_mut(done * channels..(done + len) * channels)
+                .unwrap_or(&mut []);
+            for (f, frame) in dst.chunks_mut(channels).enumerate() {
+                let l = self.left.get(f).copied().unwrap_or(0.0);
+                let r = self.right.get(f).copied().unwrap_or(0.0);
+                match frame {
+                    [mono] => *mono = 0.5 * (l + r),
+                    [a, b, rest @ ..] => {
+                        *a = l;
+                        *b = r;
+                        rest.fill(0.0);
+                    }
+                    [] => {}
+                }
+            }
+            done += len;
+        }
+        self.blocks += 1;
+        self.publish(started, frames);
+    }
+}

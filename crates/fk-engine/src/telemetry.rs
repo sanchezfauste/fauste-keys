@@ -1,0 +1,66 @@
+//! Live values the render publishes every block (spec §2.3), read by the
+//! conductor and the UI without locks.
+
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+
+macro_rules! telemetry {
+    ($($(#[$doc:meta])* $name:ident: $atomic:ident => $ty:ty,)*) => {
+        /// The render's counters and live state.
+        #[derive(Debug, Default)]
+        pub struct Telemetry {
+            $($name: $atomic,)*
+        }
+
+        impl Telemetry {
+            $(
+                $(#[$doc])*
+                pub fn $name(&self) -> $ty {
+                    self.$name.load(Ordering::Relaxed)
+                }
+            )*
+        }
+
+        /// Setters for the render.
+        pub(crate) mod set {
+            use super::*;
+            $(
+                #[allow(dead_code)] // until every field is published
+                pub(crate) fn $name(t: &Telemetry, v: $ty) {
+                    t.$name.store(v, Ordering::Relaxed);
+                }
+            )*
+        }
+    };
+}
+
+telemetry! {
+    /// Sounding voices.
+    voices: AtomicU32 => u32,
+    /// Blocks processed.
+    blocks: AtomicU64 => u64,
+    /// The last block's processing time over its duration, ‰.
+    load_permille: AtomicU32 => u32,
+    /// BPM × 100.
+    tempo: AtomicU32 => u32,
+    /// Bar of the playing section, from 1; 0 when stopped.
+    bar: AtomicU32 => u32,
+    /// Beat of the bar, from 1; 0 when stopped.
+    beat: AtomicU32 => u32,
+    /// The playing section's index (`Section::index`), `u32::MAX` when
+    /// stopped.
+    section: AtomicU32 => u32,
+    /// The chord: root · 64 + type index + 1, or 0 for none.
+    chord: AtomicU32 => u32,
+    /// Commands left in the queue past the per-block budget, summed.
+    commands_deferred: AtomicU64 => u64,
+    /// Events the full event queue refused.
+    events_dropped: AtomicU64 => u64,
+    /// Items waiting in the garbage queue.
+    garbage_waiting: AtomicU32 => u32,
+    /// Instruments the synth's full retire list let go of.
+    retire_overflows: AtomicU64 => u64,
+    /// Style SysEx messages not applied.
+    sysex_ignored: AtomicU64 => u64,
+    /// Style events on channels outside 9–16, dropped.
+    foreign_channel_events: AtomicU64 => u64,
+}

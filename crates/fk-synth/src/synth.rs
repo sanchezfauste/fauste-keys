@@ -268,6 +268,12 @@ impl Synth {
         }
     }
 
+    /// Takes an instrument the caller must not drop on this thread into
+    /// the retire list (it leaves with the next [`Self::retire_into`]).
+    pub fn keep(&mut self, inst: Arc<Instrument>) {
+        retire(&mut self.retired, &mut self.retire_overflows, inst);
+    }
+
     /// Instruments a full retire list had to drop, on the audio thread:
     /// a sign that the caller does not hand the list off often enough.
     pub fn retire_overflows(&self) -> u64 {
