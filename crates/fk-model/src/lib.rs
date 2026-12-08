@@ -3,6 +3,7 @@
 #![deny(clippy::indexing_slicing)]
 pub mod chord;
 pub mod config;
+pub mod control;
 pub mod note;
 pub mod recognize;
 pub mod section;

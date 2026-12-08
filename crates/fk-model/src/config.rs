@@ -6,6 +6,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::control::{Binding, Shortcut, SoundChoice, default_bindings, default_shortcuts};
 use crate::touch::{TABLE_LEN, VelocityCurve};
 
 const KIB: u64 = 1024;
@@ -31,6 +32,7 @@ pub struct Config {
     pub arranger: ArrangerConfig,
     pub sound: SoundConfig,
     pub ui: UiConfig,
+    pub controls: ControlsConfig,
     pub limits: Limits,
     pub tuning: Tuning,
 }
@@ -44,6 +46,7 @@ impl Default for Config {
             arranger: ArrangerConfig::default(),
             sound: SoundConfig::default(),
             ui: UiConfig::default(),
+            controls: ControlsConfig::default(),
             limits: Limits::default(),
             tuning: Tuning::default(),
         }
@@ -215,6 +218,9 @@ pub struct SoundConfig {
     pub eq_high_db: f32,
     /// The limiter's output ceiling. Default −0.3; −6.0..=0.0 dBFS.
     pub limiter_ceiling_db: f32,
+    /// The sound of each keyboard part (Right 1, Right 2, Right 3, Left);
+    /// `None` = the General MIDI default for the part.
+    pub keyboard: [Option<SoundChoice>; 4],
 }
 
 impl Default for SoundConfig {
@@ -231,6 +237,7 @@ impl Default for SoundConfig {
             eq_mid_db: 0.0,
             eq_high_db: 0.0,
             limiter_ceiling_db: -0.3,
+            keyboard: [None, None, None, None],
         }
     }
 }
@@ -243,6 +250,8 @@ pub struct UiConfig {
     pub language: Option<String>,
     /// Default 1.0; 0.5..=3.0.
     pub scale: f32,
+    /// Messages kept for the status bar. Default 20; 1..=200.
+    pub max_messages: u32,
 }
 
 impl Default for UiConfig {
@@ -250,6 +259,32 @@ impl Default for UiConfig {
         Self {
             language: None,
             scale: 1.0,
+            max_messages: 20,
+        }
+    }
+}
+
+/// Bindings, shortcuts and switches (spec §4.6).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ControlsConfig {
+    /// Default: soft pedal → next variation, sostenuto → start/stop.
+    pub bindings: Vec<Binding>,
+    /// Computer keys (Phase 1: edited in the file only).
+    pub shortcuts: Vec<Shortcut>,
+    /// A CC used as a switch turns on at this value. Default 64; 1..=127.
+    pub switch_threshold: u8,
+    /// …and off below threshold minus this. Default 8; 0..=32.
+    pub switch_hysteresis: u8,
+}
+
+impl Default for ControlsConfig {
+    fn default() -> Self {
+        Self {
+            bindings: default_bindings(),
+            shortcuts: default_shortcuts(),
+            switch_threshold: 64,
+            switch_hysteresis: 8,
         }
     }
 }
@@ -306,6 +341,16 @@ pub struct Tuning {
     /// Capacity of the render's command, event and garbage queues. Default
     /// 256; 16..=8192.
     pub render_queue_capacity: u32,
+    /// A device that asks for no block for this long is lost. Default 500;
+    /// 50..=10 000 ms.
+    pub watchdog_ms: u32,
+    /// How often a lost device is retried. Default 2000; 250..=60 000 ms.
+    pub reconnect_interval_ms: u32,
+    /// Threads that load files. Default 1; 1..=8.
+    pub loader_threads: u32,
+    /// Capacity of the conductor's command channel and its retry list.
+    /// Default 256; 16..=8192.
+    pub conductor_queue_capacity: u32,
 }
 
 impl Default for Tuning {
@@ -318,6 +363,10 @@ impl Default for Tuning {
             conductor_tick_ms: 10,
             sounding_notes_per_part: 64,
             render_queue_capacity: 256,
+            watchdog_ms: 500,
+            reconnect_interval_ms: 2000,
+            loader_threads: 1,
+            conductor_queue_capacity: 256,
         }
     }
 }
@@ -490,6 +539,39 @@ impl Config {
             8,
             512,
             "tuning.sounding_notes_per_part",
+            &mut w,
+        );
+        clamp_to(&mut t.watchdog_ms, 50, 10_000, "tuning.watchdog_ms", &mut w);
+        clamp_to(
+            &mut t.reconnect_interval_ms,
+            250,
+            60_000,
+            "tuning.reconnect_interval_ms",
+            &mut w,
+        );
+        clamp_to(&mut t.loader_threads, 1, 8, "tuning.loader_threads", &mut w);
+        clamp_to(
+            &mut t.conductor_queue_capacity,
+            16,
+            8192,
+            "tuning.conductor_queue_capacity",
+            &mut w,
+        );
+        clamp_to(&mut self.ui.max_messages, 1, 200, "ui.max_messages", &mut w);
+
+        let c = &mut self.controls;
+        clamp_to(
+            &mut c.switch_threshold,
+            1,
+            127,
+            "controls.switch_threshold",
+            &mut w,
+        );
+        clamp_to(
+            &mut c.switch_hysteresis,
+            0,
+            32,
+            "controls.switch_hysteresis",
             &mut w,
         );
 
