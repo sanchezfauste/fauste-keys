@@ -137,3 +137,31 @@ impl Sounding {
         }
     }
 }
+
+/// The rhythm parts (rhythm sub, rhythm main) are never transposed (R32)
+/// and play without a chord (R2b).
+pub(crate) fn is_rhythm(part: usize) -> bool {
+    part < 2
+}
+
+/// What the accompaniment follows while it plays.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Feel {
+    pub chord: Option<fk_model::chord::Chord>,
+    /// Muted parts, one bit each (R26).
+    pub mutes: u8,
+    pub accompaniment: bool,
+}
+
+/// The key a style note plays under `chord` — a stand-in until the chord
+/// tables' note transposition (Plan 2b) replaces it. Rhythm parts keep
+/// their keys; every other part moves by the chord's root, the nearer way
+/// (up to six semitones up, otherwise down).
+pub(crate) fn stand_in_transpose(part: usize, key: u8, chord: fk_model::chord::Chord) -> u8 {
+    if is_rhythm(part) {
+        return key;
+    }
+    let root = i16::from(chord.root.get());
+    let shift = if root <= 6 { root } else { root - 12 };
+    (i16::from(key) + shift).clamp(0, 127) as u8
+}

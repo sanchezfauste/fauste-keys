@@ -88,6 +88,14 @@ pub fn note(ch: u8, key: u8, tick: u32, len: u32) -> [fk_style::StyleEvent; 2] {
 pub fn style(
     sections: Vec<(fk_model::section::Section, u32, Vec<fk_style::StyleEvent>)>,
 ) -> Arc<fk_style::Style> {
+    style_with_setup(Vec::new(), sections)
+}
+
+/// [`style`] with setup events (the bar before the first section).
+pub fn style_with_setup(
+    setup: Vec<fk_style::StyleEvent>,
+    sections: Vec<(fk_model::section::Section, u32, Vec<fk_style::StyleEvent>)>,
+) -> Arc<fk_style::Style> {
     let mut available = fk_model::section::SectionSet::default();
     let sections = sections
         .into_iter()
@@ -106,7 +114,7 @@ pub fn style(
         ticks_per_quarter: TPQ as u16,
         tempo: 12_000,
         time_signature: (4, 4),
-        setup: Vec::new(),
+        setup,
         sections,
         available,
         chord_tables: Vec::new(),

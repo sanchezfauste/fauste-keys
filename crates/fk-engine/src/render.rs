@@ -17,6 +17,7 @@ use crate::GROUPS;
 use crate::command::{Garbage, InputEvent, LoggedEvent, RenderCommand, RenderEvent};
 use crate::keyboard::{Context, KeyNews, Keyboard};
 use crate::output::Output;
+use crate::parts::Feel;
 use crate::sequencer::Sequencer;
 use crate::telemetry::{Telemetry, set};
 
@@ -171,8 +172,13 @@ impl Render {
         self.apply_commands();
         self.drain_input();
         self.out.hand_off();
+        let feel = Feel {
+            chord: self.keyboard.chord(),
+            mutes: self.transport.mutes(),
+            accompaniment: self.transport.accompaniment(),
+        };
         self.sequencer
-            .advance(len, &mut self.transport, &mut self.out);
+            .advance(len, feel, &mut self.transport, &mut self.out);
         self.sequencer.tidy(&mut self.out);
         self.out.finish();
         self.effects
@@ -235,9 +241,22 @@ impl Render {
             }
             RenderCommand::SetOctave { part, octave } => self.keyboard.set_octave(part, octave),
             RenderCommand::Transport(r) => {
+                let (mutes, accompaniment) =
+                    (self.transport.mutes(), self.transport.accompaniment());
                 let fraction = self.sequencer.bar_fraction();
                 let action = self.transport.request(r, fraction, &self.arranger);
                 self.sequencer.act(action, 0, &mut self.out);
+                // A part muted now stops sounding (R26).
+                let muted = self.transport.mutes() & !mutes;
+                self.sequencer.release_parts(muted, 0, &mut self.out);
+                if accompaniment && !self.transport.accompaniment() {
+                    // Accompaniment off: only the rhythm plays, and the
+                    // other parts wait for the next chord (R2b).
+                    self.sequencer.release_parts(!0b11, 0, &mut self.out);
+                    if self.keyboard.clear_chord() {
+                        self.out.event(RenderEvent::ChordChanged(None));
+                    }
+                }
                 self.sync_zones();
             }
         }

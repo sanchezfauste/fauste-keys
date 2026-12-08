@@ -84,6 +84,12 @@ impl Keyboard {
         }
     }
 
+    /// Forgets the chord (accompaniment off, Panic); whether there was
+    /// one.
+    pub fn clear_chord(&mut self) -> bool {
+        self.chord.take().is_some()
+    }
+
     /// Plays one input message at `frame`; `transpose` is the transport's.
     pub fn input(&mut self, msg: MidiMessage, frame: usize, ctx: &mut Context<'_>) -> KeyNews {
         match msg {
