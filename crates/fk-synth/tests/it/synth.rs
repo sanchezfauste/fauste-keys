@@ -4,7 +4,8 @@ use assert_no_alloc::assert_no_alloc;
 use fk_midi::MidiMessage;
 use fk_model::config::SampleStorage;
 use fk_synth::{
-    Buses, Instrument, LoopMode, Region, Sample, Synth, SynthEvent, SynthSettings, VelocityGain,
+    Buses, Instrument, KeySwitch, LoopMode, Region, Sample, Synth, SynthEvent, SynthSettings,
+    Trigger, VelocityGain,
 };
 
 use crate::support::{SR, rms, sine_values};
@@ -510,4 +511,259 @@ fn retired_instruments_are_listed_once() {
     render(&mut s, 4800);
     let retired: Vec<_> = s.drain_retired().collect();
     assert_eq!(retired.len(), 1);
+}
+
+/// An instrument of one looping sine with one region per `edit`.
+fn layered(edits: &[&dyn Fn(&mut Region)]) -> Arc<Instrument> {
+    let base = instrument(0.05, |_| {});
+    let mut inst = (*base).clone();
+    inst.regions = edits
+        .iter()
+        .map(|e| {
+            let mut r = base.regions[0].clone();
+            e(&mut r);
+            r
+        })
+        .collect();
+    Arc::new(inst)
+}
+
+fn regions_playing(s: &Synth) -> Vec<usize> {
+    let mut r: Vec<usize> = s.sounding_regions().map(|(_, region)| region).collect();
+    r.sort_unstable();
+    r
+}
+
+#[test]
+fn off_by_fades_the_other_group() {
+    let inst = layered(&[
+        &|r| {
+            r.keys = (0, 59);
+            r.group = 1;
+            r.off_by = 2;
+        },
+        &|r| {
+            r.keys = (60, 127);
+            r.group = 2;
+        },
+    ]);
+    let mut s = ready(16, &inst);
+    on(&mut s, 40, 100);
+    on(&mut s, 41, 100);
+    render(&mut s, 200);
+    assert_eq!(keys(&s), vec![40, 41], "group 1 does not stop group 1");
+    on(&mut s, 70, 100);
+    render(&mut s, 200);
+    assert_eq!(keys(&s), vec![70], "group 2 stops what is off by 2");
+}
+
+#[test]
+fn release_region_plays_on_note_off() {
+    let inst = layered(&[&|_| {}, &|r| {
+        r.trigger = Trigger::Release;
+        r.loop_mode = LoopMode::NoLoop;
+    }]);
+    let mut s = ready(16, &inst);
+    on(&mut s, 60, 90);
+    render(&mut s, 200);
+    assert_eq!(regions_playing(&s), vec![0], "the release region waits");
+    off(&mut s, 60);
+    assert!(
+        regions_playing(&s).contains(&1),
+        "the release region starts"
+    );
+}
+
+#[test]
+fn rt_decay_lowers_late_release_samples() {
+    let inst = layered(&[&|r| r.keys = (0, 0), &|r| {
+        r.trigger = Trigger::Release;
+        r.rt_decay_db = 6.0;
+    }]);
+    let level_after = |held: usize| {
+        let mut s = ready(16, &inst);
+        on(&mut s, 60, 127);
+        render(&mut s, held);
+        off(&mut s, 60);
+        peak(&render(&mut s, 480))
+    };
+    let db = 20.0 * (level_after(SR as usize) / level_after(1)).log10();
+    assert!((db + 6.0).abs() < 0.3, "{db}");
+}
+
+#[test]
+fn release_trigger_needs_a_note_on() {
+    let inst = layered(&[&|_| {}, &|r| r.trigger = Trigger::Release]);
+    let mut s = ready(16, &inst);
+    off(&mut s, 60);
+    assert_eq!(s.active_voices(), 0, "no note-on, no release sample");
+    on(&mut s, 61, 100);
+    s.set_instrument(0, 0, Some(instrument(0.05, |_| {})));
+    off(&mut s, 61);
+    render(&mut s, 4800);
+    assert_eq!(
+        s.active_voices(),
+        0,
+        "the new instrument has no release region; nothing stuck"
+    );
+    s.set_instrument(0, 0, Some(inst.clone()));
+    cc(&mut s, 64, 127);
+    on(&mut s, 62, 100);
+    off(&mut s, 62);
+    off(&mut s, 62);
+    assert_eq!(
+        regions_playing(&s),
+        vec![0, 1],
+        "one release sample per note-on, attack held"
+    );
+    cc(&mut s, 64, 0);
+    render(&mut s, 48_000);
+    assert_eq!(s.active_voices(), 0);
+}
+
+#[test]
+fn round_robin_cycles_positions() {
+    let inst = layered(&[&|r| r.seq = (3, 1), &|r| r.seq = (3, 2), &|r| {
+        r.seq = (3, 3)
+    }]);
+    let mut s = ready(16, &inst);
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        on(&mut s, 60, 100);
+        seen.push(regions_playing(&s));
+        off(&mut s, 60);
+        render(&mut s, 4800);
+    }
+    assert_eq!(seen, vec![vec![0], vec![1], vec![2], vec![0]]);
+}
+
+#[test]
+fn random_ranges_split_note_ons() {
+    let inst = layered(&[&|r| r.rand = (0.0, 0.5), &|r| r.rand = (0.5, 1.0)]);
+    let mut s = ready(16, &inst);
+    let mut counts = [0usize; 2];
+    for _ in 0..1000 {
+        on(&mut s, 60, 100);
+        let playing = regions_playing(&s);
+        assert_eq!(playing.len(), 1, "exactly one per note-on");
+        counts[playing[0]] += 1;
+        s.handle(
+            0,
+            &MidiMessage::ControlChange {
+                ch: 0,
+                cc: 120,
+                value: 0,
+            },
+        );
+        render(&mut s, 200);
+    }
+    assert!(
+        counts.iter().all(|&c| (400..=600).contains(&c)),
+        "{counts:?}"
+    );
+}
+
+#[test]
+fn keyswitch_selects_regions() {
+    let mut inst = (*layered(&[
+        &|r| {
+            r.keys = (36, 127);
+            r.sw_last = Some(24);
+        },
+        &|r| {
+            r.keys = (36, 127);
+            r.sw_last = Some(25);
+        },
+    ]))
+    .clone();
+    inst.keyswitch = Some(KeySwitch {
+        lo: 24,
+        hi: 26,
+        default: Some(24),
+    });
+    let inst = Arc::new(inst);
+    let mut s = ready(16, &inst);
+    on(&mut s, 60, 100);
+    assert_eq!(regions_playing(&s), vec![0], "the default switch");
+    off(&mut s, 60);
+    render(&mut s, 4800);
+    on(&mut s, 25, 100);
+    assert_eq!(s.active_voices(), 0, "a switch key is silent");
+    off(&mut s, 25);
+    on(&mut s, 60, 100);
+    assert_eq!(regions_playing(&s), vec![1]);
+    off(&mut s, 60);
+    render(&mut s, 4800);
+    s.set_instrument(0, 0, Some(inst.clone()));
+    on(&mut s, 60, 100);
+    assert_eq!(
+        regions_playing(&s),
+        vec![0],
+        "a new instrument starts at its default"
+    );
+}
+
+#[test]
+fn one_shot_survives_note_off_and_damper() {
+    let inst = layered(&[&|r| r.loop_mode = LoopMode::OneShot]);
+    let mut s = ready(16, &inst);
+    on(&mut s, 60, 100);
+    off(&mut s, 60);
+    render(&mut s, 2000);
+    assert_eq!(s.active_voices(), 1, "plays on after note-off");
+    cc(&mut s, 64, 127);
+    cc(&mut s, 64, 0);
+    render(&mut s, 2000);
+    assert_eq!(s.active_voices(), 1, "and after the damper");
+    render(&mut s, 2000);
+    assert_eq!(s.active_voices(), 0, "ends at the sample end");
+}
+
+#[test]
+fn sfz_behaviours_do_not_allocate() {
+    let mut inst = (*layered(&[
+        &|r| {
+            r.seq = (2, 1);
+            r.group = 1;
+            r.off_by = 1;
+        },
+        &|r| r.seq = (2, 2),
+        &|r| r.trigger = Trigger::Release,
+        &|r| r.rand = (0.0, 0.3),
+        &|r| r.sw_last = Some(24),
+        &|r| r.loop_mode = LoopMode::OneShot,
+    ]))
+    .clone();
+    inst.keyswitch = Some(KeySwitch {
+        lo: 24,
+        hi: 25,
+        default: None,
+    });
+    let inst = Arc::new(inst);
+    let mut s = ready(8, &inst);
+    let mut b = Buses::new(BLOCK);
+    assert_no_alloc(|| {
+        for i in 0..300u32 {
+            let key = 24 + (i % 50) as u8;
+            s.handle(
+                0,
+                &MidiMessage::NoteOn {
+                    ch: 0,
+                    key,
+                    vel: 100,
+                },
+            );
+            s.handle(
+                0,
+                &MidiMessage::NoteOff {
+                    ch: 0,
+                    key: key.wrapping_sub(3),
+                    vel: 0,
+                },
+            );
+            b.clear(BLOCK);
+            s.render(&mut b, 0, BLOCK);
+        }
+    });
+    s.drain_retired().for_each(drop);
 }

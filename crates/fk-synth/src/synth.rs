@@ -8,7 +8,7 @@ use fk_midi::MidiMessage;
 use fk_model::config::Config;
 
 use crate::channel::{ChannelChange, ChannelState};
-use crate::instrument::Instrument;
+use crate::instrument::{Instrument, Trigger};
 use crate::voice::{BusSlices, StartParams, Voice};
 
 /// Channels per group.
@@ -96,8 +96,39 @@ pub enum SynthEvent {
     },
 }
 
+/// What a channel remembers about its keys between note-on and note-off.
+#[derive(Clone, Copy, Debug)]
+struct Keys {
+    /// Note-on velocity per key; 0 while the key is up.
+    vel: [u8; 128],
+    /// Frame of each key's note-on.
+    since: [u64; 128],
+    /// Note-ons so far, for round robin.
+    seq: u32,
+    /// The last key switch pressed.
+    switch: Option<u8>,
+}
+
+impl Default for Keys {
+    fn default() -> Self {
+        Keys {
+            vel: [0; 128],
+            since: [0; 128],
+            seq: 0,
+            switch: None,
+        }
+    }
+}
+
+/// Seed of the per-note random value (spec facts of plan 3b).
+const RANDOM_SEED: u32 = 0x9E37_79B9;
+
 pub struct Synth {
     rate: f32,
+    keys: Vec<Keys>,
+    /// Frames rendered so far.
+    clock: u64,
+    rng: u32,
     voices: Vec<Voice>,
     /// Stolen voices fading out.
     fading: Vec<Voice>,
@@ -129,6 +160,9 @@ impl Synth {
         };
         Synth {
             rate,
+            keys: vec![Keys::default(); channels],
+            clock: 0,
+            rng: RANDOM_SEED,
             voices: vec![Voice::default(); voices],
             fading: vec![Voice::default(); fades],
             channels: vec![ChannelState::default(); channels],
@@ -160,6 +194,12 @@ impl Synth {
         instrument: Option<Arc<Instrument>>,
     ) -> Option<Arc<Instrument>> {
         let i = self.index(group, channel)?;
+        if let Some(k) = self.keys.get_mut(i) {
+            k.switch = instrument
+                .as_ref()
+                .and_then(|x| x.keyswitch)
+                .and_then(|s| s.default);
+        }
         let slot = self.instruments.get_mut(i)?;
         std::mem::replace(slot, instrument)
     }
@@ -184,6 +224,14 @@ impl Synth {
             .iter()
             .filter(|v| v.is_active() && !v.is_fading())
             .map(|v| (v.group, v.channel, v.key))
+    }
+
+    /// The (key, region index) of every voice that is not fading out.
+    pub fn sounding_regions(&self) -> impl Iterator<Item = (u8, usize)> + '_ {
+        self.voices
+            .iter()
+            .filter(|v| v.is_active() && !v.is_fading())
+            .map(|v| (v.key, v.region_index()))
     }
 
     /// Instruments whose voices ended; drop them off the audio thread.
@@ -275,6 +323,14 @@ impl Synth {
     }
 
     fn note_off(&mut self, group: usize, ch: u8, i: usize, key: Option<u8>) {
+        match key {
+            Some(k) => self.release_trigger(group, ch, i, k),
+            None => {
+                if let Some(keys) = self.keys.get_mut(i) {
+                    keys.vel = [0; 128];
+                }
+            }
+        }
         let Some(state) = self.channels.get(i) else {
             return;
         };
@@ -295,42 +351,132 @@ impl Synth {
         }
     }
 
+    /// Starts the release regions of a key that had a note-on.
+    fn release_trigger(&mut self, group: usize, ch: u8, i: usize, key: u8) {
+        let clock = self.clock;
+        let Some(keys) = self.keys.get_mut(i) else {
+            return;
+        };
+        let k = usize::from(key.min(127));
+        let vel = keys.vel.get(k).copied().unwrap_or(0);
+        if vel == 0 {
+            return;
+        }
+        let since = keys.since.get(k).copied().unwrap_or(clock);
+        if let Some(v) = keys.vel.get_mut(k) {
+            *v = 0;
+        }
+        let held = clock.saturating_sub(since) as f32 / self.rate;
+        let Some(Some(inst)) = self.instruments.get(i).cloned() else {
+            return;
+        };
+        let switch = self.keys.get(i).and_then(|k| k.switch);
+        let r = self.next_random();
+        let first = self.age;
+        for (region, reg) in inst.matching(key, vel) {
+            if reg.trigger != Trigger::Release
+                || !rand_ok(reg.rand, r)
+                || !switch_ok(reg.sw_last, switch)
+            {
+                continue;
+            }
+            let decay = 10f32.powf(-reg.rt_decay_db.max(0.0) * held / 20.0);
+            if let Some(v) = self.start_region(group, ch, i, &inst, region, key, vel, decay, first)
+            {
+                // No note-off will come for it: play the sample out.
+                v.play_as_one_shot();
+            }
+        }
+    }
+
+    fn next_random(&mut self) -> f32 {
+        let mut x = self.rng;
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        self.rng = x;
+        (x >> 8) as f32 / (1u32 << 24) as f32
+    }
+
     fn note_on(&mut self, group: usize, ch: u8, i: usize, key: u8, vel: u8) {
         let Some(Some(inst)) = self.instruments.get(i).cloned() else {
             return;
         };
+        let clock = self.clock;
+        let is_switch = inst.keyswitch.is_some_and(|s| (s.lo..=s.hi).contains(&key));
+        let Some(keys) = self.keys.get_mut(i) else {
+            return;
+        };
+        if is_switch {
+            keys.switch = Some(key);
+        }
+        let k = usize::from(key.min(127));
+        if let (Some(v), Some(t)) = (keys.vel.get_mut(k), keys.since.get_mut(k)) {
+            *v = vel;
+            *t = clock;
+        }
+        let seq = keys.seq;
+        keys.seq = keys.seq.wrapping_add(1);
+        let switch = keys.switch;
+        let r = self.next_random();
+        // Voices newer than this belong to this note: its own layers.
+        let first = self.age;
+        for (region, reg) in inst.matching(key, vel) {
+            let (len, pos) = reg.seq;
+            let seq_ok = len <= 1 || seq % len + 1 == pos;
+            if reg.trigger != Trigger::Attack
+                || !seq_ok
+                || !rand_ok(reg.rand, r)
+                || !switch_ok(reg.sw_last, switch)
+            {
+                continue;
+            }
+            self.start_region(group, ch, i, &inst, region, key, vel, 1.0, first);
+        }
+    }
+
+    /// Starts one region: chokes what its group turns off, takes a slot.
+    #[allow(clippy::too_many_arguments)]
+    fn start_region(
+        &mut self,
+        group: usize,
+        ch: u8,
+        i: usize,
+        inst: &Arc<Instrument>,
+        region: usize,
+        key: u8,
+        vel: u8,
+        gain: f32,
+        first: u64,
+    ) -> Option<&mut Voice> {
+        let r = inst.regions.get(region)?;
+        if r.group != 0 {
+            let fade = self.steal_fade;
+            for v in self.voices.iter_mut().filter(|v| {
+                v.is_active()
+                    && v.age <= first
+                    && v.group == group
+                    && v.channel == ch
+                    && v.off_by() == r.group
+            }) {
+                v.fade_out(fade);
+            }
+        }
         let soft = self.channels.get(i).is_some_and(ChannelState::soft);
         let params = StartParams {
             out_rate: self.rate,
-            gain: if soft { SOFT_GAIN } else { 1.0 },
+            gain: gain * if soft { SOFT_GAIN } else { 1.0 },
         };
-        // Voices newer than this belong to this note: its own layers.
-        let first = self.age;
-        for (region, r) in inst.matching(key, vel) {
-            if r.group != 0 {
-                let fade = self.steal_fade;
-                for v in self.voices.iter_mut().filter(|v| {
-                    v.is_active()
-                        && v.age <= first
-                        && v.group == group
-                        && v.channel == ch
-                        && v.off_by() == r.group
-                }) {
-                    v.fade_out(fade);
-                }
-            }
-            let slot = self.free_slot(first);
-            let Some(v) = self.voices.get_mut(slot) else {
-                continue;
-            };
-            if let Some(old) = v.start(&inst, region, key, vel, params) {
-                retire(&mut self.retired, old);
-            }
-            v.group = group;
-            v.channel = ch;
-            self.age += 1;
-            v.age = self.age;
+        let slot = self.free_slot(first);
+        let v = self.voices.get_mut(slot)?;
+        if let Some(old) = v.start(inst, region, key, vel, params) {
+            retire(&mut self.retired, old);
         }
+        v.group = group;
+        v.channel = ch;
+        self.age += 1;
+        v.age = self.age;
+        Some(v)
     }
 
     /// A slot for a new voice: a free one, else a stolen one moved to a
@@ -408,6 +554,7 @@ impl Synth {
         ) else {
             return;
         };
+        self.clock = self.clock.wrapping_add(frames as u64);
         let Synth {
             voices,
             fading,
@@ -441,6 +588,16 @@ impl Synth {
             }
         }
     }
+}
+
+/// A region's random range holds `r` (`hi = 1` includes 1).
+fn rand_ok((lo, hi): (f32, f32), r: f32) -> bool {
+    r >= lo && (r < hi || hi >= 1.0)
+}
+
+/// A region's key-switch condition holds for the channel's last switch.
+fn switch_ok(need: Option<u8>, last: Option<u8>) -> bool {
+    need.is_none() || need == last
 }
 
 /// Keeps `old` for the caller to drop. An instrument already listed is

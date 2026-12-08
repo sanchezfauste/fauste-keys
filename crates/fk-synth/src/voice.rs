@@ -237,6 +237,11 @@ impl Voice {
         self.instrument.take()
     }
 
+    /// The region this voice plays.
+    pub fn region_index(&self) -> usize {
+        self.region
+    }
+
     pub(crate) fn off_by(&self) -> u32 {
         self.region_ref().map_or(0, |r| r.off_by)
     }
@@ -328,6 +333,15 @@ impl Voice {
         self.instrument = Some(Arc::clone(instrument));
         self.active = true;
         old
+    }
+
+    /// Plays to the sample's end whatever the region's loop says, already
+    /// counted as released: a release-trigger voice has no note-off to
+    /// wait for.
+    pub(crate) fn play_as_one_shot(&mut self) {
+        self.loop_mode = LoopMode::OneShot;
+        self.looping = false;
+        self.key_up = true;
     }
 
     /// The key went up (or the pedal let it go): starts the release.
