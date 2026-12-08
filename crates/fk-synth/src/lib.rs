@@ -5,6 +5,7 @@
 pub mod channel;
 pub mod decode;
 pub mod dsp;
+pub mod fx;
 mod instrument;
 mod options;
 pub mod sf2;

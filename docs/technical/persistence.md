@@ -50,6 +50,8 @@ fields, unknown fields are ignored with a warning, and then
 | `sound.master_volume` | 0.8 | 0.0..=1.0 |
 | `sound.drum_bank_msbs` | `[120, 126, 127]` | each 0..=127 |
 | `sound.sample_storage` | `F32` | `F32`, `I16` |
+| `sound.reverb_type` | `Hall` | `Room`, `Hall`, `Stage`, `Plate` |
+| `sound.chorus_type` | `Chorus` | `Chorus`, `Flanger` |
 | `ui.language` | none (follow the system) | — |
 | `ui.scale` | 1.0 | 0.5..=3.0 |
 | `limits.max_style_file_bytes` | 8 MiB | 64 KiB..=64 MiB |

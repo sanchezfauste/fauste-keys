@@ -170,6 +170,24 @@ pub enum SampleStorage {
     I16,
 }
 
+/// The shared reverb's character (spec §4.4).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ReverbType {
+    Room,
+    #[default]
+    Hall,
+    Stage,
+    Plate,
+}
+
+/// The shared modulation effect (spec §4.4).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ChorusType {
+    #[default]
+    Chorus,
+    Flanger,
+}
+
 /// Sound generation (spec §4.3, §4.4).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -185,6 +203,10 @@ pub struct SoundConfig {
     pub drum_bank_msbs: Vec<u8>,
     /// Default `F32`.
     pub sample_storage: SampleStorage,
+    /// Default `Hall`.
+    pub reverb_type: ReverbType,
+    /// Default `Chorus`.
+    pub chorus_type: ChorusType,
 }
 
 impl Default for SoundConfig {
@@ -195,6 +217,8 @@ impl Default for SoundConfig {
             master_volume: 0.8,
             drum_bank_msbs: vec![120, 126, 127],
             sample_storage: SampleStorage::F32,
+            reverb_type: ReverbType::Hall,
+            chorus_type: ChorusType::Chorus,
         }
     }
 }

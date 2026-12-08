@@ -5,7 +5,7 @@ mod filter;
 mod lfo;
 
 pub use envelope::{EnvelopeState, Stage};
-pub use filter::LowPass;
+pub use filter::{DENORMAL_FLOOR, LowPass};
 pub use lfo::Lfo;
 
 /// Below this level (−96 dB) a voice is silent.
