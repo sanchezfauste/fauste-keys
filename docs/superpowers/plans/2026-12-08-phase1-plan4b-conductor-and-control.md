@@ -126,8 +126,9 @@
   - the learn target;
   - the drop counters.
 - **Input hub (`fk_control::InputHub`).**
-  - Shared by every port callback as `Arc<InputHub>`. It holds a `Mutex<Producer<InputEvent>>`: MIDI threads only, never the audio thread.
-  - It also holds bindings through `ArcSwap<Vec<Binding>>`, a learn flag, and a sender of `ControlEvent` to the conductor: `Action(ControlAction)`, `Learned(ControlSource)`, `PortLost(String)` and `PortFound(String)`.
+  - Shared by every port callback as `Arc<InputHub>`. It holds the sink in a `Mutex`: MIDI threads only, never the audio thread.
+  - It also holds bindings through `ArcSwap<Vec<Binding>>`, a learn flag, and a sender of `fk_model::control::ControlEvent` to the conductor.
+  - The render side is a sink closure (`Box<dyn FnMut(MidiMessage, u64) -> bool + Send>`, `false` = refused) that the app wires to the render's input producer, so `fk-control` depends only on `fk-model` and `fk-midi` (spec §2.1).
   - Each port keeps a `HeldNotes` table (16 × 128 bits). When the port is lost, the hub sends a note-off for every held key.
   - `input_dropped` counts refused pushes; `control_dropped` counts refused control events.
 - **Port service.** `Ports::rescan(now)`:
@@ -165,7 +166,8 @@ Tests that pin them:
   - `ControlAction`, `ControlSource`, `Binding`, `ActionState`;
   - `ControlAction::request`;
   - `Switch::new()` and `Switch::update(&mut self, value: u8, threshold: u8, hysteresis: u8) -> bool`, which returns `true` on the press edge;
-  - `ControlSource::matches(&self, msg: &MidiMessage) -> bool` (fk-model gains `fk-midi`? No: it takes `(kind, channel, number)` through `ControlInput { Cc { channel, controller, value }, Note { channel, key, on: bool }, Program { channel, program } }`, defined here);
+  - `ControlInput::{Cc { channel, controller, value }, Note { channel, key, on: bool }, Program { channel, program }}` and `ControlSource::matches(&self, input: &ControlInput) -> bool` (fk-model stays free of fk-midi);
+  - `ControlEvent::{Action(ControlAction), Learned(ControlSource), PortLost(String), PortFound(String)}`;
   - `default_bindings()` and `default_shortcuts() -> Vec<Shortcut { key: String, action: ControlAction }>`.
 - Config:
   - `ControlsConfig { bindings, shortcuts, switch_threshold: u8 (64, 1..=127), switch_hysteresis: u8 (8, 0..=32) }` as `Config::controls`;
@@ -288,7 +290,6 @@ Tests that pin them:
     - `SetPartVolume { part, value: u8 }` and `SetGroupVolume { group: u8, gain: f32 }`;
     - `SetConfig(Box<Config>)`;
     - `Learn(Option<ControlAction>)` and `ControlEvent(ControlEvent)`;
-  - `ControlEvent` itself is defined here (fk-control depends on fk-engine for it, and for `InputEvent`).
   - `Conductor::new(config: Config, sound_map: SoundMap, handle: RenderHandle, loader: Loader, now: Instant) -> (Conductor, ConductorHandle)`.
   - `ConductorHandle { commands: Sender<Command>, snapshot: Arc<ArcSwap<AppSnapshot>>, bindings: Arc<ArcSwap<Vec<Binding>>>, commands_dropped: Arc<AtomicU64> }`.
   - `Conductor::step(now) -> bool`, which reports whether anything changed.
@@ -320,7 +321,7 @@ Tests that pin them:
 
 **Interfaces:**
 - Produces:
-  - `InputHub::new(input: Producer<InputEvent>, control: Sender<ControlEvent>, bindings: Arc<ArcSwap<Vec<Binding>>>, threshold, hysteresis)`;
+  - `InputHub::new(sink: Sink, control: Sender<ControlEvent>, bindings: Arc<ArcSwap<Vec<Binding>>>, threshold, hysteresis)`;
   - `hub.receive(port: usize, bytes: &[u8], now_us: u64)`;
   - `hub.port_lost(port: usize)`;
   - `hub.set_learning(bool)`;
