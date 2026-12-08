@@ -19,8 +19,6 @@ pub enum Sf2Error {
     MissingChunk(&'static str),
     #[error("chunk {0} is not a whole number of records")]
     BadRecordSize(&'static str),
-    #[error("file too large")]
-    TooLarge,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

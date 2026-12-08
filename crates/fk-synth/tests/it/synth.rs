@@ -415,3 +415,89 @@ fn render_handle_and_swap_do_not_allocate() {
     });
     s.drain_retired().for_each(drop);
 }
+
+#[test]
+fn chord_in_a_full_pool_keeps_its_notes() {
+    let inst = instrument(1.0, |r| r.amp_env.attack = 0.01);
+    let mut s = ready(4, &inst);
+    for k in [41, 42, 43] {
+        on(&mut s, k, 100);
+    }
+    render(&mut s, 4800);
+    for k in [60, 64, 67] {
+        on(&mut s, k, 100);
+    }
+    let k = keys(&s);
+    assert!([60, 64, 67].iter().all(|n| k.contains(n)), "{k:?}");
+}
+
+#[test]
+fn exclusive_class_spares_the_notes_own_layers() {
+    let inst = instrument(1.0, |r| r.exclusive_class = 1);
+    let mut two = (*inst).clone();
+    two.regions.push(two.regions[0].clone());
+    let mut s = ready(16, &Arc::new(two));
+    on(&mut s, 42, 100);
+    render(&mut s, 400);
+    assert_eq!(s.active_voices(), 2);
+    on(&mut s, 46, 100);
+    render(&mut s, 400);
+    assert_eq!(keys(&s), vec![46, 46]);
+}
+
+#[test]
+fn pedal_held_time_does_not_count_toward_the_tail_limit() {
+    let inst = instrument(1.0, |_| {});
+    let mut st = settings(16);
+    st.release_tail_limit_ms = 100;
+    let mut s = Synth::new(&st);
+    s.set_instrument(0, 0, Some(inst));
+    cc(&mut s, 64, 127);
+    on(&mut s, 60, 100);
+    off(&mut s, 60);
+    render(&mut s, 9600);
+    cc(&mut s, 64, 0);
+    render(&mut s, 960);
+    assert_eq!(s.active_voices(), 1, "the 1 s release plays after pedal-up");
+}
+
+#[test]
+fn stealing_a_whole_pool_at_once_does_not_click() {
+    // Eight held notes at their peak, then eight new ones at once: with a
+    // pool of 8 every old voice is stolen in the same instant. Measured
+    // against the same passage in a pool where nothing is stolen.
+    let passage = |pool: usize| {
+        let inst = instrument(0.002, |_| {});
+        let mut s = ready(pool, &inst);
+        for k in 0..8 {
+            on(&mut s, 60 + k, 127);
+        }
+        let mut out = render(&mut s, 4825);
+        for k in 0..8 {
+            off(&mut s, 60 + k);
+            on(&mut s, 70 + k, 127);
+        }
+        out.extend(render(&mut s, 960));
+        max_curvature(&out[4000..])
+    };
+    let stolen = passage(8);
+    let free = passage(16);
+    assert!(stolen < free * 1.2, "{stolen} vs {free}");
+}
+
+#[test]
+fn retired_instruments_are_listed_once() {
+    let inst = instrument(0.01, |_| {});
+    let mut s = Synth::new(&settings(16));
+    s.set_instrument(0, 0, Some(inst.clone()));
+    for k in 60..66 {
+        on(&mut s, k, 100);
+    }
+    drop(s.set_instrument(0, 0, None));
+    for k in 60..66 {
+        off(&mut s, k);
+    }
+    render(&mut s, 4800);
+    let retired: Vec<_> = s.drain_retired().collect();
+    assert_eq!(retired.len(), 1);
+}

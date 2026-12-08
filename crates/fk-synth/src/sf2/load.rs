@@ -19,6 +19,9 @@ pub struct LoadOptions {
     pub storage: SampleStorage,
     /// Samples past this total are not loaded; their regions are dropped.
     pub max_sample_bytes: u64,
+    /// Regions over the whole file; a preset that would pass the limit is
+    /// dropped.
+    pub max_regions: u32,
 }
 
 impl LoadOptions {
@@ -26,6 +29,7 @@ impl LoadOptions {
         LoadOptions {
             storage: cfg.sound.sample_storage,
             max_sample_bytes: cfg.limits.max_sample_memory_bytes,
+            max_regions: cfg.limits.max_sfz_regions,
         }
     }
 }
@@ -114,6 +118,9 @@ struct Loader<'f, 'a> {
     samples: HashMap<u16, SampleSlot>,
     bytes_used: u64,
     dropped_regions: usize,
+    /// Regions the rest of the file may still make.
+    regions_left: usize,
+    dropped_presets: usize,
     warnings: Vec<LoadWarning>,
     ignored_seen: [bool; op::COUNT],
 }
@@ -246,8 +253,9 @@ impl Loader<'_, '_> {
         )))
     }
 
-    /// The instrument of preset `p`, or `None` when its zones are bad.
-    fn preset(&mut self, p: usize) -> Option<Instrument> {
+    /// The instrument of preset `p`, or `None` when its zones are bad or
+    /// it would pass the region limit (`over_limit` tells which).
+    fn preset(&mut self, p: usize, over_limit: &mut bool) -> Option<Instrument> {
         let file = self.file;
         let header = file.presets.get(p)?;
         let (from, to) = bag_range(
@@ -313,10 +321,15 @@ impl Loader<'_, '_> {
                     }
                     base + i32::from(pz.get(o).or(pglobal.and_then(|z| z.get(o))).unwrap_or(0))
                 };
+                if inst.regions.len() >= self.regions_left {
+                    *over_limit = true;
+                    return None;
+                }
                 inst.regions
                     .push(region(&v, keys, vels, index, sample.frames(), h));
             }
         }
+        self.regions_left -= inst.regions.len();
         Some(inst)
     }
 }
@@ -411,6 +424,8 @@ pub fn load_sf2(bytes: &[u8], opts: &LoadOptions) -> Result<SoundBank, Sf2Error>
         samples: HashMap::new(),
         bytes_used: 0,
         dropped_regions: 0,
+        regions_left: opts.max_regions as usize,
+        dropped_presets: 0,
         warnings: Vec::new(),
         ignored_seen: [false; op::COUNT],
     };
@@ -421,7 +436,12 @@ pub fn load_sf2(bytes: &[u8], opts: &LoadOptions) -> Result<SoundBank, Sf2Error>
     }
     let mut presets = Vec::new();
     for (p, header) in file.presets.iter().enumerate() {
-        let Some(inst) = loader.preset(p) else {
+        let mut over_limit = false;
+        let Some(inst) = loader.preset(p, &mut over_limit) else {
+            if over_limit {
+                loader.dropped_presets += 1;
+                continue;
+            }
             loader.warnings.push(LoadWarning::BadZone {
                 preset: header.name.clone(),
             });
@@ -439,6 +459,11 @@ pub fn load_sf2(bytes: &[u8], opts: &LoadOptions) -> Result<SoundBank, Sf2Error>
             program,
             name: header.name.clone(),
             instrument: Arc::new(inst),
+        });
+    }
+    if loader.dropped_presets > 0 {
+        loader.warnings.push(LoadWarning::RegionLimit {
+            dropped_presets: loader.dropped_presets,
         });
     }
     if loader.dropped_regions > 0 {

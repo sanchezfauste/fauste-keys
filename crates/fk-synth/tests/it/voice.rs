@@ -214,7 +214,8 @@ fn velocity_gain_sf2_concave() {
     };
     let full = level(127);
     let half = 20.0 * (level(64) / full).log10();
-    assert!((-6.0..=-4.0).contains(&half), "{half}");
+    // SoundFont 2.04: the concave curve over 96 dB gives (v/127)².
+    assert!((-12.5..=-11.5).contains(&half), "{half}");
     assert!(
         (full - 0.5 * std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-3,
         "{full}"
@@ -246,4 +247,32 @@ fn voice_does_not_allocate() {
         }
         v.fade_out(10);
     });
+}
+
+#[test]
+fn tiny_loop_at_max_pitch_is_cheap() {
+    // A crafted rate makes the step hit its cap on a one-frame loop; it
+    // must cost about what an ordinary looped voice costs.
+    let time = |rate: u32, loop_start: usize, loop_end: usize| {
+        let sample = Sample::from_i16("s", rate, 1, &[1000; 8], SampleStorage::F32);
+        let mut r = Region::new(0, 8);
+        r.loop_mode = LoopMode::Continuous;
+        r.loop_start = loop_start;
+        r.loop_end = loop_end;
+        let inst = Arc::new(Instrument {
+            name: "s".into(),
+            samples: vec![Arc::new(sample)],
+            regions: vec![r],
+        });
+        let t = std::time::Instant::now();
+        for _ in 0..4 {
+            let mut v = started(&inst, 127, 100);
+            play(&mut v, SR as usize, &VoiceMods::default());
+            assert!(v.is_active());
+        }
+        t.elapsed().as_secs_f64()
+    };
+    let normal = time(SR, 0, 8);
+    let tiny = time(u32::MAX, 3, 4);
+    assert!(tiny < 3.0 * normal, "{tiny} s vs {normal} s");
 }

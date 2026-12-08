@@ -2,7 +2,7 @@
 
 // Every test binary checks allocations inside `assert_no_alloc` blocks.
 // Release builds (the opt-in corpus runs) leave the check out: the
-// workspace builds `assert_no_alloc` with `disable_release`.
+// default feature `disable_release` of `assert_no_alloc` removes it there.
 #[cfg(debug_assertions)]
 #[global_allocator]
 static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;

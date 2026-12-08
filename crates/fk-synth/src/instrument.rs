@@ -260,6 +260,8 @@ pub enum LoadWarning {
     CompressedSample(String),
     /// Samples beyond the memory limit; their regions are dropped.
     MemoryLimit { dropped_regions: usize },
+    /// Presets dropped because the file has more regions than the limit.
+    RegionLimit { dropped_presets: usize },
     /// A zone that could not be read.
     BadZone { preset: String },
 }

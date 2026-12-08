@@ -228,7 +228,8 @@ pub struct Limits {
     pub max_smf_bytes: u64,
     /// Default 4 GiB; 64 MiB..=64 GiB.
     pub max_sample_memory_bytes: u64,
-    /// Default 100 000; 1000..=1 000 000.
+    /// Regions one sound file (SF2 or SFZ) may make. Default 100 000;
+    /// 1000..=1 000 000.
     pub max_sfz_regions: u32,
     /// Default 3; 0..=20.
     pub backup_count: u32,

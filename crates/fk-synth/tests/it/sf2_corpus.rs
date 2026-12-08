@@ -24,6 +24,7 @@ fn sf2_corpus_loads_system_soundfonts() {
     let opts = LoadOptions {
         storage: SampleStorage::I16,
         max_sample_bytes: 4 << 30,
+        max_regions: 100_000,
     };
     for path in files {
         let bytes = std::fs::read(&path).unwrap();

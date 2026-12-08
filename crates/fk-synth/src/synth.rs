@@ -115,7 +115,9 @@ impl Synth {
     pub fn new(s: &SynthSettings) -> Synth {
         let rate = s.sample_rate.max(1) as f32;
         let voices = s.max_voices.max(1);
-        let fades = voices / 8 + 1;
+        // One fade slot per voice: a whole pool can be stolen at once
+        // without a cut.
+        let fades = voices;
         let channels = s.groups * CHANNELS;
         let ms_to_frames = |ms: f32| {
             let f = (ms.max(0.0) * rate / 1000.0).round();
@@ -302,11 +304,14 @@ impl Synth {
             out_rate: self.rate,
             gain: if soft { SOFT_GAIN } else { 1.0 },
         };
+        // Voices newer than this belong to this note: its own layers.
+        let first = self.age;
         for (region, r) in inst.matching(key, vel) {
             if r.exclusive_class != 0 {
                 let fade = self.steal_fade;
                 for v in self.voices.iter_mut().filter(|v| {
                     v.is_active()
+                        && v.age <= first
                         && v.group == group
                         && v.channel == ch
                         && v.exclusive_class() == r.exclusive_class
@@ -314,7 +319,7 @@ impl Synth {
                     v.fade_out(fade);
                 }
             }
-            let slot = self.free_slot();
+            let slot = self.free_slot(first);
             let Some(v) = self.voices.get_mut(slot) else {
                 continue;
             };
@@ -329,9 +334,10 @@ impl Synth {
         }
     }
 
-    /// A slot for a new voice: a free one, else a stolen one (moved to a
-    /// fade slot when one is free).
-    fn free_slot(&mut self) -> usize {
+    /// A slot for a new voice: a free one, else a stolen one moved to a
+    /// fade slot. Voices newer than `first` (this note's other layers) are
+    /// stolen only when nothing else is left.
+    fn free_slot(&mut self, first: u64) -> usize {
         if let Some(i) = self.voices.iter().position(|v| !v.is_active()) {
             return i;
         }
@@ -341,20 +347,39 @@ impl Synth {
             .voices
             .iter()
             .enumerate()
-            .filter(|(_, v)| v.is_fading() || v.is_released())
+            .filter(|(_, v)| v.age <= first && (v.is_fading() || v.is_released()))
             .min_by_key(|(_, v)| v.age)
             .map(|(i, _)| i);
-        let victim = released.unwrap_or_else(|| {
+        let quietest = |older: bool| {
             self.voices
                 .iter()
                 .enumerate()
-                .min_by(|(_, a), (_, b)| a.level().total_cmp(&b.level()).then(a.age.cmp(&b.age)))
-                .map_or(0, |(i, _)| i)
-        });
+                .filter(|(_, v)| !older || v.age <= first)
+                .min_by(|(_, a), (_, b)| {
+                    a.steal_level()
+                        .total_cmp(&b.steal_level())
+                        .then(a.age.cmp(&b.age))
+                })
+                .map(|(i, _)| i)
+        };
+        let victim = released
+            .or_else(|| quietest(true))
+            .or_else(|| quietest(false))
+            .unwrap_or(0);
         let fade = self.steal_fade;
-        match self.fading.iter().position(|v| !v.is_active()) {
+        // A free fade slot, else the one closest to the end of its fade.
+        let slot = self.fading.iter().position(|v| !v.is_active()).or_else(|| {
+            self.fading
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, v)| v.fade_left())
+                .map(|(j, _)| j)
+        });
+        match slot {
             Some(j) if fade > 0 => {
                 if let (Some(a), Some(b)) = (self.voices.get_mut(victim), self.fading.get_mut(j)) {
+                    // The fade slot's old voice lands in `victim`, which the
+                    // caller restarts after retiring its instrument.
                     std::mem::swap(a, b);
                     b.fade_out(fade);
                 }
@@ -419,10 +444,15 @@ impl Synth {
     }
 }
 
-/// Keeps `old` for the caller to drop. With no room left (the caller never
-/// drains), it is dropped here: only a reference count goes down while
-/// channels still hold the instrument.
+/// Keeps `old` for the caller to drop. An instrument already listed is
+/// dropped here, which only lowers its count (the list holds it). With no
+/// room left (the caller never drains) it is dropped here too, which frees
+/// it on the audio thread if it was the last reference: the engine drains
+/// the list every block.
 fn retire(retired: &mut Vec<Arc<Instrument>>, old: Arc<Instrument>) {
+    if retired.iter().any(|r| Arc::ptr_eq(r, &old)) {
+        return;
+    }
     if retired.len() < retired.capacity() {
         retired.push(old);
     }

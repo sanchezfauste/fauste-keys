@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use crate::dsp::{EnvelopeState, Lfo, LowPass};
+use crate::dsp::{EnvelopeState, Lfo, LowPass, Stage};
 use crate::instrument::{Envelope, Instrument, LoopMode, Region, Sample, VelocityGain};
 
 /// Frames between pitch and filter updates.
@@ -166,11 +166,12 @@ fn velocity_gain(curve: VelocityGain, vel: u8) -> f32 {
     let v = f32::from(vel.min(127)) / 127.0;
     match curve {
         VelocityGain::Sf2Concave => {
-            let x = 1.0 - v;
-            let concave = if x >= 1.0 {
+            // SoundFont 2.04: concave(x) = −20/96 · log10((1 − x)²) with
+            // x = 1 − v, scaled to 960 cB: (v/127)² down to −96 dB.
+            let concave = if v <= 0.0 {
                 1.0
             } else {
-                (-(20.0 / 96.0) * (1.0 - x).log10()).clamp(0.0, 1.0)
+                (-(40.0 / 96.0) * v.log10()).clamp(0.0, 1.0)
             };
             10f32.powf(-(960.0 * concave) / 200.0)
         }
@@ -193,6 +194,24 @@ impl Voice {
         } else {
             0.0
         }
+    }
+
+    /// The level a voice is judged by when stealing: a voice still in its
+    /// delay, attack or hold counts at its peak, so a note that just
+    /// started is not taken for the quietest.
+    pub fn steal_level(&self) -> f32 {
+        if !self.active {
+            return 0.0;
+        }
+        match self.env.stage() {
+            Stage::Delay | Stage::Attack | Stage::Hold => self.gain,
+            _ => self.env.level() * self.gain,
+        }
+    }
+
+    /// Frames left of a fade-out (`u32::MAX` when not fading).
+    pub(crate) fn fade_left(&self) -> u32 {
+        self.fade.map_or(u32::MAX, |(left, _)| left)
     }
 
     pub fn is_released(&self) -> bool {
@@ -413,7 +432,8 @@ impl Voice {
                 if self.env.finished() {
                     self.active = false;
                 }
-                if self.key_up {
+                // Time held by a pedal does not count toward the tail limit.
+                if self.is_released() {
                     self.release_frames += 1;
                 }
                 let (mut l, mut r) = if stereo {
@@ -444,9 +464,10 @@ impl Voice {
                 self.pos += self.increment;
                 if self.looping {
                     let le = self.loop_end as f64;
-                    let len = (self.loop_end - self.loop_start) as f64;
-                    while self.pos >= le {
-                        self.pos -= len;
+                    if self.pos >= le {
+                        let ls = self.loop_start as f64;
+                        let len = (self.loop_end - self.loop_start) as f64;
+                        self.pos = ls + (self.pos - ls) % len;
                     }
                 } else if self.pos >= self.end as f64 {
                     self.active = false;

@@ -17,6 +17,7 @@ fn opts() -> LoadOptions {
     LoadOptions {
         storage: SampleStorage::F32,
         max_sample_bytes: 1 << 30,
+        max_regions: 100_000,
     }
 }
 
@@ -355,6 +356,7 @@ fn memory_limit_drops_and_reports() {
     let o = LoadOptions {
         storage: SampleStorage::F32,
         max_sample_bytes: 5000,
+        max_regions: 100_000,
     };
     let bank = load_sf2(&two_presets(), &o).unwrap();
     assert!(bank.find(0, 0).is_some());
@@ -376,6 +378,7 @@ fn i16_storage_halves_memory() {
         &LoadOptions {
             storage: SampleStorage::I16,
             max_sample_bytes: 1 << 30,
+            max_regions: 100_000,
         },
     )
     .unwrap();
@@ -395,4 +398,50 @@ fn sf3_compressed_samples_are_reported() {
             .contains(&LoadWarning::CompressedSample("a".into()))
     );
     assert!(bank.find(0, 0).is_none());
+}
+
+#[test]
+fn region_limit_drops_presets_that_would_pass_it() {
+    // B expands 2 preset zones × 1 instrument zone; with A's region that
+    // is 3 regions, over a limit of 2.
+    let o = LoadOptions {
+        storage: SampleStorage::F32,
+        max_sample_bytes: 1 << 30,
+        max_regions: 2,
+    };
+    let bank = load_sf2(&two_presets(), &o).unwrap();
+    assert!(bank.find(0, 0).is_some());
+    assert!(bank.find(0, 1).is_none());
+    assert!(
+        bank.warnings
+            .contains(&LoadWarning::RegionLimit { dropped_presets: 1 }),
+        "{:?}",
+        bank.warnings
+    );
+}
+
+#[test]
+fn many_zones_in_a_small_file_stop_at_the_limit() {
+    let izone: Vec<GenRecord> = vec![g(53, 0)];
+    let izones: Vec<&[GenRecord]> = vec![&izone; 2000];
+    let pzone: Vec<GenRecord> = vec![g(41, 0)];
+    let pzones: Vec<&[GenRecord]> = vec![&pzone; 2000];
+    let bytes = Sf2Writer::new()
+        .sample("s", &[1; 10], 44_100, 60, None)
+        .instrument("i", &izones)
+        .preset("P", 0, 0, &pzones)
+        .build();
+    let o = LoadOptions {
+        storage: SampleStorage::F32,
+        max_sample_bytes: 1 << 30,
+        max_regions: 100_000,
+    };
+    let t = std::time::Instant::now();
+    let bank = load_sf2(&bytes, &o).unwrap();
+    assert!(bank.presets.is_empty());
+    assert!(
+        bank.warnings
+            .contains(&LoadWarning::RegionLimit { dropped_presets: 1 })
+    );
+    assert!(t.elapsed().as_secs_f32() < 2.0, "{:?}", t.elapsed());
 }
