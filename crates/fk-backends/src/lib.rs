@@ -3,9 +3,11 @@
 //! an `Offline` backend that renders into memory for tests.
 #![deny(clippy::indexing_slicing)]
 
+mod cpal_backend;
 mod null;
 mod offline;
 
+pub use cpal_backend::{BackendError, CpalBackend, CpalStream, StreamPlan};
 pub use null::{Null, NullHandle};
 pub use offline::Offline;
 

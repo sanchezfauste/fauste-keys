@@ -8,6 +8,8 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+cpal.workspace = true
+fk-model.workspace = true
 
 [[test]]
 name = "it"
