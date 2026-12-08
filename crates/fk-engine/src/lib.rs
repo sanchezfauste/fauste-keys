@@ -4,6 +4,7 @@
 //! telemetry atomics (spec §2.3).
 #![deny(clippy::indexing_slicing)]
 
+pub mod audio;
 mod command;
 mod keyboard;
 mod output;

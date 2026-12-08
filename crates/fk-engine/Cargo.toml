@@ -14,6 +14,8 @@ fk-style.workspace = true
 fk-synth.workspace = true
 fk-backends.workspace = true
 rtrb.workspace = true
+thread-priority.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
 assert_no_alloc.workspace = true

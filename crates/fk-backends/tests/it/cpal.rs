@@ -67,3 +67,17 @@ fn plays_a_sine_on_the_default_device() {
     assert_eq!(stream.errors(), 0);
     stream.stop();
 }
+
+#[test]
+fn classify_maps_device_and_realtime_errors() {
+    use cpal::ErrorKind as K;
+    use fk_backends::{ErrorClass, classify};
+    assert_eq!(classify(K::DeviceNotAvailable), ErrorClass::Lost);
+    assert_eq!(classify(K::StreamInvalidated), ErrorClass::Lost);
+    assert_eq!(classify(K::HostUnavailable), ErrorClass::Lost);
+    assert_eq!(classify(K::RealtimeDenied), ErrorClass::RealtimeDenied);
+    assert_eq!(classify(K::Xrun), ErrorClass::Xrun);
+    // The system followed the default device: still playing.
+    assert_eq!(classify(K::DeviceChanged), ErrorClass::Other);
+    assert_eq!(classify(K::Other), ErrorClass::Other);
+}
