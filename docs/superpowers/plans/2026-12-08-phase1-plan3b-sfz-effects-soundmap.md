@@ -127,3 +127,15 @@ Phase 1 plans: 1 foundation (done) · 2 styles and sections (done) · 2b chord t
 ### Task 10: Documentation
 
 - [ ] `docs/technical/architecture.md` (fk-synth row; Synth section: groups and off-by, release triggers, round robin, random, key switches, one-shot; new sections "Sample decoding", "SFZ loading", "Effects"; fk-model sound map; fk-store sound map file), `docs/technical/testing.md` (fixtures folder and why it is committed, SFZ corpus, `sfz` fuzz target), `docs/technical/persistence.md` (every new field; `soundmap.json`), `test-data/README.md` (`FK_TEST_SFZ`), `CLAUDE.md` (commands: SFZ corpus, `sfz` fuzz target; fuzz list), spec §4.4 (replace the effect product reference with "a comb and all-pass design"; pin the facts above where they differ) and §4.3 (resolution details). Run `docs-sync-checker`. Commit `docs: SFZ, decoding, effects and the sound map`.
+
+## Execution notes
+
+What the code ended up with where it differs from the tasks above (each
+recorded as a ruling in the plan's ledger):
+
+- Release-trigger voices play out like one-shots (a looped release sample would never end); CC123–127 forget the keys without release samples. `Synth::sounding_regions` and `Voice::region_index` were added for tests.
+- `decode_audio` takes a third argument, `max_bytes`, and `DecodeError` gained `TooLarge`, so a header announcing a huge length cannot exhaust memory. The FLAC fixture is 11 KB.
+- The SFZ parser also bounds the opcodes inheritance copies into regions (a quarter of the text limit) and reports at most 64 bad lines; `<control>` opcodes are inherited into every region.
+- `FileSource` gained a provided `size()`, so a file that could never fit is skipped unread. `LoadWarning` gained `TooManyRegions { dropped }` and `Text(SfzWarning)`; `sf2::LoadOptions` remains a re-export of `crate::LoadOptions`.
+- Effect types glide (line lengths and delays) instead of switching, and a type set before any audio applies at once. The reverb clears its tail below −120 dB. `MasterEq`, `Compressor` and `Limiter` are public units.
+- `serde_json` is a normal dependency of `fk-model` (the embedded default map). A sound map from a newer version keeps its schema number, so `save_sound_map` refuses it.

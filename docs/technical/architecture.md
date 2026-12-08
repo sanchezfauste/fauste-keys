@@ -4,11 +4,11 @@ Fauste Keys is a Cargo workspace (spec §2.1). Implemented so far:
 
 | Crate | Status | Content |
 |---|---|---|
-| `fk-model` | partial | `config` (every user value with default and range), `note` (`KeySet`, `PitchClass`), `chord` (the 34-type chord dictionary, `Chord`), `recognize` (fingered and single-finger chord recognition, R6–R8, R10), `touch` (`VelocityCurve`, R5), `zones` (`KeyboardRouter`, R1–R3), `section` (`Section`, `SectionSet` with the R20/R22 fallbacks), `transport` (the section state machine, R13–R28), `tap` (`TapTempo`, R24) |
+| `fk-model` | partial | `config` (every user value with default and range), `note` (`KeySet`, `PitchClass`), `chord` (the 34-type chord dictionary, `Chord`), `recognize` (fingered and single-finger chord recognition, R6–R8, R10), `touch` (`VelocityCurve`, R5), `zones` (`KeyboardRouter`, R1–R3), `section` (`Section`, `SectionSet` with the R20/R22 fallbacks), `transport` (the section state machine, R13–R28), `tap` (`TapTempo`, R24), `soundmap` (`SoundMap`, request resolution, velocity zones) |
 | `fk-midi` | done for Phase 1 | `MidiMessage` (live input parsing, wire bytes), `parse_smf` (format 0 and 1, total, with warnings for damaged tracks), `trailing_chunks` (the chunks after the tracks, used for style files); `testing::SmfWriter` behind the `testing` feature |
-| `fk-store` | partial | `AppPaths` (`FAUSTE_KEYS_HOME`), `write_atomic` with backups, `load_config`/`save_config` (lenient, quarantine, newer-version protection) |
+| `fk-store` | partial | `AppPaths` (`FAUSTE_KEYS_HOME`), `write_atomic` with backups, `load_config`/`save_config` (lenient, quarantine, newer-version protection), `load_sound_map`/`save_sound_map` |
 | `fk-style` | partial | `parse_style` (total): the track split into sections, the setup events, tempo, time signature, generation, and the `CASM` chord-table records kept raw (decoded in Plan 2b) |
-| `fk-synth` | partial | the instrument model (`Instrument`, `Region`, `Sample` in `f32` or `i16`), DSP units (`dsp`: envelope, low-pass filter, LFO), `Voice`, `ChannelState`, `Synth` (voice pool, channel groups, pedals, stealing, retire list), `sf2` (`read_sf2` raw records, total; `load_sf2` into a `SoundBank`); `testing::Sf2Writer` behind the `testing` feature. SFZ, SF3 decoding and effects come in Plan 3b |
+| `fk-synth` | partial | the instrument model (`Instrument`, `Region`, `Sample` in `f32` or `i16`), DSP units (`dsp`: envelope, low-pass filter, LFO), `Voice`, `ChannelState`, `Synth` (voice pool, channel groups, pedals, stealing, retire list), `sf2` (`read_sf2` raw records, total; `load_sf2` into a `SoundBank`, SF3 included), `decode` (WAV, FLAC, Ogg Vorbis), `sfz` (`parse_sfz`, `load_sfz` through a `FileSource`), `fx` (reverb, chorus, master EQ, compressor, limiter, the `Effects` rack), `LoadOptions`; `testing::{Sf2Writer, WavWriter, MemFiles}` behind the `testing` feature |
 | `fk-engine`, `fk-backends`, `fk-control`, `fk-app` | planned | Phase 1, plans 4–5 |
 
 Dependency direction: `fk-store → fk-model`; `fk-style → fk-midi, fk-model`;
@@ -101,9 +101,32 @@ with room for every voice. After that, `handle`, `set_instrument` and
   `1 + 8 · damper/64`. Sostenuto holds only the keys down when it was
   pressed. The soft pedal lowers new notes by 3 dB. Held notes release
   even after their channel's instrument was swapped.
-- **Exclusive classes.** A new note of a non-zero class fades out the
-  sounding notes of the same class on the same channel (hi-hat choke), but
-  not the other layers of the same note (a stereo pair).
+- **Groups and "off by".** A region has a `group` and an `off_by` (0 =
+  none). A starting region of group G fades out the same channel's voices
+  whose region is off by G (hi-hat choke), but not the other layers of
+  the same note (a stereo pair). An SF2 exclusive class c is group c, off
+  by c.
+- **Per-key state.** Each channel keeps, from `Synth::new`, every key's
+  note-on velocity and time, a round-robin counter and its last key
+  switch.
+- **Release triggers.** Release regions start on the key's note-off
+  (whether or not a pedal holds the attack voices), only after a note-on,
+  once per note-on, with the note-on velocity, at gain
+  `10^(−rt_decay · t / 20)` (t = seconds the key was held). They play out
+  like a one-shot, since no note-off will end them. CC123–127 forget the
+  keys without starting release samples.
+- **Round robin and random.** A region with `seq = (n, p)`, n > 1, plays
+  when `counter % n + 1 == p`; the counter counts the channel's note-ons.
+  One value r in [0, 1) per note-on (xorshift32, seeded 0x9E3779B9 when
+  the synth is built) picks the regions with `lo ≤ r < hi` (hi = 1
+  includes 1).
+- **Key switches.** Notes in the instrument's `keyswitch` range set the
+  channel's switch (and play only regions that cover them); a region with
+  `sw_last = Some(k)` plays only while the switch is k. Setting an
+  instrument resets the switch to its default.
+- **One-shot.** `LoopMode::OneShot` plays to the sample's end; note-off
+  and the damper do not release it (all-sound-off and stealing still fade
+  it).
 - **Stealing.** With the pool full, the victim is the oldest released (or
   fading) voice, else the quietest, else the oldest. A voice in its delay,
   attack or hold counts at its peak level, so a note that just started is
@@ -157,8 +180,10 @@ file reads what is there. `load_sf2` turns each preset into one
 - Samples are mono, loaded once per file and shared by the instruments
   that use them, counted against `limits.max_sample_memory_bytes`; past
   it, their regions are dropped (`MemoryLimit`). A sample past the sample
-  data or in ROM (`SamplePastData`) or compressed (`CompressedSample`, SF3,
-  decoded in Plan 3b) drops its regions.
+  data or in ROM (`SamplePastData`) drops its regions. An SF3 sample (kind
+  bit `0x10`) holds Ogg Vorbis bytes at byte offsets `start..end` and is
+  decoded at load; its loop points count from the decoded sample's start.
+  One that does not decode is `CompressedSample` and drops its regions.
 - A preset whose bags or generators run backwards or past their lists is
   dropped (`BadZone`); since a range ends at the next record's index, a
   lying index can take the preset before it too. A preset with no
@@ -171,3 +196,119 @@ file reads what is there. `load_sf2` turns each preset into one
   multiply cannot exhaust memory.
 - `Preset::bank` is the SF2 bank · 128, so General MIDI banks read as
   `MSB · 128` and the percussion bank 128 as 16384.
+
+## Sample decoding
+
+`decode_audio(bytes, ext, max_bytes)` decodes WAV (PCM 8–32 bit and
+float), FLAC and Ogg Vorbis through symphonia, with only those formats
+enabled. It returns interleaved `f32` values, the rate, one or two
+channels (more keep the first two) and a WAV `smpl` chunk's first loop as
+`(start, end_exclusive)`. Non-finite values become 0. Decoding stops with
+`TooLarge` once the decoded values pass `max_bytes`, so a header
+announcing a huge length cannot exhaust memory. Any bytes give samples or
+an error (`Unsupported`, `Corrupt`, `Empty`, `TooLarge`).
+
+## SFZ loading
+
+`parse_sfz(root, include, max_bytes)` turns text into one opcode list per
+region:
+
+- Comments `//` to the end of the line and `/* … */` (across lines);
+  headers `<control> <global> <master> <group> <region>`; any other header
+  is reported (`UnknownHeader`) and its opcodes ignored. A value runs to
+  the next `name=`, header or the end of the line, so paths may hold
+  spaces. Text that is neither is a `BadLine` (the first 64 reported).
+- `#define $NAME value` replaces the whole identifier `$NAME` in later
+  lines; an undefined `$X` stays as written. `#include "path"` reads
+  through the caller's function, in place, at most 16 levels deep
+  (`IncludeTooDeep`, which also stops a cycle).
+- A region's opcodes are control ← global ← master ← group ← region, each
+  name once at its most specific value. A new `<global>` resets the
+  master and group values, a new `<master>` the group values.
+- Bounds: all text read counts against `limits.max_sfz_text_bytes`, and
+  the opcodes inheritance copies into regions against a quarter of it
+  (`TooLarge`; the rest is not read).
+
+`load_sfz(path, files, opts)` reads the file and its includes through a
+`FileSource` (`DiskFiles`, or `MemFiles` in tests) and makes one preset
+(bank 0, program 0, named after the file stem):
+
+- Units: `volume` dB; `pan` −100..100 → −1..1; `ampeg_*` seconds,
+  `ampeg_sustain` % → /100; `pitch_keytrack` cents per key; `transpose`
+  semitones plus `tune` cents; `cutoff` Hz; `resonance` dB; `fil_veltrack`
+  cents at velocity 127 (the cutoff is raised by it and lowered back as
+  velocity falls); `loop_end` inclusive; `offset` → start. Keys are
+  numbers or note names (`c4` = 60, `#` sharp, `b` flat, octave −1..9).
+- Defaults: keys 0–127, `pitch_keycenter` 60, `pitch_keytrack` 100,
+  `amp_veltrack` 100; `loop_mode` is `loop_continuous` when the sample
+  file declares a loop, else `no_loop`. `amp_velcurve_N` points make a
+  velocity table, interpolated linearly, with 0 → 0 and 127 → 1 where the
+  file gives none.
+- Samples: backslashes become slashes; paths resolve from the `.sfz`
+  file's folder plus `default_path`. Each file is decoded once and shared
+  by its regions, counted against `limits.max_sample_memory_bytes`
+  (regions past it are counted in one `MemoryLimit`). A file that cannot
+  be read (`MissingSample`) or decoded (`UndecodableSample`) is reported
+  once and its regions dropped.
+- Reported: unknown opcodes once per name with how many regions used them
+  (`UnknownOpcode`), values this version cannot use once each
+  (`UnsupportedValue`: `fil_type` other than `lpf_2p`, which leaves the
+  region unfiltered; `trigger` other than attack or release, which keeps
+  the region as an attack region; generated samples such as `*sine`).
+  Regions past `limits.max_sfz_regions` are dropped (`TooManyRegions`).
+- Errors: the file cannot be read or is larger than the text limit
+  (`Unreadable`), or no region is left (`NoRegions`).
+
+## Effects
+
+The `Effects` rack takes the synth's three buses and writes the output:
+dry + reverb return + chorus return, times the master volume, then the
+master EQ, the compressor and the limiter. Every unit is allocation-free
+in `process` and `set_*`, sized at construction for its largest setting,
+and flushes recursive state below 1e-20. Non-finite input values become 0
+at the rack's input.
+
+- **Reverb.** An 8-line feedback-delay network: a Householder feedback
+  matrix, a one-pole damping low-pass in each line, a pre-delay, and
+  decorrelated stereo input and output taps (Hadamard rows). Line lengths
+  are `[29.7, 37.1, 41.1, 43.7, 47.3, 53.9, 59.3, 67.1]` ms × size, line
+  gain `10^(−3 · len / T60)`. Types (T60 s, damping Hz, pre-delay ms,
+  size): Room (0.6, 6000, 5, 0.45), Hall (2.2, 5000, 20, 1.0), Stage (1.5,
+  7000, 12, 0.75), Plate (1.8, 9000, 0, 0.55). A new type glides the line
+  lengths there over about 0.1 s (fractional reads), so it never clicks;
+  a type set before any audio applies at once. Once the lines stay below
+  −120 dB with silent input for a whole buffer length, they are cleared:
+  the tail ends in exact zeros and silence costs nothing.
+- **Chorus.** One modulated delay line per side, sine LFOs 90° apart,
+  linear interpolation. Chorus: base 15 ms, depth 5 ms, 0.8 Hz, no
+  feedback. Flanger: base 2 ms, depth 1.5 ms, 0.25 Hz, feedback 0.5. A
+  new type glides the delay there.
+- **Master EQ.** A 200 Hz low shelf, a 1 kHz peak (Q 0.7) and a 5 kHz
+  high shelf, in the standard biquad cookbook forms, gains
+  `sound.eq_*_db`; skipped when flat.
+- **Compressor.** Threshold −12 dBFS, ratio 3:1, attack 10 ms, release
+  100 ms, stereo-linked peak detector.
+- **Limiter.** 1.5 ms look-ahead, 50 ms release; the output never passes
+  `sound.limiter_ceiling_db`.
+
+The dynamics constants are engine tuning, not user settings.
+`EffectSettings::from_config` gathers the user's values.
+
+## Sound map
+
+`fk_model::soundmap` resolves a `SoundRequest { msb, lsb, program, drum }`
+through a `SoundCatalog` (spec §4.3). A request is a drum request when
+`drum` is set or its MSB is in `sound.drum_bank_msbs`. Order: (1) an
+entry with equal MSB, LSB and program whose target is loaded (`Exact`);
+(2) an entry with equal MSB and program and no LSB whose target is
+loaded (`SameMsbProgram`); (3) General MIDI: a drum request finds bank
+16384 at the program, else program 0 of that bank; otherwise bank 0 at
+the program (`GeneralMidi`); (4) the first sound of the first source
+(`FirstSound`); else `Nothing`. Transpose, volume offset and velocity
+zones come from the most specific matching entry (program counts more
+than LSB; an MSB-only entry matches every program), whatever level found
+the sound. `apply_zones` (allocation-free) lets the first zone holding
+the velocity decide: `Play`, `Drop`, or `Remap` linearly with rounding;
+no zone leaves it unchanged. The default map (numbers only) remaps MSB 8
+velocities 1–100 onto 1–127 and drops 101–127. `fk-store` reads and
+writes it as `soundmap.json` (see [persistence](persistence.md)).

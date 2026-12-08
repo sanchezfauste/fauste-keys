@@ -24,8 +24,12 @@
   `fk-style`'s `tests/it/support.rs` builds style files (sections,
   `CASM`, `CSEG`, `Sdec`, chord-table records, wrong track lengths);
   `fk_synth::testing::Sf2Writer` builds SoundFonts (samples, instruments
-  and presets with any generators), which tests then corrupt byte by
-  byte.
+  and presets with any generators, SF3 samples), which tests then corrupt
+  byte by byte; `WavWriter` builds WAV files (16/24-bit PCM, float, a
+  `smpl` loop) and `MemFiles` serves SFZ instruments from memory. The one
+  exception is `crates/fk-synth/tests/fixtures/`: three short FLAC and Ogg
+  Vorbis sines, committed because no encoder for those formats is part of
+  the tests; its README gives the commands that made them.
 - **Corpus tests** (ignored by default, never in CI): with a local folder
   in `FK_TEST_MIDI` (default `test-data/midi`),
   `cargo test --release -p fk-midi --test it corpus:: -- --ignored --nocapture`
