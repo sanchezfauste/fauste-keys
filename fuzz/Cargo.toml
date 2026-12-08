@@ -11,6 +11,7 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 fk-midi = { path = "../crates/fk-midi" }
 fk-style = { path = "../crates/fk-style" }
+fk-model = { path = "../crates/fk-model" }
 fk-synth = { path = "../crates/fk-synth" }
 
 [[bin]]

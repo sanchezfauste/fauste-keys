@@ -2,7 +2,10 @@
 //! data, read without interpreting them. Total: any bytes give a file or
 //! an error.
 
+mod load;
 mod riff;
+
+pub use load::{LoadOptions, load_sf2};
 
 use riff::{Chunk, chunks, list, name_at, u16_at, u32_at};
 
