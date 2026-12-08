@@ -241,3 +241,17 @@ fn foreign_channel_events_are_counted() {
     // The note-on and its note-off.
     assert_eq!(h.telemetry.foreign_channel_events(), 2);
 }
+
+#[test]
+fn r25_transpose_moves_a_held_chord() {
+    let (mut r, mut h) = play(note(BASS, 48, 0, 100).to_vec(), &[36, 40, 43]);
+    run(&mut r, BAR_FRAMES as usize / 2);
+    req(&mut h, Request::Transpose(2));
+    run(&mut r, BAR_FRAMES as usize);
+    assert_eq!(
+        r.chord().map(|c| c.root.get()),
+        Some(2),
+        "the held C chord follows the transpose to D"
+    );
+    assert_eq!(ons(&r, BASS), vec![48, 50]);
+}

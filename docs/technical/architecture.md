@@ -10,7 +10,7 @@ Fauste Keys is a Cargo workspace (spec §2.1). Implemented so far:
 | `fk-style` | partial | `parse_style` (total): the track split into sections, the setup events, tempo, time signature, generation, and the `CASM` chord-table records kept raw (decoded in Plan 2b) |
 | `fk-synth` | partial | the instrument model (`Instrument`, `Region`, `Sample` in `f32` or `i16`), DSP units (`dsp`: envelope, low-pass filter, LFO), `Voice`, `ChannelState`, `Synth` (voice pool, channel groups, pedals, stealing, retire list), `sf2` (`read_sf2` raw records, total; `load_sf2` into a `SoundBank`, SF3 included), `decode` (WAV, FLAC, Ogg Vorbis), `sfz` (`parse_sfz`, `load_sfz` through a `FileSource`), `fx` (reverb, chorus, master EQ, compressor, limiter, the `Effects` rack), `LoadOptions`; `testing::{Sf2Writer, WavWriter, MemFiles}` behind the `testing` feature |
 | `fk-engine` | partial | the render (`Render`, `RenderSettings`, `RenderHandle`): the command, input, event and garbage queues (`RenderCommand`, `InputEvent`, `RenderEvent`, `Garbage`), the keyboard path, the style sequencer with the parts' sounding-note tables and a stand-in transposition, Panic, `Telemetry`, the event log |
-| `fk-backends` | done for Phase 1 | `AudioCallback`, `Offline` (renders into memory, for tests), `Null` (a thread that keeps time without a device), `CpalBackend` (`hosts`, `output_devices`, `plan`, `start`) |
+| `fk-backends` | partial (real-time thread priority and device reconnection come in plan 4b) | `AudioCallback`, `Offline` (renders into memory, for tests), `Null` (a thread that keeps time without a device), `CpalBackend` (`hosts`, `output_devices`, `plan`, `start`) |
 | `fk-control`, `fk-app` | planned | Phase 1, plans 4b–5 |
 
 Dependency direction: `fk-engine → fk-synth, fk-style, fk-midi, fk-model,
@@ -23,8 +23,8 @@ fk-backends`; `fk-backends → fk-model`; `fk-store → fk-model`;
 
 The [render](#the-render) runs on the audio thread, and with it
 `recognize`, `VelocityCurve::apply`, `KeyboardRouter`, `KeySet`, `Transport`
-and `TapTempo` (`TapTempo` from plan 4b), and so will `fk-synth`'s `Synth::handle`,
-`set_instrument` and `render`, `Voice`, `ChannelState` and the `dsp` units
+and `TapTempo` (`TapTempo` from plan 4b), and `fk-synth`'s `Synth::handle`,
+`set_instrument`, `render`, `retire_into` and `keep`, `Voice`, `ChannelState` and the `dsp` units
 (see [Synth](#synth)). They use fixed-size data (`KeySet` is two `u64`s, the
 router a 128-entry array) and never allocate; tests check this with
 `assert_no_alloc`. `VelocityCurve::Table` holds a `Vec` built off the audio
@@ -350,9 +350,12 @@ stopped, with no style and no instrument (rule 10).
 right; a mono device gets their mean and channels past the second get
 silence. Each pass:
 
-1. applies up to `tuning.max_commands_per_block` commands;
-2. plays every waiting input event at the start of the pass;
-3. hands retired instruments to the garbage queue;
+1. hands retired instruments to the garbage queue (before commands can
+   take its free slots);
+2. applies up to `tuning.max_commands_per_block` commands;
+3. plays the input events waiting when the pass began, at its start (a
+   flooding port cannot hold the pass past its deadline), and hands off
+   again;
 4. advances the style sequencer through the pass;
 5. renders the synth to the end of the pass and hands off again;
 6. runs the effects rack into the output.
@@ -365,8 +368,11 @@ the synth up to the message's frame, so style events are sample-accurate.
   the song player (Phase 3).
 - **Garbage.** Nothing the render lets go of is freed on the audio thread.
   A command that replaces something (`SetInstrument`, `SetTouch`, a
-  `LoadStyle` that replaces a style) waits in the command queue while the
-  garbage queue is full; a style replaced at a bar line waits in a spare
+  `LoadStyle` that replaces a style) is held back while the garbage queue
+  is full; while it waits only transport commands pass it (Panic never
+  waits) and the rest keep their order behind it. An instrument for a
+  group or channel that does not exist leaves through the garbage queue
+  unused; a style replaced at a bar line waits in a spare
   slot, and further loads wait until it leaves. A stalled conductor
   therefore delays sound changes but never makes the audio thread free
   memory.
@@ -408,7 +414,9 @@ section starts at tick 0 on that frame), or stop. A transport action
 from a command or a key applies at once: `Start` plays from tick 0,
 `Enter` (an early fill, R20) starts at the bar fraction and skips the
 events before it, `Stop` releases everything. A style loaded while
-running is queued and takes over at the next section change or stop.
+running is queued and takes over at the next bar-line section change or
+stop (an early fill still plays from the style that is playing). A
+transpose change moves the chord the accompaniment follows (R25).
 
 Each accompaniment part keeps a table of `tuning.sounding_notes_per_part`
 sounding notes (the key the style wrote and the key that plays); a full

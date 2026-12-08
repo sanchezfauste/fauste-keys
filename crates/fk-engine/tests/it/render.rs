@@ -218,3 +218,91 @@ fn program_changes_are_reported() {
     }
     assert!(found);
 }
+
+#[test]
+fn out_of_range_instrument_leaves_through_the_garbage_queue() {
+    let (mut r, mut h) = render();
+    let inst = sine();
+    let weak = Arc::downgrade(&inst);
+    send(
+        &mut h,
+        RenderCommand::SetInstrument {
+            group: 7,
+            channel: 0,
+            instrument: Some(inst),
+        },
+    );
+    assert_no_alloc(|| {
+        let mut buf = [0.0f32; BLOCK * 2];
+        r.process(&mut buf, BLOCK, 2);
+    });
+    // Not freed on the audio thread: it waits in the garbage queue.
+    assert!(weak.upgrade().is_some());
+    assert!(matches!(h.garbage.pop(), Ok(Garbage::Instrument(_))));
+}
+
+#[test]
+fn trickling_garbage_never_overflows_the_retire_list() {
+    let mut s = settings();
+    s.queue_capacity = 16;
+    s.synth.max_voices = 2;
+    let (mut r, mut h) = Render::new(&s);
+    // The conductor frees one slot per block and fills it with a new sound
+    // that plays a short note.
+    for i in 0..400 {
+        let _ = h.garbage.pop();
+        if h.commands.slots() >= 3 {
+            let key = 60 + (i % 12) as u8;
+            send(&mut h, set(KEYBOARD, 0, &sine()));
+            send(&mut h, note_on(key));
+            send(
+                &mut h,
+                RenderCommand::Channel {
+                    group: KEYBOARD as u8,
+                    msg: MidiMessage::NoteOff { ch: 0, key, vel: 0 },
+                },
+            );
+        }
+        run(&mut r, BLOCK);
+    }
+    assert_eq!(h.telemetry.retire_overflows(), 0);
+}
+
+#[test]
+fn panic_is_not_held_behind_a_waiting_sound_change() {
+    let mut s = settings();
+    s.queue_capacity = 16;
+    let (mut r, mut h) = Render::new(&s);
+    send(
+        &mut h,
+        RenderCommand::LoadStyle(crate::support::style(vec![crate::support::marked(
+            fk_model::section::Section::Main(fk_model::section::Variation::A),
+            40,
+        )])),
+    );
+    send(
+        &mut h,
+        RenderCommand::Transport(fk_model::transport::Request::StartStop),
+    );
+    run(&mut r, BLOCK);
+    // Fill the garbage queue and never drain it.
+    let mut queued = 0;
+    while queued < 40 {
+        if h.commands.slots() > 2 {
+            send(&mut h, set(KEYBOARD, 0, &sine()));
+            queued += 1;
+        }
+        run(&mut r, BLOCK);
+        if h.telemetry.garbage_waiting() == 16 && h.commands.slots() > 2 {
+            break;
+        }
+    }
+    assert_eq!(h.telemetry.garbage_waiting(), 16);
+    send(&mut h, set(KEYBOARD, 0, &sine()));
+    send(
+        &mut h,
+        RenderCommand::Transport(fk_model::transport::Request::Panic),
+    );
+    run(&mut r, BLOCK);
+    assert_eq!(r.position(), None, "Panic waited behind the sound change");
+}

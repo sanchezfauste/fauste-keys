@@ -217,7 +217,7 @@ A `Registration` captures: style (path) and its tempo, variation, accompaniment 
 
 The backend calls `Render::process(out: &mut [f32], frames, channels)` once per block (in passes of at most the configured block size). In order:
 
-1. Apply pending `RenderCommand`s (bounded count per block; asset swaps are pointer swaps; the replaced asset goes to the garbage queue).
+1. Apply pending `RenderCommand`s (bounded count per block; asset swaps are pointer swaps; the replaced asset goes to the garbage queue, and a command that would replace an asset waits in its queue while the garbage queue is full).
 2. Drain `InputEvent`s; each one is placed at the start of the current block (Phase 1). A config option `input_timing = block_start | offset` reserves the timestamp-offset mode for later; `offset` places the event at `arrival − block_start_time` frames, clamped to the block, smoothing jitter at the cost of up to one block of latency.
 3. Route keyboard events (§3.2) to the keyboard channel group; update chord recognition (§3.3).
 4. Advance the **style sequencer** through the block: it walks the current section's events by tick, converts ticks to frames with the current tempo, transposes notes (§3.5), applies the section transitions (§3.4) at their exact frame, and writes MIDI messages into the accompaniment channel group with frame offsets.

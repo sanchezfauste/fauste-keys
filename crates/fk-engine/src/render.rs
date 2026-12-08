@@ -96,6 +96,8 @@ pub struct Render {
     frames: u64,
     blocks: u64,
     sequencer: Sequencer,
+    /// A command waiting for room in the garbage queue.
+    held: Option<RenderCommand>,
     touch: Box<VelocityCurve>,
     arranger: ArrangerConfig,
     keyboard: Keyboard,
@@ -135,6 +137,7 @@ impl Render {
             frames: 0,
             blocks: 0,
             sequencer: Sequencer::new(s.sample_rate, s.sounding_notes_per_part),
+            held: None,
             touch: Box::new(s.touch.clone()),
             arranger: s.arranger.clone(),
             keyboard: Keyboard::new(&s.arranger, s.input_transpose),
@@ -174,6 +177,9 @@ impl Render {
     /// One pass of at most `max_block` frames into `left`/`right`.
     fn chunk(&mut self, len: usize) {
         self.out.begin(self.frames, len);
+        // Retired instruments go first: commands must not take every free
+        // garbage slot and leave the retire list to overflow.
+        self.out.hand_off();
         self.apply_commands();
         self.drain_input();
         self.out.hand_off();
@@ -193,26 +199,51 @@ impl Render {
 
     /// Step 1: commands, at most `max_commands` per pass. A command that
     /// would let go of something waits while the garbage queue is full.
+    /// Whether applying `cmd` would let go of something, and whether it
+    /// must wait anyway.
+    fn needs(&self, cmd: &RenderCommand) -> (bool, bool) {
+        match cmd {
+            RenderCommand::SetInstrument { .. } | RenderCommand::SetTouch(_) => (true, false),
+            RenderCommand::LoadStyle(_) => self.sequencer.load_needs(self.transport.running()),
+            _ => (false, false),
+        }
+    }
+
+    fn ready(&self, cmd: &RenderCommand) -> bool {
+        let (needs_room, wait) = self.needs(cmd);
+        !wait && (!needs_room || self.out.garbage_room() > 0)
+    }
+
+    /// Step 1: commands, at most `max_commands` per pass. A command that
+    /// would let go of something while the garbage queue is full is held
+    /// back; while it waits, only transport commands pass it (Panic never
+    /// waits), and everything else keeps its order behind it.
     fn apply_commands(&mut self) {
         for _ in 0..self.max_commands {
-            let Ok(next) = self.commands.peek() else {
-                return;
-            };
-            let (needs_room, wait) = match next {
-                RenderCommand::SetInstrument { .. } | RenderCommand::SetTouch(_) => (true, false),
-                RenderCommand::LoadStyle(_) => self.sequencer.load_needs(self.transport.running()),
-                _ => (false, false),
-            };
-            if wait || (needs_room && self.out.garbage_room() == 0) {
-                self.out.counters.commands_deferred += 1;
-                return;
+            if let Some(cmd) = self.held.take() {
+                if self.ready(&cmd) {
+                    self.apply(cmd);
+                    continue;
+                }
+                self.held = Some(cmd);
+                if !matches!(self.commands.peek(), Ok(RenderCommand::Transport(_))) {
+                    break;
+                }
             }
-            let Ok(cmd) = self.commands.pop() else {
-                return;
+            let Ok(next) = self.commands.peek() else {
+                break;
             };
-            self.apply(cmd);
+            let ready = self.ready(next);
+            let Ok(cmd) = self.commands.pop() else {
+                break;
+            };
+            if ready {
+                self.apply(cmd);
+            } else {
+                self.held = Some(cmd);
+            }
         }
-        if !self.commands.is_empty() {
+        if self.held.is_some() || !self.commands.is_empty() {
             self.out.counters.commands_deferred += 1;
         }
     }
@@ -248,6 +279,7 @@ impl Render {
             RenderCommand::Transport(r) => {
                 let (mutes, accompaniment) =
                     (self.transport.mutes(), self.transport.accompaniment());
+                let transpose = self.transport.transpose();
                 let fraction = self.sequencer.bar_fraction();
                 let action = self.transport.request(r, fraction, &self.arranger);
                 self.sequencer.act(action, 0, &mut self.out);
@@ -261,6 +293,12 @@ impl Render {
                     if self.keyboard.clear_chord() {
                         self.out.event(RenderEvent::ChordChanged(None));
                     }
+                }
+                // The chord being followed moves with the transpose (R25).
+                let delta = self.transport.transpose() - transpose;
+                if delta != 0 && self.keyboard.shift_chord(delta) {
+                    self.out
+                        .event(RenderEvent::ChordChanged(self.keyboard.chord()));
                 }
                 if r == Request::Panic {
                     self.panic();
@@ -295,7 +333,12 @@ impl Render {
 
     /// Step 2: live input, each event at the start of the pass.
     fn drain_input(&mut self) {
-        while let Ok(e) = self.input.pop() {
+        // What is queued now, not what keeps arriving while this runs: a
+        // flooding port cannot hold the pass past its deadline.
+        for _ in 0..self.input.slots() {
+            let Ok(e) = self.input.pop() else {
+                break;
+            };
             let mut ctx = Context {
                 out: &mut self.out,
                 touch: &self.touch,

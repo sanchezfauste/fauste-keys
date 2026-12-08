@@ -279,9 +279,10 @@ recorded as a ruling in the plan's ledger):
 
 - The cpal backend opens in two steps, `CpalBackend::plan(cfg)` and `CpalBackend::start(&plan, cb)`, so the render is built at the rate the device accepts; `hosts` and `output_devices` are associated functions. Real-time thread priority moves to plan 4b.
 - Telemetry has `commands_deferred` instead of `commands_dropped`, and no `input_dropped`: a full queue refuses the producer's push, so the conductor and the input thread (plan 4b) count drops.
-- A command that would let go of an asset waits in the command queue while the garbage queue is full; `Synth::keep` takes an instrument back into the retire list. A style replaced at a bar line waits in a spare slot, and loads wait until it leaves.
+- A command that would let go of an asset is held back while the garbage queue is full (transport commands, Panic included, pass it); retired instruments are handed off before commands each pass; `Synth::keep` takes an instrument back into the retire list. A style replaced at a bar line waits in a spare slot, and loads wait until it leaves.
 - Only a chord-zone key going down re-recognises the chord (spec R6 amended); releasing never changes it.
 - The R15 and R18 tests live in the sequencer tests; the sounding-notes tables arrived with the sequencer (Task 5), because stop must release.
 - Positions are floored with a 1e-6-tick epsilon and a crossed bar line clamps the position, against float drift.
 - Turning accompaniment off and Panic forget the chord.
+- The three-hour stress run is meant for `--release`, where `assert_no_alloc` is compiled out: it checks for panics, finite output and no retire overflow; the one-minute debug run is the allocation check.
 - The limiter cost test compares the same frame count at 48 and 192 kHz with a 2× bound; the stuck-note property runs 24 cases of up to 80 operations.

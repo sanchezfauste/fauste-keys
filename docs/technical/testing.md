@@ -64,8 +64,10 @@
   plays random input, zone, transpose, transport and style changes and
   checks every note-on gets its note-off and every voice ends;
   `stress::rt_safety_under_assert_no_alloc` plays a minute of random
-  input under `assert_no_alloc`. The three-hour version is ignored:
-  `cargo test --release -p fk-engine --test it stress:: -- --ignored`.
+  input under `assert_no_alloc` (debug builds). The three-hour version is
+  ignored and meant for `--release`, where the allocation check is
+  compiled out: it checks for panics, finite output and no retire
+  overflow (`cargo test --release -p fk-engine --test it stress:: -- --ignored`).
 - **Audio devices** are never needed: `fk-backends`' cpal tests only list
   hosts and devices and check errors; playing a tone on the default
   device is an ignored test

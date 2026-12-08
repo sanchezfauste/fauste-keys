@@ -90,6 +90,17 @@ impl Keyboard {
         self.chord.take().is_some()
     }
 
+    /// Moves the chord by `semitones`; whether there was one.
+    pub fn shift_chord(&mut self, semitones: i8) -> bool {
+        match self.chord.as_mut() {
+            Some(c) => {
+                *c = c.transposed(semitones);
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Plays one input message at `frame`; `transpose` is the transport's.
     pub fn input(&mut self, msg: MidiMessage, frame: usize, ctx: &mut Context<'_>) -> KeyNews {
         match msg {

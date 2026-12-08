@@ -139,6 +139,16 @@ impl Output {
     /// Replaces a channel's instrument; the old one goes to the garbage
     /// queue. The caller checked there is room.
     pub fn set_instrument(&mut self, group: usize, channel: u8, inst: Option<Arc<Instrument>>) {
+        if group >= crate::GROUPS || usize::from(channel) >= fk_synth::CHANNELS {
+            // No such channel: the instrument leaves unused, never dropped
+            // here.
+            if let Some(inst) = inst
+                && let Err(Garbage::Instrument(inst)) = self.throw(Garbage::Instrument(inst))
+            {
+                self.synth.keep(inst);
+            }
+            return;
+        }
         if let Some(old) = self.synth.set_instrument(group, channel, inst)
             && let Err(Garbage::Instrument(old)) = self.throw(Garbage::Instrument(old))
         {
