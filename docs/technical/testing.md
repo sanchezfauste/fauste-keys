@@ -4,17 +4,26 @@
   `crates/<crate>/tests/it/`, one file per topic with a `mod` line in
   `tests/it/main.rs`. Run one with
   `cargo test -p <crate> --test it <file>::<name>`.
-- **Allocation checks.** `fk-model`'s test binary installs
-  `assert_no_alloc::AllocDisabler` as its global allocator; code that will
+- **Allocation checks.** `fk-model`'s and `fk-synth`'s test binaries install
+  `assert_no_alloc::AllocDisabler` as their global allocator; code that will
   run on the audio thread is exercised inside `assert_no_alloc(|| …)` and
-  any allocation aborts the test.
-- **Total parsers.** `fk-midi` and `fk-style` have proptest cases over
-  random bytes and mutated valid files; a parser must never panic. The
-  `smf` and `style` cargo-fuzz targets run nightly in CI.
+  any allocation aborts the test. `fk-synth`'s installs it only in debug
+  builds, so its corpus test can run with `--release`.
+- **Audio tests.** `fk-synth` tests render into buffers and measure:
+  pitch by counting zero crossings, levels in dB, clicks as the largest
+  second difference of the output (`stealing_does_not_click`), and voice
+  counts for pedals and stealing.
+- **Total parsers.** `fk-midi`, `fk-style` and `fk-synth` (`read_sf2`)
+  have proptest cases over random bytes and mutated valid files; a parser
+  must never panic. The `smf`, `style` and `sf2` cargo-fuzz targets run
+  nightly in CI (`sf2` runs both `read_sf2` and `load_sf2`).
 - **Fixtures are written, not committed.** `fk_midi::testing::SmfWriter`
   (feature `testing`) builds MIDI files, including lying chunk lengths;
   `fk-style`'s `tests/it/support.rs` builds style files (sections,
-  `CASM`, `CSEG`, `Sdec`, chord-table records, wrong track lengths).
+  `CASM`, `CSEG`, `Sdec`, chord-table records, wrong track lengths);
+  `fk_synth::testing::Sf2Writer` builds SoundFonts (samples, instruments
+  and presets with any generators), which tests then corrupt byte by
+  byte.
 - **Corpus tests** (ignored by default, never in CI): with a local folder
   in `FK_TEST_MIDI` (default `test-data/midi`),
   `cargo test --release -p fk-midi --test it corpus:: -- --ignored --nocapture`
@@ -29,3 +38,10 @@
   fails only on a panic. On the reference collection (28,212 files):
   27,931 parse, 101 are not MIDI files, 180 have no section marker; no
   panic.
+- **SoundFont corpus** (ignored, never in CI): with SoundFonts in
+  `FK_TEST_SF2` (default `/usr/share/sounds/sf2`),
+  `cargo test --release -p fk-synth --test it sf2_corpus -- --ignored --nocapture`
+  loads every `.sf2` file, prints its preset and warning counts, and for a
+  file with a preset at bank 0, program 0 checks it has at least 128
+  presets and that a note renders sound. It passes with a note when the
+  folder is empty.
