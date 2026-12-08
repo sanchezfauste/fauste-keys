@@ -10,6 +10,7 @@ In the platform data directory (`FAUSTE_KEYS_HOME` overrides it):
 | `config.json.bak1`…`bakN` | Previous versions (N = `limits.backup_count`) |
 | `config.json.corrupt-<secs>` | A damaged file set aside at load |
 | `config.json.tmp` | A write in progress; a leftover one (after a crash) is ignored and replaced by the next write |
+| `soundmap.json` | The sound map (`fk_model::soundmap::SoundMap`, spec §4.3); backups, quarantine and temporary files as for `config.json` |
 | `logs/` | Log files (from Plan 5) |
 
 Writes are atomic (temporary file, `fsync`, rename) and rotate the backups
@@ -68,3 +69,22 @@ fields, unknown fields are ignored with a warning, and then
 | `tuning.release_tail_limit_ms` | 10000 | 100..=60000 |
 | `tuning.conductor_tick_ms` | 10 | 1..=100 |
 | `tuning.sounding_notes_per_part` | 64 | 8..=512 |
+
+## The sound map file
+
+`soundmap.json` holds `schema_version` (1) and `entries`. Each entry has
+`msb` and optionally `lsb`, `program`, `target` (`{"Gm": {"program": n}}`,
+`{"GmKit": {"program": n}}`, `{"Bank": {"source": "...", "bank": n,
+"program": n}}` or `{"File": {"source": "..."}}`), `transpose`
+(semitones, −48..=48), `volume_offset_db` and `velocity_zones` (`lo`,
+`hi`, `action`: `"Play"`, `"Drop"` or `{"Remap": {"lo": n, "hi": n}}`).
+Bank and program numbers are 0..=127; a zone needs `lo <= hi`.
+
+Loading never fails. A missing file gives the default map built into the
+binary (numbers only: MSB 8 remaps velocities 1–100 onto 1–127 and drops
+101–127). A damaged file is renamed `soundmap.json.corrupt-<secs>` and
+the default map is used. Each entry is read on its own: one that does not
+parse or holds a number out of range is dropped with a warning and the
+rest are kept. A file from a newer version is read for the entries this
+build understands, and `save_sound_map` then refuses to overwrite it.
+Saving is atomic with `limits.backup_count` backups.
