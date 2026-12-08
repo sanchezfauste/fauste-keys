@@ -163,6 +163,7 @@ fn sf3_sample_is_decoded() {
         storage: SampleStorage::F32,
         max_sample_bytes: BUDGET,
         max_regions: 100_000,
+        max_sfz_text_bytes: 1 << 24,
     };
     let bank = load_sf2(&bytes, &opts).unwrap();
     assert!(bank.warnings.is_empty(), "{:?}", bank.warnings);

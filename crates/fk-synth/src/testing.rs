@@ -348,3 +348,19 @@ impl WavWriter {
         out
     }
 }
+
+/// Files in memory, for SFZ tests.
+pub struct MemFiles(pub std::collections::HashMap<std::path::PathBuf, Vec<u8>>);
+
+impl crate::sfz::FileSource for MemFiles {
+    fn read(&self, path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+        self.0
+            .get(path)
+            .cloned()
+            .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))
+    }
+
+    fn size(&self, path: &std::path::Path) -> Option<u64> {
+        self.0.get(path).map(|b| b.len() as u64)
+    }
+}

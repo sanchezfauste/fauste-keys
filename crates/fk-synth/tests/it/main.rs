@@ -14,6 +14,8 @@ mod instrument;
 mod sf2_corpus;
 mod sf2_load;
 mod sf2_read;
+mod sfz_corpus;
+mod sfz_load;
 mod sfz_parse;
 mod support;
 mod synth;

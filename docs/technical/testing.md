@@ -47,3 +47,9 @@
   file with a preset at bank 0, program 0 checks it has at least 128
   presets and that a note renders sound. It passes with a note when the
   folder is empty.
+- **SFZ corpus** (ignored, never in CI): with instruments under
+  `FK_TEST_SFZ` (default `test-data/sfz`, searched recursively),
+  `cargo test --release -p fk-synth --test it sfz_corpus -- --ignored --nocapture`
+  loads every `.sfz` file from disk and prints its region, sample and
+  warning counts (the first 20 warnings each). It fails only on a panic,
+  and passes with a note when the folder is empty.

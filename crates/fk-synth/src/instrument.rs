@@ -333,6 +333,18 @@ pub enum LoadWarning {
     RegionLimit { dropped_presets: usize },
     /// A zone that could not be read.
     BadZone { preset: String },
+    /// An SFZ opcode this version ignores, with how many regions used it.
+    UnknownOpcode { name: String, count: usize },
+    /// An SFZ opcode value this version cannot use (reported once).
+    UnsupportedValue { opcode: String, value: String },
+    /// A sample file that could not be read (reported once).
+    MissingSample(String),
+    /// A sample file that could not be decoded (reported once).
+    UndecodableSample(String),
+    /// SFZ regions past the region limit.
+    TooManyRegions { dropped: usize },
+    /// Something in the SFZ text.
+    Text(crate::sfz::SfzWarning),
 }
 
 /// Every sound of a loaded file.

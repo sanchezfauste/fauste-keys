@@ -5,35 +5,15 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use fk_model::config::{Config, SampleStorage};
+use fk_model::config::SampleStorage;
 
 use super::{Bag, Gen, Sf2Error, Sf2File, read_sf2};
+use crate::LoadOptions;
 use crate::decode::{DecodeError, decode_audio};
 use crate::instrument::{
     Envelope, FilterParams, Instrument, LoadWarning, LoopMode, Preset, Region, Sample, SoundBank,
     VelocityGain, Vibrato,
 };
-
-/// How a file is loaded.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LoadOptions {
-    pub storage: SampleStorage,
-    /// Samples past this total are not loaded; their regions are dropped.
-    pub max_sample_bytes: u64,
-    /// Regions over the whole file; a preset that would pass the limit is
-    /// dropped.
-    pub max_regions: u32,
-}
-
-impl LoadOptions {
-    pub fn from_config(cfg: &Config) -> LoadOptions {
-        LoadOptions {
-            storage: cfg.sound.sample_storage,
-            max_sample_bytes: cfg.limits.max_sample_memory_bytes,
-            max_regions: cfg.limits.max_sfz_regions,
-        }
-    }
-}
 
 /// Generator operators (SoundFont 2.04 §8.1.2).
 mod op {

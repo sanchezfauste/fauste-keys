@@ -5,7 +5,8 @@
 mod load;
 pub(crate) mod riff;
 
-pub use load::{LoadOptions, load_sf2};
+pub use crate::LoadOptions;
+pub use load::load_sf2;
 
 use riff::{Chunk, chunks, list, name_at, u16_at, u32_at};
 
