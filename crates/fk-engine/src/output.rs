@@ -127,6 +127,15 @@ impl Output {
         self.garbage.push(g).map_err(|rtrb::PushError::Full(g)| g)
     }
 
+    /// Puts `g` in the garbage queue; the caller checked there is room.
+    pub fn discard(&mut self, g: Garbage) {
+        if let Err(g) = self.throw(g) {
+            // Not reachable (room was checked and this is the only
+            // producer); leaking beats freeing on the audio thread.
+            std::mem::forget(g);
+        }
+    }
+
     /// Replaces a channel's instrument; the old one goes to the garbage
     /// queue. The caller checked there is room.
     pub fn set_instrument(&mut self, group: usize, channel: u8, inst: Option<Arc<Instrument>>) {

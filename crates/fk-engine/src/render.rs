@@ -6,10 +6,9 @@ use std::time::Instant;
 use fk_backends::AudioCallback;
 use fk_model::chord::Chord;
 use fk_model::config::{ArrangerConfig, Config};
-use fk_model::section::SectionSet;
+use fk_model::section::{Section, SectionSet};
 use fk_model::touch::VelocityCurve;
-use fk_model::transport::Transport;
-use fk_style::Style;
+use fk_model::transport::{Action, Transport};
 use fk_synth::fx::{EffectSettings, Effects};
 use fk_synth::{Buses, Synth, SynthSettings};
 use rtrb::{Consumer, Producer, RingBuffer};
@@ -18,6 +17,7 @@ use crate::GROUPS;
 use crate::command::{Garbage, InputEvent, LoggedEvent, RenderCommand, RenderEvent};
 use crate::keyboard::{Context, KeyNews, Keyboard};
 use crate::output::Output;
+use crate::sequencer::Sequencer;
 use crate::telemetry::{Telemetry, set};
 
 /// The tempo before any style is loaded, BPM × 100.
@@ -89,7 +89,7 @@ pub struct Render {
     /// Frames rendered since the render was built.
     frames: u64,
     blocks: u64,
-    style: Option<Arc<Style>>,
+    sequencer: Sequencer,
     touch: Box<VelocityCurve>,
     arranger: ArrangerConfig,
     keyboard: Keyboard,
@@ -128,7 +128,7 @@ impl Render {
             max_commands: s.max_commands_per_block.max(1),
             frames: 0,
             blocks: 0,
-            style: None,
+            sequencer: Sequencer::new(s.sample_rate, s.sounding_notes_per_part),
             touch: Box::new(s.touch.clone()),
             arranger: s.arranger.clone(),
             keyboard: Keyboard::new(&s.arranger, s.input_transpose),
@@ -154,6 +154,12 @@ impl Render {
         self.out.clear_log();
     }
 
+    /// The playing section, its bar and beat (from 1); `None` when
+    /// stopped.
+    pub fn position(&self) -> Option<(Section, u32, u32)> {
+        self.sequencer.position()
+    }
+
     /// The chord the accompaniment follows.
     pub fn chord(&self) -> Option<Chord> {
         self.keyboard.chord()
@@ -163,8 +169,11 @@ impl Render {
     fn chunk(&mut self, len: usize) {
         self.out.begin(self.frames, len);
         self.apply_commands();
-        let _news = self.drain_input();
+        self.drain_input();
         self.out.hand_off();
+        self.sequencer
+            .advance(len, &mut self.transport, &mut self.out);
+        self.sequencer.tidy(&mut self.out);
         self.out.finish();
         self.effects
             .process(&self.out.buses, len, &mut self.left, &mut self.right);
@@ -178,7 +187,12 @@ impl Render {
             let Ok(next) = self.commands.peek() else {
                 return;
             };
-            if releases(next, self) && self.out.garbage_room() == 0 {
+            let (needs_room, wait) = match next {
+                RenderCommand::SetInstrument { .. } | RenderCommand::SetTouch(_) => (true, false),
+                RenderCommand::LoadStyle(_) => self.sequencer.load_needs(self.transport.running()),
+                _ => (false, false),
+            };
+            if wait || (needs_room && self.out.garbage_room() == 0) {
                 self.out.counters.commands_deferred += 1;
                 return;
             }
@@ -207,13 +221,12 @@ impl Render {
                 self.out.synth.set_group_gain(usize::from(group), gain);
             }
             RenderCommand::LoadStyle(style) => {
-                if let Some(old) = self.style.replace(style) {
-                    discard(&mut self.out, Garbage::Style(old));
-                }
+                self.sequencer
+                    .load(style, &mut self.transport, &self.arranger, &mut self.out);
             }
             RenderCommand::SetTouch(touch) => {
                 let old = std::mem::replace(&mut self.touch, touch);
-                discard(&mut self.out, Garbage::Touch(old));
+                self.out.discard(Garbage::Touch(old));
             }
             RenderCommand::SetArranger(a) => self.arranger = a,
             RenderCommand::SetZones(z) => {
@@ -222,7 +235,9 @@ impl Render {
             }
             RenderCommand::SetOctave { part, octave } => self.keyboard.set_octave(part, octave),
             RenderCommand::Transport(r) => {
-                let _ = self.transport.request(r, 0.0, &self.arranger);
+                let fraction = self.sequencer.bar_fraction();
+                let action = self.transport.request(r, fraction, &self.arranger);
+                self.sequencer.act(action, 0, &mut self.out);
                 self.sync_zones();
             }
         }
@@ -234,8 +249,7 @@ impl Render {
     }
 
     /// Step 2: live input, each event at the start of the pass.
-    fn drain_input(&mut self) -> KeyNews {
-        let mut news = KeyNews::default();
+    fn drain_input(&mut self) {
         while let Ok(e) = self.input.pop() {
             let mut ctx = Context {
                 out: &mut self.out,
@@ -248,9 +262,25 @@ impl Render {
                 self.out
                     .event(RenderEvent::ChordChanged(self.keyboard.chord()));
             }
-            news.merge(n);
+            self.transport_news(n);
         }
-        news
+    }
+
+    /// What the keys mean for the transport (R15, R18).
+    fn transport_news(&mut self, n: KeyNews) {
+        let mut actions = [Action::None; 3];
+        if n.chord_zone_released {
+            actions[0] = self.transport.chord_zone_released();
+        }
+        if n.chord_zone_pressed {
+            actions[1] = self.transport.chord_zone_pressed();
+        }
+        if n.key_pressed {
+            actions[2] = self.transport.key_pressed();
+        }
+        for a in actions {
+            self.sequencer.act(a, 0, &mut self.out);
+        }
     }
 
     fn publish(&mut self, started: Instant, frames: usize) {
@@ -265,30 +295,21 @@ impl Render {
         set::garbage_waiting(t, self.out.garbage_waiting() as u32);
         set::retire_overflows(t, self.out.synth.retire_overflows());
         set::chord(t, chord_code(self.keyboard.chord()));
+        set::tempo(t, self.transport.tempo());
+        let (section, bar, beat) = self
+            .sequencer
+            .position()
+            .map_or((u32::MAX, 0, 0), |(s, bar, beat)| {
+                (u32::from(s.index()), bar, beat)
+            });
+        set::section(t, section);
+        set::bar(t, bar);
+        set::beat(t, beat);
         let budget = frames as f64 / f64::from(self.rate);
         if budget > 0.0 {
             let load = started.elapsed().as_secs_f64() / budget * 1000.0;
             set::load_permille(t, load.min(f64::from(u32::MAX)) as u32);
         }
-    }
-}
-
-/// Whether applying `cmd` lets go of something that must leave through
-/// the garbage queue.
-fn releases(cmd: &RenderCommand, r: &Render) -> bool {
-    match cmd {
-        RenderCommand::SetInstrument { .. } | RenderCommand::SetTouch(_) => true,
-        RenderCommand::LoadStyle(_) => r.style.is_some(),
-        _ => false,
-    }
-}
-
-/// Puts `g` in the garbage queue; the caller checked there is room.
-fn discard(out: &mut Output, g: Garbage) {
-    if let Err(g) = out.throw(g) {
-        // Not reachable (room was checked and this is the only producer);
-        // leaking beats freeing on the audio thread.
-        std::mem::forget(g);
     }
 }
 

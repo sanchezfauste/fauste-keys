@@ -7,7 +7,9 @@
 mod command;
 mod keyboard;
 mod output;
+mod parts;
 mod render;
+mod sequencer;
 mod telemetry;
 
 pub use command::{Garbage, InputEvent, LoggedEvent, RenderCommand, RenderEvent};

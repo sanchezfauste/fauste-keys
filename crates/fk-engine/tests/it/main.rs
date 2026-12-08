@@ -7,4 +7,5 @@ static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 
 mod keyboard;
 mod render;
+mod sequencer;
 mod support;

@@ -44,15 +44,6 @@ pub(crate) struct KeyNews {
     pub chord_changed: bool,
 }
 
-impl KeyNews {
-    pub fn merge(&mut self, other: KeyNews) {
-        self.key_pressed |= other.key_pressed;
-        self.chord_zone_pressed |= other.chord_zone_pressed;
-        self.chord_zone_released |= other.chord_zone_released;
-        self.chord_changed |= other.chord_changed;
-    }
-}
-
 pub(crate) struct Keyboard {
     router: KeyboardRouter,
     pub zones: ZoneSettings,

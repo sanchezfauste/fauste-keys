@@ -24,7 +24,6 @@ macro_rules! telemetry {
         pub(crate) mod set {
             use super::*;
             $(
-                #[allow(dead_code)] // until every field is published
                 pub(crate) fn $name(t: &Telemetry, v: $ty) {
                     t.$name.store(v, Ordering::Relaxed);
                 }
