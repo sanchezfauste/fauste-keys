@@ -4,6 +4,7 @@
 
 pub mod dsp;
 mod instrument;
+pub mod voice;
 
 pub use instrument::{
     Envelope, FilterParams, Instrument, LoadWarning, LoopMode, Preset, Region, Sample, SampleData,

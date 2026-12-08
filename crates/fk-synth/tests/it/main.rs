@@ -6,3 +6,5 @@ static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 
 mod dsp;
 mod instrument;
+mod support;
+mod voice;
