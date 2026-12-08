@@ -2,6 +2,7 @@
 //! real-time-safe voices and MIDI channel groups, and the SoundFont loader.
 #![deny(clippy::indexing_slicing)]
 
+pub mod dsp;
 mod instrument;
 
 pub use instrument::{
