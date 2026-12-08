@@ -125,6 +125,8 @@ A thread-priority change the system refuses is logged once; the thread keeps run
 
 **No hardcoded product limits.** Every value a user might change is a field in `Config` (`fk-model/src/config.rs`) with a documented default, a valid range enforced by `Config::validate` (out-of-range values clamp with a warning) and lenient loading (unknown fields ignored, missing fields defaulted). Groups:
 
+Examples per group (the full list of fields with defaults and ranges is `docs/technical/persistence.md`; a field listed here that does not exist yet arrives with the phase that needs it):
+
 | Group | Examples (default) | Edited in |
 |---|---|---|
 | `audio` | device, sample rate (48 000), buffer frames (128), output channels | Settings |
@@ -161,7 +163,7 @@ This section is the contract of `fk-model`. Every rule below gets at least one u
 ### 3.3 Chord recognition
 
 - **R6** Chord recognition reads the chord-zone keys whenever they change and yields `Some(chord)` or "no change". In `Fingered`, a set of keys that matches no chord type keeps the previous chord.
-- **R7** `Fingered`: the pitch-class set of the held keys (with the lowest key as bass candidate) is matched against the chord dictionary (§3.3.1); among the matches, the one whose root gives the best fit wins (a deterministic preference order documented in the code and tested chord by chord).
+- **R7** `Fingered`: one key is a major chord; one pitch class in several octaves is 1+8. Otherwise the pitch-class set of the held keys is matched against the chord dictionary (§3.3.1), allowing the perfect fifth to be left out where a type marks it optional. An exact match on any root beats a match that needs the fifth left out (F-A-D is D minor, not F6 without its fifth; 7aug is not 7(b13) without its fifth); within each kind of match the lowest key's pitch class is preferred as root (C-E-G-A is C6, A-C-E-G is Am7), then the earliest type in dictionary order, then the lowest root.
 - **R8** `SingleFinger`: one key = major on that root; the root plus any key below it that is a white key = seventh; plus a black key below = minor; plus both a white and a black key below = minor seventh. More than three keys falls back to `Fingered`.
 - **R9** `FullKeyboard` (Phase 5): chords are read from all held keys with a short recognition window; not in Phase 1.
 - **R10** Bass inversion (`bass_inversion` on, `Fingered` only): the lowest held key becomes the chord's bass note; parts whose transposition table says "bass" (§3.5) play it as their root.
@@ -170,7 +172,7 @@ This section is the contract of `fk-model`. Every rule below gets at least one u
 
 #### 3.3.1 Chord dictionary
 
-The chord types are the ones the style format's chord mute masks index, in the format's order: major, 6, maj7, maj7(#11), add9, maj7(9), 6(9), aug, minor, m6, m7, m7(b5), m(9), m7(9), m7(11), m(maj7), m(maj7)(9), dim, dim7, 7, 7sus4, 7(b5), 7(9), 7(#11), 7(13), 7(b9), 7(b13), 7(#9), maj7aug, 7aug, 1+8, 1+5, sus4, 1+2+5, and "cancel" (no chord). `Chord` stores the type as this enum; the format's bit order is the enum order, documented next to it with the interval set of each type. Recognition tests cover every type in every root, in root position and in every inversion that the type admits.
+The chord types are the ones the style format's chord mute masks index, in the format's order: major, 6, maj7, maj7(#11), add9, maj7(9), 6(9), aug, minor, m6, m7, m7(b5), m(9), m7(9), m7(11), m(maj7), m(maj7)(9), dim, dim7, 7, 7sus4, 7(b5), 7(9), 7(#11), 7(13), 7(b9), 7(b13), 7(#9), maj7aug, 7aug, 1+8, 1+5, sus4, 1+2+5, and "cancel" (no chord, which is `None` rather than a chord type). `ChordType` has these 34 variants, each documented with its interval set; the mapping between them and the bit order of the format's chord mute masks is a table in `fk-style`, checked against the format documentation. Recognition tests cover every type in every root, in root position and in every inversion that the type admits.
 
 ### 3.4 Style sections and transport
 
@@ -252,7 +254,7 @@ Each group has its own volume (UI faders: Keyboard, Style, Song) and every chann
 - **One internal instrument model** for every format: an `Instrument` is a list of `Region`s (key range, velocity range, sample reference, root key, fine/coarse tune, loop mode and points, volume, pan, amplitude envelope (delay, attack, hold, decay, sustain, release), velocity-to-amplitude tracking, a filter (low-pass 2-pole, cutoff, resonance, envelope and velocity tracking), vibrato LFO, round-robin group/position, random range, trigger (attack/release), exclusive group and "off by", key switch). Loaders translate SF2 generators/modulators and SFZ opcodes into it.
 - **SF2/SF3**: presets, instruments, zones, generators and the default modulators of the SoundFont 2.04 specification that matter for playback (velocity→attenuation, velocity→filter cutoff, channel pressure, CC1→vibrato depth, CC7/CC11 volume, CC10 pan, CC91/93 sends, pitch wheel). SF3 (compressed samples) decodes with symphonia's Vorbis decoder at load time.
 - **SFZ** (Phase 1 subset): headers `<control>` (`default_path`, `#define`), `<global>`, `<master>`, `<group>`, `<region>`, `#include`; opcodes `sample`, `key`, `lokey`/`hikey`, `lovel`/`hivel`, `pitch_keycenter`, `pitch_keytrack`, `transpose`, `tune`, `volume`, `amp_veltrack`, `amp_velcurve_N`, `pan`, `ampeg_delay/attack/hold/decay/sustain/release`, `loop_mode`, `loop_start`/`loop_end`, `offset`, `trigger=attack|release`, `rt_decay`, `seq_length`/`seq_position`, `lorand`/`hirand`, `group`/`off_by`, `fil_type` (lpf_2p only), `cutoff`, `resonance`, `fil_veltrack`, `lokey`-based `sw_lokey`/`sw_hikey`/`sw_last`/`sw_default`. Unknown opcodes are ignored and counted per file. Samples: WAV, FLAC, OGG, through symphonia.
-- **Memory**: samples are decoded into memory as `f32` (or `i16` with a config switch `sample_storage = f32 | i16`) at load; the total is limited by `limits.max_sample_memory`. A library above the limit loads as much as fits and reports the rest as unavailable. Disk streaming of large libraries is Phase 4.
+- **Memory**: samples are decoded into memory as `f32` (or `i16` with the config switch `sound.sample_storage = F32 | I16`) at load; the total is limited by `limits.max_sample_memory_bytes`. A library above the limit loads as much as fits and reports the rest as unavailable. Disk streaming of large libraries is Phase 4.
 - **Voices**: a pool of `max_voices` voices allocated when the synth is built. Interpolation: 4-point cubic (Hermite). Voice stealing when the pool is full: the oldest released voice, else the quietest voice, else the oldest; a stolen voice fades out over `voice_steal_fade_ms` (default 2 ms) instead of cutting.
 - **Effects (Phase 1)**: a stereo algorithmic reverb (feedback-delay network or a Freeverb-style design; type presets Room, Hall, Stage, Plate), a stereo chorus (and a flanger variant), both as shared send effects fed by CC91/CC93; on the master, a 3-band EQ and a compressor/limiter with a brick-wall ceiling at −0.3 dBFS. Phase 4 adds per-channel insert effects (rotary speaker, amp simulation, delay, distortion, phaser).
 - Sample rate: the synth renders at the device rate; samples of another rate are played with the pitch ratio folded in (no separate resampling step).
@@ -265,7 +267,7 @@ Each group has its own volume (UI faders: Keyboard, Style, Song) and every chann
 
 ### 4.6 Control input (`fk-control`)
 
-- All MIDI input ports are opened at start (configurable list), hot-plug is polled by the services thread every `midi_rescan_ms` (default 2000), and a reconnected port reopens on its own.
+- All MIDI input ports are opened at start (configurable list), hot-plug is polled by the services thread every `midi.rescan_ms` (default 2000), and a reconnected port reopens on its own.
 - **Bindings**: any incoming CC, note, or program change from any port can be bound to a `ControlAction` (start/stop, sync start, variation A–D, fill, break, intro 1–3, ending 1–3, tap tempo, tempo ±, transpose ±, accompaniment, part mutes, next/previous registration, registration 1–8, panic, …). A CC used as a switch triggers on crossing a threshold (default 64) with hysteresis; this is how the sostenuto and soft pedals of a plain digital piano become switches. **Learn**: select an action, press the control, done (Fauste Player's learn pattern).
 - Default bindings for the reference user (editable): soft pedal (CC67) → `NextVariation` (A→B→C→D→A, with the fill of R16), sostenuto pedal (CC66) → `StartStop`. Phase 1 ships these two bindings, both stored in config and changeable through Learn.
 - **Computer keyboard shortcuts** for every `ControlAction`, with defaults (space = start/stop, F1–F4 = Main A–D, …), remappable (Phase 2; Phase 1 ships the defaults).

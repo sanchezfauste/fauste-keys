@@ -9,6 +9,8 @@ In the platform data directory (`FAUSTE_KEYS_HOME` overrides it):
 | `config.json` | The configuration (`fk_model::config::Config`) |
 | `config.json.bak1`…`bakN` | Previous versions (N = `limits.backup_count`) |
 | `config.json.corrupt-<secs>` | A damaged file set aside at load |
+| `config.json.tmp` | A write in progress; a leftover one (after a crash) is ignored and replaced by the next write |
+| `logs/` | Log files (from Plan 5) |
 
 Writes are atomic (temporary file, `fsync`, rename) and rotate the backups
 first. Loading never fails: a missing file gives the defaults; a damaged
