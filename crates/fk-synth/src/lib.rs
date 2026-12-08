@@ -5,7 +5,10 @@
 pub mod channel;
 pub mod dsp;
 mod instrument;
+pub mod sf2;
 mod synth;
+#[cfg(feature = "testing")]
+pub mod testing;
 pub mod voice;
 
 pub use instrument::{

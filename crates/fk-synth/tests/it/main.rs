@@ -7,6 +7,7 @@ static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 mod channel;
 mod dsp;
 mod instrument;
+mod sf2_read;
 mod support;
 mod synth;
 mod voice;
