@@ -165,7 +165,7 @@ Single finger (R8; root = highest key): 1 key → Major; highest + any white key
 
 **Interfaces:**
 - Produces:
-  - `pub enum VelocityCurve { Soft, Normal, Hard, Fixed(u8), Table(Box<[u8; 128]>) }` (`Serialize`/`Deserialize`; `Table` is built off-thread and only read on the audio thread); `fn apply(&self, v: u8) -> u8`: 0 → 0 always; `Normal` identity; `Soft` = round(127·(v/127)^0.6); `Hard` = round(127·(v/127)^1.6); `Fixed(f)` = f; `Table(t)` = t[v]; every non-zero input gives at least 1.
+  - `pub enum VelocityCurve { Soft, Normal, Hard, Fixed(u8), Table(Vec<u8>) }` (`Serialize`/`Deserialize`; 128 entries checked by `Config::validate`; `Table` is built off-thread and only read on the audio thread); `fn apply(&self, v: u8) -> u8`: 0 → 0 always; `Normal` identity; `Soft` = round(127·(v/127)^0.6); `Hard` = round(127·(v/127)^1.6); `Fixed(f)` = f; `Table(t)` = t[v]; every non-zero input gives at least 1.
   - `pub enum KeyboardPart { Right1, Right2, Right3, Left }`; `pub struct PartsMask(u8)` with `contains`, `insert`, `is_empty`, `iter`.
   - `pub struct ZoneSettings { pub split_point: u8, pub accompaniment: bool, pub enabled: PartsMask }` (Right1 is always treated as enabled).
   - `pub struct KeyboardRouter` (fixed `[PartsMask; 128]` plus `chord_keys: KeySet`): `fn note_on(&mut self, key: u8, zones: &ZoneSettings) -> PartsMask` (R1, R2: the parts that sound), `fn note_off(&mut self, key: u8) -> PartsMask` (R3: the parts recorded at note-on, then cleared), `fn chord_keys(&self) -> KeySet` (keys currently held in the chord zone, recorded at note-on with accompaniment on), `fn clear(&mut self)` (panic).
