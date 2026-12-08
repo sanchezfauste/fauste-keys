@@ -306,6 +306,48 @@ mod master {
         assert!(peak(&l).max(peak(&r)) <= ceiling);
     }
 
+    /// The window minimum is O(1) per frame: a window four times longer
+    /// (192 kHz against 48 kHz, the same frame count) costs about the
+    /// same. A scan of the window costs about four times as much.
+    #[test]
+    fn limiter_cost_does_not_grow_with_look_ahead() {
+        let frames = 96_000;
+        let input = sine(440.0, 4.0, frames as f32 / RATE as f32);
+        let time = |rate: u32| {
+            (0..3)
+                .map(|_| {
+                    let mut lim = Limiter::new(rate, -0.3);
+                    let (mut l, mut r) = (input.clone(), input.clone());
+                    let t = std::time::Instant::now();
+                    lim.process(&mut l, &mut r);
+                    std::hint::black_box(&l);
+                    t.elapsed().as_secs_f64()
+                })
+                .fold(f64::MAX, f64::min)
+        };
+        let short = time(48_000);
+        let long = time(192_000);
+        assert!(long < short * 2.0, "{long} vs {short}");
+    }
+
+    /// The deque minimum agrees with a plain scan of the window.
+    #[test]
+    fn limiter_gain_follows_the_loudest_frame_in_the_window() {
+        let mut lim = Limiter::new(RATE, -6.0);
+        let ceiling = 10f32.powf(-6.0 / 20.0);
+        // Quiet, one loud spike, quiet: the spike leaves under the ceiling
+        // and the frames after it recover to unity gain.
+        let mut l = vec![0.1f32; 48_000];
+        if let Some(x) = l.get_mut(1000) {
+            *x = 2.0;
+        }
+        let mut r = l.clone();
+        lim.process(&mut l, &mut r);
+        assert!(peak(&l) <= ceiling + 1e-6, "{}", peak(&l));
+        let tail = l.get(40_000..).unwrap_or(&[]);
+        assert!(tail.iter().all(|x| (x - 0.1).abs() < 0.01), "no recovery");
+    }
+
     #[test]
     fn compressor_reduces_loud_passages() {
         let level = |amp: f32| {

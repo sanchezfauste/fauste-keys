@@ -55,13 +55,21 @@ impl Null {
                 cb.unwrap_or_else(|| Box::new(Silent))
             });
         match spawned {
-            Ok(thread) => NullHandle { stop, thread: Some(thread), idle: None },
+            Ok(thread) => NullHandle {
+                stop,
+                thread: Some(thread),
+                idle: None,
+            },
             Err(_) => {
                 let idle = match cell.lock() {
                     Ok(mut g) => g.take(),
                     Err(p) => p.into_inner().take(),
                 };
-                NullHandle { stop, thread: None, idle }
+                NullHandle {
+                    stop,
+                    thread: None,
+                    idle,
+                }
             }
         }
     }
@@ -72,7 +80,9 @@ impl NullHandle {
     pub fn stop(mut self) -> Box<dyn AudioCallback> {
         self.stop.store(true, Ordering::Relaxed);
         let joined = self.thread.take().and_then(|t| t.join().ok());
-        joined.or_else(|| self.idle.take()).unwrap_or_else(|| Box::new(Silent))
+        joined
+            .or_else(|| self.idle.take())
+            .unwrap_or_else(|| Box::new(Silent))
     }
 }
 

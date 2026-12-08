@@ -65,6 +65,13 @@ pub struct Limiter {
     /// The gain each delayed frame needs to stay under the ceiling.
     need: Vec<f32>,
     pos: usize,
+    /// The window's minimum `need`, kept as a monotonic deque in a ring:
+    /// (frame number, need), increasing from front to back. O(1) amortised
+    /// per frame however long the window is.
+    mins: Vec<(u64, f32)>,
+    head: usize,
+    len: usize,
+    frame: u64,
     gain: f32,
     attack: f32,
     release: f32,
@@ -79,6 +86,10 @@ impl Limiter {
             delay: vec![[0.0; 2]; n],
             need: vec![1.0; n],
             pos: 0,
+            mins: vec![(0, 1.0); n],
+            head: 0,
+            len: 0,
+            frame: 0,
             gain: 1.0,
             attack: coef(LOOKAHEAD_S / 3.0, rate),
             release: coef(LIMIT_RELEASE_S, rate),
@@ -122,7 +133,7 @@ impl Limiter {
                 *g = need;
             }
             self.pos = (self.pos + 1) % n;
-            let target = self.need.iter().fold(1.0f32, |m, g| m.min(*g));
+            let target = self.window_min(need, n);
             let k = if target < self.gain {
                 self.attack
             } else {
@@ -134,5 +145,47 @@ impl Limiter {
             *a = (out[0] * g).clamp(-c, c);
             *b = (out[1] * g).clamp(-c, c);
         }
+    }
+
+    /// Adds this frame's `need` and returns the minimum over the last `n`
+    /// frames (1.0 for frames not seen yet).
+    fn window_min(&mut self, need: f32, n: usize) -> f32 {
+        let cap = self.mins.len();
+        if cap == 0 {
+            return need.min(1.0);
+        }
+        let t = self.frame;
+        self.frame = self.frame.wrapping_add(1);
+        // Drop the back while it is no smaller: it can never be the
+        // minimum again.
+        while self.len > 0 {
+            let back = (self.head + self.len - 1) % cap;
+            match self.mins.get(back) {
+                Some(&(_, v)) if v >= need => self.len -= 1,
+                _ => break,
+            }
+        }
+        // Drop the front once it has left the window.
+        while self.len > 0 {
+            match self.mins.get(self.head) {
+                Some(&(i, _)) if t.wrapping_sub(i) >= n as u64 => {
+                    self.head = (self.head + 1) % cap;
+                    self.len -= 1;
+                }
+                _ => break,
+            }
+        }
+        if self.len == cap {
+            // Cannot happen (entries are at most n frames old); keep the
+            // newest rather than index past the ring.
+            self.head = (self.head + 1) % cap;
+            self.len -= 1;
+        }
+        let back = (self.head + self.len) % cap;
+        if let Some(slot) = self.mins.get_mut(back) {
+            *slot = (t, need);
+        }
+        self.len += 1;
+        self.mins.get(self.head).map_or(1.0, |&(_, v)| v).min(1.0)
     }
 }

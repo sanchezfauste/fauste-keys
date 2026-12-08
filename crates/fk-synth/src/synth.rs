@@ -137,6 +137,8 @@ pub struct Synth {
     group_gain: Vec<f32>,
     /// Instruments taken from ended voices, dropped by the caller.
     retired: Vec<Arc<Instrument>>,
+    /// Instruments the full retire list had to let go of.
+    retire_overflows: u64,
     age: u64,
     steal_fade: u32,
     tail_limit: u64,
@@ -168,7 +170,10 @@ impl Synth {
             channels: vec![ChannelState::default(); channels],
             instruments: vec![None; channels],
             group_gain: vec![1.0; s.groups],
-            retired: Vec::with_capacity(voices + fades),
+            // Every voice, every fade and every channel's instrument can
+            // retire before the caller hands the list off.
+            retired: Vec::with_capacity(voices + fades + channels),
+            retire_overflows: 0,
             age: 0,
             steal_fade: ms_to_frames(s.steal_fade_ms),
             tail_limit: u64::from(s.release_tail_limit_ms) * u64::from(s.sample_rate) / 1000,
@@ -246,6 +251,27 @@ impl Synth {
     /// Instruments whose voices ended; drop them off the audio thread.
     pub fn drain_retired(&mut self) -> std::vec::Drain<'_, Arc<Instrument>> {
         self.retired.drain(..)
+    }
+
+    /// Hands retired instruments to `push` until it refuses one: that one
+    /// and the rest stay for the next call. Real-time safe (the list never
+    /// reallocates), for a render whose garbage queue may be full.
+    pub fn retire_into(
+        &mut self,
+        push: &mut dyn FnMut(Arc<Instrument>) -> Result<(), Arc<Instrument>>,
+    ) {
+        while let Some(inst) = self.retired.pop() {
+            if let Err(back) = push(inst) {
+                self.retired.push(back);
+                return;
+            }
+        }
+    }
+
+    /// Instruments a full retire list had to drop, on the audio thread:
+    /// a sign that the caller does not hand the list off often enough.
+    pub fn retire_overflows(&self) -> u64 {
+        self.retire_overflows
     }
 
     /// Applies a channel message to group `group`.
@@ -500,7 +526,7 @@ impl Synth {
         let slot = self.free_slot(first);
         let v = self.voices.get_mut(slot)?;
         if let Some(old) = v.start(inst, region, key, vel, params) {
-            retire(&mut self.retired, old);
+            retire(&mut self.retired, &mut self.retire_overflows, old);
         }
         v.group = group;
         v.channel = ch;
@@ -591,6 +617,7 @@ impl Synth {
             channels,
             group_gain,
             retired,
+            retire_overflows,
             steal_fade,
             tail_limit,
             ..
@@ -614,7 +641,7 @@ impl Synth {
             if !v.is_active()
                 && let Some(old) = v.take_instrument()
             {
-                retire(retired, old);
+                retire(retired, retire_overflows, old);
             }
         }
     }
@@ -635,12 +662,15 @@ fn switch_ok(need: Option<u8>, last: Option<u8>) -> bool {
 /// room left (the caller never drains) it is dropped here too, which frees
 /// it on the audio thread if it was the last reference: the engine drains
 /// the list every block.
-fn retire(retired: &mut Vec<Arc<Instrument>>, old: Arc<Instrument>) {
+fn retire(retired: &mut Vec<Arc<Instrument>>, overflows: &mut u64, old: Arc<Instrument>) {
     if retired.iter().any(|r| Arc::ptr_eq(r, &old)) {
         return;
     }
     if retired.len() < retired.capacity() {
         retired.push(old);
+    } else {
+        // Dropped here: freed on this thread if it was the last owner.
+        *overflows = overflows.saturating_add(1);
     }
 }
 

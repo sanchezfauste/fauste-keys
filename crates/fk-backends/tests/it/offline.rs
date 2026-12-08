@@ -26,8 +26,15 @@ impl AudioCallback for Recorder {
 
 #[test]
 fn offline_calls_in_blocks() {
-    let mut rec = Recorder { blocks: Vec::new(), next: 0 };
-    let backend = Offline { rate: 48_000, block: 128, channels: 2 };
+    let mut rec = Recorder {
+        blocks: Vec::new(),
+        next: 0,
+    };
+    let backend = Offline {
+        rate: 48_000,
+        block: 128,
+        channels: 2,
+    };
     let out = backend.run(&mut rec, 300);
     assert_eq!(rec.blocks, vec![128, 128, 44]);
     assert_eq!(out.len(), 600);
@@ -35,8 +42,15 @@ fn offline_calls_in_blocks() {
 
 #[test]
 fn offline_output_is_what_the_callback_wrote() {
-    let mut rec = Recorder { blocks: Vec::new(), next: 0 };
-    let backend = Offline { rate: 48_000, block: 64, channels: 2 };
+    let mut rec = Recorder {
+        blocks: Vec::new(),
+        next: 0,
+    };
+    let backend = Offline {
+        rate: 48_000,
+        block: 64,
+        channels: 2,
+    };
     let out = backend.run(&mut rec, 200);
     for (i, pair) in out.chunks(2).enumerate() {
         assert_eq!(pair, [i as f32, i as f32]);
