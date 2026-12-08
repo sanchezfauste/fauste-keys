@@ -80,44 +80,35 @@ fn without_fifth(rel: u16, kind: ChordType) -> bool {
     kind.optional_fifth() && full & FIFTH != 0 && rel == full & !FIFTH
 }
 
-/// The chord type `pcs` forms on `root`: an exact match first (so 7aug is
-/// not read as 7(b13) without its fifth), else the first type, in
-/// dictionary order, that matches with its optional fifth left out.
-fn type_on(pcs: u16, root: u8) -> Option<ChordType> {
+/// How a chord type must match the held pitch classes.
+#[derive(Clone, Copy)]
+enum Fit {
+    Exact,
+    FifthOmitted,
+}
+
+/// The first chord type, in dictionary order, that `pcs` forms on `root`
+/// with the given fit.
+fn type_on(pcs: u16, root: u8, fit: Fit) -> Option<ChordType> {
     if pcs & (1 << root) == 0 {
         return None;
     }
     let rel = relative(pcs, root);
-    ChordType::ALL
-        .into_iter()
-        .find(|kind| kind.intervals() == rel)
-        .or_else(|| {
-            ChordType::ALL
-                .into_iter()
-                .find(|kind| without_fifth(rel, *kind))
-        })
+    ChordType::ALL.into_iter().find(|kind| match fit {
+        Fit::Exact => kind.intervals() == rel,
+        Fit::FifthOmitted => without_fifth(rel, *kind),
+    })
 }
 
-/// R7: a single key is major; one pitch class in several octaves is 1+8;
-/// otherwise the match whose root is the lowest key wins, else the earliest
-/// type in dictionary order, ties broken by the lowest root. An exact match
-/// always beats one that needs the fifth left out (`type_on`).
-fn fingered(keys: KeySet) -> Option<Chord> {
-    let lowest = keys.lowest()?;
-    let pcs = keys.pitch_classes();
-    if keys.len() == 1 {
-        return Some(major(PitchClass::of_key(lowest), ChordType::Major));
-    }
-    if pcs.count_ones() == 1 {
-        return Some(major(PitchClass::of_key(lowest), ChordType::OnePlusEight));
-    }
-    let bass_root = lowest % 12;
-    if let Some(kind) = type_on(pcs, bass_root) {
+/// The best root for `fit`: the lowest key's pitch class when it works,
+/// else the earliest type in dictionary order, ties by the lowest root.
+fn best(pcs: u16, bass_root: u8, fit: Fit) -> Option<Chord> {
+    if let Some(kind) = type_on(pcs, bass_root, fit) {
         return Some(major(PitchClass::new(bass_root), kind));
     }
     let mut best: Option<(usize, u8, ChordType)> = None;
     for root in 0..12u8 {
-        if let Some(kind) = type_on(pcs, root) {
+        if let Some(kind) = type_on(pcs, root, fit) {
             let rank = ChordType::ALL
                 .iter()
                 .position(|k| *k == kind)
@@ -128,4 +119,22 @@ fn fingered(keys: KeySet) -> Option<Chord> {
         }
     }
     best.map(|(_, root, kind)| major(PitchClass::new(root), kind))
+}
+
+/// R7: a single key is major; one pitch class in several octaves is 1+8.
+/// Otherwise an exact match always beats one that needs the optional fifth
+/// left out (so F-A-D is D minor, not F6 without its fifth, and 7aug is not
+/// 7(b13) without its fifth); within each fit the lowest key's pitch class
+/// is preferred as root, then dictionary order, then the lowest root.
+fn fingered(keys: KeySet) -> Option<Chord> {
+    let lowest = keys.lowest()?;
+    let pcs = keys.pitch_classes();
+    if keys.len() == 1 {
+        return Some(major(PitchClass::of_key(lowest), ChordType::Major));
+    }
+    if pcs.count_ones() == 1 {
+        return Some(major(PitchClass::of_key(lowest), ChordType::OnePlusEight));
+    }
+    let bass_root = lowest % 12;
+    best(pcs, bass_root, Fit::Exact).or_else(|| best(pcs, bass_root, Fit::FifthOmitted))
 }

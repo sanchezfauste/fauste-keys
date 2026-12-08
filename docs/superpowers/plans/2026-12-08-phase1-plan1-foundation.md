@@ -125,7 +125,7 @@ Fields, defaults and ranges (clamp outside the range with a warning; non-finite 
 - Consumes: `KeySet`, `Chord`, `ChordType`, `ChordMode` (Tasks 2–3).
 - Produces: `pub fn recognize(keys: KeySet, mode: ChordMode, bass_inversion: bool) -> Recognition`; `pub enum Recognition { Chord(Chord), NoChange }`. Empty `keys` → `NoChange` (left hold is applied by the caller, Plan 2). `FullKeyboard` behaves as `Fingered` in Phase 1.
 
-Fingered algorithm (deterministic, document it on the function):
+Fingered algorithm (deterministic, document it on the function). **Amended at review:** exact matches on any root are tried before fifth-omitted matches (F-A-D is D minor, not F6 without its fifth); the lowest-key preference applies within each kind of match.
 
 ```text
 pcs = keys.pitch_classes()

@@ -135,3 +135,22 @@ fn recognize_does_not_allocate() {
         let _ = recognize(k, ChordMode::SingleFinger, false);
     });
 }
+
+#[test]
+fn r7_minor_first_inversion_beats_fifthless_sixth() {
+    // F-A-D: an exact D minor beats F6 without its fifth.
+    assert_eq!(
+        fingered(&[C + 5, C + 9, C + 14]),
+        chord(2, ChordType::Minor)
+    );
+    assert_eq!(fingered(&[C, C + 4, C + 9]), chord(9, ChordType::Minor));
+    assert_eq!(
+        fingered(&[C + 7, C + 11, C + 16]),
+        chord(4, ChordType::Minor)
+    );
+    // With the fifth present the lowest-key reading still wins.
+    assert_eq!(
+        fingered(&[C, C + 4, C + 7, C + 9]),
+        chord(0, ChordType::Sixth)
+    );
+}

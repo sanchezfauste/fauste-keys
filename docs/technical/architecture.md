@@ -23,9 +23,10 @@ thread and only read there.
 ## Chord recognition
 
 The fingered algorithm reads the pitch classes of the held chord-zone keys:
-one key is a major chord, one pitch class in several octaves is 1+8;
-otherwise a chord type whose intervals equal the set (or equal it without
-the optional perfect fifth) is looked for, first on the lowest key's pitch
-class as root, then on every root in dictionary order. An exact match
-always beats one that needs the fifth left out, so 7aug is not read as
-7(b13) without its fifth. Single finger takes the highest key as root.
+one key is a major chord, one pitch class in several octaves is 1+8.
+Otherwise an exact match of a chord type's intervals always beats a match
+that needs the optional perfect fifth left out, so F-A-D reads as D minor
+(not F6 without its fifth) and 7aug is not read as 7(b13) without its
+fifth. Within each kind of match the lowest key's pitch class is preferred
+as root, then the earliest type in dictionary order, then the lowest root.
+Single finger takes the highest key as root.
