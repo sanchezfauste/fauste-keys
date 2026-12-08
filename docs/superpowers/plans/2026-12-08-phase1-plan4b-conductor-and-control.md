@@ -374,3 +374,12 @@ Tests that pin them:
 - [ ] Add these plan execution notes.
 - [ ] Run the commit gate. Expected: green.
 - [ ] Commit `docs: the conductor, loader and control input`.
+
+## Execution notes
+
+- The conductor owns the `AudioOut` and steps it; MIDI port states reach it as `Command::SetPorts` and control events on their own channel, since it cannot depend on `fk-control`.
+- The virtual clock is a thread of its own (spec §4.7 amended): the conductor tick is too coarse to pace blocks.
+- `Loaded::Style` carries the `Arc<Style>` alone; the style keeps its warnings.
+- A note-off with no recorded key (the same key sounded twice) goes out at the current transpose; one whose note-on a velocity zone dropped is swallowed.
+- Learning reports only a press; a pass-through port is any whose name holds "through", any case.
+- Test fixtures reuse the `fk-midi` and `fk-synth` testing writers through dev-dependency features.

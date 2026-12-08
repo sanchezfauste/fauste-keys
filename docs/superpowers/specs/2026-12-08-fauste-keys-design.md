@@ -277,7 +277,7 @@ Each group has its own volume (UI faders: Keyboard, Style, Song) and every chann
 
 ### 4.7 Device loss and errors
 
-- If the audio device disappears, the render keeps advancing on a virtual clock driven by the conductor (Fauste Player's pattern), so the style position stays coherent, and the backend retries every `reconnect_interval_ms`. The UI shows the state.
+- If the audio device disappears (it reports a loss, or asks for no block for `tuning.watchdog_ms`), the render keeps advancing on a virtual clock (a thread the conductor starts and stops) (Fauste Player's pattern), so the style position stays coherent, and the backend retries every `reconnect_interval_ms`. The UI shows the state.
 - MIDI port loss is shown in the status bar and reconnects on replug; held notes from that port are released.
 - Xruns are counted and shown.
 

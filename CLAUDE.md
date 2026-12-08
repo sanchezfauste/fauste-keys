@@ -179,9 +179,9 @@ locale file.
 | `crates/fk-midi` | MIDI messages and Standard MIDI File reading |
 | `crates/fk-style` | Style file parsing (SMF + `CASM` chord tables) into an immutable `Style` |
 | `crates/fk-synth` | Sampler: SF2/SF3 and SFZ loaders, instrument model, voices, effects |
-| `crates/fk-engine` | The render (sequencers + synth), conductor, loader, telemetry |
+| `crates/fk-engine` | The render (sequencers + synth), the audio device and virtual clock, conductor, loader, sound sources, snapshots, telemetry |
 | `crates/fk-backends` | `AudioCallback` trait, cpal, Null, Offline |
-| `crates/fk-control` | MIDI ports, input thread, bindings and learn, shortcuts |
+| `crates/fk-control` | MIDI input hub (bindings, pedals as switches, learn), the port service with hot-plug, midir |
 | `crates/fk-store` | Persistence, migrations, lenient config, the sound map file |
 | `crates/fk-app` | egui UI, services thread, session start-up, logging, locales |
 | `docs/superpowers/specs` | The binding design spec |

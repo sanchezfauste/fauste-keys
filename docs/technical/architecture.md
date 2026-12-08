@@ -4,17 +4,18 @@ Fauste Keys is a Cargo workspace (spec §2.1). Implemented so far:
 
 | Crate | Status | Content |
 |---|---|---|
-| `fk-model` | partial | `config` (every user value with default and range), `note` (`KeySet`, `PitchClass`), `chord` (the 34-type chord dictionary, `Chord`), `recognize` (fingered and single-finger chord recognition, R6–R8, R10), `touch` (`VelocityCurve`, R5), `zones` (`KeyboardRouter`, R1–R3), `section` (`Section`, `SectionSet` with the R20/R22 fallbacks), `transport` (the section state machine, R13–R28), `tap` (`TapTempo`, R24), `soundmap` (`SoundMap`, request resolution, velocity zones) |
+| `fk-model` | partial | `config` (every user value with default and range), `control` (`ControlAction`, bindings, `Switch`, default shortcuts), `note` (`KeySet`, `PitchClass`), `chord` (the 34-type chord dictionary, `Chord`), `recognize` (fingered and single-finger chord recognition, R6–R8, R10), `touch` (`VelocityCurve`, R5), `zones` (`KeyboardRouter`, R1–R3), `section` (`Section`, `SectionSet` with the R20/R22 fallbacks), `transport` (the section state machine, R13–R28), `tap` (`TapTempo`, R24), `soundmap` (`SoundMap`, request resolution, velocity zones) |
 | `fk-midi` | done for Phase 1 | `MidiMessage` (live input parsing, wire bytes), `parse_smf` (format 0 and 1, total, with warnings for damaged tracks), `trailing_chunks` (the chunks after the tracks, used for style files); `testing::SmfWriter` behind the `testing` feature |
 | `fk-store` | partial | `AppPaths` (`FAUSTE_KEYS_HOME`), `write_atomic` with backups, `load_config`/`save_config` (lenient, quarantine, newer-version protection), `load_sound_map`/`save_sound_map` |
 | `fk-style` | partial | `parse_style` (total): the track split into sections, the setup events, tempo, time signature, generation, and the `CASM` chord-table records kept raw (decoded in Plan 2b) |
 | `fk-synth` | partial | the instrument model (`Instrument`, `Region`, `Sample` in `f32` or `i16`), DSP units (`dsp`: envelope, low-pass filter, LFO), `Voice`, `ChannelState`, `Synth` (voice pool, channel groups, pedals, stealing, retire list), `sf2` (`read_sf2` raw records, total; `load_sf2` into a `SoundBank`, SF3 included), `decode` (WAV, FLAC, Ogg Vorbis), `sfz` (`parse_sfz`, `load_sfz` through a `FileSource`), `fx` (reverb, chorus, master EQ, compressor, limiter, the `Effects` rack), `LoadOptions`; `testing::{Sf2Writer, WavWriter, MemFiles}` behind the `testing` feature |
-| `fk-engine` | partial | the render (`Render`, `RenderSettings`, `RenderHandle`): the command, input, event and garbage queues (`RenderCommand`, `InputEvent`, `RenderEvent`, `Garbage`), the keyboard path, the style sequencer with the parts' sounding-note tables and a stand-in transposition, Panic, `Telemetry`, the event log |
-| `fk-backends` | partial (real-time thread priority and device reconnection come in plan 4b) | `AudioCallback`, `Offline` (renders into memory, for tests), `Null` (a thread that keeps time without a device), `CpalBackend` (`hosts`, `output_devices`, `plan`, `start`) |
-| `fk-control`, `fk-app` | planned | Phase 1, plans 4b–5 |
+| `fk-engine` | done for Phase 1 apart from plan 2b's transposition | the render (`Render`, `RenderSettings`, `RenderHandle`, `RenderLink`): the command, input, event and garbage queues (`RenderCommand`, `InputEvent`, `RenderEvent`, `Garbage`), sound-map adjustments per channel (`SoundAdjust`), the keyboard path, the style sequencer with the parts' sounding-note tables and a stand-in transposition, Panic, `Telemetry`, the event log; `audio` (`AudioOut`, `DeviceCallback`, `CpalDevice`, the virtual clock); `loader` (`Loader`); `sounds` (`Sources`, `resolve_sound`); `conductor` (`Conductor`, `ConductorHandle`, `Command`); `snapshot` (`AppSnapshot`) |
+| `fk-backends` | done for Phase 1 | `AudioCallback`, `Offline` (renders into memory, for tests), `Null` (a thread that keeps time without a device), `CpalBackend` (`hosts`, `output_devices`, `plan`, `start`), `CpalStream` (errors, xruns, loss, real-time refusal), `classify` |
+| `fk-control` | done for Phase 1 | `InputHub` (bindings, switches, learn, held notes per port), `Ports` (open, rescan, reconnect) over a `MidiSystem`, `MidirSystem` |
+| `fk-app` | planned | Phase 1, plan 5 |
 
 Dependency direction: `fk-engine → fk-synth, fk-style, fk-midi, fk-model,
-fk-backends`; `fk-backends → fk-model`; `fk-store → fk-model`;
+fk-backends`; `fk-backends → fk-model`; `fk-control → fk-midi, fk-model`; `fk-store → fk-model`;
 `fk-style → fk-midi, fk-model`;
 `fk-synth → fk-midi, fk-model`;
 `fk-midi` depends on nothing internal; `fk-model` depends on nothing internal.
@@ -23,7 +24,7 @@ fk-backends`; `fk-backends → fk-model`; `fk-store → fk-model`;
 
 The [render](#the-render) runs on the audio thread, and with it
 `recognize`, `VelocityCurve::apply`, `KeyboardRouter`, `KeySet`, `Transport`
-and `TapTempo` (`TapTempo` from plan 4b), and `fk-synth`'s `Synth::handle`,
+and `TapTempo` (`TapTempo` runs on the conductor), and `fk-synth`'s `Synth::handle`,
 `set_instrument`, `render`, `retire_into` and `keep`, `Voice`, `ChannelState` and the `dsp` units
 (see [Synth](#synth)). They use fixed-size data (`KeySet` is two `u64`s, the
 router a 128-entry array) and never allocate; tests check this with
@@ -447,3 +448,102 @@ allows it, else its default), the channels and the sample format, so the
 render is built for them; `start` plays the callback. Devices that refuse
 `f32` get a scratch buffer, allocated when the stream is built, converted
 to `i16`, `i32` or `u16`. Stream errors are counted (`CpalStream::errors`).
+The cpal backend asks for real-time priority for its callback thread
+(cpal's `realtime` feature); a refusal arrives as a stream error and is
+reported by `CpalStream::realtime_denied`. Stream errors are classified:
+a vanished device, an invalidated stream or a lost host is a loss, an
+xrun is counted, a rerouted default device is neither.
+
+## The audio device and the virtual clock
+
+`fk_engine::audio::AudioOut` plays a shared render (`Arc<Mutex<Render>>`)
+on a `Device` (`CpalDevice` in the app). The device's `DeviceCallback`
+only `try_lock`s the render: on contention, a hand-over in progress, it
+writes silence and counts it, so the audio thread never waits. The
+conductor steps `AudioOut`: a stream that reports a loss, or that asks
+for no block for `tuning.watchdog_ms`, is dropped, and a virtual-clock
+thread (at the highest priority the system allows) renders the same
+render at real-time pace, so the style keeps its place; the device is
+retried every `tuning.reconnect_interval_ms`. A device that comes back at
+another rate stays lost until audio is restarted, and the status says
+why. `ClockMode::Manual` lets tests advance the clock themselves.
+
+## Sound-map adjustments
+
+`RenderCommand::SetInstrument` carries a `SoundAdjust`: the sound map's
+transpose, its volume offset as a channel gain (`Synth::set_channel_gain`)
+and a 128-entry velocity map built from the velocity zones (0 drops the
+note). `Output::emit` applies it to every note-on of the channel and
+records the key it played, so the note-off ends that key even after the
+sound changes; a key sounding twice is ended at the current transpose.
+
+## The loader and the sound sources
+
+`fk_engine::loader::Loader` runs `tuning.loader_threads` threads (or
+inline on `poll`, in tests). A style is read up to
+`limits.max_style_file_bytes` and parsed; a sound file is an SF2/SF3
+(read up to the sample budget plus the SFZ text limit) or an SFZ, loaded
+within the memory left of `limits.max_sample_memory_bytes`. Errors, files
+over their limit and parser panics come back as messages.
+`fk_engine::sounds::Sources` holds the loaded files in priority order and
+is the sound map's `SoundCatalog`; sources are named by file name, case
+ignored. `resolve_sound` turns a request into an instrument, its
+`SoundAdjust` and the fallback level.
+
+## The conductor
+
+`fk_engine::conductor::Conductor` owns the state between the UI, control
+input, the loader and the render. `step(now)` drains the `Command`
+channel (bounded, `tuning.conductor_queue_capacity`; a full channel
+drops at the sender and counts in `ConductorHandle::commands_dropped`),
+the control events from the input hub, the loader's results, the
+render's events and its garbage (dropped here), steps the audio output,
+and publishes an `AppSnapshot` through `ArcSwap` when something changed.
+`spawn` runs it on a thread, woken by commands or every tick.
+
+- **Program changes** of the style (and the song group) are resolved
+  through the sound map; every request it could not answer exactly is
+  reported once per style as a `Substitution`, and the snapshot lists
+  the sound of each style part. Adding or removing a source resolves
+  every part again.
+- **Keyboard sounds** come from `sound.keyboard` (a source, bank and
+  program per part) or, with none chosen, the General MIDI programs 0,
+  48, 0 and 89 (piano, strings, piano, pad) through the sound map.
+  Program changes from the keyboard itself are ignored.
+- **Control actions** become transport requests from the state the
+  conductor asked for (accompaniment, sync start and stop, mutes) and the
+  render's tempo; tap tempo is timed here.
+- **Learn**: `Command::Learn(Some(action))` raises the learning flag the
+  input hub reads; the next control pressed becomes the action's only
+  binding and the control's only action, saved in `controls.bindings`.
+- **A full render queue**: a command waits in a retry list (as long as
+  the command channel); past it the command is dropped (its assets with
+  it, on this thread) and counted.
+- `config_revision` grows with every change to the config, so the
+  services thread knows when to save it.
+
+Nothing the conductor does at start makes a sound: it loads the
+configured sources and installs sounds, and never sends Start.
+
+## Control input
+
+`fk_control::InputHub` is fed by every MIDI port's callback. A message
+bound in `controls.bindings` becomes a `ControlEvent::Action` for the
+conductor and does not reach the render; a controller is read as a
+switch (on at `controls.switch_threshold`, off below it minus
+`controls.switch_hysteresis`), so a pedal triggers once per press. While
+learning, the next press is reported as `ControlEvent::Learned`.
+Everything else goes to the render through a sink the app wires to the
+render's input queue; refused messages are counted (`input_dropped`), as
+are control events the conductor's channel refuses. Each port's held
+keys and damper pedals are tracked, and `port_lost` releases them.
+
+`fk_control::Ports` runs on the services thread: every `midi.rescan_ms`
+it opens the ports in `midi.inputs` (every port but pass-through ports
+when unset), closes a vanished port (releasing what it held,
+`ControlEvent::PortLost`) and reopens a returning one
+(`ControlEvent::PortFound`). The system's ports sit behind `MidiSystem`:
+`MidirSystem` in the app, a fake in tests. The default computer-keyboard
+shortcuts are in `controls.shortcuts` (Space start/stop, F1–F4 Main
+A–D, F5 fill, F6 break, F7 intro, F8 ending, F9 tap tempo, arrows for
+tempo and transpose, Escape Panic).
