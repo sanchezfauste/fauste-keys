@@ -1,0 +1,12 @@
+//! Style file parsing (spec §5.1): an SMF track split into sections, plus
+//! the `CASM` chord tables, into an immutable [`Style`]. Total: any byte
+//! sequence gives a `Style` or a [`StyleError`].
+#![deny(clippy::indexing_slicing)]
+
+mod casm;
+mod error;
+mod style;
+
+pub use casm::{ChordTableGroup, RawChordTable, TableKind};
+pub use error::{StyleError, StyleWarning};
+pub use style::{Generation, SectionData, Style, StyleEvent, StyleEventKind, parse_style};
