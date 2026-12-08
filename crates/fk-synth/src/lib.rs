@@ -1,0 +1,10 @@
+//! The sampler (spec §4.4): one instrument model for every sound format,
+//! real-time-safe voices and MIDI channel groups, and the SoundFont loader.
+#![deny(clippy::indexing_slicing)]
+
+mod instrument;
+
+pub use instrument::{
+    Envelope, FilterParams, Instrument, LoadWarning, LoopMode, Preset, Region, Sample, SampleData,
+    SoundBank, VelocityGain, Vibrato,
+};

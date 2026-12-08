@@ -1,0 +1,280 @@
+//! The internal instrument model every sound format loads into (spec §4.4).
+
+use std::sync::Arc;
+
+use fk_model::config::SampleStorage;
+
+/// Decoded sample values.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SampleData {
+    F32(Box<[f32]>),
+    /// Half the memory; converted to `f32` while playing.
+    I16(Box<[i16]>),
+}
+
+/// One decoded sample, interleaved when stereo.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sample {
+    pub name: String,
+    pub rate: u32,
+    /// 1 or 2.
+    pub channels: u8,
+    pub data: SampleData,
+}
+
+impl Sample {
+    /// A sample from 16-bit values, stored as `storage` asks.
+    pub fn from_i16(
+        name: &str,
+        rate: u32,
+        channels: u8,
+        values: &[i16],
+        storage: SampleStorage,
+    ) -> Sample {
+        let data = match storage {
+            SampleStorage::F32 => {
+                SampleData::F32(values.iter().map(|v| f32::from(*v) / 32768.0).collect())
+            }
+            SampleStorage::I16 => SampleData::I16(values.into()),
+        };
+        Sample {
+            name: name.to_owned(),
+            rate,
+            channels: channels.clamp(1, 2),
+            data,
+        }
+    }
+
+    fn len(&self) -> usize {
+        match &self.data {
+            SampleData::F32(v) => v.len(),
+            SampleData::I16(v) => v.len(),
+        }
+    }
+
+    pub fn frames(&self) -> usize {
+        self.len() / usize::from(self.channels.max(1))
+    }
+
+    /// Memory used by the values.
+    pub fn bytes(&self) -> usize {
+        match &self.data {
+            SampleData::F32(v) => v.len() * 4,
+            SampleData::I16(v) => v.len() * 2,
+        }
+    }
+
+    /// The value of `channel` at `frame`; silence outside the sample.
+    #[inline]
+    pub fn value(&self, frame: usize, channel: usize) -> f32 {
+        let channels = usize::from(self.channels.max(1));
+        if channel >= channels {
+            return 0.0;
+        }
+        let Some(i) = frame
+            .checked_mul(channels)
+            .and_then(|i| i.checked_add(channel))
+        else {
+            return 0.0;
+        };
+        match &self.data {
+            SampleData::F32(v) => v.get(i).copied().unwrap_or(0.0),
+            SampleData::I16(v) => v.get(i).map_or(0.0, |x| f32::from(*x) / 32768.0),
+        }
+    }
+}
+
+/// An amplitude or filter envelope, in seconds (spec §4.4; plan 3a pins
+/// the shape: linear attack, decay and release linear in dB at 96 dB per
+/// their time).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Envelope {
+    pub delay: f32,
+    pub attack: f32,
+    pub hold: f32,
+    pub decay: f32,
+    /// Amplitude level 0–1.
+    pub sustain: f32,
+    pub release: f32,
+}
+
+impl Default for Envelope {
+    fn default() -> Self {
+        Envelope {
+            delay: 0.0,
+            attack: 0.0,
+            hold: 0.0,
+            decay: 0.0,
+            sustain: 1.0,
+            release: 0.0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LoopMode {
+    #[default]
+    NoLoop,
+    Continuous,
+    /// Loops while the key is held, then plays to the end.
+    UntilRelease,
+}
+
+/// A 2-pole low-pass filter's settings.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FilterParams {
+    pub cutoff_hz: f32,
+    pub resonance_db: f32,
+    /// Cutoff shift at velocity 0, in cents (none at 127).
+    pub velocity_cents: f32,
+    /// Cutoff shift at the envelope's peak, in cents.
+    pub env_cents: f32,
+    pub env: Envelope,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Vibrato {
+    pub delay: f32,
+    pub freq_hz: f32,
+    pub depth_cents: f32,
+}
+
+/// How velocity sets the gain.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum VelocityGain {
+    /// The SoundFont default: concave curve over 96 dB.
+    Sf2Concave,
+    /// `1 − t + t·(v/127)²`.
+    Track(f32),
+}
+
+/// One sample mapped to a key and velocity range.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Region {
+    pub keys: (u8, u8),
+    pub velocities: (u8, u8),
+    /// Index into [`Instrument::samples`].
+    pub sample: usize,
+    pub root_key: u8,
+    /// Pitch change per key, in cents (100 = chromatic).
+    pub keytrack_cents: f32,
+    pub tune_cents: f32,
+    pub gain_db: f32,
+    /// −1 (left) to 1 (right).
+    pub pan: f32,
+    pub amp_env: Envelope,
+    pub velocity_gain: VelocityGain,
+    pub filter: Option<FilterParams>,
+    pub vibrato: Vibrato,
+    pub loop_mode: LoopMode,
+    /// Frames, within the sample.
+    pub start: usize,
+    pub end: usize,
+    pub loop_start: usize,
+    pub loop_end: usize,
+    /// Non-zero: a new note of the same class on the channel stops this one.
+    pub exclusive_class: u32,
+    /// Send levels 0–1.
+    pub reverb_send: f32,
+    pub chorus_send: f32,
+}
+
+impl Region {
+    /// A region playing all of sample `sample` (of `frames` frames) on
+    /// every key and velocity, with neutral settings.
+    pub fn new(sample: usize, frames: usize) -> Region {
+        Region {
+            keys: (0, 127),
+            velocities: (0, 127),
+            sample,
+            root_key: 60,
+            keytrack_cents: 100.0,
+            tune_cents: 0.0,
+            gain_db: 0.0,
+            pan: 0.0,
+            amp_env: Envelope::default(),
+            velocity_gain: VelocityGain::Track(1.0),
+            filter: None,
+            vibrato: Vibrato::default(),
+            loop_mode: LoopMode::NoLoop,
+            start: 0,
+            end: frames,
+            loop_start: 0,
+            loop_end: frames,
+            exclusive_class: 0,
+            reverb_send: 0.0,
+            chorus_send: 0.0,
+        }
+    }
+
+    pub fn matches(&self, key: u8, vel: u8) -> bool {
+        (self.keys.0..=self.keys.1).contains(&key)
+            && (self.velocities.0..=self.velocities.1).contains(&vel)
+    }
+}
+
+/// A playable sound: regions over shared samples.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Instrument {
+    pub name: String,
+    pub samples: Vec<Arc<Sample>>,
+    pub regions: Vec<Region>,
+}
+
+impl Instrument {
+    /// The regions a note plays, with their indices.
+    pub fn matching(&self, key: u8, vel: u8) -> impl Iterator<Item = (usize, &Region)> {
+        self.regions
+            .iter()
+            .enumerate()
+            .filter(move |(_, r)| r.matches(key, vel))
+    }
+
+    /// Memory of the samples this instrument uses (shared samples count
+    /// once per instrument).
+    pub fn sample_bytes(&self) -> usize {
+        self.samples.iter().map(|s| s.bytes()).sum()
+    }
+}
+
+/// A sound a bank and program select.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Preset {
+    /// Bank MSB · 128 + LSB.
+    pub bank: u16,
+    pub program: u8,
+    pub name: String,
+    pub instrument: Arc<Instrument>,
+}
+
+/// Something a loader could not use.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LoadWarning {
+    /// A generator this version ignores (reported once per operator).
+    IgnoredGenerator(u16),
+    /// Preset and instrument modulators beyond the defaults.
+    IgnoredModulators(usize),
+    /// A sample header that points outside the sample data.
+    SamplePastData(String),
+    /// A compressed (SF3) sample, decoded by a later version.
+    CompressedSample(String),
+    /// Samples beyond the memory limit; their regions are dropped.
+    MemoryLimit { dropped_regions: usize },
+    /// A zone that could not be read.
+    BadZone { preset: String },
+}
+
+/// Every sound of a loaded file.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SoundBank {
+    pub presets: Vec<Preset>,
+    pub warnings: Vec<LoadWarning>,
+}
+
+impl SoundBank {
+    pub fn find(&self, bank: u16, program: u8) -> Option<&Preset> {
+        self.presets
+            .iter()
+            .find(|p| p.bank == bank && p.program == program)
+    }
+}
