@@ -231,6 +231,9 @@ pub struct Limits {
     /// Regions one sound file (SF2 or SFZ) may make. Default 100 000;
     /// 1000..=1 000 000.
     pub max_sfz_regions: u32,
+    /// Bytes of SFZ text one instrument may read, its includes counted.
+    /// Default 16 MiB; 64 KiB..=256 MiB.
+    pub max_sfz_text_bytes: u64,
     /// Default 3; 0..=20.
     pub backup_count: u32,
 }
@@ -242,6 +245,7 @@ impl Default for Limits {
             max_smf_bytes: 16 * MIB,
             max_sample_memory_bytes: 4 * GIB,
             max_sfz_regions: 100_000,
+            max_sfz_text_bytes: 16 * MIB,
             backup_count: 3,
         }
     }
@@ -375,6 +379,13 @@ impl Config {
             1000,
             1_000_000,
             "limits.max_sfz_regions",
+            &mut w,
+        );
+        clamp_to(
+            &mut l.max_sfz_text_bytes,
+            64 * KIB,
+            256 * MIB,
+            "limits.max_sfz_text_bytes",
             &mut w,
         );
         clamp_to(&mut l.backup_count, 0, 20, "limits.backup_count", &mut w);

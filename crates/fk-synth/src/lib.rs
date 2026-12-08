@@ -7,6 +7,7 @@ pub mod decode;
 pub mod dsp;
 mod instrument;
 pub mod sf2;
+pub mod sfz;
 mod synth;
 #[cfg(feature = "testing")]
 pub mod testing;

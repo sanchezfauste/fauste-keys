@@ -13,10 +13,12 @@
   pitch by counting zero crossings, levels in dB, clicks as the largest
   second difference of the output (`stealing_does_not_click`), and voice
   counts for pedals and stealing.
-- **Total parsers.** `fk-midi`, `fk-style` and `fk-synth` (`read_sf2`)
-  have proptest cases over random bytes and mutated valid files; a parser
-  must never panic. The `smf`, `style` and `sf2` cargo-fuzz targets run
-  nightly in CI (`sf2` runs both `read_sf2` and `load_sf2`).
+- **Total parsers.** `fk-midi`, `fk-style` and `fk-synth` (`read_sf2`,
+  `parse_sfz`, `decode_audio`) have proptest cases over random bytes and
+  mutated valid files; a parser must never panic. The `smf`, `style`,
+  `sf2` and `sfz` cargo-fuzz targets run nightly in CI (`sf2` runs both
+  `read_sf2` and `load_sf2`; `sfz` answers every include with the input
+  itself, so includes nest to their limit).
 - **Fixtures are written, not committed.** `fk_midi::testing::SmfWriter`
   (feature `testing`) builds MIDI files, including lying chunk lengths;
   `fk-style`'s `tests/it/support.rs` builds style files (sections,

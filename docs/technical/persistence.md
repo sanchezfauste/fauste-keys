@@ -56,6 +56,7 @@ fields, unknown fields are ignored with a warning, and then
 | `limits.max_smf_bytes` | 16 MiB | 64 KiB..=256 MiB |
 | `limits.max_sample_memory_bytes` | 4 GiB | 64 MiB..=64 GiB |
 | `limits.max_sfz_regions` | 100000 | 1000..=1000000 |
+| `limits.max_sfz_text_bytes` | 16 MiB | 64 KiB..=256 MiB |
 | `limits.backup_count` | 3 | 0..=20 |
 | `tuning.max_commands_per_block` | 64 | 1..=1024 |
 | `tuning.midi_queue_capacity` | 1024 | 64..=65536 |

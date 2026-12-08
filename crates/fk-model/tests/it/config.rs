@@ -74,3 +74,13 @@ fn missing_fields_take_defaults() {
     let c: Config = serde_json::from_str(r#"{"audio":{}}"#).unwrap();
     assert_eq!(c, Config::default());
 }
+
+#[test]
+fn sfz_text_limit_has_default_and_range() {
+    let mut c = Config::default();
+    assert_eq!(c.limits.max_sfz_text_bytes, 16 * 1024 * 1024);
+    c.limits.max_sfz_text_bytes = 1;
+    let w = c.validate();
+    assert_eq!(c.limits.max_sfz_text_bytes, 64 * 1024);
+    assert!(w.iter().any(|w| w.field == "limits.max_sfz_text_bytes"));
+}
