@@ -8,16 +8,20 @@ Fauste Keys is a Cargo workspace (spec §2.1). Implemented so far:
 | `fk-midi` | done for Phase 1 | `MidiMessage` (live input parsing, wire bytes), `parse_smf` (format 0 and 1, total, with warnings for damaged tracks), `trailing_chunks` (the chunks after the tracks, used for style files); `testing::SmfWriter` behind the `testing` feature |
 | `fk-store` | partial | `AppPaths` (`FAUSTE_KEYS_HOME`), `write_atomic` with backups, `load_config`/`save_config` (lenient, quarantine, newer-version protection) |
 | `fk-style` | partial | `parse_style` (total): the track split into sections, the setup events, tempo, time signature, generation, and the `CASM` chord-table records kept raw (decoded in Plan 2b) |
-| `fk-synth`, `fk-engine`, `fk-backends`, `fk-control`, `fk-app` | planned | Phase 1, plans 3–5 |
+| `fk-synth` | partial | the instrument model (`Instrument`, `Region`, `Sample` in `f32` or `i16`), DSP units (`dsp`: envelope, low-pass filter, LFO), `Voice`, `ChannelState`, `Synth` (voice pool, channel groups, pedals, stealing, retire list), `sf2` (`read_sf2` raw records, total; `load_sf2` into a `SoundBank`); `testing::Sf2Writer` behind the `testing` feature. SFZ, SF3 decoding and effects come in Plan 3b |
+| `fk-engine`, `fk-backends`, `fk-control`, `fk-app` | planned | Phase 1, plans 4–5 |
 
 Dependency direction: `fk-store → fk-model`; `fk-style → fk-midi, fk-model`;
+`fk-synth → fk-midi, fk-model`;
 `fk-midi` depends on nothing internal; `fk-model` depends on nothing internal.
 
 ## Real-time functions
 
 `recognize`, `VelocityCurve::apply`, `KeyboardRouter`, `KeySet`, `Transport`
 and `TapTempo` will run
-on the audio thread. They use fixed-size data (`KeySet` is two `u64`s, the
+on the audio thread, and so will `fk-synth`'s `Synth::handle`,
+`set_instrument` and `render`, `Voice`, `ChannelState` and the `dsp` units
+(see [Synth](#synth)). They use fixed-size data (`KeySet` is two `u64`s, the
 router a 128-entry array) and never allocate; tests check this with
 `assert_no_alloc`. `VelocityCurve::Table` holds a `Vec` built off the audio
 thread and only read there.
@@ -67,3 +71,103 @@ end are not a known chunk tag, `CASM` is searched for 8 bytes before to
 or `Ctb2` (generation 2) records, each optionally followed by a 2-byte
 `Cntt`. Records keep their source channel (byte 0) and part name
 (bytes 1–8) and their whole body; the other fields are decoded in Plan 2b.
+
+## Synth
+
+`Synth::new` allocates everything the render uses: `max_voices` voices,
+`max_voices` fade slots, `groups × 16` channels, and a retire list
+with room for every voice. After that, `handle`, `set_instrument` and
+`render` never allocate (checked with `assert_no_alloc`).
+
+- **Voices.** A `Voice` plays one region of one instrument: 4-point
+  Hermite interpolation with loops wrapped inside the interpolation (a
+  loop point never clicks), the amplitude envelope, an optional 2-pole
+  low-pass filter with its own envelope, vibrato, constant-power pan, and
+  sends to the reverb and chorus buses. Pitch and filter are updated every
+  16 frames. Loop points outside the sample, or a loop end before its
+  start, play as no loop. Send level = the region's send + the channel's
+  CC91/CC93, clamped to 1.
+- **Envelopes.** Linear attack; decay and release fall 96 dB over their
+  time (linear in dB). Times in seconds; sustain is an amplitude 0–1.
+- **Channels.** `ChannelState` keeps General MIDI defaults (volume 100,
+  expression 127, pan 64, reverb 40, bend range 2 semitones), bank select,
+  and the registered parameters 0 (bend range), 1 (fine tuning) and 2
+  (coarse tuning); CC6 alone sets whole semitones. CC121 resets
+  modulation, pressure, expression, bend, the pedals and the parameter
+  selection; CC120 silences the channel (with the steal fade); CC123–127
+  release its notes. Gain is `(volume/127)² · (expression/127)²`.
+- **Pedals (R4).** With the damper at 64 or more, released notes are held
+  until it goes below 64; a half pedal lengthens the release by
+  `1 + 8 · damper/64`. Sostenuto holds only the keys down when it was
+  pressed. The soft pedal lowers new notes by 3 dB. Held notes release
+  even after their channel's instrument was swapped.
+- **Exclusive classes.** A new note of a non-zero class fades out the
+  sounding notes of the same class on the same channel (hi-hat choke), but
+  not the other layers of the same note (a stereo pair).
+- **Stealing.** With the pool full, the victim is the oldest released (or
+  fading) voice, else the quietest, else the oldest. A voice in its delay,
+  attack or hold counts at its peak level, so a note that just started is
+  not taken for the quietest, and the other layers of the note being
+  started are taken only when nothing else is left. The victim moves to a
+  fade slot (one per voice, so a whole pool stolen at once still fades)
+  and fades over `tuning.voice_steal_fade_ms`; if every fade slot is busy,
+  the one closest to the end of its fade is reused, and with a fade of 0
+  the victim is cut. A released voice (time held by a pedal does not
+  count) still sounding after `tuning.release_tail_limit_ms` fades the
+  same way.
+- **Instruments in and out.** `set_instrument` returns the previous
+  instrument for the caller to drop off the audio thread. Voices hold an
+  `Arc<Instrument>`; when a voice ends its instrument goes to the retire
+  list (once: an instrument already listed only has its count lowered),
+  which the engine drains every block (`drain_retired`) and moves to the
+  garbage queue. If the list were ever full, the `Arc` would be dropped in
+  place, freeing it on the audio thread if it was the last reference.
+- **Program changes.** `handle` returns `SynthEvent::ProgramChange` with
+  the bank (`MSB · 128 + LSB`) and program; resolving that to a sound is
+  the sound map's work (Plan 4).
+
+## SoundFont loading
+
+`read_sf2` reads the RIFF structure into raw records: the header lists
+drop their terminal records (`EOP`, `EOI`, `EOS`), bags and generators
+keep theirs (the terminal bag closes the last zone). A `pdta` chunk that is
+not a whole number of records is an error; a RIFF size past the end of the
+file reads what is there. `load_sf2` turns each preset into one
+`Instrument`:
+
+- The first zone of a preset or instrument without its link generator
+  (instrument or sample) is the global zone, the default of the others.
+  Preset generators are added to the instrument's; key and velocity
+  ranges intersect (an empty intersection makes no region). Generators
+  that only make sense in instruments (address offsets, sample modes,
+  exclusive class, root key, fixed key and velocity) are ignored on
+  presets.
+- Units: timecents `2^(t/1200)` seconds; attenuation centibels → `−cB/10`
+  dB; volume sustain centibels → `10^(−cB/200)`; modulation sustain in
+  0.1 %; absolute cents → `8.176 · 2^(c/1200)` Hz; pan and sends in 0.1 %.
+  The filter is off at 13500 cents or more (unless the modulation envelope
+  lowers it). The default modulators are fixed: velocity → gain on the
+  concave 96 dB curve (gain `(v/127)²`, so velocity 64 is about −12 dB), velocity → cutoff −2400 cents, CC1 and channel
+  pressure → vibrato depth (50 cents at full), CC7/CC11/CC10/CC91/CC93 and
+  the pitch wheel through the channel.
+- Reported, not applied: the modulation LFO, modulation envelope to
+  pitch, key-number envelope scaling, fixed key and velocity (one
+  `IgnoredGenerator` per operator) and modulators beyond the defaults
+  (`IgnoredModulators`).
+- Samples are mono, loaded once per file and shared by the instruments
+  that use them, counted against `limits.max_sample_memory_bytes`; past
+  it, their regions are dropped (`MemoryLimit`). A sample past the sample
+  data or in ROM (`SamplePastData`) or compressed (`CompressedSample`, SF3,
+  decoded in Plan 3b) drops its regions.
+- A preset whose bags or generators run backwards or past their lists is
+  dropped (`BadZone`); since a range ends at the next record's index, a
+  lying index can take the preset before it too. A preset with no
+  playable region is dropped without a warning of its own, as are presets
+  with an SF2 bank above 128 or a program above 127 and zones naming a
+  sample that does not exist.
+- A file makes at most `limits.max_sfz_regions` regions (the limit covers
+  every sound file format). A preset that would pass it is dropped and
+  counted in one `RegionLimit` warning, so a small file whose zones
+  multiply cannot exhaust memory.
+- `Preset::bank` is the SF2 bank · 128, so General MIDI banks read as
+  `MSB · 128` and the percussion bank 128 as 16384.

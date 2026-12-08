@@ -1,0 +1,503 @@
+use std::sync::Arc;
+
+use assert_no_alloc::assert_no_alloc;
+use fk_midi::MidiMessage;
+use fk_model::config::SampleStorage;
+use fk_synth::{
+    Buses, Instrument, LoopMode, Region, Sample, Synth, SynthEvent, SynthSettings, VelocityGain,
+};
+
+use crate::support::{SR, rms, sine_values};
+
+const BLOCK: usize = 128;
+
+fn settings(max_voices: usize) -> SynthSettings {
+    SynthSettings {
+        sample_rate: SR,
+        max_voices,
+        groups: 2,
+        max_block: BLOCK,
+        steal_fade_ms: 2.0,
+        release_tail_limit_ms: 10_000,
+    }
+}
+
+/// A looping full-scale sine (period 100 frames, root 60) with an instant
+/// attack and the given release; `edit` changes the region.
+fn instrument(release: f32, edit: impl Fn(&mut Region)) -> Arc<Instrument> {
+    let sample = Sample::from_i16(
+        "sine",
+        SR,
+        1,
+        &sine_values(100, 4800, 1.0),
+        SampleStorage::F32,
+    );
+    let mut r = Region::new(0, 4800);
+    r.loop_mode = LoopMode::Continuous;
+    r.amp_env.release = release;
+    edit(&mut r);
+    Arc::new(Instrument {
+        name: "sine".into(),
+        samples: vec![Arc::new(sample)],
+        regions: vec![r],
+    })
+}
+
+fn ready(max_voices: usize, inst: &Arc<Instrument>) -> Synth {
+    let mut s = Synth::new(&settings(max_voices));
+    for ch in 0..16 {
+        s.set_instrument(0, ch, Some(inst.clone()));
+    }
+    s
+}
+
+fn on(s: &mut Synth, key: u8, vel: u8) {
+    s.handle(0, &MidiMessage::NoteOn { ch: 0, key, vel });
+}
+
+fn off(s: &mut Synth, key: u8) {
+    s.handle(0, &MidiMessage::NoteOff { ch: 0, key, vel: 0 });
+}
+
+fn cc(s: &mut Synth, cc: u8, value: u8) {
+    s.handle(0, &MidiMessage::ControlChange { ch: 0, cc, value });
+}
+
+/// Renders `frames` frames; returns the left dry, reverb and chorus buses.
+fn render_all(s: &mut Synth, frames: usize) -> (Vec<f32>, Vec<f32>, Vec<f32>) {
+    let mut b = Buses::new(BLOCK);
+    let (mut dry, mut rev, mut cho) = (Vec::new(), Vec::new(), Vec::new());
+    let mut done = 0;
+    while done < frames {
+        let n = BLOCK.min(frames - done);
+        b.clear(n);
+        s.render(&mut b, 0, n);
+        dry.extend_from_slice(&b.dry[0][..n]);
+        rev.extend_from_slice(&b.reverb[0][..n]);
+        cho.extend_from_slice(&b.chorus[0][..n]);
+        done += n;
+    }
+    (dry, rev, cho)
+}
+
+fn render(s: &mut Synth, frames: usize) -> Vec<f32> {
+    render_all(s, frames).0
+}
+
+fn peak(x: &[f32]) -> f32 {
+    x.iter().fold(0.0f32, |a, v| a.max(v.abs()))
+}
+
+fn keys(s: &Synth) -> Vec<u8> {
+    let mut k: Vec<u8> = s.sounding().map(|(_, _, key)| key).collect();
+    k.sort_unstable();
+    k
+}
+
+#[test]
+fn note_on_sounds_and_note_off_releases() {
+    let inst = instrument(0.05, |_| {});
+    let mut s = ready(16, &inst);
+    assert_eq!(peak(&render(&mut s, 480)), 0.0);
+    on(&mut s, 60, 127);
+    assert!(rms(&render(&mut s, 4800)) > 0.1);
+    off(&mut s, 60);
+    let tail = render(&mut s, 4800);
+    assert_eq!(s.active_voices(), 0);
+    assert_eq!(peak(&tail[3000..]), 0.0);
+}
+
+#[test]
+fn layered_regions_all_play() {
+    let inst = instrument(0.05, |_| {});
+    let mut two = (*inst).clone();
+    two.regions.push(two.regions[0].clone());
+    let mut s = ready(16, &Arc::new(two));
+    on(&mut s, 60, 100);
+    assert_eq!(s.active_voices(), 2);
+}
+
+#[test]
+fn velocity_outside_regions_is_silent() {
+    let inst = instrument(0.05, |r| r.velocities = (1, 64));
+    let mut s = ready(16, &inst);
+    on(&mut s, 60, 100);
+    assert_eq!(s.active_voices(), 0);
+    s.set_instrument(0, 0, None);
+    on(&mut s, 60, 10);
+    assert_eq!(s.active_voices(), 0, "no instrument on the channel");
+}
+
+#[test]
+fn r4_damper_holds_released_notes() {
+    let inst = instrument(0.05, |_| {});
+    let mut s = ready(16, &inst);
+    cc(&mut s, 64, 127);
+    on(&mut s, 60, 100);
+    off(&mut s, 60);
+    render(&mut s, 9600);
+    assert_eq!(s.active_voices(), 1);
+    cc(&mut s, 64, 0);
+    render(&mut s, 4800);
+    assert_eq!(s.active_voices(), 0);
+}
+
+#[test]
+fn r4_half_damper_lengthens_release() {
+    let inst = instrument(0.1, |_| {});
+    let mut s = ready(16, &inst);
+    on(&mut s, 60, 100);
+    cc(&mut s, 64, 32);
+    off(&mut s, 60);
+    render(&mut s, 20_000);
+    assert_eq!(s.active_voices(), 1, "release × (1 + 8·32/64) = 0.5 s");
+    render(&mut s, 6_000);
+    assert_eq!(s.active_voices(), 0);
+}
+
+#[test]
+fn r4_sostenuto_holds_only_keys_down_at_press() {
+    let inst = instrument(0.05, |_| {});
+    let mut s = ready(16, &inst);
+    on(&mut s, 60, 100);
+    cc(&mut s, 66, 127);
+    on(&mut s, 64, 100);
+    off(&mut s, 60);
+    off(&mut s, 64);
+    render(&mut s, 4800);
+    assert_eq!(keys(&s), vec![60]);
+    cc(&mut s, 66, 0);
+    render(&mut s, 4800);
+    assert_eq!(s.active_voices(), 0);
+}
+
+#[test]
+fn r4_soft_pedal_lowers_new_notes_3_db() {
+    let inst = instrument(0.05, |_| {});
+    let mut s = ready(16, &inst);
+    on(&mut s, 60, 127);
+    let loud = peak(&render(&mut s, 4800));
+    off(&mut s, 60);
+    render(&mut s, 4800);
+    cc(&mut s, 67, 127);
+    on(&mut s, 60, 127);
+    let soft = peak(&render(&mut s, 4800));
+    let db = 20.0 * (soft / loud).log10();
+    assert!((db + 3.0).abs() < 0.05, "{db}");
+}
+
+#[test]
+fn r4_damper_release_after_instrument_swap() {
+    let inst = instrument(0.05, |_| {});
+    let mut s = ready(16, &inst);
+    cc(&mut s, 64, 127);
+    on(&mut s, 60, 100);
+    off(&mut s, 60);
+    let old = s.set_instrument(0, 0, Some(instrument(0.05, |_| {})));
+    assert!(old.is_some());
+    render(&mut s, 4800);
+    assert_eq!(s.active_voices(), 1);
+    cc(&mut s, 64, 0);
+    render(&mut s, 4800);
+    assert_eq!(s.active_voices(), 0);
+}
+
+#[test]
+fn exclusive_class_chokes_same_class() {
+    let inst = instrument(1.0, |r| r.exclusive_class = 1);
+    let mut s = ready(16, &inst);
+    on(&mut s, 60, 100);
+    on(&mut s, 62, 100);
+    render(&mut s, 200);
+    assert_eq!(keys(&s), vec![62]);
+    assert_eq!(s.active_voices(), 1);
+}
+
+#[test]
+fn stealing_prefers_released_then_quietest_then_oldest() {
+    let inst = instrument(1.0, |r| r.velocity_gain = VelocityGain::Track(1.0));
+    let mut s = ready(4, &inst);
+    for k in 60..64 {
+        on(&mut s, k, 100);
+    }
+    off(&mut s, 62);
+    render(&mut s, 128);
+    on(&mut s, 64, 100);
+    assert_eq!(keys(&s), vec![60, 61, 63, 64], "the released voice");
+
+    let mut s = ready(4, &inst);
+    for (k, v) in [(70, 127), (71, 10), (72, 127), (73, 127)] {
+        on(&mut s, k, v);
+    }
+    render(&mut s, 128);
+    on(&mut s, 74, 100);
+    assert_eq!(keys(&s), vec![70, 72, 73, 74], "the quietest voice");
+
+    let mut s = ready(4, &inst);
+    for k in 80..84 {
+        on(&mut s, k, 100);
+    }
+    on(&mut s, 84, 100);
+    assert_eq!(keys(&s), vec![81, 82, 83, 84], "the oldest voice");
+}
+
+/// The largest second difference: a cut shows as a spike.
+fn max_curvature(x: &[f32]) -> f32 {
+    x.windows(3)
+        .map(|w| (w[2] - 2.0 * w[1] + w[0]).abs())
+        .fold(0.0, f32::max)
+}
+
+fn dense_passage(fade_ms: f32) -> f32 {
+    let inst = instrument(1.0, |_| {});
+    let mut st = settings(8);
+    st.steal_fade_ms = fade_ms;
+    let mut s = Synth::new(&st);
+    s.set_instrument(0, 0, Some(inst));
+    let mut out = Vec::new();
+    for _ in 0..64 {
+        on(&mut s, 60, 127);
+        // 8 notes later a voice is stolen 8·128 frames in: phase 24/100,
+        // near its peak, where a cut is loudest.
+        out.extend(render(&mut s, 128));
+    }
+    max_curvature(&out)
+}
+
+#[test]
+fn stealing_does_not_click() {
+    let smooth = dense_passage(2.0);
+    let cut = dense_passage(0.0);
+    assert!(cut > 0.2, "the detector sees a cut: {cut}");
+    assert!(smooth < 0.1, "{smooth}");
+}
+
+#[test]
+fn release_tail_limit_ends_long_tails() {
+    let inst = instrument(30.0, |_| {});
+    let mut st = settings(16);
+    st.release_tail_limit_ms = 100;
+    let mut s = Synth::new(&st);
+    s.set_instrument(0, 0, Some(inst));
+    on(&mut s, 60, 100);
+    off(&mut s, 60);
+    render(&mut s, 9600);
+    assert_eq!(s.active_voices(), 0);
+}
+
+#[test]
+fn all_sound_off_fades_the_channel() {
+    let inst = instrument(5.0, |_| {});
+    let mut s = ready(16, &inst);
+    cc(&mut s, 64, 127);
+    on(&mut s, 60, 100);
+    on(&mut s, 64, 100);
+    off(&mut s, 64);
+    s.handle(
+        0,
+        &MidiMessage::NoteOn {
+            ch: 1,
+            key: 60,
+            vel: 100,
+        },
+    );
+    cc(&mut s, 120, 0);
+    render(&mut s, 200);
+    assert_eq!(s.active_voices(), 1, "only channel 2 keeps sounding");
+}
+
+#[test]
+fn group_gain_scales_output() {
+    let inst = instrument(0.05, |_| {});
+    let mut s = ready(16, &inst);
+    on(&mut s, 60, 127);
+    let full = peak(&render(&mut s, 4800));
+    s.set_group_gain(0, 0.5);
+    let half = peak(&render(&mut s, 4800));
+    assert!((half / full - 0.5).abs() < 1e-3);
+}
+
+#[test]
+fn sends_follow_cc91_cc93() {
+    let inst = instrument(0.05, |_| {});
+    let mut s = ready(16, &inst);
+    cc(&mut s, 91, 127);
+    cc(&mut s, 93, 0);
+    on(&mut s, 60, 127);
+    let (dry, rev, cho) = render_all(&mut s, 4800);
+    assert!((peak(&rev) - peak(&dry)).abs() < 1e-4);
+    assert_eq!(peak(&cho), 0.0);
+}
+
+#[test]
+fn swapped_instrument_is_retired_not_dropped() {
+    let inst = instrument(0.05, |_| {});
+    let mut s = Synth::new(&settings(16));
+    s.set_instrument(0, 0, Some(inst.clone()));
+    on(&mut s, 60, 100);
+    let old = s.set_instrument(0, 0, None).unwrap();
+    assert!(Arc::ptr_eq(&old, &inst));
+    drop(old);
+    off(&mut s, 60);
+    render(&mut s, 4800);
+    let retired: Vec<_> = s.drain_retired().collect();
+    assert!(retired.iter().any(|r| Arc::ptr_eq(r, &inst)));
+    drop(retired);
+    assert_eq!(Arc::strong_count(&inst), 1, "only the test holds it now");
+}
+
+#[test]
+fn program_change_is_reported() {
+    let mut s = Synth::new(&settings(16));
+    s.handle(
+        1,
+        &MidiMessage::ControlChange {
+            ch: 9,
+            cc: 0,
+            value: 127,
+        },
+    );
+    let e = s.handle(1, &MidiMessage::ProgramChange { ch: 9, program: 16 });
+    assert_eq!(
+        e,
+        Some(SynthEvent::ProgramChange {
+            group: 1,
+            channel: 9,
+            bank: 127 * 128,
+            program: 16
+        })
+    );
+    assert_eq!(s.channel(1, 9).map(|c| c.program()), Some(16));
+    assert!(
+        s.handle(5, &MidiMessage::ProgramChange { ch: 0, program: 1 })
+            .is_none(),
+        "no such group"
+    );
+}
+
+#[test]
+fn render_handle_and_swap_do_not_allocate() {
+    let inst = instrument(0.05, |_| {});
+    let other = instrument(0.2, |r| r.exclusive_class = 3);
+    let mut s = ready(8, &inst);
+    let mut b = Buses::new(BLOCK);
+    let mut spare = Some(other);
+    assert_no_alloc(|| {
+        for i in 0..400u32 {
+            let key = 40 + (i % 40) as u8;
+            s.handle(
+                0,
+                &MidiMessage::NoteOn {
+                    ch: (i % 3) as u8,
+                    key,
+                    vel: 100,
+                },
+            );
+            if i % 3 == 0 {
+                s.handle(0, &MidiMessage::NoteOff { ch: 0, key, vel: 0 });
+            }
+            if i == 100 {
+                spare = s.set_instrument(0, 1, spare.take());
+            }
+            if i % 50 == 0 {
+                s.handle(
+                    0,
+                    &MidiMessage::ControlChange {
+                        ch: 0,
+                        cc: 64,
+                        value: if i % 100 == 0 { 127 } else { 0 },
+                    },
+                );
+            }
+            b.clear(BLOCK);
+            s.render(&mut b, 0, BLOCK);
+        }
+    });
+    s.drain_retired().for_each(drop);
+}
+
+#[test]
+fn chord_in_a_full_pool_keeps_its_notes() {
+    let inst = instrument(1.0, |r| r.amp_env.attack = 0.01);
+    let mut s = ready(4, &inst);
+    for k in [41, 42, 43] {
+        on(&mut s, k, 100);
+    }
+    render(&mut s, 4800);
+    for k in [60, 64, 67] {
+        on(&mut s, k, 100);
+    }
+    let k = keys(&s);
+    assert!([60, 64, 67].iter().all(|n| k.contains(n)), "{k:?}");
+}
+
+#[test]
+fn exclusive_class_spares_the_notes_own_layers() {
+    let inst = instrument(1.0, |r| r.exclusive_class = 1);
+    let mut two = (*inst).clone();
+    two.regions.push(two.regions[0].clone());
+    let mut s = ready(16, &Arc::new(two));
+    on(&mut s, 42, 100);
+    render(&mut s, 400);
+    assert_eq!(s.active_voices(), 2);
+    on(&mut s, 46, 100);
+    render(&mut s, 400);
+    assert_eq!(keys(&s), vec![46, 46]);
+}
+
+#[test]
+fn pedal_held_time_does_not_count_toward_the_tail_limit() {
+    let inst = instrument(1.0, |_| {});
+    let mut st = settings(16);
+    st.release_tail_limit_ms = 100;
+    let mut s = Synth::new(&st);
+    s.set_instrument(0, 0, Some(inst));
+    cc(&mut s, 64, 127);
+    on(&mut s, 60, 100);
+    off(&mut s, 60);
+    render(&mut s, 9600);
+    cc(&mut s, 64, 0);
+    render(&mut s, 960);
+    assert_eq!(s.active_voices(), 1, "the 1 s release plays after pedal-up");
+}
+
+#[test]
+fn stealing_a_whole_pool_at_once_does_not_click() {
+    // Eight held notes at their peak, then eight new ones at once: with a
+    // pool of 8 every old voice is stolen in the same instant. Measured
+    // against the same passage in a pool where nothing is stolen.
+    let passage = |pool: usize| {
+        let inst = instrument(0.002, |_| {});
+        let mut s = ready(pool, &inst);
+        for k in 0..8 {
+            on(&mut s, 60 + k, 127);
+        }
+        let mut out = render(&mut s, 4825);
+        for k in 0..8 {
+            off(&mut s, 60 + k);
+            on(&mut s, 70 + k, 127);
+        }
+        out.extend(render(&mut s, 960));
+        max_curvature(&out[4000..])
+    };
+    let stolen = passage(8);
+    let free = passage(16);
+    assert!(stolen < free * 1.2, "{stolen} vs {free}");
+}
+
+#[test]
+fn retired_instruments_are_listed_once() {
+    let inst = instrument(0.01, |_| {});
+    let mut s = Synth::new(&settings(16));
+    s.set_instrument(0, 0, Some(inst.clone()));
+    for k in 60..66 {
+        on(&mut s, k, 100);
+    }
+    drop(s.set_instrument(0, 0, None));
+    for k in 60..66 {
+        off(&mut s, k);
+    }
+    render(&mut s, 4800);
+    let retired: Vec<_> = s.drain_retired().collect();
+    assert_eq!(retired.len(), 1);
+}

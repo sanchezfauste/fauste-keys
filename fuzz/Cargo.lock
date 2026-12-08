@@ -31,7 +31,9 @@ name = "fauste-keys-fuzz"
 version = "0.0.0"
 dependencies = [
  "fk-midi",
+ "fk-model",
  "fk-style",
+ "fk-synth",
  "libfuzzer-sys",
 ]
 
@@ -58,6 +60,15 @@ dependencies = [
 
 [[package]]
 name = "fk-style"
+version = "0.1.0"
+dependencies = [
+ "fk-midi",
+ "fk-model",
+ "thiserror",
+]
+
+[[package]]
+name = "fk-synth"
 version = "0.1.0"
 dependencies = [
  "fk-midi",

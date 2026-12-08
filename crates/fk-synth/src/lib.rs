@@ -1,0 +1,18 @@
+//! The sampler (spec §4.4): one instrument model for every sound format,
+//! real-time-safe voices and MIDI channel groups, and the SoundFont loader.
+#![deny(clippy::indexing_slicing)]
+
+pub mod channel;
+pub mod dsp;
+mod instrument;
+pub mod sf2;
+mod synth;
+#[cfg(feature = "testing")]
+pub mod testing;
+pub mod voice;
+
+pub use instrument::{
+    Envelope, FilterParams, Instrument, LoadWarning, LoopMode, Preset, Region, Sample, SampleData,
+    SoundBank, VelocityGain, Vibrato,
+};
+pub use synth::{Buses, CHANNELS, Synth, SynthEvent, SynthSettings};

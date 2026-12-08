@@ -194,6 +194,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "fk-synth"
+version = "0.1.0"
+dependencies = [
+ "assert_no_alloc",
+ "fk-midi",
+ "fk-model",
+ "fk-synth",
+ "proptest",
+ "thiserror",
+]
+
+[[package]]
 name = "fnv"
 version = "1.0.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"

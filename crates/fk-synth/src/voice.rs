@@ -1,0 +1,482 @@
+//! One sounding note of one region (spec §4.4): 4-point Hermite
+//! interpolation, loops, amplitude envelope, low-pass filter with its own
+//! envelope, vibrato, constant-power pan and the reverb and chorus sends.
+//! Allocation-free.
+
+use std::sync::Arc;
+
+use crate::dsp::{EnvelopeState, Lfo, LowPass, Stage};
+use crate::instrument::{Envelope, Instrument, LoopMode, Region, Sample, VelocityGain};
+
+/// Frames between pitch and filter updates.
+const CONTROL_FRAMES: usize = 16;
+/// Reference of absolute cents (SoundFont): 0 cents = 8.176 Hz.
+const CENTS_REF_HZ: f32 = 8.175_799;
+
+/// How a voice starts.
+#[derive(Clone, Copy, Debug)]
+pub struct StartParams {
+    pub out_rate: f32,
+    /// Extra linear gain (the soft pedal).
+    pub gain: f32,
+}
+
+/// The channel's influence on a voice, refreshed every block.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VoiceMods {
+    pub gain: f32,
+    /// −1..1, added to the region's pan.
+    pub pan: f32,
+    pub pitch_cents: f32,
+    /// Vibrato depth added by the modulation wheel and pressure.
+    pub vibrato_extra_cents: f32,
+    /// Send levels 0–1 (CC91, CC93).
+    pub reverb: f32,
+    pub chorus: f32,
+}
+
+impl Default for VoiceMods {
+    fn default() -> Self {
+        VoiceMods {
+            gain: 1.0,
+            pan: 0.0,
+            pitch_cents: 0.0,
+            vibrato_extra_cents: 0.0,
+            reverb: 0.0,
+            chorus: 0.0,
+        }
+    }
+}
+
+/// The output a voice adds into: stereo dry, reverb and chorus buses of
+/// the same length.
+pub struct BusSlices<'a> {
+    pub dry: [&'a mut [f32]; 2],
+    pub reverb: [&'a mut [f32]; 2],
+    pub chorus: [&'a mut [f32]; 2],
+}
+
+impl BusSlices<'_> {
+    fn len(&self) -> usize {
+        self.dry
+            .iter()
+            .chain(&self.reverb)
+            .chain(&self.chorus)
+            .map(|s| s.len())
+            .min()
+            .unwrap_or(0)
+    }
+}
+
+/// A voice of the pool.
+#[derive(Clone, Debug)]
+pub struct Voice {
+    instrument: Option<Arc<Instrument>>,
+    region: usize,
+    pub(crate) key: u8,
+    pub(crate) channel: u8,
+    pub(crate) group: usize,
+    /// Start order, for stealing.
+    pub(crate) age: u64,
+    /// The key is up (the note may still be held by a pedal).
+    pub(crate) key_up: bool,
+    /// Held by the damper or sostenuto after its key went up.
+    pub(crate) held: bool,
+    pub(crate) sostenuto: bool,
+    /// Frames spent in release.
+    pub(crate) release_frames: u64,
+    active: bool,
+    pos: f64,
+    start: usize,
+    end: usize,
+    loop_start: usize,
+    loop_end: usize,
+    looping: bool,
+    loop_mode: LoopMode,
+    /// Pitch without channel changes, in cents.
+    base_cents: f32,
+    rate_ratio: f64,
+    gain: f32,
+    pan: f32,
+    env: EnvelopeState,
+    filter: Option<VoiceFilter>,
+    vibrato: Lfo,
+    vibrato_depth: f32,
+    reverb_send: f32,
+    chorus_send: f32,
+    /// Frames left and total of a fade-out, when fading.
+    fade: Option<(u32, u32)>,
+    out_rate: f32,
+    increment: f64,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct VoiceFilter {
+    lp: [LowPass; 2],
+    /// Cutoff in absolute cents, velocity included.
+    cents: f32,
+    resonance_db: f32,
+    env_cents: f32,
+    env: EnvelopeState,
+}
+
+impl Default for Voice {
+    fn default() -> Self {
+        Voice {
+            instrument: None,
+            region: 0,
+            key: 0,
+            channel: 0,
+            group: 0,
+            age: 0,
+            key_up: false,
+            held: false,
+            sostenuto: false,
+            release_frames: 0,
+            active: false,
+            pos: 0.0,
+            start: 0,
+            end: 0,
+            loop_start: 0,
+            loop_end: 0,
+            looping: false,
+            loop_mode: LoopMode::NoLoop,
+            base_cents: 0.0,
+            rate_ratio: 1.0,
+            gain: 0.0,
+            pan: 0.0,
+            env: EnvelopeState::new(&Envelope::default(), 48_000.0),
+            filter: None,
+            vibrato: Lfo::new(0.0, 0.0, 48_000.0),
+            vibrato_depth: 0.0,
+            reverb_send: 0.0,
+            chorus_send: 0.0,
+            fade: None,
+            out_rate: 48_000.0,
+            increment: 1.0,
+        }
+    }
+}
+
+fn db_to_gain(db: f32) -> f32 {
+    10f32.powf(db / 20.0)
+}
+
+fn velocity_gain(curve: VelocityGain, vel: u8) -> f32 {
+    let v = f32::from(vel.min(127)) / 127.0;
+    match curve {
+        VelocityGain::Sf2Concave => {
+            // SoundFont 2.04: concave(x) = −20/96 · log10((1 − x)²) with
+            // x = 1 − v, scaled to 960 cB: (v/127)² down to −96 dB.
+            let concave = if v <= 0.0 {
+                1.0
+            } else {
+                (-(40.0 / 96.0) * v.log10()).clamp(0.0, 1.0)
+            };
+            10f32.powf(-(960.0 * concave) / 200.0)
+        }
+        VelocityGain::Track(t) => {
+            let t = t.clamp(0.0, 1.0);
+            1.0 - t + t * v * v
+        }
+    }
+}
+
+impl Voice {
+    pub fn is_active(&self) -> bool {
+        self.active
+    }
+
+    /// The current amplitude, for choosing a voice to steal.
+    pub fn level(&self) -> f32 {
+        if self.active {
+            self.env.level() * self.gain
+        } else {
+            0.0
+        }
+    }
+
+    /// The level a voice is judged by when stealing: a voice still in its
+    /// delay, attack or hold counts at its peak, so a note that just
+    /// started is not taken for the quietest.
+    pub fn steal_level(&self) -> f32 {
+        if !self.active {
+            return 0.0;
+        }
+        match self.env.stage() {
+            Stage::Delay | Stage::Attack | Stage::Hold => self.gain,
+            _ => self.env.level() * self.gain,
+        }
+    }
+
+    /// Frames left of a fade-out (`u32::MAX` when not fading).
+    pub(crate) fn fade_left(&self) -> u32 {
+        self.fade.map_or(u32::MAX, |(left, _)| left)
+    }
+
+    pub fn is_released(&self) -> bool {
+        self.key_up && !self.held
+    }
+
+    /// Takes the instrument out of an ended voice.
+    pub(crate) fn take_instrument(&mut self) -> Option<Arc<Instrument>> {
+        self.instrument.take()
+    }
+
+    pub(crate) fn exclusive_class(&self) -> u32 {
+        self.region_ref().map_or(0, |r| r.exclusive_class)
+    }
+
+    fn region_ref(&self) -> Option<&Region> {
+        self.instrument.as_ref()?.regions.get(self.region)
+    }
+
+    /// Starts region `region` of `instrument` for `key` at `vel`. A region
+    /// or sample that does not exist leaves the voice inactive.
+    pub fn start(
+        &mut self,
+        instrument: &Arc<Instrument>,
+        region: usize,
+        key: u8,
+        vel: u8,
+        p: StartParams,
+    ) {
+        self.active = false;
+        self.fade = None;
+        self.key_up = false;
+        self.held = false;
+        self.sostenuto = false;
+        self.release_frames = 0;
+        let Some(r) = instrument.regions.get(region) else {
+            return;
+        };
+        let Some(sample) = instrument.samples.get(r.sample) else {
+            return;
+        };
+        let frames = sample.frames();
+        let end = r.end.min(frames);
+        let start = r.start.min(end);
+        if end == start {
+            return;
+        }
+        let loop_ok = r.loop_mode != LoopMode::NoLoop
+            && start <= r.loop_start
+            && r.loop_start < r.loop_end
+            && r.loop_end <= end;
+        self.loop_mode = if loop_ok {
+            r.loop_mode
+        } else {
+            LoopMode::NoLoop
+        };
+        self.looping = loop_ok;
+        self.loop_start = r.loop_start;
+        self.loop_end = r.loop_end;
+        self.start = start;
+        self.end = end;
+        self.pos = start as f64;
+        self.key = key;
+        self.out_rate = if p.out_rate.is_finite() && p.out_rate > 0.0 {
+            p.out_rate
+        } else {
+            48_000.0
+        };
+        self.rate_ratio = f64::from(sample.rate.max(1)) / f64::from(self.out_rate);
+        self.base_cents =
+            (f32::from(key) - f32::from(r.root_key)) * r.keytrack_cents + r.tune_cents;
+        let gain = db_to_gain(r.gain_db) * velocity_gain(r.velocity_gain, vel) * p.gain;
+        self.gain = if gain.is_finite() { gain.max(0.0) } else { 0.0 };
+        self.pan = r.pan;
+        self.env = EnvelopeState::new(&r.amp_env, self.out_rate);
+        self.filter = r.filter.map(|f| {
+            let base = 1200.0 * (f.cutoff_hz.max(1.0) / CENTS_REF_HZ).log2();
+            let vel_shift = f.velocity_cents * (1.0 - f32::from(vel.min(127)) / 128.0);
+            VoiceFilter {
+                lp: [LowPass::new(), LowPass::new()],
+                cents: base + vel_shift,
+                resonance_db: f.resonance_db,
+                env_cents: f.env_cents,
+                env: EnvelopeState::new(&f.env, self.out_rate),
+            }
+        });
+        self.vibrato = Lfo::new(r.vibrato.delay, r.vibrato.freq_hz, self.out_rate);
+        self.vibrato_depth = r.vibrato.depth_cents;
+        self.reverb_send = r.reverb_send;
+        self.chorus_send = r.chorus_send;
+        self.region = region;
+        self.instrument = Some(Arc::clone(instrument));
+        self.active = true;
+    }
+
+    /// The key went up (or the pedal let it go): starts the release.
+    pub fn release(&mut self, time_scale: f32) {
+        if !self.active {
+            return;
+        }
+        self.key_up = true;
+        self.held = false;
+        self.env.release(time_scale);
+        if let Some(f) = &mut self.filter {
+            f.env.release(time_scale);
+        }
+        if self.loop_mode == LoopMode::UntilRelease {
+            self.looping = false;
+        }
+    }
+
+    /// Fades the voice out over `frames` frames, then ends it.
+    pub fn fade_out(&mut self, frames: u32) {
+        if !self.active {
+            return;
+        }
+        if frames == 0 {
+            self.active = false;
+            return;
+        }
+        let left = self.fade.map_or(frames, |(l, _)| l.min(frames));
+        self.fade = Some((left, frames));
+    }
+
+    pub fn is_fading(&self) -> bool {
+        self.fade.is_some()
+    }
+
+    /// The sample value at integer index `i`, with the loop applied.
+    #[inline]
+    fn at(&self, sample: &Sample, i: i64, ch: usize) -> f32 {
+        let mut i = i;
+        if self.looping {
+            let ls = self.loop_start as i64;
+            let le = self.loop_end as i64;
+            if i >= le {
+                i = ls + (i - ls) % (le - ls);
+            }
+        }
+        if i < self.start as i64 || i >= self.end as i64 {
+            return 0.0;
+        }
+        sample.value(i as usize, ch)
+    }
+
+    #[inline]
+    fn interpolate(&self, sample: &Sample, ch: usize) -> f32 {
+        let base = self.pos.floor();
+        let t = (self.pos - base) as f32;
+        let i = base as i64;
+        let x0 = self.at(sample, i - 1, ch);
+        let x1 = self.at(sample, i, ch);
+        let x2 = self.at(sample, i + 1, ch);
+        let x3 = self.at(sample, i + 2, ch);
+        let c1 = 0.5 * (x2 - x0);
+        let c2 = x0 - 2.5 * x1 + 2.0 * x2 - 0.5 * x3;
+        let c3 = 0.5 * (x3 - x0) + 1.5 * (x1 - x2);
+        ((c3 * t + c2) * t + c1) * t + x1
+    }
+
+    /// Adds this voice into `out` for `out`'s length.
+    pub fn render(&mut self, out: &mut BusSlices<'_>, mods: &VoiceMods) {
+        if !self.active {
+            return;
+        }
+        let Some(inst) = self.instrument.clone() else {
+            self.active = false;
+            return;
+        };
+        let Some(sample) = inst
+            .regions
+            .get(self.region)
+            .and_then(|r| inst.samples.get(r.sample))
+        else {
+            self.active = false;
+            return;
+        };
+        let stereo = sample.channels == 2;
+        let pan = (self.pan + mods.pan).clamp(-1.0, 1.0);
+        let angle = (pan + 1.0) * std::f32::consts::FRAC_PI_4;
+        let (gl, gr) = (angle.cos(), angle.sin());
+        let gain = self.gain * mods.gain;
+        let rev = (self.reverb_send + mods.reverb).clamp(0.0, 1.0);
+        let cho = (self.chorus_send + mods.chorus).clamp(0.0, 1.0);
+        let len = out.len();
+        let mut n = 0;
+        while n < len && self.active {
+            // Control rate: pitch and filter.
+            let vib = self.vibrato.advance(CONTROL_FRAMES)
+                * (self.vibrato_depth + mods.vibrato_extra_cents);
+            let cents = self.base_cents + mods.pitch_cents + vib;
+            let inc = self.rate_ratio * 2f64.powf(f64::from(cents) / 1200.0);
+            self.increment = if inc.is_finite() {
+                inc.clamp(0.0, 1024.0)
+            } else {
+                0.0
+            };
+            if let Some(f) = &mut self.filter {
+                let c = f.cents + f.env_cents * f.env.level();
+                let hz = CENTS_REF_HZ * 2f32.powf(c / 1200.0);
+                for lp in &mut f.lp {
+                    lp.set(hz, f.resonance_db, self.out_rate);
+                }
+            }
+            let stop = (n + CONTROL_FRAMES).min(len);
+            while n < stop {
+                let mut amp = self.env.tick() * gain;
+                if let Some(f) = &mut self.filter {
+                    f.env.tick();
+                }
+                if let Some((left, total)) = self.fade {
+                    amp *= left as f32 / total.max(1) as f32;
+                    if left <= 1 {
+                        self.active = false;
+                    }
+                    self.fade = Some((left.saturating_sub(1), total));
+                }
+                if self.env.finished() {
+                    self.active = false;
+                }
+                // Time held by a pedal does not count toward the tail limit.
+                if self.is_released() {
+                    self.release_frames += 1;
+                }
+                let (mut l, mut r) = if stereo {
+                    (self.interpolate(sample, 0), self.interpolate(sample, 1))
+                } else {
+                    let v = self.interpolate(sample, 0);
+                    (v, v)
+                };
+                if let Some(f) = &mut self.filter {
+                    let [a, b] = &mut f.lp;
+                    l = a.process(l);
+                    r = if stereo { b.process(r) } else { l };
+                }
+                let (l, r) = (l * amp * gl, r * amp * gr);
+                for (bus, scale) in [
+                    (&mut out.dry, 1.0),
+                    (&mut out.reverb, rev),
+                    (&mut out.chorus, cho),
+                ] {
+                    let [bl, br] = bus;
+                    if let Some(x) = bl.get_mut(n) {
+                        *x += l * scale;
+                    }
+                    if let Some(x) = br.get_mut(n) {
+                        *x += r * scale;
+                    }
+                }
+                self.pos += self.increment;
+                if self.looping {
+                    let le = self.loop_end as f64;
+                    if self.pos >= le {
+                        let ls = self.loop_start as f64;
+                        let len = (self.loop_end - self.loop_start) as f64;
+                        self.pos = ls + (self.pos - ls) % len;
+                    }
+                } else if self.pos >= self.end as f64 {
+                    self.active = false;
+                }
+                n += 1;
+                if !self.active {
+                    break;
+                }
+            }
+        }
+    }
+}

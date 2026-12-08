@@ -11,6 +11,8 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 fk-midi = { path = "../crates/fk-midi" }
 fk-style = { path = "../crates/fk-style" }
+fk-model = { path = "../crates/fk-model" }
+fk-synth = { path = "../crates/fk-synth" }
 
 [[bin]]
 name = "smf"
@@ -22,6 +24,13 @@ bench = false
 [[bin]]
 name = "style"
 path = "fuzz_targets/style.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sf2"
+path = "fuzz_targets/sf2.rs"
 test = false
 doc = false
 bench = false
