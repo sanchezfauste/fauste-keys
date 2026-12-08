@@ -1,0 +1,29 @@
+name: release-please
+
+# On every push to master, release-please keeps a release PR up to date
+# (version bump in Cargo.toml / Cargo.lock and the CHANGELOG, derived from
+# Conventional Commits). Merging that PR tags vX.Y.Z and creates the GitHub
+# release. Release binaries and packages are added when the app exists.
+#
+# Optionally add a secret RELEASE_PLEASE_TOKEN (a fine-grained PAT with
+# contents and pull-requests write access): PRs opened with it run CI, which
+# PRs opened with the default GITHUB_TOKEN do not.
+
+on:
+  push:
+    branches: [master]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: googleapis/release-please-action@v5
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json

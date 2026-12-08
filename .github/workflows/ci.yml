@@ -1,0 +1,102 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the run it supersedes; every push to
+# master keeps its own run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  changes:
+    name: changes
+    # A pull request that changes only documentation skips the Rust steps
+    # below. Pushes to master run everything, and so does a pull request
+    # when the filter fails (the jobs test for 'false').
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ github.event_name != 'pull_request' || github.event.pull_request.changed_files > 2900 || steps.filter.outcome != 'success' || steps.filter.outputs.code == 'true' }}
+    steps:
+      - uses: dorny/paths-filter@v4
+        id: filter
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        with:
+          predicate-quantifier: every
+          filters: |
+            code:
+              - '**'
+              - '!docs/**'
+              - '!*.md'
+              - '!.github/**/*.md'
+              - '!crates/**/*.md'
+
+  test:
+    name: test (${{ matrix.os }})
+    needs: changes
+    # A matrix job skipped as a whole reports one check named after the
+    # unexpanded matrix, never the three required ones: on a docs-only pull
+    # request the job runs on every system and skips its steps instead.
+    if: ${{ !cancelled() }}
+    env:
+      CODE: ${{ needs.changes.outputs.code != 'false' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        if: env.CODE == 'true'
+      - name: Install Linux system packages
+        if: env.CODE == 'true' && runner.os == 'Linux'
+        uses: ./.github/actions/apt-install
+        with:
+          packages: pkg-config libasound2-dev
+      - name: Install the pinned toolchain
+        if: env.CODE == 'true'
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        if: env.CODE == 'true'
+      - run: cargo fmt --all --check
+        if: env.CODE == 'true'
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        if: env.CODE == 'true'
+      - run: cargo test --workspace --locked --no-fail-fast
+        if: env.CODE == 'true'
+
+  deny:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: EmbarkStudios/cargo-deny-action@v2
+
+  fuzz-build:
+    name: fuzz targets build
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install nightly --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fuzz
+      - run: cargo +nightly check --manifest-path fuzz/Cargo.toml --bins

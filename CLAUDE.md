@@ -67,6 +67,9 @@ cargo test -p <crate> --test it <file>::<name>  # focused run (one integration b
 cargo deny check                                # after dependency changes
 cargo run -p fk-app                             # run the app (FAUSTE_KEYS_HOME=<dir> for a scratch state)
 cargo test --release -p fk-style --test it corpus:: -- --ignored --nocapture   # parse a style collection (FK_TEST_STYLES=<dir>)
+cargo test --release -p fk-midi --test it corpus:: -- --ignored --nocapture    # parse a MIDI collection (FK_TEST_MIDI=<dir>)
+cargo +nightly fuzz run --fuzz-dir fuzz smf                                    # fuzz the SMF reader (cargo-fuzz)
+scripts/check-commits.sh origin/master                                         # commit subjects vs Conventional Commits
 ```
 
 Only commit when fmt, clippy and the whole test suite pass:
@@ -101,8 +104,7 @@ Record every deviation from a plan as
 
 - `rustfmt-on-edit.sh` formats each `.rs` file an agent edits.
 - `guard-protected-files.sh` refuses edits to `CHANGELOG.md` and
-  `.release-please-manifest.json` (release-please owns them, once a remote
-  exists).
+  `.release-please-manifest.json` (release-please owns them).
 - `guard-confidential-names.sh` enforces rule 2: before a commit, a push or
   `gh` text goes out, it looks for the names listed in a local file
   (`$FAUSTE_KEYS_FORBIDDEN_NAMES`, else
@@ -115,7 +117,7 @@ Read-only review agents in `.claude/agents/`:
 | When | Agent |
 |---|---|
 | A diff touches code the audio callback runs (render, sequencers, synth, effects, backend render, model functions the render calls) | `rt-safety-reviewer` |
-| At the end of a plan | `docs-sync-checker` |
+| Before opening a PR, and at the end of a plan | `docs-sync-checker` |
 
 ### Finding code
 
@@ -123,19 +125,22 @@ When a local CodeGraph index exists (`.codegraph/`, git-ignored; built by
 the maintainer with `codegraph init`), use `codegraph_explore` (pass this
 repo as `projectPath`) before grep or reading files.
 
-### Branches and merging
+### Pull requests
 
-Every change goes on a branch from an up-to-date `master`: `feat/…`,
-`fix/…`, `docs/…`, `ci/…`, `chore/…`. Commit with fmt, clippy and the
-whole suite green.
+Every change reaches `master` through a pull request on GitHub
+(`git@github.com:sanchezfauste/fauste-keys.git`); nothing is merged
+locally.
 
-**There is no remote yet.** Until there is one, a finished branch (plan
-reviewed, suite green) is merged locally with
-`git merge --no-ff <branch>` into `master` and deleted; the merge commit
-message is `Merge branch '<branch>'` followed by a summary, standing in for
-the pull request. When the remote exists: push the branch, open a PR with
-`gh pr create`, wait for CI on all three OSes, merge with
-`gh pr merge --merge --delete-branch`.
+1. Branch from an up-to-date `master`: `feat/…`, `fix/…`, `docs/…`,
+   `ci/…`, `chore/…`.
+2. Commit with fmt, clippy and the whole suite green (see Commands).
+3. Push the branch and open a PR with `gh pr create`, following
+   `.github/pull_request_template.md`. The title is a Conventional Commit
+   summary.
+4. Wait for CI on all three OSes (`gh pr checks --watch`). A red check is
+   fixed on the branch, never bypassed.
+5. When the plan's review is done and CI is green, merge with
+   `gh pr merge --merge --delete-branch`, then update the local `master`.
 
 ### Documentation is part of every change
 
@@ -155,8 +160,10 @@ locale file.
   (`git config core.hooksPath .githooks` once per clone).
 - The body explains *why*. Agent commits end with the co-author trailer the
   harness provides.
-- SemVer. Once a remote exists, release-please owns `CHANGELOG.md` and the
-  versions.
+- SemVer. release-please owns `CHANGELOG.md`, the version in `Cargo.toml`
+  and `Cargo.lock`, and `.release-please-manifest.json` (a new crate is
+  added to the `extra-files` of `release-please-config.json`). Never edit
+  them by hand outside a release PR.
 
 ## Where things are
 
@@ -175,6 +182,9 @@ locale file.
 | `docs/superpowers/plans` | Implementation plans |
 | `docs/user`, `docs/technical` | User and technical documentation |
 | `test-data/` | Local corpora for opt-in tests (git-ignored except its README) |
+| `fuzz/` | cargo-fuzz targets (`smf`), a workspace of their own built with nightly |
+| `.github/` | CI (`ci.yml`: fmt, clippy and tests on Linux, Windows and macOS, cargo-deny, the fuzz build), `commits.yml` (Conventional Commits for PR titles and commits), `release-please.yml`, nightly `fuzz.yml`, Dependabot, the PR and issue templates, `actions/apt-install` (cached Ubuntu packages) |
+| `scripts/` | `check-commits.sh` |
 
 ## Testing notes
 

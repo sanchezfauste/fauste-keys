@@ -1,0 +1,14 @@
+# Fauste Keys — Technical documentation
+
+For developers and maintainers. The binding design is the spec,
+[`docs/superpowers/specs/2026-12-08-fauste-keys-design.md`](../superpowers/specs/2026-12-08-fauste-keys-design.md).
+These pages describe what is **implemented** and how.
+
+| Document | Content |
+|---|---|
+| [Architecture](architecture.md) | Crates, what exists today, dependency direction |
+| [Persistence and configuration](persistence.md) | Files, atomic writes, lenient loading, every configuration field |
+| [Testing](testing.md) | Test layout, allocation checks, corpus tests |
+
+The implementation plans in [`docs/superpowers/plans`](../superpowers/plans)
+record how each part was built.

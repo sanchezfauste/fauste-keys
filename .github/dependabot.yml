@@ -1,0 +1,43 @@
+# Dependabot version updates. Titles follow Conventional Commits
+# (`build(deps): bump …`, `ci(deps): bump …`), so the commit checks and
+# release-please accept them.
+version: 2
+
+updates:
+  - package-ecosystem: cargo
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      # The egui crates must move together.
+      egui:
+        patterns:
+          - "egui*"
+          - "eframe"
+          - "epaint"
+          - "emath"
+          - "ecolor"
+      # Patch releases only fix bugs, so they arrive together.
+      cargo-patch:
+        update-types:
+          - patch
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    labels:
+      - dependencies
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      github-actions:
+        patterns:
+          - "*"

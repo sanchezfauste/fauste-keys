@@ -1,0 +1,140 @@
+use fk_model::config::Config;
+use fk_store::{AppPaths, LoadSource, backup_path, load_config, save_config};
+
+#[test]
+fn missing_file_gives_defaults_silently() {
+    let dir = tempfile::tempdir().unwrap();
+    let loaded = load_config(&dir.path().join("config.json"), 3);
+    assert_eq!(loaded.config, Config::default());
+    assert_eq!(loaded.source, LoadSource::Defaults);
+    assert!(loaded.warnings.is_empty());
+}
+
+#[test]
+fn save_then_load_round_trips() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    let mut c = Config::default();
+    c.arranger.split_point = 60;
+    save_config(&path, &c, 3).unwrap();
+    let loaded = load_config(&path, 3);
+    assert_eq!(loaded.config, c);
+    assert_eq!(loaded.source, LoadSource::Primary);
+}
+
+#[test]
+fn stale_tmp_never_replaces_good_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    let mut c = Config::default();
+    c.audio.buffer_frames = 256;
+    save_config(&path, &c, 3).unwrap();
+    std::fs::write(dir.path().join("config.json.tmp"), b"{garbage").unwrap();
+    assert_eq!(load_config(&path, 3).config.audio.buffer_frames, 256);
+}
+
+#[test]
+fn corrupt_file_falls_back_to_backup_and_is_quarantined() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    let mut c = Config::default();
+    c.arranger.split_point = 50;
+    save_config(&path, &c, 3).unwrap();
+    c.arranger.split_point = 51;
+    save_config(&path, &c, 3).unwrap();
+    std::fs::write(&path, b"{not json").unwrap();
+    let loaded = load_config(&path, 3);
+    assert_eq!(loaded.source, LoadSource::Backup(1));
+    assert_eq!(loaded.config.arranger.split_point, 50);
+    assert!(!loaded.warnings.is_empty());
+    let quarantined = std::fs::read_dir(dir.path()).unwrap().flatten().any(|e| {
+        e.file_name()
+            .to_string_lossy()
+            .starts_with("config.json.corrupt-")
+    });
+    assert!(quarantined);
+    assert!(backup_path(&path, 1).exists());
+}
+
+#[test]
+fn newer_schema_is_left_untouched() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    let text = r#"{"schema_version": 99, "arranger": {"split_point": 40}}"#;
+    std::fs::write(&path, text).unwrap();
+    let loaded = load_config(&path, 3);
+    assert_eq!(loaded.source, LoadSource::Defaults);
+    assert_eq!(loaded.config, Config::default());
+    assert!(loaded.warnings.iter().any(|w| w.contains("newer version")));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+}
+
+#[test]
+fn one_bad_field_keeps_the_rest() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    std::fs::write(
+        &path,
+        r#"{"audio":{"buffer_frames":"big","sample_rate":44100}}"#,
+    )
+    .unwrap();
+    let loaded = load_config(&path, 3);
+    assert_eq!(loaded.source, LoadSource::Primary);
+    assert_eq!(loaded.config.audio.buffer_frames, 128);
+    assert_eq!(loaded.config.audio.sample_rate, 44100);
+    assert_eq!(loaded.warnings.len(), 1);
+    assert!(
+        loaded.warnings[0].contains("audio/buffer_frames"),
+        "{:?}",
+        loaded.warnings
+    );
+}
+
+#[test]
+fn unknown_fields_are_ignored_with_a_warning() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    std::fs::write(&path, r#"{"future":{"x":1},"ui":{"scale":2.0}}"#).unwrap();
+    let loaded = load_config(&path, 3);
+    assert_eq!(loaded.config.ui.scale, 2.0);
+    assert!(loaded.warnings.iter().any(|w| w.contains("future")));
+}
+
+#[test]
+fn validate_warnings_are_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    std::fs::write(&path, r#"{"audio":{"buffer_frames":8}}"#).unwrap();
+    let loaded = load_config(&path, 3);
+    assert_eq!(loaded.config.audio.buffer_frames, 16);
+    assert!(
+        loaded
+            .warnings
+            .iter()
+            .any(|w| w.contains("audio.buffer_frames"))
+    );
+}
+
+#[test]
+fn fauste_keys_home_overrides_data_dir() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = AppPaths::from_home(Some(dir.path().to_path_buf())).unwrap();
+    assert_eq!(paths.data, dir.path());
+    assert_eq!(paths.config_file(), dir.path().join("config.json"));
+    assert_eq!(paths.logs, dir.path().join("logs"));
+}
+
+#[test]
+fn negative_and_fractional_numbers_fit_their_fields() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    std::fs::write(
+        &path,
+        r#"{"midi":{"input_transpose":-5},"arranger":{"split_point":60.4,"tap_taps":300}}"#,
+    )
+    .unwrap();
+    let loaded = load_config(&path, 3);
+    assert_eq!(loaded.config.midi.input_transpose, -5);
+    assert_eq!(loaded.config.arranger.split_point, 60);
+    assert_eq!(loaded.config.arranger.tap_taps, 8);
+}
