@@ -73,3 +73,47 @@ pub fn head() -> Vec<(u32, Option<Ev>)> {
         (0, Some(Ev::SysEx(&[0x7E, 0x7F, 0x09, 0x01, 0xF7]))),
     ]
 }
+
+/// A sub-chunk: tag, big-endian length, body.
+pub fn chunk(tag: &[u8; 4], body: &[u8]) -> Vec<u8> {
+    let mut v = tag.to_vec();
+    v.extend((body.len() as u32).to_be_bytes());
+    v.extend_from_slice(body);
+    v
+}
+
+/// A chord-table record of `len` bytes for `channel` named `name`.
+pub fn table(len: usize, channel: u8, name: &[u8; 8]) -> Vec<u8> {
+    let mut v = vec![channel];
+    v.extend_from_slice(name);
+    v.resize(len, 0);
+    v
+}
+
+/// One `CSEG` with an `Sdec` and the given sub-chunks.
+pub fn cseg(sdec: &str, parts: &[Vec<u8>]) -> Vec<u8> {
+    let mut body = chunk(b"Sdec", sdec.as_bytes());
+    for p in parts {
+        body.extend_from_slice(p);
+    }
+    chunk(b"CSEG", &body)
+}
+
+/// A style with Main A and Fill In AA whose `MTrk` declared length is
+/// changed by `delta` and with `gap` zero bytes before `after`.
+pub fn style_with_track_delta(delta: i64, gap: usize, after: &[u8]) -> Vec<u8> {
+    let mut ev = head();
+    ev.extend([
+        (BAR, Some(Ev::Marker("Main A"))),
+        (2 * BAR, Some(Ev::Marker("Fill In AA"))),
+        (3 * BAR, None),
+    ]);
+    let mut b = style(&ev, &[]);
+    let at = 14 + 4;
+    let len = u32::from_be_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
+    let new = (i64::from(len) + delta) as u32;
+    b[at..at + 4].copy_from_slice(&new.to_be_bytes());
+    b.extend(std::iter::repeat_n(0u8, gap));
+    b.extend_from_slice(after);
+    b
+}
