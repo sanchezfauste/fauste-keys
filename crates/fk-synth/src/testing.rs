@@ -204,7 +204,9 @@ impl Sf2Writer {
             };
             let (ls, le) = s.looped.unwrap_or((0, len));
             shdr.extend_from_slice(&name20(&s.name));
-            for v in [start, start + len, start + ls, start + le, s.rate] {
+            // SF3 loop points count from the decoded sample's start.
+            let base = if s.compressed.is_some() { 0 } else { start };
+            for v in [start, start + len, base + ls, base + le, s.rate] {
                 shdr.extend_from_slice(&v.to_le_bytes());
             }
             shdr.push(s.root);

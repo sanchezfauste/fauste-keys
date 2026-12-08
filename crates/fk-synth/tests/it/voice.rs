@@ -99,6 +99,7 @@ fn until_release_loop_plays_tail_after_release() {
     r.amp_env.release = 1.0;
     let inst = Arc::new(Instrument {
         keyswitch: None,
+        key_index: Vec::new(),
         name: "s".into(),
         samples: vec![Arc::new(sample)],
         regions: vec![r],
@@ -122,6 +123,7 @@ fn bad_loop_points_are_clamped() {
     r.end = 99_999;
     let inst = Arc::new(Instrument {
         keyswitch: None,
+        key_index: Vec::new(),
         name: "s".into(),
         samples: vec![Arc::new(sample)],
         regions: vec![r.clone()],
@@ -134,6 +136,7 @@ fn bad_loop_points_are_clamped() {
     r.loop_end = 100;
     let inst = Arc::new(Instrument {
         keyswitch: None,
+        key_index: Vec::new(),
         name: "s".into(),
         samples: inst.samples.clone(),
         regions: vec![r],
@@ -157,6 +160,7 @@ fn tiny_samples_do_not_panic() {
             r.loop_end = frames;
             let inst = Arc::new(Instrument {
                 keyswitch: None,
+                key_index: Vec::new(),
                 name: "s".into(),
                 samples: vec![Arc::new(sample)],
                 regions: vec![r],
@@ -171,6 +175,7 @@ fn tiny_samples_do_not_panic() {
     // A region pointing at a sample that does not exist is silent.
     let inst = Arc::new(Instrument {
         keyswitch: None,
+        key_index: Vec::new(),
         name: "s".into(),
         samples: Vec::new(),
         regions: vec![Region::new(3, 10)],
@@ -209,6 +214,7 @@ fn velocity_gain_sf2_concave() {
     r.velocity_gain = VelocityGain::Sf2Concave;
     let inst = Arc::new(Instrument {
         keyswitch: None,
+        key_index: Vec::new(),
         name: "s".into(),
         samples: vec![Arc::new(sample)],
         regions: vec![r],
@@ -267,6 +273,7 @@ fn tiny_loop_at_max_pitch_is_cheap() {
         r.loop_end = loop_end;
         let inst = Arc::new(Instrument {
             keyswitch: None,
+            key_index: Vec::new(),
             name: "s".into(),
             samples: vec![Arc::new(sample)],
             regions: vec![r],
@@ -294,6 +301,7 @@ fn velocity_curve_table_sets_gain() {
     r.velocity_gain = VelocityGain::Curve(table);
     let inst = Arc::new(Instrument {
         keyswitch: None,
+        key_index: Vec::new(),
         name: "s".into(),
         samples: vec![Arc::new(sample)],
         regions: vec![r],
@@ -312,6 +320,7 @@ fn one_shot_ignores_release() {
     r.loop_mode = LoopMode::OneShot;
     let inst = Arc::new(Instrument {
         keyswitch: None,
+        key_index: Vec::new(),
         name: "s".into(),
         samples: vec![Arc::new(sample)],
         regions: vec![r],
@@ -346,6 +355,7 @@ fn non_finite_region_values_are_sanitised() {
     r.keytrack_cents = f32::NAN;
     let inst = Arc::new(Instrument {
         keyswitch: None,
+        key_index: Vec::new(),
         name: "s".into(),
         samples: vec![Arc::new(sample)],
         regions: vec![r],
@@ -388,6 +398,7 @@ fn loop_wrap_interpolates_from_the_loop_end() {
     r.loop_end = 400;
     let inst = Arc::new(Instrument {
         keyswitch: None,
+        key_index: Vec::new(),
         name: "s".into(),
         samples: vec![Arc::new(sample)],
         regions: vec![r],

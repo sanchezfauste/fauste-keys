@@ -288,15 +288,69 @@ pub struct Instrument {
     pub samples: Vec<Arc<Sample>>,
     pub regions: Vec<Region>,
     pub keyswitch: Option<KeySwitch>,
+    /// Region indices per key, built by [`Instrument::new`]; empty means
+    /// "scan every region".
+    pub key_index: Vec<Vec<u32>>,
 }
 
 impl Instrument {
+    /// An instrument with its key index built.
+    pub fn new(
+        name: &str,
+        samples: Vec<Arc<Sample>>,
+        regions: Vec<Region>,
+        keyswitch: Option<KeySwitch>,
+    ) -> Instrument {
+        let mut inst = Instrument {
+            name: name.to_owned(),
+            samples,
+            regions,
+            keyswitch,
+            key_index: Vec::new(),
+        };
+        inst.build_key_index();
+        inst
+    }
+
+    /// Lists each key's regions, so a note-on looks only at those.
+    pub fn build_key_index(&mut self) {
+        let mut index = vec![Vec::new(); 128];
+        for (i, r) in self.regions.iter().enumerate() {
+            let Ok(i) = u32::try_from(i) else {
+                break;
+            };
+            let hi = r.keys.1.min(127);
+            for list in index
+                .iter_mut()
+                .take(usize::from(hi) + 1)
+                .skip(usize::from(r.keys.0))
+            {
+                list.push(i);
+            }
+        }
+        self.key_index = index;
+    }
+
+    pub fn has_key_index(&self) -> bool {
+        self.key_index.len() == 128
+    }
+
     /// The regions a note plays, with their indices.
+    /// Uses the key index when built, else scans every region.
     pub fn matching(&self, key: u8, vel: u8) -> impl Iterator<Item = (usize, &Region)> {
-        self.regions
-            .iter()
-            .enumerate()
-            .filter(move |(_, r)| r.matches(key, vel))
+        let listed = self
+            .key_index
+            .get(usize::from(key))
+            .filter(|_| self.has_key_index());
+        let n = listed.map_or(self.regions.len(), Vec::len);
+        (0..n).filter_map(move |k| {
+            let i = match listed {
+                Some(list) => list.get(k).map(|i| *i as usize)?,
+                None => k,
+            };
+            let r = self.regions.get(i)?;
+            r.matches(key, vel).then_some((i, r))
+        })
     }
 
     /// Memory of the samples this instrument uses (shared samples count

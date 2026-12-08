@@ -195,3 +195,23 @@ fn sf3_sample_is_decoded() {
     let hz = rising_crossings(&out[4410..]) as f32 / 0.9;
     assert!((hz - 440.0).abs() <= 5.0, "{hz}");
 }
+
+#[test]
+fn sf3_loop_points_are_relative_to_each_decoded_sample() {
+    let ogg = fixture("sine-440-mono.ogg");
+    let bytes = Sf2Writer::new()
+        .compressed_sample("first", &ogg, 44_100, 69, Some((0, 11_000)))
+        .compressed_sample("second", &ogg, 44_100, 69, Some((5000, 10_000)))
+        .instrument("i", &[&[(54, 1i16.to_le_bytes()), (53, [1, 0])]])
+        .preset("P", 0, 0, &[&[(41, [0, 0])]])
+        .build();
+    let opts = LoadOptions {
+        storage: SampleStorage::F32,
+        max_sample_bytes: BUDGET,
+        max_regions: 100_000,
+        max_sfz_text_bytes: 1 << 24,
+    };
+    let bank = load_sf2(&bytes, &opts).unwrap();
+    let r = &bank.find(0, 0).unwrap().instrument.regions[0];
+    assert_eq!((r.loop_start, r.loop_end), (5000, 10_000));
+}

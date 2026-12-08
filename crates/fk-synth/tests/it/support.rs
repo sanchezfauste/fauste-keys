@@ -41,6 +41,7 @@ pub fn sine_instrument(
     }
     Arc::new(Instrument {
         keyswitch: None,
+        key_index: Vec::new(),
         name: "sine".into(),
         samples: vec![Arc::new(sample)],
         regions: vec![r],

@@ -82,8 +82,11 @@ Bank and program numbers are 0..=127; a zone needs `lo <= hi`.
 
 Loading never fails. A missing file gives the default map built into the
 binary (numbers only: MSB 8 remaps velocities 1–100 onto 1–127 and drops
-101–127). A damaged file is renamed `soundmap.json.corrupt-<secs>` and
-the default map is used. Each entry is read on its own: one that does not
+101–127). A damaged file (not JSON, not an object, or larger than 16 MiB,
+a format bound like the configuration's 4 MiB) is renamed
+`soundmap.json.corrupt-<secs>` and the default map is used. Valid JSON
+without an `entries` array gives the default map with a warning and is
+left in place. Each entry is read on its own: one that does not
 parse or holds a number out of range is dropped with a warning and the
 rest are kept. A file from a newer version is read for the entries this
 build understands, and `save_sound_map` then refuses to overwrite it.

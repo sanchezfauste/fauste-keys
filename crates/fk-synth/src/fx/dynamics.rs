@@ -99,6 +99,13 @@ impl Limiter {
     pub fn process(&mut self, l: &mut [f32], r: &mut [f32]) {
         let n = self.delay.len();
         for (a, b) in l.iter_mut().zip(r.iter_mut()) {
+            // A value that overflowed upstream is dropped, not limited:
+            // ceiling / inf would make 0 · inf = NaN.
+            for x in [&mut *a, &mut *b] {
+                if !x.is_finite() {
+                    *x = 0.0;
+                }
+            }
             let peak = a.abs().max(b.abs());
             let need = if peak > self.ceiling {
                 self.ceiling / peak

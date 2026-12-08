@@ -10,6 +10,9 @@ pub const MAX_INCLUDE_DEPTH: usize = 16;
 /// Bad lines reported per instrument; more only repeat the news.
 const MAX_BAD_LINES: usize = 64;
 
+/// What one stored opcode costs beyond its text: two `String`s.
+const ENTRY_COST: u64 = 2 * std::mem::size_of::<String>() as u64;
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SfzText {
     pub regions: Vec<SfzRegion>,
@@ -25,7 +28,7 @@ pub struct SfzRegion {
     pub opcodes: Vec<(String, String)>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum SfzWarning {
     IncludeMissing(String),
     IncludeTooDeep(String),
@@ -53,8 +56,10 @@ struct Parser<'a> {
     include: &'a mut dyn FnMut(&str) -> Option<String>,
     max_bytes: u64,
     used_bytes: u64,
-    /// Opcodes stored in regions so far, against `max_bytes / 4`.
+    /// Bytes stored in regions so far (and grown by `$` substitution),
+    /// against `4 · max_bytes`.
     stored: u64,
+    seen: HashSet<SfzWarning>,
     full: bool,
     bad_lines: usize,
     defines: Vec<(String, String)>,
@@ -79,6 +84,7 @@ pub fn parse_sfz(
         max_bytes,
         used_bytes: root.len() as u64,
         stored: 0,
+        seen: HashSet::new(),
         full: false,
         bad_lines: 0,
         defines: Vec::new(),
@@ -107,7 +113,7 @@ impl Parser<'_> {
                 return;
             }
             self.bad_lines += 1;
-        } else if self.out.warnings.contains(&w) {
+        } else if !self.seen.insert(w.clone()) {
             return;
         }
         self.out.warnings.push(w);
@@ -125,7 +131,11 @@ impl Parser<'_> {
             } else if let Some(rest) = t.strip_prefix("#include") {
                 self.include_file(rest, depth);
             } else {
-                let line = self.substitute(line);
+                let Some(line) = self.substitute(line) else {
+                    self.full = true;
+                    self.warn(SfzWarning::TooLarge);
+                    return;
+                };
                 self.tokens(&line, n + 1);
             }
         }
@@ -165,11 +175,20 @@ impl Parser<'_> {
         self.text(&text, depth + 1);
     }
 
+    fn budget(&self) -> u64 {
+        self.max_bytes.saturating_mul(4)
+    }
+
     /// Replaces each defined `$NAME` (the whole identifier); others stay.
-    fn substitute(&self, line: &str) -> String {
+    /// `None` when the expansion would pass what is left of the budget.
+    fn substitute(&self, line: &str) -> Option<String> {
         if self.defines.is_empty() || !line.contains('$') {
-            return line.to_owned();
+            return Some(line.to_owned());
         }
+        let room = self.budget().saturating_sub(self.stored);
+        let limit = usize::try_from(room)
+            .unwrap_or(usize::MAX)
+            .saturating_add(line.len());
         let mut out = String::with_capacity(line.len());
         let mut chars = line.chars().peekable();
         while let Some(c) = chars.next() {
@@ -189,8 +208,11 @@ impl Parser<'_> {
                     out.push_str(&name);
                 }
             }
+            if out.len() > limit {
+                return None;
+            }
         }
-        out
+        Some(out)
     }
 
     fn tokens(&mut self, line: &str, n: usize) {
@@ -286,8 +308,12 @@ impl Parser<'_> {
             .cloned()
             .collect();
         opcodes.reverse();
-        let stored = self.stored.saturating_add(opcodes.len() as u64);
-        if stored > self.max_bytes / 4 {
+        let bytes: u64 = opcodes
+            .iter()
+            .map(|(n, v)| (n.len() + v.len()) as u64 + ENTRY_COST)
+            .sum();
+        let stored = self.stored.saturating_add(bytes);
+        if stored > self.budget() {
             self.full = true;
             self.warn(SfzWarning::TooLarge);
             return;

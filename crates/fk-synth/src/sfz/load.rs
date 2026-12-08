@@ -111,12 +111,7 @@ pub fn load_sfz(
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let instrument = Instrument {
-        name: name.clone(),
-        samples: l.samples,
-        regions,
-        keyswitch: l.switch.build(),
-    };
+    let instrument = Instrument::new(&name, l.samples, regions, l.switch.build());
     Ok(SoundBank {
         presets: vec![Preset {
             bank: 0,
@@ -262,6 +257,23 @@ impl Loader<'_> {
                 .find(|(n, _)| n == name)
                 .map(|(_, v)| v.as_str())
         };
+        // Regions this version cannot play right are skipped before their
+        // sample is loaded: kept off the keyboard (key -1), started by a
+        // controller, or legato-only.
+        for (name, value) in &r.opcodes {
+            match name.as_str() {
+                "key" | "hikey" if int(value) == Some(-1) => return None,
+                "trigger" if value == "legato" => {
+                    self.unsupported(name, value);
+                    return None;
+                }
+                n if n.starts_with("on_locc") || n.starts_with("on_hicc") => {
+                    self.unsupported(name, value);
+                    return None;
+                }
+                _ => {}
+            }
+        }
         let written = get("sample")?;
         if written.starts_with('*') {
             self.unsupported("sample", written);
@@ -323,7 +335,10 @@ impl Loader<'_> {
                 }
                 None => return false,
             },
-            "lokey" => return set(note(v), |k| r.keys.0 = k),
+            "lokey" => {
+                let k = note(v).or_else(|| (int(v) == Some(-1)).then_some(0));
+                return set(k, |k| r.keys.0 = k);
+            }
             "hikey" => return set(note(v), |k| r.keys.1 = k),
             "lovel" => return set(byte(v), |x| r.velocities.0 = x),
             "hivel" => return set(byte(v), |x| r.velocities.1 = x),
@@ -357,8 +372,8 @@ impl Loader<'_> {
             "loop_end" => return set(frame(v), |x| m.loop_end = Some(x.saturating_add(1))),
             "offset" => return set(frame(v), |x| r.start = x),
             "trigger" => match v {
-                "attack" => r.trigger = Trigger::Attack,
-                "release" => r.trigger = Trigger::Release,
+                "attack" | "first" => r.trigger = Trigger::Attack,
+                "release" | "release_key" => r.trigger = Trigger::Release,
                 _ => return false,
             },
             "rt_decay" => return set(num(v, 0.0, 200.0), |x| r.rt_decay_db = x),

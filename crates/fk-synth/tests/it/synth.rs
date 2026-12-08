@@ -39,6 +39,7 @@ fn instrument(release: f32, edit: impl Fn(&mut Region)) -> Arc<Instrument> {
     edit(&mut r);
     Arc::new(Instrument {
         keyswitch: None,
+        key_index: Vec::new(),
         name: "sine".into(),
         samples: vec![Arc::new(sample)],
         regions: vec![r],
@@ -766,4 +767,43 @@ fn sfz_behaviours_do_not_allocate() {
         }
     });
     s.drain_retired().for_each(drop);
+}
+
+#[test]
+fn release_samples_do_not_cross_a_swap_or_sound_off() {
+    let inst = layered(&[&|_| {}, &|r| r.trigger = Trigger::Release]);
+    let other = layered(&[&|_| {}, &|r| r.trigger = Trigger::Release]);
+    let mut s = ready(16, &inst);
+    on(&mut s, 60, 100);
+    s.set_instrument(0, 0, Some(other.clone()));
+    off(&mut s, 60);
+    assert!(
+        !regions_playing(&s).contains(&1),
+        "a held note does not fire the new sound's release"
+    );
+    on(&mut s, 62, 100);
+    s.set_instrument(0, 0, Some(other.clone()));
+    off(&mut s, 62);
+    assert!(
+        regions_playing(&s).contains(&1),
+        "setting the same instrument keeps the note"
+    );
+    on(&mut s, 64, 100);
+    cc(&mut s, 120, 0);
+    render(&mut s, 4800);
+    off(&mut s, 64);
+    assert_eq!(s.active_voices(), 0, "no release after all-sound-off");
+}
+
+#[test]
+fn one_note_starts_at_most_max_voices_layers() {
+    let same = |_: &mut Region| {};
+    let inst = layered(&[&same as &dyn Fn(&mut Region); 50]);
+    let mut s = ready(8, &inst);
+    on(&mut s, 60, 100);
+    assert_eq!(
+        regions_playing(&s),
+        (0..8).collect::<Vec<_>>(),
+        "the first layers, none stolen"
+    );
 }

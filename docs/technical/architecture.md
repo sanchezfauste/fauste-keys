@@ -109,12 +109,17 @@ with room for every voice. After that, `handle`, `set_instrument` and
 - **Per-key state.** Each channel keeps, from `Synth::new`, every key's
   note-on velocity and time, a round-robin counter and its last key
   switch.
+- **Key index and layers.** `Instrument::new` (and both loaders) list
+  each key's regions, so a note-on looks only at those; an instrument
+  built without it scans every region. One note starts at most
+  `max_voices` layers.
 - **Release triggers.** Release regions start on the key's note-off
   (whether or not a pedal holds the attack voices), only after a note-on,
   once per note-on, with the note-on velocity, at gain
   `10^(−rt_decay · t / 20)` (t = seconds the key was held). They play out
-  like a one-shot, since no note-off will end them. CC123–127 forget the
-  keys without starting release samples.
+  like a one-shot, since no note-off will end them. CC120, CC123–127 and
+  setting a different instrument forget the held keys, so no release
+  sample plays for a note another sound started.
 - **Round robin and random.** A region with `seq = (n, p)`, n > 1, plays
   when `counter % n + 1 == p`; the counter counts the channel's note-ons.
   One value r in [0, 1) per note-on (xorshift32, seeded 0x9E3779B9 when
@@ -221,13 +226,16 @@ region:
 - `#define $NAME value` replaces the whole identifier `$NAME` in later
   lines; an undefined `$X` stays as written. `#include "path"` reads
   through the caller's function, in place, at most 16 levels deep
-  (`IncludeTooDeep`, which also stops a cycle).
+  (`IncludeTooDeep`, which also stops a cycle). An include that cannot be
+  read, or that `load_sfz` finds larger than the text limit, is reported
+  as `IncludeMissing` and skipped.
 - A region's opcodes are control ← global ← master ← group ← region, each
   name once at its most specific value. A new `<global>` resets the
   master and group values, a new `<master>` the group values.
-- Bounds: all text read counts against `limits.max_sfz_text_bytes`, and
-  the opcodes inheritance copies into regions against a quarter of it
-  (`TooLarge`; the rest is not read).
+- Bounds: all text read counts against `limits.max_sfz_text_bytes`; the
+  bytes inheritance copies into regions and `$` substitution adds count
+  against four times it (`TooLarge`; the rest is not read). Repeated
+  warnings are reported once, in linear time.
 
 `load_sfz(path, files, opts)` reads the file and its includes through a
 `FileSource` (`DiskFiles`, or `MemFiles` in tests) and makes one preset
@@ -253,8 +261,11 @@ region:
 - Reported: unknown opcodes once per name with how many regions used them
   (`UnknownOpcode`), values this version cannot use once each
   (`UnsupportedValue`: `fil_type` other than `lpf_2p`, which leaves the
-  region unfiltered; `trigger` other than attack or release, which keeps
-  the region as an attack region; generated samples such as `*sine`).
+  region unfiltered; generated samples such as `*sine`, `trigger=legato`
+  and `on_locc*`/`on_hicc*` controller triggers, whose regions are
+  dropped). `trigger=first` plays as attack and `release_key` as release.
+  A region with `key=-1` or `hikey=-1` (kept off the keyboard) is dropped
+  without a warning before its sample loads; `lokey=-1` reads as 0.
   Regions past `limits.max_sfz_regions` are dropped (`TooManyRegions`).
 - Errors: the file cannot be read or is larger than the text limit
   (`Unreadable`), or no region is left (`NoRegions`).

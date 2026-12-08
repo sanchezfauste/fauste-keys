@@ -187,3 +187,47 @@ fn inherited_opcodes_are_bounded() {
     let stored: usize = t.regions.iter().map(|r| r.opcodes.len()).sum();
     assert!(stored <= 1024 && !t.regions.is_empty(), "{stored}");
 }
+
+fn stored_bytes(t: &fk_synth::sfz::SfzText) -> usize {
+    t.regions
+        .iter()
+        .flat_map(|r| &r.opcodes)
+        .map(|(n, v)| n.len() + v.len())
+        .sum()
+}
+
+#[test]
+fn inheritance_is_bounded_in_bytes() {
+    let text = format!(
+        "<global> sample={}\n{}",
+        "x".repeat(10_000),
+        "<region>".repeat(1000)
+    );
+    let max = 64 * 1024;
+    assert!(text.len() < max);
+    let t = parse_sfz(&text, &mut |_| None, max as u64);
+    assert!(t.warnings.contains(&SfzWarning::TooLarge));
+    assert!(stored_bytes(&t) <= 4 * max, "{}", stored_bytes(&t));
+}
+
+#[test]
+fn defines_are_bounded_in_bytes() {
+    let text = format!(
+        "#define $A {}\n<region> sample={}",
+        "x".repeat(10_000),
+        "$A".repeat(1000)
+    );
+    let max = 64 * 1024;
+    let t = parse_sfz(&text, &mut |_| None, max as u64);
+    assert!(t.warnings.contains(&SfzWarning::TooLarge));
+    assert!(stored_bytes(&t) <= 4 * max, "{}", stored_bytes(&t));
+}
+
+#[test]
+fn many_distinct_warnings_parse_in_linear_time() {
+    let text: String = (0..60_000).map(|i| format!("<h{i}>")).collect();
+    let t0 = std::time::Instant::now();
+    let t = parse_sfz(&text, &mut |_| None, 1 << 24);
+    assert_eq!(t.warnings.len(), 60_000);
+    assert!(t0.elapsed().as_secs_f32() < 2.0, "{:?}", t0.elapsed());
+}

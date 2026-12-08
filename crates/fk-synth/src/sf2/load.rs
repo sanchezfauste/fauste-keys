@@ -285,6 +285,7 @@ impl Loader<'_, '_> {
         let pzones = self.zones(&file.preset_bags, &file.preset_gens, from, to)?;
         let mut inst = Instrument {
             keyswitch: None,
+            key_index: Vec::new(),
             name: header.name.clone(),
             samples: Vec::new(),
             regions: Vec::new(),
@@ -395,12 +396,12 @@ fn region(
     };
     // Loop points count from the sample's start. In an SF3 sample `start`
     // is a byte offset, so a loop point that is already relative is kept.
+    // SF3 loop points already count from the decoded sample's start.
     let rel = |x: u32| {
-        let r = i64::from(x) - i64::from(h.start);
-        if h.kind & SAMPLE_COMPRESSED != 0 && !(0..=len).contains(&r) {
+        if h.kind & SAMPLE_COMPRESSED != 0 {
             i64::from(x)
         } else {
-            r
+            i64::from(x) - i64::from(h.start)
         }
     };
     Region {
@@ -489,7 +490,11 @@ pub fn load_sf2(bytes: &[u8], opts: &LoadOptions) -> Result<SoundBank, Sf2Error>
             bank: header.bank * 128,
             program,
             name: header.name.clone(),
-            instrument: Arc::new(inst),
+            instrument: Arc::new({
+                let mut inst = inst;
+                inst.build_key_index();
+                inst
+            }),
         });
     }
     if loader.dropped_presets > 0 {

@@ -291,3 +291,35 @@ fn unreadable_and_empty_files_are_errors() {
     let f = files("<region> sample=gone.wav", &[]);
     assert_eq!(load_with(&f, &opts()).unwrap_err(), SfzError::NoRegions);
 }
+
+#[test]
+fn keyless_and_unsupported_trigger_regions_are_dropped() {
+    let b = load(
+        "<region> sample=a.wav key=-1\n<region> sample=a.wav lokey=-1 hikey=-1\n\
+         <region> sample=a.wav on_locc64=64\n<region> sample=a.wav trigger=legato\n\
+         <region> sample=a.wav lokey=-1 hikey=60 trigger=release_key\n<region> sample=a.wav trigger=first",
+        &[("a.wav", wav(10, 1, None))],
+    );
+    let r = &inst(&b).regions;
+    assert_eq!(r.len(), 2, "{r:?}");
+    assert_eq!((r[0].keys, r[0].trigger), ((0, 60), Trigger::Release));
+    assert_eq!(r[1].trigger, Trigger::Attack);
+    assert!(
+        b.warnings.contains(&LoadWarning::UnsupportedValue {
+            opcode: "trigger".into(),
+            value: "legato".into()
+        }),
+        "{:?}",
+        b.warnings
+    );
+    assert!(
+        b.warnings.contains(&LoadWarning::UnsupportedValue {
+            opcode: "on_locc64".into(),
+            value: "64".into()
+        }),
+        "{:?}",
+        b.warnings
+    );
+    assert!(!b.warnings.iter().any(|w| matches!(w, LoadWarning::UnsupportedValue { opcode, .. } if opcode == "key" || opcode == "hikey")));
+    assert!(inst(&b).has_key_index());
+}

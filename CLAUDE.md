@@ -174,14 +174,14 @@ locale file.
 
 | Path | Content |
 |---|---|
-| `crates/fk-model` | Config, domain types, pure arranger logic (chords, sections, transposition, zones, velocity curves) |
+| `crates/fk-model` | Config, domain types, pure arranger logic (chords, sections, transposition, zones, velocity curves), the sound map and its resolution |
 | `crates/fk-midi` | MIDI messages and Standard MIDI File reading |
 | `crates/fk-style` | Style file parsing (SMF + `CASM` chord tables) into an immutable `Style` |
 | `crates/fk-synth` | Sampler: SF2/SF3 and SFZ loaders, instrument model, voices, effects |
 | `crates/fk-engine` | The render (sequencers + synth), conductor, loader, telemetry |
 | `crates/fk-backends` | `AudioBackend` trait, cpal, Null, Offline |
 | `crates/fk-control` | MIDI ports, input thread, bindings and learn, shortcuts |
-| `crates/fk-store` | Persistence, migrations, lenient config |
+| `crates/fk-store` | Persistence, migrations, lenient config, the sound map file |
 | `crates/fk-app` | egui UI, services thread, session start-up, logging, locales |
 | `docs/superpowers/specs` | The binding design spec |
 | `docs/superpowers/plans` | Implementation plans |

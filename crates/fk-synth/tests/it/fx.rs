@@ -368,6 +368,27 @@ mod master {
     }
 
     #[test]
+    fn huge_finite_input_stays_finite_and_under_the_ceiling() {
+        let mut fx = Effects::new(&settings(), RATE, BLOCK);
+        let mut b = Buses::new(BLOCK);
+        let (mut l, mut r) = (vec![0.0f32; BLOCK], vec![0.0f32; BLOCK]);
+        for k in 0..400 {
+            b.clear(BLOCK);
+            if k < 4 {
+                for bus in [&mut b.dry, &mut b.chorus, &mut b.reverb] {
+                    bus[0].fill(3e38);
+                    bus[1].fill(-3e38);
+                }
+            }
+            fx.process(&b, BLOCK, &mut l, &mut r);
+            assert!(
+                l.iter().chain(&r).all(|x| x.is_finite() && x.abs() <= 1.0),
+                "block {k}"
+            );
+        }
+    }
+
+    #[test]
     fn rack_does_not_allocate() {
         let mut s = settings();
         let mut fx = Effects::new(&s, RATE, BLOCK);

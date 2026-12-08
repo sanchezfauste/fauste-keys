@@ -194,7 +194,16 @@ impl Synth {
         instrument: Option<Arc<Instrument>>,
     ) -> Option<Arc<Instrument>> {
         let i = self.index(group, channel)?;
+        let same = match (self.instruments.get(i), &instrument) {
+            (Some(Some(old)), Some(new)) => Arc::ptr_eq(old, new),
+            _ => false,
+        };
         if let Some(k) = self.keys.get_mut(i) {
+            // Held keys belong to the old sound: no release samples from
+            // the new one.
+            if !same {
+                k.vel = [0; 128];
+            }
             k.switch = instrument
                 .as_ref()
                 .and_then(|x| x.keyswitch)
@@ -272,6 +281,9 @@ impl Synth {
                     }
                     ChannelChange::NotesOff => self.note_off(group, ch, i, None),
                     ChannelChange::SoundOff => {
+                        if let Some(k) = self.keys.get_mut(i) {
+                            k.vel = [0; 128];
+                        }
                         let fade = self.steal_fade;
                         for v in self
                             .voices
@@ -373,7 +385,13 @@ impl Synth {
         let switch = self.keys.get(i).and_then(|k| k.switch);
         let r = self.next_random();
         let first = self.age;
+        // At most a pool's worth of layers per note: more would only
+        // steal this note's own voices.
+        let mut started = 0;
         for (region, reg) in inst.matching(key, vel) {
+            if started >= self.voices.len() {
+                break;
+            }
             if reg.trigger != Trigger::Release
                 || !rand_ok(reg.rand, r)
                 || !switch_ok(reg.sw_last, switch)
@@ -383,6 +401,7 @@ impl Synth {
             let decay = 10f32.powf(-reg.rt_decay_db.max(0.0) * held / 20.0);
             if let Some(v) = self.start_region(group, ch, i, &inst, region, key, vel, decay, first)
             {
+                started += 1;
                 // No note-off will come for it: play the sample out.
                 v.play_as_one_shot();
             }
@@ -421,7 +440,13 @@ impl Synth {
         let r = self.next_random();
         // Voices newer than this belong to this note: its own layers.
         let first = self.age;
+        // At most a pool's worth of layers per note: more would only
+        // steal this note's own voices.
+        let mut started = 0;
         for (region, reg) in inst.matching(key, vel) {
+            if started >= self.voices.len() {
+                break;
+            }
             let (len, pos) = reg.seq;
             let seq_ok = len <= 1 || seq % len + 1 == pos;
             if reg.trigger != Trigger::Attack
@@ -431,7 +456,12 @@ impl Synth {
             {
                 continue;
             }
-            self.start_region(group, ch, i, &inst, region, key, vel, 1.0, first);
+            if self
+                .start_region(group, ch, i, &inst, region, key, vel, 1.0, first)
+                .is_some()
+            {
+                started += 1;
+            }
         }
     }
 

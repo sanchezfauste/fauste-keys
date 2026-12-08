@@ -135,7 +135,9 @@ recorded as a ruling in the plan's ledger):
 
 - Release-trigger voices play out like one-shots (a looped release sample would never end); CC123–127 forget the keys without release samples. `Synth::sounding_regions` and `Voice::region_index` were added for tests.
 - `decode_audio` takes a third argument, `max_bytes`, and `DecodeError` gained `TooLarge`, so a header announcing a huge length cannot exhaust memory. The FLAC fixture is 11 KB.
-- The SFZ parser also bounds the opcodes inheritance copies into regions (a quarter of the text limit) and reports at most 64 bad lines; `<control>` opcodes are inherited into every region.
+- The SFZ parser also bounds the bytes inheritance and `$` substitution produce (four times the text limit) and reports at most 64 bad lines; `<control>` opcodes are inherited into every region.
 - `FileSource` gained a provided `size()`, so a file that could never fit is skipped unread. `LoadWarning` gained `TooManyRegions { dropped }` and `Text(SfzWarning)`; `sf2::LoadOptions` remains a re-export of `crate::LoadOptions`.
 - Effect types glide (line lengths and delays) instead of switching, and a type set before any audio applies at once. The reverb clears its tail below −120 dB. `MasterEq`, `Compressor` and `Limiter` are public units.
-- `serde_json` is a normal dependency of `fk-model` (the embedded default map). A sound map from a newer version keeps its schema number, so `save_sound_map` refuses it.
+- The final review added: a per-key region index (`Instrument::new`, `build_key_index`, field `key_index`) and at most `max_voices` layers per note; SF3 loop points taken as relative; `key=-1` regions, `legato` and controller-triggered regions dropped, `first`/`release_key` mapped; held keys forgotten on an instrument swap and CC120; the limiter dropping non-finite input.
+- `serde_json` is a normal dependency of `fk-model` (the embedded default map). A sound map from a newer version keeps its schema number, so `save_sound_map` refuses it. `soundmap.json` is read up to 16 MiB (a format bound, like the configuration's 4 MiB).
+- The `sfz` fuzz target parses with a 1 MiB text limit, every include answered with the input itself.
