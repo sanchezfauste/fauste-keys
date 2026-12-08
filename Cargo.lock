@@ -184,6 +184,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "fk-style"
+version = "0.1.0"
+dependencies = [
+ "fk-midi",
+ "fk-model",
+ "proptest",
+ "thiserror",
+]
+
+[[package]]
 name = "fnv"
 version = "1.0.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -5,5 +5,8 @@ pub mod chord;
 pub mod config;
 pub mod note;
 pub mod recognize;
+pub mod section;
+pub mod tap;
 pub mod touch;
+pub mod transport;
 pub mod zones;

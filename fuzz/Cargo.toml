@@ -10,10 +10,18 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 fk-midi = { path = "../crates/fk-midi" }
+fk-style = { path = "../crates/fk-style" }
 
 [[bin]]
 name = "smf"
 path = "fuzz_targets/smf.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "style"
+path = "fuzz_targets/style.rs"
 test = false
 doc = false
 bench = false
