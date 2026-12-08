@@ -4,4 +4,5 @@
 pub mod chord;
 pub mod config;
 pub mod note;
+pub mod recognize;
 pub mod touch;
