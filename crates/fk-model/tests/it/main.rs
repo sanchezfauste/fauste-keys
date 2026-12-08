@@ -8,5 +8,6 @@ mod chord;
 mod config;
 mod recognize;
 mod section;
+mod soundmap;
 mod transport;
 mod zones;
