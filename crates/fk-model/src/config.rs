@@ -1,0 +1,480 @@
+//! The user configuration (spec §2.4). Every value a user might change lives
+//! here with a documented default and a valid range enforced by
+//! [`Config::validate`]; out-of-range values are clamped with a warning.
+
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+
+use crate::touch::{TABLE_LEN, VelocityCurve};
+
+const KIB: u64 = 1024;
+const MIB: u64 = 1024 * KIB;
+const GIB: u64 = 1024 * MIB;
+
+/// A value that `validate` changed, with the reason.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ConfigWarning {
+    /// Dotted path of the field, such as `audio.buffer_frames`.
+    pub field: &'static str,
+    pub message: String,
+}
+
+/// The whole configuration.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    /// Version of this file's layout; see [`Config::SCHEMA_VERSION`].
+    pub schema_version: u32,
+    pub audio: AudioConfig,
+    pub midi: MidiConfig,
+    pub arranger: ArrangerConfig,
+    pub sound: SoundConfig,
+    pub ui: UiConfig,
+    pub limits: Limits,
+    pub tuning: Tuning,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            schema_version: Self::SCHEMA_VERSION,
+            audio: AudioConfig::default(),
+            midi: MidiConfig::default(),
+            arranger: ArrangerConfig::default(),
+            sound: SoundConfig::default(),
+            ui: UiConfig::default(),
+            limits: Limits::default(),
+            tuning: Tuning::default(),
+        }
+    }
+}
+
+/// Audio output.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AudioConfig {
+    /// Audio host (system API); `None` = the platform default.
+    pub host: Option<String>,
+    /// Output device; `None` = the host's default device.
+    pub device: Option<String>,
+    /// Sample rate in Hz. Default 48 000; 22 050..=192 000.
+    pub sample_rate: u32,
+    /// Frames per device buffer. Default 128; 16..=4096.
+    pub buffer_frames: u32,
+}
+
+impl Default for AudioConfig {
+    fn default() -> Self {
+        Self {
+            host: None,
+            device: None,
+            sample_rate: 48_000,
+            buffer_frames: 128,
+        }
+    }
+}
+
+/// MIDI input.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MidiConfig {
+    /// Input port names to open; `None` = every port.
+    pub inputs: Option<Vec<String>>,
+    /// Touch response. Default `Normal`; `Fixed(v)` with v in 1..=127; a
+    /// table must have 128 entries.
+    pub touch: VelocityCurve,
+    /// Semitones added to every incoming key. Default 0; −24..=24.
+    pub input_transpose: i8,
+    /// How often ports are rescanned for hot-plug, in ms. Default 2000;
+    /// 250..=60 000.
+    pub rescan_ms: u32,
+}
+
+impl Default for MidiConfig {
+    fn default() -> Self {
+        Self {
+            inputs: None,
+            touch: VelocityCurve::Normal,
+            input_transpose: 0,
+            rescan_ms: 2000,
+        }
+    }
+}
+
+/// How chords are read from the keys (spec §3.3).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ChordMode {
+    SingleFinger,
+    #[default]
+    Fingered,
+    /// Phase 5; behaves as `Fingered` until then.
+    FullKeyboard,
+}
+
+/// Arranger behaviour (spec §3).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ArrangerConfig {
+    /// Default `Fingered`.
+    pub chord_mode: ChordMode,
+    /// Lowest key of the right-hand zone. Default 54 (F#3); 0..=127.
+    pub split_point: u8,
+    /// Default on.
+    pub sync_start: bool,
+    /// Default off.
+    pub sync_stop: bool,
+    /// A fill plays when the variation changes. Default on.
+    pub fill_on_change: bool,
+    /// Fraction of a bar after which a fill waits for the next bar (R20).
+    /// Default 0.75; 0.0..=1.0.
+    pub late_fill_threshold: f32,
+    /// Taps averaged by tap tempo. Default 4; 2..=8.
+    pub tap_taps: u8,
+    /// Tapping while stopped starts the style. Default on.
+    pub tap_starts: bool,
+    /// Keep the tempo when another style loads. Default off.
+    pub tempo_hold: bool,
+    /// Keep the chord when the left hand lets go. Default on.
+    pub left_hold: bool,
+    /// The lowest chord-zone key is the bass note. Default off.
+    pub bass_inversion: bool,
+    /// Start/Stop while running plays the ending. Default off.
+    pub stop_with_ending: bool,
+}
+
+impl Default for ArrangerConfig {
+    fn default() -> Self {
+        Self {
+            chord_mode: ChordMode::Fingered,
+            split_point: 54,
+            sync_start: true,
+            sync_stop: false,
+            fill_on_change: true,
+            late_fill_threshold: 0.75,
+            tap_taps: 4,
+            tap_starts: true,
+            tempo_hold: false,
+            left_hold: true,
+            bass_inversion: false,
+            stop_with_ending: false,
+        }
+    }
+}
+
+/// How decoded samples are kept in memory.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SampleStorage {
+    #[default]
+    F32,
+    I16,
+}
+
+/// Sound generation (spec §4.3, §4.4).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SoundConfig {
+    /// Sound library files (SF2, SF3, SFZ), in priority order.
+    pub sources: Vec<String>,
+    /// Size of the voice pool. Default 256; 16..=2048.
+    pub max_voices: u32,
+    /// Default 0.8; 0.0..=1.0.
+    pub master_volume: f32,
+    /// Bank MSB values that select a drum or sound-effect kit. Default
+    /// `[120, 126, 127]`; each 0..=127.
+    pub drum_bank_msbs: Vec<u8>,
+    /// Default `F32`.
+    pub sample_storage: SampleStorage,
+}
+
+impl Default for SoundConfig {
+    fn default() -> Self {
+        Self {
+            sources: Vec::new(),
+            max_voices: 256,
+            master_volume: 0.8,
+            drum_bank_msbs: vec![120, 126, 127],
+            sample_storage: SampleStorage::F32,
+        }
+    }
+}
+
+/// The interface.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UiConfig {
+    /// A locale tag; `None` = follow the system.
+    pub language: Option<String>,
+    /// Default 1.0; 0.5..=3.0.
+    pub scale: f32,
+}
+
+impl Default for UiConfig {
+    fn default() -> Self {
+        Self {
+            language: None,
+            scale: 1.0,
+        }
+    }
+}
+
+/// Resource guards (config file only).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Limits {
+    /// Default 8 MiB; 64 KiB..=64 MiB.
+    pub max_style_file_bytes: u64,
+    /// Default 16 MiB; 64 KiB..=256 MiB.
+    pub max_smf_bytes: u64,
+    /// Default 4 GiB; 64 MiB..=64 GiB.
+    pub max_sample_memory_bytes: u64,
+    /// Default 100 000; 1000..=1 000 000.
+    pub max_sfz_regions: u32,
+    /// Default 3; 0..=20.
+    pub backup_count: u32,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            max_style_file_bytes: 8 * MIB,
+            max_smf_bytes: 16 * MIB,
+            max_sample_memory_bytes: 4 * GIB,
+            max_sfz_regions: 100_000,
+            backup_count: 3,
+        }
+    }
+}
+
+/// Engine internals (config file only, advanced).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Tuning {
+    /// Render commands applied per block. Default 64; 1..=1024.
+    pub max_commands_per_block: u32,
+    /// Capacity of the MIDI input queue. Default 1024; 64..=65 536.
+    pub midi_queue_capacity: u32,
+    /// Fade of a stolen voice, ms. Default 2.0; 0.5..=50.0.
+    pub voice_steal_fade_ms: f32,
+    /// Longest release tail, ms. Default 10 000; 100..=60 000.
+    pub release_tail_limit_ms: u32,
+    /// Conductor tick, ms. Default 10; 1..=100.
+    pub conductor_tick_ms: u32,
+    /// Sounding notes tracked per accompaniment part. Default 64; 8..=512.
+    pub sounding_notes_per_part: u32,
+}
+
+impl Default for Tuning {
+    fn default() -> Self {
+        Self {
+            max_commands_per_block: 64,
+            midi_queue_capacity: 1024,
+            voice_steal_fade_ms: 2.0,
+            release_tail_limit_ms: 10_000,
+            conductor_tick_ms: 10,
+            sounding_notes_per_part: 64,
+        }
+    }
+}
+
+impl Config {
+    /// The layout version this build writes.
+    pub const SCHEMA_VERSION: u32 = 1;
+
+    /// Clamps every value into its range and returns what changed.
+    pub fn validate(&mut self) -> Vec<ConfigWarning> {
+        let mut w = Vec::new();
+        let d = Config::default();
+
+        let a = &mut self.audio;
+        clamp_to(
+            &mut a.sample_rate,
+            22_050,
+            192_000,
+            "audio.sample_rate",
+            &mut w,
+        );
+        clamp_to(
+            &mut a.buffer_frames,
+            16,
+            4096,
+            "audio.buffer_frames",
+            &mut w,
+        );
+
+        let m = &mut self.midi;
+        validate_touch(&mut m.touch, &mut w);
+        clamp_to(
+            &mut m.input_transpose,
+            -24,
+            24,
+            "midi.input_transpose",
+            &mut w,
+        );
+        clamp_to(&mut m.rescan_ms, 250, 60_000, "midi.rescan_ms", &mut w);
+
+        let r = &mut self.arranger;
+        clamp_to(&mut r.split_point, 0, 127, "arranger.split_point", &mut w);
+        clamp_finite(
+            &mut r.late_fill_threshold,
+            (0.0, 1.0, d.arranger.late_fill_threshold),
+            "arranger.late_fill_threshold",
+            &mut w,
+        );
+        clamp_to(&mut r.tap_taps, 2, 8, "arranger.tap_taps", &mut w);
+
+        let s = &mut self.sound;
+        clamp_to(&mut s.max_voices, 16, 2048, "sound.max_voices", &mut w);
+        clamp_finite(
+            &mut s.master_volume,
+            (0.0, 1.0, d.sound.master_volume),
+            "sound.master_volume",
+            &mut w,
+        );
+        let before = s.drum_bank_msbs.len();
+        s.drum_bank_msbs.retain(|msb| *msb <= 127);
+        if s.drum_bank_msbs.len() != before {
+            w.push(ConfigWarning {
+                field: "sound.drum_bank_msbs",
+                message: "values above 127 dropped".to_owned(),
+            });
+        }
+
+        clamp_finite(
+            &mut self.ui.scale,
+            (0.5, 3.0, d.ui.scale),
+            "ui.scale",
+            &mut w,
+        );
+
+        let l = &mut self.limits;
+        clamp_to(
+            &mut l.max_style_file_bytes,
+            64 * KIB,
+            64 * MIB,
+            "limits.max_style_file_bytes",
+            &mut w,
+        );
+        clamp_to(
+            &mut l.max_smf_bytes,
+            64 * KIB,
+            256 * MIB,
+            "limits.max_smf_bytes",
+            &mut w,
+        );
+        clamp_to(
+            &mut l.max_sample_memory_bytes,
+            64 * MIB,
+            64 * GIB,
+            "limits.max_sample_memory_bytes",
+            &mut w,
+        );
+        clamp_to(
+            &mut l.max_sfz_regions,
+            1000,
+            1_000_000,
+            "limits.max_sfz_regions",
+            &mut w,
+        );
+        clamp_to(&mut l.backup_count, 0, 20, "limits.backup_count", &mut w);
+
+        let t = &mut self.tuning;
+        clamp_to(
+            &mut t.max_commands_per_block,
+            1,
+            1024,
+            "tuning.max_commands_per_block",
+            &mut w,
+        );
+        clamp_to(
+            &mut t.midi_queue_capacity,
+            64,
+            65_536,
+            "tuning.midi_queue_capacity",
+            &mut w,
+        );
+        clamp_finite(
+            &mut t.voice_steal_fade_ms,
+            (0.5, 50.0, d.tuning.voice_steal_fade_ms),
+            "tuning.voice_steal_fade_ms",
+            &mut w,
+        );
+        clamp_to(
+            &mut t.release_tail_limit_ms,
+            100,
+            60_000,
+            "tuning.release_tail_limit_ms",
+            &mut w,
+        );
+        clamp_to(
+            &mut t.conductor_tick_ms,
+            1,
+            100,
+            "tuning.conductor_tick_ms",
+            &mut w,
+        );
+        clamp_to(
+            &mut t.sounding_notes_per_part,
+            8,
+            512,
+            "tuning.sounding_notes_per_part",
+            &mut w,
+        );
+
+        w
+    }
+}
+
+fn validate_touch(touch: &mut VelocityCurve, w: &mut Vec<ConfigWarning>) {
+    match touch {
+        VelocityCurve::Fixed(v) => clamp_to(v, 1, 127, "midi.touch", w),
+        VelocityCurve::Table(t) if t.len() != TABLE_LEN || t.iter().any(|v| *v > 127) => {
+            w.push(ConfigWarning {
+                field: "midi.touch",
+                message: format!(
+                    "a touch table needs {TABLE_LEN} values from 0 to 127; using Normal"
+                ),
+            });
+            *touch = VelocityCurve::Normal;
+        }
+        _ => {}
+    }
+}
+
+fn clamp_finite(
+    value: &mut f32,
+    (min, max, default): (f32, f32, f32),
+    field: &'static str,
+    out: &mut Vec<ConfigWarning>,
+) {
+    if value.is_finite() {
+        clamp_to(value, min, max, field, out);
+    } else {
+        out.push(ConfigWarning {
+            field,
+            message: format!("{value} is not a number; using {default}"),
+        });
+        *value = default;
+    }
+}
+
+fn clamp_to<T: PartialOrd + Copy + fmt::Display>(
+    value: &mut T,
+    min: T,
+    max: T,
+    field: &'static str,
+    out: &mut Vec<ConfigWarning>,
+) {
+    let original = *value;
+    if original < min {
+        *value = min;
+    } else if original > max {
+        *value = max;
+    } else {
+        return;
+    }
+    out.push(ConfigWarning {
+        field,
+        message: format!("{original} is out of range {min}..={max}; using {}", *value),
+    });
+}

@@ -1,0 +1,76 @@
+use fk_model::config::Config;
+use fk_model::touch::VelocityCurve;
+
+#[test]
+fn defaults_validate_without_warnings() {
+    let mut c = Config::default();
+    assert!(c.validate().is_empty());
+    assert_eq!(c.audio.sample_rate, 48_000);
+    assert_eq!(c.audio.buffer_frames, 128);
+    assert_eq!(c.arranger.split_point, 54);
+    assert_eq!(c.sound.max_voices, 256);
+    assert_eq!(c.sound.drum_bank_msbs, vec![120, 126, 127]);
+    assert_eq!(c.schema_version, Config::SCHEMA_VERSION);
+}
+
+#[test]
+fn out_of_range_clamps_with_warning() {
+    let mut c = Config::default();
+    c.audio.buffer_frames = 8;
+    let w = c.validate();
+    assert_eq!(c.audio.buffer_frames, 16);
+    assert_eq!(w.len(), 1);
+    assert_eq!(w[0].field, "audio.buffer_frames");
+}
+
+#[test]
+fn nan_float_resets_to_default() {
+    let mut c = Config::default();
+    c.arranger.late_fill_threshold = f32::NAN;
+    let w = c.validate();
+    assert_eq!(c.arranger.late_fill_threshold, 0.75);
+    assert_eq!(w[0].field, "arranger.late_fill_threshold");
+}
+
+#[test]
+fn fixed_touch_out_of_range_clamps() {
+    let mut c = Config::default();
+    c.midi.touch = VelocityCurve::Fixed(0);
+    let w = c.validate();
+    assert_eq!(c.midi.touch, VelocityCurve::Fixed(1));
+    assert_eq!(w[0].field, "midi.touch");
+}
+
+#[test]
+fn touch_table_of_wrong_length_is_reset() {
+    let mut c = Config::default();
+    c.midi.touch = VelocityCurve::Table(vec![1; 10]);
+    let w = c.validate();
+    assert_eq!(c.midi.touch, VelocityCurve::Normal);
+    assert_eq!(w[0].field, "midi.touch");
+}
+
+#[test]
+fn drum_bank_above_127_is_dropped() {
+    let mut c = Config::default();
+    c.sound.drum_bank_msbs = vec![127, 200];
+    let w = c.validate();
+    assert_eq!(c.sound.drum_bank_msbs, vec![127]);
+    assert_eq!(w[0].field, "sound.drum_bank_msbs");
+}
+
+#[test]
+fn serde_round_trip_preserves_config() {
+    let mut c = Config::default();
+    c.arranger.split_point = 60;
+    c.midi.touch = VelocityCurve::Hard;
+    let json = serde_json::to_string(&c).unwrap();
+    let back: Config = serde_json::from_str(&json).unwrap();
+    assert_eq!(back, c);
+}
+
+#[test]
+fn missing_fields_take_defaults() {
+    let c: Config = serde_json::from_str(r#"{"audio":{}}"#).unwrap();
+    assert_eq!(c, Config::default());
+}
