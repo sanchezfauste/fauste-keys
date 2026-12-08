@@ -6,7 +6,7 @@ These pages describe what is **implemented** and how.
 
 | Document | Content |
 |---|---|
-| [Architecture](architecture.md) | Crates, what exists today, dependency direction |
+| [Architecture](architecture.md) | Crates, what exists today, dependency direction, section transport, style file parsing |
 | [Persistence and configuration](persistence.md) | Files, atomic writes, lenient loading, every configuration field |
 | [Testing](testing.md) | Test layout, allocation checks, corpus tests |
 

@@ -184,7 +184,8 @@ impl Transport {
             }
             Request::Variation(v) => self.change_variation(v, bar_fraction, cfg),
             Request::NextVariation => {
-                self.change_variation(self.selected.next(), bar_fraction, cfg)
+                let next = self.next_available(self.heading().unwrap_or(self.selected));
+                self.change_variation(next, bar_fraction, cfg)
             }
             Request::Fill => self.fill(bar_fraction, cfg),
             Request::Break => self.break_(bar_fraction, cfg),
@@ -238,10 +239,14 @@ impl Transport {
         }
         if self.sync_stopped && self.sync_stop {
             self.sync_stopped = false;
-            return match self.available.main_for(self.selected) {
+            // A restart keeps the sync start saved by the first start (R17).
+            let saved = self.sync_start_before_run;
+            let action = match self.available.main_for(self.selected) {
                 Some(v) => self.begin(Section::Main(v)),
                 None => Action::None,
             };
+            self.sync_start_before_run = saved;
+            return action;
         }
         if self.sync_start {
             return self.start();
@@ -323,23 +328,47 @@ impl Transport {
             }
             return;
         };
+        if let Section::Ending(_) = current {
+            // The ending plays out as it is; the new style is ready when it
+            // stops.
+            return;
+        }
         let main_a = available.main_for(Variation::A);
-        self.pending = match current {
-            s @ (Section::Main(_) | Section::Intro(_) | Section::Ending(_))
-                if available.contains(s) =>
-            {
+        let fill_target = self.after_fill.unwrap_or(self.selected);
+        // What the player already asked for survives the load when the new
+        // style allows it.
+        self.pending = match self.pending.take() {
+            Some(Section::Ending(v)) => {
+                if available.contains(Section::Ending(v)) {
+                    Some(Section::Ending(v))
+                } else {
+                    self.stop_at_bar = true;
+                    None
+                }
+            }
+            // R13: the same main if the new style has it, else Main A.
+            Some(s @ Section::Main(_)) if available.contains(s) => Some(s),
+            Some(Section::Main(_)) => main_a.map(Section::Main),
+            Some(s @ (Section::Intro(_) | Section::Fill { .. })) if available.contains(s) => {
                 Some(s)
             }
-            Section::Ending(_) => {
-                self.stop_at_bar = true;
-                None
-            }
-            _ => main_a.map(Section::Main),
+            Some(Section::Fill { .. }) => available.main_for(fill_target).map(Section::Main),
+            _ => None,
         };
+        if self.pending.is_none() && !self.stop_at_bar {
+            self.pending = match current {
+                s @ (Section::Main(_) | Section::Intro(_)) if available.contains(s) => Some(s),
+                Section::Fill { .. } => available
+                    .main_for(fill_target)
+                    .or(main_a)
+                    .map(Section::Main),
+                _ => main_a.map(Section::Main),
+            };
+        }
         if let Some(Section::Main(v)) = self.pending {
             self.selected = v;
         }
-        if self.pending.is_none() && !self.stop_at_bar {
+        if self.pending.is_none() {
             self.stop_at_bar = true;
         }
     }
@@ -351,7 +380,9 @@ impl Transport {
                 self.start()
             }
             Some(Section::Ending(_)) => {
-                self.halt();
+                // Cutting the ending short is still a stop by the ending:
+                // sync start comes back as it was (R17).
+                self.finish();
                 Action::Stop
             }
             Some(_) if cfg.stop_with_ending => {
@@ -394,6 +425,9 @@ impl Transport {
 
     fn switch(&mut self, s: Section) -> BarLine {
         self.current = Some(s);
+        if !s.is_fill() {
+            self.after_fill = None;
+        }
         if let Section::Main(v) = s {
             self.selected = v;
         }
@@ -431,9 +465,13 @@ impl Transport {
         let Some(target) = self.available.main_for(v) else {
             return Action::None;
         };
-        if current.is_fill() {
-            // A fill already plays: it now leads to the new target (no
-            // second fill).
+        if matches!(self.pending, Some(Section::Ending(_))) {
+            // Only Start/Stop and Panic cancel a pending ending.
+            return Action::None;
+        }
+        if current.is_fill() || self.pending.is_some_and(Section::is_fill) {
+            // A fill already plays or waits for the bar line: it now leads
+            // to the new target (no second fill).
             self.after_fill = Some(target);
             if matches!(self.pending, Some(Section::Main(_))) {
                 self.pending = None;
@@ -453,6 +491,7 @@ impl Transport {
     fn heading(&self) -> Option<Variation> {
         match (self.pending, self.current) {
             (Some(Section::Main(v)), _) => Some(v),
+            (Some(Section::Fill { .. }), _) => Some(self.after_fill.unwrap_or(self.selected)),
             (_, Some(Section::Fill { .. })) => Some(self.after_fill.unwrap_or(self.selected)),
             (_, Some(Section::Main(v))) => Some(v),
             _ => None,
@@ -461,6 +500,9 @@ impl Transport {
 
     /// R20: a fill toward the variation the style is heading for.
     fn fill(&mut self, bar_fraction: f32, cfg: &ArrangerConfig) -> Action {
+        if matches!(self.pending, Some(Section::Ending(_))) {
+            return Action::None;
+        }
         let Some(target) = self.heading() else {
             return Action::None;
         };
@@ -472,6 +514,9 @@ impl Transport {
 
     /// R21: the break, then back to the current variation.
     fn break_(&mut self, bar_fraction: f32, cfg: &ArrangerConfig) -> Action {
+        if matches!(self.pending, Some(Section::Ending(_))) {
+            return Action::None;
+        }
         let Some(target) = self.heading() else {
             return Action::None;
         };
@@ -504,6 +549,19 @@ impl Transport {
         }
     }
 
+    /// The next main the style has after `from`, wrapping (R16 with
+    /// `NextVariation`); `from.next()` when the style has none.
+    fn next_available(&self, from: Variation) -> Variation {
+        let mut v = from.next();
+        for _ in 0..Variation::ALL.len() {
+            if self.available.contains(Section::Main(v)) {
+                return v;
+            }
+            v = v.next();
+        }
+        from.next()
+    }
+
     fn intro(&mut self, v: Variation) {
         match self.current {
             None => {
@@ -513,6 +571,10 @@ impl Transport {
                     Some(v)
                 };
             }
+            // An ending plays out, and a pending ending is only cancelled
+            // by Start/Stop or Panic.
+            Some(Section::Ending(_)) => {}
+            Some(_) if matches!(self.pending, Some(Section::Ending(_))) => {}
             Some(_) => {
                 if self.available.contains(Section::Intro(v)) {
                     self.pending = Some(Section::Intro(v));

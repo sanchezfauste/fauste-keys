@@ -45,6 +45,12 @@ transport answers `Continue`, `Switch(section)` or `Stop`. Every change
 except an early fill happens on a bar line (R23). Sections a style lacks
 are skipped through `SectionSet::main_for` and `fill_toward` (R20, R22).
 
+Later presses and pending requests follow one rule set: a pending ending
+is cancelled only by Start/Stop or Panic; a variation press while a fill
+plays or waits retargets that fill; `NextVariation` steps to the next main
+the style has; loading a style while running keeps what is pending when
+the new style has it (R13).
+
 ## Style files
 
 `parse_style` reads the first track with `parse_smf`. Each section runs

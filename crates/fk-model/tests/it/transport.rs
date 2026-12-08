@@ -570,3 +570,137 @@ fn fills_and_tap_do_not_allocate() {
         }
     });
 }
+
+// ---- Final review fixes ----
+
+#[test]
+fn r16_next_variation_skips_missing_mains() {
+    let c = cfg();
+    let mut t = Transport::new(only(&[Main(A), Main(B)]), 12000, &c);
+    t.request(Request::StartStop, 0.0, &c);
+    let mut played = Vec::new();
+    for _ in 0..4 {
+        t.request(Request::NextVariation, 0.5, &c);
+        if let BarLine::Switch(s) = t.bar_line(false) {
+            played.push(s);
+        }
+    }
+    assert_eq!(played, vec![Main(B), Main(A), Main(B), Main(A)]);
+
+    let f = fills();
+    let mut t = Transport::new(only(&[Main(A), Main(B), fill(A), fill(B)]), 12000, &f);
+    t.request(Request::StartStop, 0.0, &f);
+    let mut mains = Vec::new();
+    for _ in 0..4 {
+        t.request(Request::NextVariation, 0.9, &f);
+        t.bar_line(false);
+        if let BarLine::Switch(s) = t.bar_line(false) {
+            mains.push(s);
+        }
+    }
+    assert_eq!(mains, vec![Main(B), Main(A), Main(B), Main(A)]);
+}
+
+#[test]
+fn r17_start_stop_during_ending_restores_sync_start() {
+    let c = ArrangerConfig {
+        stop_with_ending: true,
+        ..cfg()
+    };
+    let mut t = Transport::new(full(), 12000, &c);
+    assert!(t.sync_start());
+    t.chord_zone_pressed();
+    t.request(Request::StartStop, 0.5, &c);
+    assert_eq!(t.bar_line(false), BarLine::Switch(Ending(A)));
+    assert_eq!(t.request(Request::StartStop, 0.2, &c), Action::Stop);
+    assert!(t.sync_start(), "as before the start");
+}
+
+#[test]
+fn r18_sync_stop_restart_keeps_sync_start_for_ending() {
+    let c = ArrangerConfig {
+        sync_stop: true,
+        ..cfg()
+    };
+    let mut t = Transport::new(full(), 12000, &c);
+    assert!(t.sync_start() && t.sync_stop());
+    t.chord_zone_pressed();
+    assert_eq!(t.chord_zone_released(), Action::Stop);
+    assert_eq!(t.chord_zone_pressed(), Action::Start(Main(A)));
+    t.request(Request::Ending(A), 0.0, &c);
+    t.bar_line(false);
+    assert_eq!(t.bar_line(true), BarLine::Stop);
+    assert!(t.sync_start(), "the value from before the first start");
+}
+
+#[test]
+fn r13_load_while_running_keeps_pending_requests() {
+    let f = fills();
+    // A fill toward C is playing: the new style continues to Main C.
+    let mut t = running_with_fills(B, full());
+    t.request(Request::Variation(C), 0.2, &f);
+    assert_eq!(t.current(), Some(fill(C)));
+    t.load_style(full(), 9000, &f);
+    assert_eq!(t.bar_line(false), BarLine::Switch(Main(C)));
+
+    // A pending variation change survives the load.
+    let c = cfg();
+    let mut t = running_in(A);
+    t.request(Request::Variation(C), 0.5, &c);
+    t.load_style(full(), 9000, &c);
+    assert_eq!(t.bar_line(false), BarLine::Switch(Main(C)));
+
+    // A pending ending survives, or stops when the new style lacks it.
+    let mut t = running_in(A);
+    t.request(Request::Ending(B), 0.5, &c);
+    t.load_style(full(), 9000, &c);
+    assert_eq!(t.bar_line(false), BarLine::Switch(Ending(B)));
+    let mut t = running_in(A);
+    t.request(Request::Ending(B), 0.5, &c);
+    t.load_style(only(&[Main(A)]), 9000, &c);
+    assert_eq!(t.bar_line(false), BarLine::Stop);
+}
+
+#[test]
+fn r17_pending_ending_survives_variation_fill_and_break() {
+    let f = ArrangerConfig {
+        stop_with_ending: true,
+        ..fills()
+    };
+    let mut t = Transport::new(full(), 12000, &f);
+    t.request(Request::StartStop, 0.0, &f);
+    t.request(Request::StartStop, 0.5, &f);
+    assert_eq!(t.pending(), Some(Ending(A)));
+    assert_eq!(t.request(Request::NextVariation, 0.9, &f), Action::None);
+    assert_eq!(t.request(Request::Fill, 0.1, &f), Action::None);
+    assert_eq!(t.request(Request::Break, 0.1, &f), Action::None);
+    assert_eq!(t.pending(), Some(Ending(A)));
+    assert_eq!(t.bar_line(false), BarLine::Switch(Ending(A)));
+}
+
+#[test]
+fn r16_variation_after_late_fill_keeps_the_fill() {
+    for c in [cfg(), fills()] {
+        let mut t = Transport::new(full(), 12000, &c);
+        t.request(Request::StartStop, 0.0, &c);
+        t.request(Request::Fill, 0.9, &c);
+        assert_eq!(t.pending(), Some(fill(A)));
+        t.request(Request::Variation(B), 0.95, &c);
+        assert_eq!(t.pending(), Some(fill(A)), "the requested fill stays");
+        assert_eq!(t.bar_line(false), BarLine::Switch(fill(A)));
+        assert_eq!(t.bar_line(false), BarLine::Switch(Main(B)));
+    }
+}
+
+#[test]
+fn r17_ending_plays_as_is_after_load_or_intro_request() {
+    let c = cfg();
+    let mut t = running_in(A);
+    t.request(Request::Ending(A), 0.0, &c);
+    t.bar_line(false);
+    t.load_style(full(), 9000, &c);
+    t.request(Request::Intro(B), 0.0, &c);
+    assert_eq!(t.pending(), None);
+    assert_eq!(t.bar_line(false), BarLine::Continue);
+    assert_eq!(t.bar_line(true), BarLine::Stop);
+}

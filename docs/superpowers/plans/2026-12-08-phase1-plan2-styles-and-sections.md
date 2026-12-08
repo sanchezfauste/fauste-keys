@@ -151,7 +151,7 @@ Phase 1 plans: 1 foundation (done) · **2 style structure and section transport*
   - `pub struct SectionData { pub section: Section, pub length_ticks: u32, pub events: Vec<StyleEvent> }` (tick-sorted, ticks relative to the section's marker).
   - `pub struct StyleEvent { pub tick: u32, pub kind: StyleEventKind }`, `pub enum StyleEventKind { Channel(MidiMessage), SysEx(Vec<u8>) }`.
   - `pub enum StyleError { Smf(SmfError), SmpteDivision, NoSections }` (`thiserror`).
-  - `pub enum StyleWarning { Smf(SmfWarning), UnknownSection(String) /* lossy UTF-8, ≤ 32 chars */, RepeatedSection(Section), NotWholeBars(Section), ChunksResynced { offset: i64 }, NoChordTables, UnknownChunk([u8; 4]), OrphanCntt, ChordTableForMissingSection(Section), UnknownSectionName(String) }` (the last five used by Task 5).
+  - `pub enum StyleWarning { Smf(SmfWarning), UnknownSection(String) /* lossy UTF-8, ≤ 32 chars */, RepeatedSection(Section), NotWholeBars(Section), ChunksResynced { offset: i64 }, NoChordTables, UnknownChunk([u8; 4]), OrphanCntt, ShortChordTable, ChordTableForMissingSection(Section), UnknownSectionName(String) }` (the last six used by Task 5).
 
 - [ ] **Step 1: Write the failing tests** (`support.rs`: `fn style_bytes(track: &[(u32, Ev)], chunks: &[([u8;4], Vec<u8>)]) -> Vec<u8>` built on `SmfWriter`, format 0, 1920 ticks per quarter, where `Ev` is marker, tempo, time signature, note on/off, program change, SysEx):
   - `sections_split_at_markers`: markers `SFF2`@0, `SInt`@0, `Main A`@1920·4, `Fill In AA`@1920·8, end of track @1920·12 → `generation == Sff2`, `available` = {Main A, Fill In AA}, Main A length 7680 with its events relative to its marker, Fill length 7680.
@@ -197,10 +197,10 @@ Phase 1 plans: 1 foundation (done) · **2 style structure and section transport*
 
 **Files:**
 - Create: `crates/fk-style/tests/it/corpus.rs`, `fuzz/fuzz_targets/style.rs`
-- Modify: `fuzz/Cargo.toml`, `.github/workflows/fuzz.yml` (matrix or second step for `style`), `.github/workflows/ci.yml` if the fuzz build lists targets, `CLAUDE.md` (commands: style fuzz target; table: `fuzz/` targets), `README.md`, `docs/technical/architecture.md` (fk-style and the transport), `docs/technical/testing.md` (style corpus), the spec §5.1 (resync and record lengths measured; §11 plan list) and §3.5 (Plan 2b).
+- Modify: `fuzz/Cargo.toml`, `.github/workflows/fuzz.yml` (matrix or second step for `style`), `.github/workflows/ci.yml` if the fuzz build lists targets, `CLAUDE.md` (commands: style fuzz target; table: `fuzz/` targets), `docs/technical/architecture.md` (fk-style and the transport), `docs/technical/testing.md` (style corpus), the spec §5.1 (resync and record lengths measured) and §3.5 (Plan 2b).
 
 - [ ] **Step 1:** `corpus_parses_without_panic` (ignored; `FK_TEST_STYLES`, default `test-data/styles`; extensions `sty prs bcs sst pst pcs`, case-insensitive) prints counts per outcome, per generation and per warning kind, and the files with errors; it fails only on a panic (the test wraps each file in `catch_unwind`).
 - [ ] **Step 2: Run** `FK_TEST_STYLES=~/Styles cargo test --release -p fk-style --test it corpus:: -- --ignored --nocapture` — Expected: no panic; errors only for the 101 files without `MThd` and files with no section; the resync count close to 1,145. Record the numbers in the ledger.
 - [ ] **Step 3:** The `style` fuzz target calls `parse_style(data, 1 << 20)`; build it with `cargo +nightly fuzz build --fuzz-dir fuzz style` when nightly is available (CI builds it otherwise).
 - [ ] **Step 4:** Documentation as listed above. Run the `docs-sync-checker` agent.
-- [ ] **Step 5: Commit** `test(style): corpus test and fuzz target` and `docs: style structure and section transport`.
+- [ ] **Step 5: Commit** `test(style): corpus test and fuzz target` (code and docs in one commit).
