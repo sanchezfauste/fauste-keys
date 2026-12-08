@@ -1,0 +1,476 @@
+//! The section transport (spec §3.4, rules R13–R28): what the style plays
+//! now and what changes at the next bar line. A plain value with
+//! allocation-free methods: the render owns one and calls it on the audio
+//! thread; the sequencer reports bar lines, the player's requests arrive
+//! as [`Request`]s.
+
+use crate::config::ArrangerConfig;
+use crate::section::{Section, SectionSet, Variation};
+
+/// Slowest tempo, BPM × 100.
+pub const TEMPO_MIN: u32 = 500;
+/// Fastest tempo, BPM × 100.
+pub const TEMPO_MAX: u32 = 50_000;
+/// Accompaniment parts (bits of the mute mask).
+pub const ACCOMPANIMENT_PARTS: u8 = 8;
+/// Transpose range in semitones.
+pub const TRANSPOSE_MAX: i8 = 12;
+
+/// Something the player asks for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Request {
+    StartStop,
+    SetSyncStart(bool),
+    SetSyncStop(bool),
+    Variation(Variation),
+    NextVariation,
+    Fill,
+    Break,
+    Intro(Variation),
+    Ending(Variation),
+    Accompaniment(bool),
+    /// A change in semitones, added to the current transpose.
+    Transpose(i8),
+    /// BPM × 100.
+    SetTempo(u32),
+    /// Accompaniment part 0–7.
+    ToggleMute(u8),
+    Panic,
+}
+
+/// What the sequencer must do right now.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Action {
+    None,
+    /// Play `section` from its first tick now.
+    Start(Section),
+    /// Stop now, releasing the sounding notes.
+    Stop,
+    /// Jump into `section` at `bar_fraction` of its first bar (a fill
+    /// requested early in the bar, R20).
+    Enter {
+        section: Section,
+        bar_fraction: f32,
+    },
+}
+
+/// What happens at a bar line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BarLine {
+    /// Keep playing the current section.
+    Continue,
+    /// Play this section from its first tick.
+    Switch(Section),
+    /// Stop.
+    Stop,
+}
+
+/// The transport's state (spec §3.1).
+#[derive(Clone, Debug)]
+pub struct Transport {
+    available: SectionSet,
+    current: Option<Section>,
+    pending: Option<Section>,
+    /// The main variation the playing fill leads to.
+    after_fill: Option<Variation>,
+    selected: Variation,
+    armed_intro: Option<Variation>,
+    selected_ending: Variation,
+    sync_start: bool,
+    sync_start_before_run: bool,
+    sync_stop: bool,
+    /// Stopped by sync stop: the next chord restarts the main (R18).
+    sync_stopped: bool,
+    /// Stop at the next bar line (R17 quick stop, R22 missing ending).
+    stop_at_bar: bool,
+    accompaniment: bool,
+    tempo: u32,
+    transpose: i8,
+    mutes: u8,
+}
+
+impl Transport {
+    /// A stopped transport with Main A selected (R28).
+    pub fn new(available: SectionSet, style_tempo: u32, cfg: &ArrangerConfig) -> Transport {
+        Transport {
+            available,
+            current: None,
+            pending: None,
+            after_fill: None,
+            selected: Variation::A,
+            armed_intro: None,
+            selected_ending: Variation::A,
+            sync_start: cfg.sync_start,
+            sync_start_before_run: cfg.sync_start,
+            sync_stop: cfg.sync_stop,
+            sync_stopped: false,
+            stop_at_bar: false,
+            accompaniment: true,
+            tempo: style_tempo.clamp(TEMPO_MIN, TEMPO_MAX),
+            transpose: 0,
+            mutes: 0,
+        }
+    }
+
+    pub fn running(&self) -> bool {
+        self.current.is_some()
+    }
+
+    pub fn current(&self) -> Option<Section> {
+        self.current
+    }
+
+    pub fn pending(&self) -> Option<Section> {
+        self.pending
+    }
+
+    pub fn selected_variation(&self) -> Variation {
+        self.selected
+    }
+
+    pub fn armed_intro(&self) -> Option<Variation> {
+        self.armed_intro
+    }
+
+    pub fn selected_ending(&self) -> Variation {
+        self.selected_ending
+    }
+
+    pub fn sync_start(&self) -> bool {
+        self.sync_start
+    }
+
+    pub fn sync_stop(&self) -> bool {
+        self.sync_stop
+    }
+
+    pub fn accompaniment(&self) -> bool {
+        self.accompaniment
+    }
+
+    /// BPM × 100.
+    pub fn tempo(&self) -> u32 {
+        self.tempo
+    }
+
+    pub fn transpose(&self) -> i8 {
+        self.transpose
+    }
+
+    /// Muted accompaniment parts, one bit per part.
+    pub fn mutes(&self) -> u8 {
+        self.mutes
+    }
+
+    pub fn available(&self) -> SectionSet {
+        self.available
+    }
+
+    /// Handles a request. `bar_fraction` is the position within the
+    /// current bar, in [0, 1); it is ignored while stopped.
+    pub fn request(&mut self, r: Request, bar_fraction: f32, cfg: &ArrangerConfig) -> Action {
+        match r {
+            Request::StartStop => self.start_stop(cfg),
+            Request::SetSyncStart(on) => {
+                self.sync_start = on;
+                Action::None
+            }
+            Request::SetSyncStop(on) => {
+                self.sync_stop = on;
+                if !on {
+                    self.sync_stopped = false;
+                }
+                Action::None
+            }
+            Request::Variation(v) => self.change_variation(v, bar_fraction, cfg),
+            Request::NextVariation => {
+                self.change_variation(self.selected.next(), bar_fraction, cfg)
+            }
+            Request::Fill => self.fill(bar_fraction, cfg),
+            Request::Break => self.break_(bar_fraction, cfg),
+            Request::Intro(v) => {
+                self.intro(v);
+                Action::None
+            }
+            Request::Ending(v) => {
+                self.ending(v);
+                Action::None
+            }
+            Request::Accompaniment(on) => {
+                self.accompaniment = on;
+                if !on {
+                    self.sync_stopped = false;
+                }
+                Action::None
+            }
+            Request::Transpose(delta) => {
+                self.transpose = self
+                    .transpose
+                    .saturating_add(delta)
+                    .clamp(-TRANSPOSE_MAX, TRANSPOSE_MAX);
+                Action::None
+            }
+            Request::SetTempo(t) => {
+                self.tempo = t.clamp(TEMPO_MIN, TEMPO_MAX);
+                Action::None
+            }
+            Request::ToggleMute(part) => {
+                if part < ACCOMPANIMENT_PARTS {
+                    self.mutes ^= 1 << part;
+                }
+                Action::None
+            }
+            Request::Panic => {
+                if self.running() || self.sync_stopped {
+                    self.halt();
+                    Action::Stop
+                } else {
+                    Action::None
+                }
+            }
+        }
+    }
+
+    /// A chord-zone key went down (R15, R18).
+    pub fn chord_zone_pressed(&mut self) -> Action {
+        if !self.accompaniment || self.running() {
+            return Action::None;
+        }
+        if self.sync_stopped && self.sync_stop {
+            self.sync_stopped = false;
+            return match self.available.main_for(self.selected) {
+                Some(v) => self.begin(Section::Main(v)),
+                None => Action::None,
+            };
+        }
+        if self.sync_start {
+            return self.start();
+        }
+        Action::None
+    }
+
+    /// The last chord-zone key went up (R18).
+    pub fn chord_zone_released(&mut self) -> Action {
+        if self.running() && self.sync_stop && self.accompaniment {
+            self.halt();
+            self.sync_stopped = true;
+            return Action::Stop;
+        }
+        Action::None
+    }
+
+    /// Any key went down while accompaniment is off (R15).
+    pub fn key_pressed(&mut self) -> Action {
+        if !self.accompaniment && !self.running() && self.sync_start {
+            return self.start();
+        }
+        Action::None
+    }
+
+    /// The sequencer reached a bar line of the playing section;
+    /// `section_ended` when it is the section's last bar line.
+    pub fn bar_line(&mut self, section_ended: bool) -> BarLine {
+        let Some(current) = self.current else {
+            return BarLine::Continue;
+        };
+        if self.stop_at_bar {
+            return self.finish();
+        }
+        if let Section::Ending(_) = current {
+            return if section_ended {
+                self.finish()
+            } else {
+                BarLine::Continue
+            };
+        }
+        if current.is_fill() {
+            // A fill lasts until the next bar line (R20).
+            if let Some(next) = self.pending.take() {
+                return self.switch(next);
+            }
+            let target = self.after_fill.take().unwrap_or(self.selected);
+            return match self.available.main_for(target) {
+                Some(v) => {
+                    self.selected = v;
+                    self.switch(Section::Main(v))
+                }
+                None => self.finish(),
+            };
+        }
+        if let Some(next) = self.pending.take() {
+            return self.switch(next);
+        }
+        if !section_ended {
+            return BarLine::Continue;
+        }
+        match current {
+            Section::Intro(_) => match self.available.main_for(self.selected) {
+                Some(v) => self.switch(Section::Main(v)),
+                None => self.finish(),
+            },
+            Section::Main(_) => self.switch(current),
+            _ => BarLine::Continue,
+        }
+    }
+
+    /// Another style was loaded (R13).
+    pub fn load_style(&mut self, available: SectionSet, style_tempo: u32, cfg: &ArrangerConfig) {
+        self.available = available;
+        let Some(current) = self.current else {
+            self.selected = available.main_for(Variation::A).unwrap_or(Variation::A);
+            if !cfg.tempo_hold {
+                self.tempo = style_tempo.clamp(TEMPO_MIN, TEMPO_MAX);
+            }
+            return;
+        };
+        let main_a = available.main_for(Variation::A);
+        self.pending = match current {
+            s @ (Section::Main(_) | Section::Intro(_) | Section::Ending(_))
+                if available.contains(s) =>
+            {
+                Some(s)
+            }
+            Section::Ending(_) => {
+                self.stop_at_bar = true;
+                None
+            }
+            _ => main_a.map(Section::Main),
+        };
+        if let Some(Section::Main(v)) = self.pending {
+            self.selected = v;
+        }
+        if self.pending.is_none() && !self.stop_at_bar {
+            self.stop_at_bar = true;
+        }
+    }
+
+    fn start_stop(&mut self, cfg: &ArrangerConfig) -> Action {
+        match self.current {
+            None => {
+                self.sync_stopped = false;
+                self.start()
+            }
+            Some(Section::Ending(_)) => {
+                self.halt();
+                Action::Stop
+            }
+            Some(_) if cfg.stop_with_ending => {
+                self.ending(self.selected_ending);
+                Action::None
+            }
+            Some(_) => {
+                self.halt();
+                Action::Stop
+            }
+        }
+    }
+
+    /// R14: the armed intro if the style has it, else the selected main.
+    fn start(&mut self) -> Action {
+        let intro = self
+            .armed_intro
+            .take()
+            .map(Section::Intro)
+            .filter(|s| self.available.contains(*s));
+        let section = intro.or_else(|| self.available.main_for(self.selected).map(Section::Main));
+        match section {
+            Some(s) => self.begin(s),
+            None => Action::None,
+        }
+    }
+
+    fn begin(&mut self, s: Section) -> Action {
+        self.sync_start_before_run = self.sync_start;
+        self.sync_start = false;
+        self.current = Some(s);
+        self.pending = None;
+        self.after_fill = None;
+        self.stop_at_bar = false;
+        if let Section::Main(v) = s {
+            self.selected = v;
+        }
+        Action::Start(s)
+    }
+
+    fn switch(&mut self, s: Section) -> BarLine {
+        self.current = Some(s);
+        if let Section::Main(v) = s {
+            self.selected = v;
+        }
+        BarLine::Switch(s)
+    }
+
+    /// Stops after an ending or at a bar line, restoring sync start (R17).
+    fn finish(&mut self) -> BarLine {
+        self.halt();
+        self.sync_start = self.sync_start_before_run;
+        BarLine::Stop
+    }
+
+    fn halt(&mut self) {
+        self.current = None;
+        self.pending = None;
+        self.after_fill = None;
+        self.stop_at_bar = false;
+        self.sync_stopped = false;
+    }
+
+    fn change_variation(
+        &mut self,
+        v: Variation,
+        _bar_fraction: f32,
+        _cfg: &ArrangerConfig,
+    ) -> Action {
+        self.selected = v;
+        let Some(current) = self.current else {
+            return Action::None;
+        };
+        if matches!(current, Section::Intro(_) | Section::Ending(_)) {
+            return Action::None;
+        }
+        if let Some(target) = self.available.main_for(v) {
+            self.pending = Some(Section::Main(target));
+        }
+        Action::None
+    }
+
+    fn fill(&mut self, _bar_fraction: f32, _cfg: &ArrangerConfig) -> Action {
+        Action::None
+    }
+
+    fn break_(&mut self, _bar_fraction: f32, _cfg: &ArrangerConfig) -> Action {
+        Action::None
+    }
+
+    fn intro(&mut self, v: Variation) {
+        match self.current {
+            None => {
+                self.armed_intro = if self.armed_intro == Some(v) {
+                    None
+                } else {
+                    Some(v)
+                };
+            }
+            Some(_) => {
+                if self.available.contains(Section::Intro(v)) {
+                    self.pending = Some(Section::Intro(v));
+                }
+            }
+        }
+    }
+
+    fn ending(&mut self, v: Variation) {
+        self.selected_ending = v;
+        match self.current {
+            None => {}
+            Some(Section::Ending(_)) => self.stop_at_bar = true,
+            Some(_) => {
+                if self.available.contains(Section::Ending(v)) {
+                    self.pending = Some(Section::Ending(v));
+                } else {
+                    self.stop_at_bar = true;
+                }
+            }
+        }
+    }
+}

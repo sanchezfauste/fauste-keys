@@ -7,4 +7,5 @@ pub mod note;
 pub mod recognize;
 pub mod section;
 pub mod touch;
+pub mod transport;
 pub mod zones;

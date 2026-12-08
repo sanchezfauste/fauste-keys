@@ -100,7 +100,7 @@ Phase 1 plans: 1 foundation (done) · **2 style structure and section transport*
   - `r22_missing_sections_are_skipped`: available = mains A–B only: `Intro(A)` armed then `StartStop` → `Start(Main(A))`; `Ending(A)` while running → `bar_line(false)` → `Stop`; `Variation(D)` → pending `Main(B)`.
   - `r23_main_loops_at_its_end`: running Main A: `bar_line(false)` → `Continue`; `bar_line(true)` → `Switch(Main(A))`.
   - `r13_load_while_stopped_resets`: `load_style(new, 9000, cfg)` while stopped → tempo 9000 (unless `tempo_hold`, then unchanged), Main A selected.
-  - `r13_load_while_running_switches_same_kind_next_bar`: running Main C, `load_style` with mains A–B → `pending() == Some(Main(B))` and `bar_line(false)` → `Switch(Main(B))`; tempo kept.
+  - `r13_load_while_running_switches_same_kind_next_bar`: running Main C, `load_style` with mains A–B → `pending() == Some(Main(A))` (spec R13: fall back to Main A) and `bar_line(false)` → `Switch(Main(A))`; tempo kept.
   - `transport_does_not_allocate`: a start/variation/bar-line/stop sequence inside `assert_no_alloc`.
 - [ ] **Step 2: Run** `cargo test -p fk-model --test it transport::` — Expected: FAIL.
 - [ ] **Step 3: Implement** `transport.rs`. One `pending: Option<Section>` applied by `bar_line`, one `after_fill: Option<Variation>`, and `sync_start_before_run: bool` restored on any stop caused by an ending. An intro, when it ends, switches to `Main(main_for(selected))`. Every requested section passes through availability (R22) before it becomes pending.
