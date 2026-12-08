@@ -69,6 +69,7 @@ cargo run -p fk-app                             # run the app (FAUSTE_KEYS_HOME=
 cargo test --release -p fk-style --test it corpus:: -- --ignored --nocapture   # parse a style collection (FK_TEST_STYLES=<dir>)
 cargo test --release -p fk-midi --test it corpus:: -- --ignored --nocapture    # parse a MIDI collection (FK_TEST_MIDI=<dir>)
 cargo +nightly fuzz run --fuzz-dir fuzz smf                                    # fuzz the SMF reader (cargo-fuzz)
+cargo +nightly fuzz run --fuzz-dir fuzz style                                  # fuzz the style parser
 scripts/check-commits.sh origin/master                                         # commit subjects vs Conventional Commits
 ```
 
@@ -182,7 +183,7 @@ locale file.
 | `docs/superpowers/plans` | Implementation plans |
 | `docs/user`, `docs/technical` | User and technical documentation |
 | `test-data/` | Local corpora for opt-in tests (git-ignored except its README) |
-| `fuzz/` | cargo-fuzz targets (`smf`), a workspace of their own built with nightly |
+| `fuzz/` | cargo-fuzz targets (`smf`, `style`), a workspace of their own built with nightly |
 | `.github/` | CI (`ci.yml`: fmt, clippy and tests on Linux, Windows and macOS, cargo-deny, the fuzz build), `commits.yml` (Conventional Commits for PR titles and commits), `release-please.yml`, nightly `fuzz.yml`, Dependabot, the PR and issue templates, `actions/apt-install` (cached Ubuntu packages) |
 | `scripts/` | `check-commits.sh` |
 

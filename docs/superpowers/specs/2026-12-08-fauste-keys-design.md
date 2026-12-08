@@ -203,7 +203,7 @@ For each accompaniment part in each section, the style's chord table (`Ctab` or 
 - **R32** Drum parts (NTT bypass, and rhythm parts) are never transposed.
 - **R33** The style's setup events (the `SInt` bar: bank select, program change, volume, pan, effect sends, and the SysEx it carries) are applied to the accompaniment channels when the style loads and when it starts. SysEx messages the synth does not implement are ignored and counted (logged once per style at `debug` by the conductor, never on the audio thread).
 
-The exact meaning of each NTR, NTT and RTR value and the `Ctb2` layout are **format facts**: the builder takes them from the community guide "Style Files — Introduction and Details" (P. Wierzba, M. P. Bedesem, v1.01, <https://wierzba.hier-im-netz.de/stylefiles_v101.pdf>), which documents the byte layout of `Ctab`, `Ctb2` and `Cntt` and the meaning of their values, and from the publicly available format documentation it cites, records each table in code with a comment, and backs it with the golden tests of R30. Any ambiguity found is recorded as a `Ruling:` in the plan's ledger with the test that pins the chosen reading.
+The exact meaning of each NTR, NTT and RTR value and the `Ctb2` layout are **format facts**: the builder takes them from the community guide "Style Files — Introduction and Details" (P. Wierzba, M. P. Bedesem, v1.01, <https://wierzba.hier-im-netz.de/stylefiles_v101.pdf>), which documents the byte layout of `Ctab`, `Ctb2` and `Cntt` and the meaning of their values, and from the publicly available format documentation it cites, records each table in code with a comment, and backs it with the golden tests of R30. Any ambiguity found is recorded as a `Ruling:` in the plan's ledger with the test that pins the chosen reading. Decoding the chord-table fields and `transpose_note` (R29–R33) is Phase 1 Plan 2b, which starts once the guide is available locally (its host refuses automated downloads); Plan 2 keeps the records raw.
 
 ### 3.6 Registrations (Phase 2; the model type exists in Phase 1)
 
@@ -263,6 +263,7 @@ Each group has its own volume (UI faders: Keyboard, Style, Song) and every chann
 
 - A `Style` holds, per section, per part, a tick-sorted array of events relative to the section start, the section length in ticks and its time signature, and the part's chord table entry. Loading converts everything ahead of time so the render only walks arrays.
 - Tick → frame conversion uses the current tempo and the file's division; tempo events inside a style section are ignored (the style tempo is the user's tempo), tempo events in a song are followed and scaled by the user's tempo ratio (Phase 3).
+- Section lengths in real files are sometimes a few ticks off a whole number of bars (mostly fills and endings); the parser keeps the length as written and warns, and the sequencer rounds a section to the nearest whole number of bars (at least one) when it plays it.
 - The sequencer keeps a fixed-size table of sounding notes per part (to release on stop, mute, section change and R31), sized from config.
 
 ### 4.6 Control input (`fk-control`)
@@ -287,6 +288,7 @@ Each group has its own volume (UI faders: Keyboard, Style, Song) and every chann
 
 - A style file is an SMF (format 0) followed by chunks. The SMF part holds marker meta events naming sections (`SFF1`/`SFF2` generation marker, `SInt`, then `Main A`… etc.), the tempo, time signature, and channel events on channels 9–16 (and sometimes others, remapped by the chord table). After the SMF track come `CASM` (one or more `CSEG`, each with `Sdec` — the comma-separated section names it applies to — and `Ctab` entries (generation 1) or `Ctb2` entries (generation 2), plus optional `Cntt`), then optionally `OTSc` (style presets: four SMF-encoded keyboard setups), `FNRc`, and `MDB ` (a song database).
 - The parser is **total**: any byte sequence returns either a `Style` or a typed error; it never panics and never allocates more than `limits.max_style_file_bytes` worth of data. A fuzz target covers it.
+- Real files do not always declare the track's length exactly (in the reference collection about 4 % put the following chunks one byte later than declared, a few others up to 6 bytes away): when the bytes at the declared end are not a known chunk tag, the parser looks for `CASM` in a small window around that point and records a warning. Chord-table records measured in the reference collection are 27 bytes (`Ctab`, some 29–37) and 47 bytes (`Ctb2`, some 51–57); `Cntt` is 2 bytes and follows the record it extends.
 - Unknown chunks are skipped. A section listed in `Sdec` but missing in the track, or a track section without a `Ctab`, gets the default chord table (NTR root transposition, NTT bypass for drums / melody otherwise) and a parse warning.
 - `OTSc` and `MDB ` are parsed in Phase 5 (style presets) and Phase 2 (search by song title), respectively; Phase 1 only skips them.
 
