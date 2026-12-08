@@ -19,7 +19,9 @@ Dependency direction: `fk-store → fk-model`; `fk-style → fk-midi, fk-model`;
 
 `recognize`, `VelocityCurve::apply`, `KeyboardRouter`, `KeySet`, `Transport`
 and `TapTempo` will run
-on the audio thread. They use fixed-size data (`KeySet` is two `u64`s, the
+on the audio thread, and so will `fk-synth`'s `Synth::handle`,
+`set_instrument` and `render`, `Voice`, `ChannelState` and the `dsp` units
+(see [Synth](#synth)). They use fixed-size data (`KeySet` is two `u64`s, the
 router a 128-entry array) and never allocate; tests check this with
 `assert_no_alloc`. `VelocityCurve::Table` holds a `Vec` built off the audio
 thread and only read there.
@@ -73,7 +75,7 @@ or `Ctb2` (generation 2) records, each optionally followed by a 2-byte
 ## Synth
 
 `Synth::new` allocates everything the render uses: `max_voices` voices,
-`max_voices / 8 + 1` fade slots, `groups × 16` channels, and a retire list
+`max_voices` fade slots, `groups × 16` channels, and a retire list
 with room for every voice. After that, `handle`, `set_instrument` and
 `render` never allocate (checked with `assert_no_alloc`).
 
@@ -100,17 +102,26 @@ with room for every voice. After that, `handle`, `set_instrument` and
   pressed. The soft pedal lowers new notes by 3 dB. Held notes release
   even after their channel's instrument was swapped.
 - **Exclusive classes.** A new note of a non-zero class fades out the
-  sounding notes of the same class on the same channel (hi-hat choke).
+  sounding notes of the same class on the same channel (hi-hat choke), but
+  not the other layers of the same note (a stereo pair).
 - **Stealing.** With the pool full, the victim is the oldest released (or
-  fading) voice, else the quietest, else the oldest. It moves to a fade
-  slot and fades over `tuning.voice_steal_fade_ms`; with no fade slot free
-  it is cut. Released voices are faded after
-  `tuning.release_tail_limit_ms`.
+  fading) voice, else the quietest, else the oldest. A voice in its delay,
+  attack or hold counts at its peak level, so a note that just started is
+  not taken for the quietest, and the other layers of the note being
+  started are taken only when nothing else is left. The victim moves to a
+  fade slot (one per voice, so a whole pool stolen at once still fades)
+  and fades over `tuning.voice_steal_fade_ms`; if every fade slot is busy,
+  the one closest to the end of its fade is reused, and with a fade of 0
+  the victim is cut. A released voice (time held by a pedal does not
+  count) still sounding after `tuning.release_tail_limit_ms` fades the
+  same way.
 - **Instruments in and out.** `set_instrument` returns the previous
   instrument for the caller to drop off the audio thread. Voices hold an
   `Arc<Instrument>`; when a voice ends its instrument goes to the retire
-  list, which the engine drains every block (`drain_retired`). If the list
-  were ever full, the `Arc` would be dropped in place.
+  list (once: an instrument already listed only has its count lowered),
+  which the engine drains every block (`drain_retired`) and moves to the
+  garbage queue. If the list were ever full, the `Arc` would be dropped in
+  place, freeing it on the audio thread if it was the last reference.
 - **Program changes.** `handle` returns `SynthEvent::ProgramChange` with
   the bank (`MSB · 128 + LSB`) and program; resolving that to a sound is
   the sound map's work (Plan 4).
@@ -136,7 +147,7 @@ file reads what is there. `load_sf2` turns each preset into one
   0.1 %; absolute cents → `8.176 · 2^(c/1200)` Hz; pan and sends in 0.1 %.
   The filter is off at 13500 cents or more (unless the modulation envelope
   lowers it). The default modulators are fixed: velocity → gain on the
-  concave 96 dB curve, velocity → cutoff −2400 cents, CC1 and channel
+  concave 96 dB curve (gain `(v/127)²`, so velocity 64 is about −12 dB), velocity → cutoff −2400 cents, CC1 and channel
   pressure → vibrato depth (50 cents at full), CC7/CC11/CC10/CC91/CC93 and
   the pitch wheel through the channel.
 - Reported, not applied: the modulation LFO, modulation envelope to
@@ -151,6 +162,12 @@ file reads what is there. `load_sf2` turns each preset into one
 - A preset whose bags or generators run backwards or past their lists is
   dropped (`BadZone`); since a range ends at the next record's index, a
   lying index can take the preset before it too. A preset with no
-  playable region is dropped without a warning of its own.
+  playable region is dropped without a warning of its own, as are presets
+  with an SF2 bank above 128 or a program above 127 and zones naming a
+  sample that does not exist.
+- A file makes at most `limits.max_sfz_regions` regions (the limit covers
+  every sound file format). A preset that would pass it is dropped and
+  counted in one `RegionLimit` warning, so a small file whose zones
+  multiply cannot exhaust memory.
 - `Preset::bank` is the SF2 bank · 128, so General MIDI banks read as
   `MSB · 128` and the percussion bank 128 as 16384.

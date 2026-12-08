@@ -68,8 +68,8 @@ cargo deny check                                # after dependency changes
 cargo run -p fk-app                             # run the app (FAUSTE_KEYS_HOME=<dir> for a scratch state)
 cargo test --release -p fk-style --test it corpus:: -- --ignored --nocapture   # parse a style collection (FK_TEST_STYLES=<dir>)
 cargo test --release -p fk-midi --test it corpus:: -- --ignored --nocapture    # parse a MIDI collection (FK_TEST_MIDI=<dir>)
+cargo test --release -p fk-synth --test it sf2_corpus -- --ignored --nocapture # load SoundFonts (FK_TEST_SF2=<dir>)
 cargo +nightly fuzz run --fuzz-dir fuzz smf                                    # fuzz the SMF reader (cargo-fuzz)
-cargo test --release -p fk-synth --test it sf2_corpus -- --ignored --nocapture  # load SoundFonts (FK_TEST_SF2=<dir>)
 cargo +nightly fuzz run --fuzz-dir fuzz style                                  # fuzz the style parser
 cargo +nightly fuzz run --fuzz-dir fuzz sf2                                    # fuzz the SoundFont reader and loader
 scripts/check-commits.sh origin/master                                         # commit subjects vs Conventional Commits
