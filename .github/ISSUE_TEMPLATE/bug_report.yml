@@ -1,0 +1,41 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. ...\n2. ...\n3. ..."
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options: [Linux, Windows, macOS]
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Audio system, audio device and MIDI keyboard
+      description: For example "ALSA, USB interface, digital piano over USB".
+  - type: textarea
+    id: files
+    attributes:
+      label: Logs and files
+      description: Attach the latest log file and, when a style, MIDI file or sound library is involved, say which (or attach it if you may share it).

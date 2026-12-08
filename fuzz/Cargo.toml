@@ -1,0 +1,22 @@
+[package]
+name = "fauste-keys-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+fk-midi = { path = "../crates/fk-midi" }
+
+[[bin]]
+name = "smf"
+path = "fuzz_targets/smf.rs"
+test = false
+doc = false
+bench = false
+
+# A workspace of its own: built with nightly, never part of the main one.
+[workspace]

@@ -16,7 +16,7 @@ repeats the essentials for agents that do not follow links.
 - Test first (TDD). Before committing, run `cargo fmt --all`,
   `cargo clippy --workspace --all-targets -- -D warnings` and
   `cargo test --workspace`.
-- Branch per change; no remote yet, so finished branches merge locally with
-  `git merge --no-ff`.
+- Every change reaches `master` through a GitHub pull request with CI green
+  on Linux, Windows and macOS.
 
 If this file and `CLAUDE.md` ever disagree, `CLAUDE.md` wins; fix this file.
