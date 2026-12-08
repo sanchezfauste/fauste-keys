@@ -211,3 +211,195 @@ fn set_type_mid_stream_is_click_free_and_allocation_free() {
         assert!(jump <= 0.5, "largest step {jump}");
     }
 }
+
+mod master {
+    use assert_no_alloc::assert_no_alloc;
+    use fk_model::config::{ChorusType, Config, ReverbType};
+    use fk_synth::Buses;
+    use fk_synth::fx::{Compressor, EffectSettings, Effects, Limiter, MasterEq};
+
+    use super::{BLOCK, RATE};
+
+    fn sine(hz: f32, amp: f32, secs: f32) -> Vec<f32> {
+        (0..(secs * RATE as f32) as usize)
+            .map(|i| amp * (std::f32::consts::TAU * hz * i as f32 / RATE as f32).sin())
+            .collect()
+    }
+
+    fn peak(v: &[f32]) -> f32 {
+        v.iter().fold(0.0f32, |a, x| a.max(x.abs()))
+    }
+
+    fn db(x: f32) -> f32 {
+        20.0 * x.log10()
+    }
+
+    fn settings() -> EffectSettings {
+        EffectSettings {
+            reverb: ReverbType::Hall,
+            chorus: ChorusType::Chorus,
+            eq_db: [0.0; 3],
+            ceiling_db: -0.3,
+            master_gain: 1.0,
+        }
+    }
+
+    /// Runs `dry` (mono into both sides; nothing on the sends) through a rack.
+    fn rack(s: &EffectSettings, dry: &[f32]) -> Vec<f32> {
+        let mut fx = Effects::new(s, RATE, BLOCK);
+        let mut b = Buses::new(BLOCK);
+        let mut out = Vec::new();
+        let (mut l, mut r) = (vec![0.0; BLOCK], vec![0.0; BLOCK]);
+        for x in dry.chunks(BLOCK) {
+            b.clear(BLOCK);
+            b.dry[0][..x.len()].copy_from_slice(x);
+            b.dry[1][..x.len()].copy_from_slice(x);
+            fx.process(&b, x.len(), &mut l, &mut r);
+            out.extend_from_slice(&l[..x.len()]);
+        }
+        out
+    }
+
+    #[test]
+    fn eq_bands_set_their_gain() {
+        let mut eq = MasterEq::new(RATE);
+        eq.set([6.0, -6.0, 6.0]);
+        for (hz, want) in [(50.0, 6.0), (1000.0, -6.0), (12_000.0, 6.0)] {
+            let mut x = sine(hz, 0.1, 1.0);
+            let mut y = x.clone();
+            eq.process(&mut x, &mut y);
+            let got = db(peak(&x[RATE as usize / 2..]) / 0.1);
+            assert!((got - want).abs() <= 0.5, "{hz} Hz: {got} dB");
+        }
+    }
+
+    #[test]
+    fn flat_eq_is_transparent() {
+        let mut eq = MasterEq::new(RATE);
+        eq.set([0.0; 3]);
+        let input = sine(300.0, 0.7, 0.2);
+        let (mut l, mut r) = (input.clone(), input.clone());
+        eq.process(&mut l, &mut r);
+        assert!(l.iter().zip(&input).all(|(a, b)| (a - b).abs() <= 1e-4));
+    }
+
+    #[test]
+    fn limiter_never_passes_the_ceiling() {
+        let ceiling = 10f32.powf(-0.3 / 20.0) + 1e-6;
+        let loud = sine(440.0, 10f32.powf(12.0 / 20.0), 1.0);
+        let mut seed = 3u32;
+        let noise: Vec<f32> = (0..RATE as usize)
+            .map(|_| {
+                seed ^= seed << 13;
+                seed ^= seed >> 17;
+                seed ^= seed << 5;
+                seed as f32 / u32::MAX as f32 * 2.0 - 1.0
+            })
+            .collect();
+        for input in [loud, noise] {
+            let out = rack(&settings(), &input);
+            assert!(peak(&out) <= ceiling, "{}", peak(&out));
+        }
+        let mut lim = Limiter::new(RATE, -0.3);
+        let (mut l, mut r) = (sine(100.0, 4.0, 0.5), sine(7000.0, 4.0, 0.5));
+        lim.process(&mut l, &mut r);
+        assert!(peak(&l).max(peak(&r)) <= ceiling);
+    }
+
+    #[test]
+    fn compressor_reduces_loud_passages() {
+        let level = |amp: f32| {
+            let mut c = Compressor::new(RATE);
+            let (mut l, mut r) = (sine(440.0, amp, 1.0), sine(440.0, amp, 1.0));
+            c.process(&mut l, &mut r);
+            db(peak(&l[RATE as usize / 2..]))
+        };
+        let (loud, quiet) = (
+            level(10f32.powf(-3.0 / 20.0)),
+            level(10f32.powf(-20.0 / 20.0)),
+        );
+        assert!(
+            loud <= quiet + 17.0 - 4.0,
+            "loud {loud} dB, quiet {quiet} dB"
+        );
+        assert!(
+            (quiet + 20.0).abs() < 0.2,
+            "below the threshold nothing changes: {quiet}"
+        );
+    }
+
+    #[test]
+    fn effects_survive_non_finite_input() {
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            for bus in 0..3 {
+                let mut fx = Effects::new(&settings(), RATE, BLOCK);
+                let mut b = Buses::new(BLOCK);
+                let (mut l, mut r) = (vec![0.0f32; BLOCK], vec![0.0f32; BLOCK]);
+                let mut tail = Vec::new();
+                for k in 0..(RATE as usize * 2 / BLOCK) {
+                    b.clear(BLOCK);
+                    let s = sine(440.0, 0.25, BLOCK as f32 / RATE as f32);
+                    b.dry[0].copy_from_slice(&s);
+                    if k == 3 {
+                        let target = match bus {
+                            0 => &mut b.dry,
+                            1 => &mut b.reverb,
+                            _ => &mut b.chorus,
+                        };
+                        target[0][7] = bad;
+                        target[1][9] = bad;
+                    }
+                    fx.process(&b, BLOCK, &mut l, &mut r);
+                    assert!(
+                        l.iter().chain(&r).all(|x| x.is_finite()),
+                        "{bad} on bus {bus}"
+                    );
+                    if k * BLOCK > RATE as usize {
+                        tail.extend_from_slice(&l);
+                    }
+                }
+                let p = peak(&tail);
+                assert!(
+                    p > 0.2 && p < 0.3,
+                    "{bad} on bus {bus}: back to normal, peak {p}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn rack_does_not_allocate() {
+        let mut s = settings();
+        let mut fx = Effects::new(&s, RATE, BLOCK);
+        let mut b = Buses::new(BLOCK);
+        b.reverb[0].fill(0.1);
+        b.chorus[1].fill(0.1);
+        b.dry[0].fill(0.5);
+        let (mut l, mut r) = (vec![0.0; BLOCK], vec![0.0; BLOCK]);
+        assert_no_alloc(|| {
+            for k in 0..200 {
+                if k % 50 == 0 {
+                    s.eq_db = [k as f32 / 20.0, -1.0, 2.0];
+                    s.reverb = ReverbType::Plate;
+                    s.chorus = ChorusType::Flanger;
+                    s.ceiling_db = -1.0;
+                    fx.set(&s);
+                }
+                fx.process(&b, BLOCK, &mut l, &mut r);
+            }
+        });
+    }
+
+    #[test]
+    fn settings_come_from_the_config() {
+        let mut c = Config::default();
+        c.sound.eq_mid_db = -3.0;
+        c.sound.reverb_type = ReverbType::Room;
+        let s = EffectSettings::from_config(&c);
+        assert_eq!(s.eq_db, [0.0, -3.0, 0.0]);
+        assert_eq!(
+            (s.reverb, s.chorus, s.ceiling_db, s.master_gain),
+            (ReverbType::Room, ChorusType::Chorus, -0.3, 0.8)
+        );
+    }
+}

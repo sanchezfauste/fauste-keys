@@ -4,7 +4,13 @@
 
 mod chorus;
 mod delay;
+mod dynamics;
+mod eq;
+mod rack;
 mod reverb;
 
 pub use chorus::Chorus;
+pub use dynamics::{Compressor, Limiter};
+pub use eq::MasterEq;
+pub use rack::{EffectSettings, Effects};
 pub use reverb::Reverb;

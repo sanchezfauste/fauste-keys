@@ -52,6 +52,8 @@ fields, unknown fields are ignored with a warning, and then
 | `sound.sample_storage` | `F32` | `F32`, `I16` |
 | `sound.reverb_type` | `Hall` | `Room`, `Hall`, `Stage`, `Plate` |
 | `sound.chorus_type` | `Chorus` | `Chorus`, `Flanger` |
+| `sound.eq_low_db`, `sound.eq_mid_db`, `sound.eq_high_db` | 0.0 | −12.0..=12.0 (dB at 200 Hz, 1 kHz, 5 kHz) |
+| `sound.limiter_ceiling_db` | −0.3 | −6.0..=0.0 (dBFS) |
 | `ui.language` | none (follow the system) | — |
 | `ui.scale` | 1.0 | 0.5..=3.0 |
 | `limits.max_style_file_bytes` | 8 MiB | 64 KiB..=64 MiB |

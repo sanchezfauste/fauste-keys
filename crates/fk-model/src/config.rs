@@ -207,6 +207,14 @@ pub struct SoundConfig {
     pub reverb_type: ReverbType,
     /// Default `Chorus`.
     pub chorus_type: ChorusType,
+    /// Master EQ low shelf (200 Hz) gain. Default 0; −12.0..=12.0 dB.
+    pub eq_low_db: f32,
+    /// Master EQ mid peak (1 kHz) gain. Default 0; −12.0..=12.0 dB.
+    pub eq_mid_db: f32,
+    /// Master EQ high shelf (5 kHz) gain. Default 0; −12.0..=12.0 dB.
+    pub eq_high_db: f32,
+    /// The limiter's output ceiling. Default −0.3; −6.0..=0.0 dBFS.
+    pub limiter_ceiling_db: f32,
 }
 
 impl Default for SoundConfig {
@@ -219,6 +227,10 @@ impl Default for SoundConfig {
             sample_storage: SampleStorage::F32,
             reverb_type: ReverbType::Hall,
             chorus_type: ChorusType::Chorus,
+            eq_low_db: 0.0,
+            eq_mid_db: 0.0,
+            eq_high_db: 0.0,
+            limiter_ceiling_db: -0.3,
         }
     }
 }
@@ -358,6 +370,19 @@ impl Config {
             &mut s.master_volume,
             (0.0, 1.0, d.sound.master_volume),
             "sound.master_volume",
+            &mut w,
+        );
+        for (value, field) in [
+            (&mut s.eq_low_db, "sound.eq_low_db"),
+            (&mut s.eq_mid_db, "sound.eq_mid_db"),
+            (&mut s.eq_high_db, "sound.eq_high_db"),
+        ] {
+            clamp_finite(value, (-12.0, 12.0, 0.0), field, &mut w);
+        }
+        clamp_finite(
+            &mut s.limiter_ceiling_db,
+            (-6.0, 0.0, d.sound.limiter_ceiling_db),
+            "sound.limiter_ceiling_db",
             &mut w,
         );
         let before = s.drum_bank_msbs.len();

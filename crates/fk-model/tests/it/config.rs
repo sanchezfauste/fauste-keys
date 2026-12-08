@@ -84,3 +84,30 @@ fn sfz_text_limit_has_default_and_range() {
     assert_eq!(c.limits.max_sfz_text_bytes, 64 * 1024);
     assert!(w.iter().any(|w| w.field == "limits.max_sfz_text_bytes"));
 }
+
+#[test]
+fn master_chain_settings_have_defaults_and_ranges() {
+    let mut c = Config::default();
+    assert_eq!(
+        (
+            c.sound.eq_low_db,
+            c.sound.eq_mid_db,
+            c.sound.eq_high_db,
+            c.sound.limiter_ceiling_db
+        ),
+        (0.0, 0.0, 0.0, -0.3)
+    );
+    c.sound.eq_low_db = 40.0;
+    c.sound.eq_high_db = f32::NAN;
+    c.sound.limiter_ceiling_db = 3.0;
+    let w = c.validate();
+    assert_eq!(
+        (
+            c.sound.eq_low_db,
+            c.sound.eq_high_db,
+            c.sound.limiter_ceiling_db
+        ),
+        (12.0, 0.0, 0.0)
+    );
+    assert_eq!(w.len(), 3);
+}
