@@ -12,7 +12,7 @@ mod render;
 mod sequencer;
 mod telemetry;
 
-pub use command::{Garbage, InputEvent, LoggedEvent, RenderCommand, RenderEvent};
+pub use command::{Garbage, InputEvent, LoggedEvent, RenderCommand, RenderEvent, SoundAdjust};
 pub use render::{Render, RenderHandle, RenderSettings};
 pub use telemetry::Telemetry;
 

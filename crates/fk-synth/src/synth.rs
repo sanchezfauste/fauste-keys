@@ -135,6 +135,8 @@ pub struct Synth {
     channels: Vec<ChannelState>,
     instruments: Vec<Option<Arc<Instrument>>>,
     group_gain: Vec<f32>,
+    /// Per channel, on top of the group's (the sound map's volume offset).
+    channel_gain: Vec<f32>,
     /// Instruments taken from ended voices, dropped by the caller.
     retired: Vec<Arc<Instrument>>,
     /// Instruments the full retire list had to let go of.
@@ -170,6 +172,7 @@ impl Synth {
             channels: vec![ChannelState::default(); channels],
             instruments: vec![None; channels],
             group_gain: vec![1.0; s.groups],
+            channel_gain: vec![1.0; channels],
             // Every voice, every fade and every channel's instrument can
             // retire before the caller hands the list off.
             retired: Vec::with_capacity(voices + fades + channels),
@@ -216,6 +219,16 @@ impl Synth {
         }
         let slot = self.instruments.get_mut(i)?;
         std::mem::replace(slot, instrument)
+    }
+
+    /// The gain of one channel, on top of its group's; a bad value
+    /// silences it.
+    pub fn set_channel_gain(&mut self, group: usize, channel: u8, gain: f32) {
+        if let Some(i) = self.index(group, channel)
+            && let Some(g) = self.channel_gain.get_mut(i)
+        {
+            *g = if gain.is_finite() { gain.max(0.0) } else { 0.0 };
+        }
     }
 
     pub fn set_group_gain(&mut self, group: usize, gain: f32) {
@@ -622,6 +635,7 @@ impl Synth {
             fading,
             channels,
             group_gain,
+            channel_gain,
             retired,
             retire_overflows,
             steal_fade,
@@ -637,7 +651,8 @@ impl Synth {
             }
             let ci = v.group * CHANNELS + usize::from(v.channel);
             let mut mods = channels.get(ci).map(ChannelState::mods).unwrap_or_default();
-            mods.gain *= group_gain.get(v.group).copied().unwrap_or(1.0);
+            mods.gain *= group_gain.get(v.group).copied().unwrap_or(1.0)
+                * channel_gain.get(ci).copied().unwrap_or(1.0);
             let mut bus = BusSlices {
                 dry: [&mut *dl, &mut *dr],
                 reverb: [&mut *rl, &mut *rr],

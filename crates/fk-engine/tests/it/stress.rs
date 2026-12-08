@@ -5,6 +5,7 @@ use assert_no_alloc::assert_no_alloc;
 use fk_backends::AudioCallback;
 use fk_engine::{
     ACCOMPANIMENT, InputEvent, KEYBOARD, Render, RenderCommand, RenderHandle, RenderSettings,
+    SoundAdjust,
 };
 use fk_midi::MidiMessage;
 use fk_model::section::{Section, Variation};
@@ -37,6 +38,7 @@ fn with_sounds(s: &RenderSettings) -> (Render, RenderHandle) {
                 group: KEYBOARD as u8,
                 channel: ch,
                 instrument: Some(inst.clone()),
+                adjust: SoundAdjust::NEUTRAL,
             },
         );
     }
@@ -48,6 +50,7 @@ fn with_sounds(s: &RenderSettings) -> (Render, RenderHandle) {
                 group: ACCOMPANIMENT as u8,
                 channel: ch,
                 instrument: Some(inst.clone()),
+                adjust: SoundAdjust::NEUTRAL,
             },
         );
     }

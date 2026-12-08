@@ -254,9 +254,10 @@ impl Render {
                 group,
                 channel,
                 instrument,
+                adjust,
             } => self
                 .out
-                .set_instrument(usize::from(group), channel, instrument),
+                .set_instrument(usize::from(group), channel, instrument, &adjust),
             RenderCommand::Channel { group, msg } => self.out.emit(0, usize::from(group), msg),
             RenderCommand::SetEffects(e) => self.effects.set(&e),
             RenderCommand::SetGroupVolume { group, gain } => {

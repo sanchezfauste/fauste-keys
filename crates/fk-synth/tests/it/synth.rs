@@ -324,6 +324,21 @@ fn group_gain_scales_output() {
 }
 
 #[test]
+fn channel_gain_scales_the_output() {
+    let inst = instrument(0.05, |_| {});
+    let mut s = ready(16, &inst);
+    on(&mut s, 60, 127);
+    let full = peak(&render(&mut s, 4800));
+    s.set_channel_gain(0, 0, 0.25);
+    let quarter = peak(&render(&mut s, 4800));
+    assert!((quarter / full - 0.25).abs() < 1e-3);
+    // Another channel is unaffected, and bad values silence.
+    s.set_channel_gain(0, 1, 0.0);
+    s.set_channel_gain(0, 0, f32::NAN);
+    assert_eq!(peak(&render(&mut s, 480)), 0.0);
+}
+
+#[test]
 fn sends_follow_cc91_cc93() {
     let inst = instrument(0.05, |_| {});
     let mut s = ready(16, &inst);

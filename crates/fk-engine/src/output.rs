@@ -8,7 +8,7 @@ use fk_midi::MidiMessage;
 use fk_synth::{Buses, Instrument, Synth, SynthEvent};
 use rtrb::Producer;
 
-use crate::command::{Garbage, LoggedEvent, RenderEvent};
+use crate::command::{Garbage, LoggedEvent, RenderEvent, SoundAdjust};
 
 /// Counters the render publishes once per block.
 #[derive(Debug, Default)]
@@ -18,6 +18,9 @@ pub(crate) struct Counters {
     pub foreign_channel_events: u64,
     pub commands_deferred: u64,
 }
+
+/// A note-on a velocity zone dropped.
+const DROPPED: u8 = u8::MAX;
 
 pub(crate) struct Output {
     pub synth: Synth,
@@ -32,6 +35,11 @@ pub(crate) struct Output {
     events: Producer<RenderEvent>,
     garbage: Producer<Garbage>,
     pub counters: Counters,
+    /// Per (group, channel): the sound map's adjustment.
+    adjusts: Vec<SoundAdjust>,
+    /// Per (group, channel, key): the key its note-on played, plus one
+    /// (0 = none, [`DROPPED`] = dropped by a velocity zone).
+    played: Vec<[u8; 128]>,
 }
 
 impl Output {
@@ -52,6 +60,8 @@ impl Output {
             events,
             garbage,
             counters: Counters::default(),
+            adjusts: vec![SoundAdjust::NEUTRAL; crate::GROUPS * fk_synth::CHANNELS],
+            played: vec![[0; 128]; crate::GROUPS * fk_synth::CHANNELS],
         }
     }
 
@@ -81,6 +91,9 @@ impl Output {
     /// Sends `msg` to synth group `group` at `frame` of the chunk (clamped
     /// to frames not rendered yet).
     pub fn emit(&mut self, frame: usize, group: usize, msg: MidiMessage) {
+        let Some(msg) = self.adjust(group, msg) else {
+            return;
+        };
         self.render_to(frame);
         if self.log.len() < self.log.capacity() {
             self.log.push(LoggedEvent {
@@ -102,6 +115,49 @@ impl Output {
                 bank,
                 program,
             });
+        }
+    }
+
+    /// Applies the channel's sound adjustment to a note; `None` drops it.
+    /// The key a note-on played is recorded, so its note-off ends that key
+    /// whatever the adjustment is by then.
+    fn adjust(&mut self, group: usize, msg: MidiMessage) -> Option<MidiMessage> {
+        let i = group * fk_synth::CHANNELS + usize::from(msg.channel());
+        match msg {
+            MidiMessage::NoteOn { ch, key, vel } if vel > 0 => {
+                let a = self.adjusts.get(i)?;
+                let vel = a.velocity.get(usize::from(vel)).copied().unwrap_or(0);
+                let played = (i16::from(key) + i16::from(a.transpose)).clamp(0, 127) as u8;
+                let slot = self.played.get_mut(i)?.get_mut(usize::from(key))?;
+                if vel == 0 {
+                    *slot = DROPPED;
+                    return None;
+                }
+                *slot = played + 1;
+                Some(MidiMessage::NoteOn {
+                    ch,
+                    key: played,
+                    vel,
+                })
+            }
+            MidiMessage::NoteOn { ch, key, vel } | MidiMessage::NoteOff { ch, key, vel } => {
+                let transpose = self.adjusts.get(i)?.transpose;
+                let slot = self.played.get_mut(i)?.get_mut(usize::from(key))?;
+                let played = match std::mem::take(slot) {
+                    // Its note-on was dropped: nothing to end.
+                    DROPPED => return None,
+                    // Not recorded (the key sounded twice and the first
+                    // note-off took the record): the key as it plays now.
+                    0 => (i16::from(key) + i16::from(transpose)).clamp(0, 127) as u8,
+                    p => p - 1,
+                };
+                Some(MidiMessage::NoteOff {
+                    ch,
+                    key: played,
+                    vel,
+                })
+            }
+            other => Some(other),
         }
     }
 
@@ -138,7 +194,13 @@ impl Output {
 
     /// Replaces a channel's instrument; the old one goes to the garbage
     /// queue. The caller checked there is room.
-    pub fn set_instrument(&mut self, group: usize, channel: u8, inst: Option<Arc<Instrument>>) {
+    pub fn set_instrument(
+        &mut self,
+        group: usize,
+        channel: u8,
+        inst: Option<Arc<Instrument>>,
+        adjust: &SoundAdjust,
+    ) {
         if group >= crate::GROUPS || usize::from(channel) >= fk_synth::CHANNELS {
             // No such channel: the instrument leaves unused, never dropped
             // here.
@@ -149,6 +211,13 @@ impl Output {
             }
             return;
         }
+        if let Some(a) = self
+            .adjusts
+            .get_mut(group * fk_synth::CHANNELS + usize::from(channel))
+        {
+            *a = *adjust;
+        }
+        self.synth.set_channel_gain(group, channel, adjust.gain);
         if let Some(old) = self.synth.set_instrument(group, channel, inst)
             && let Err(Garbage::Instrument(old)) = self.throw(Garbage::Instrument(old))
         {
