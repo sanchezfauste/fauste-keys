@@ -192,3 +192,17 @@ fn dsp_does_not_allocate() {
         }
     });
 }
+
+#[test]
+fn filter_state_flushes_denormals() {
+    let mut f = LowPass::new();
+    f.set(100.0, 20.0, 48_000.0);
+    for _ in 0..1000 {
+        f.process(1.0);
+    }
+    let mut last = 1.0;
+    for _ in 0..(48_000 * 5 / 2) {
+        last = f.process(0.0);
+    }
+    assert_eq!(last, 0.0, "the state decays to exactly zero");
+}

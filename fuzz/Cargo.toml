@@ -35,5 +35,12 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "sfz"
+path = "fuzz_targets/sfz.rs"
+test = false
+doc = false
+bench = false
+
 # A workspace of its own: built with nightly, never part of the main one.
 [workspace]

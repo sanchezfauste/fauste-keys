@@ -10,6 +10,7 @@ In the platform data directory (`FAUSTE_KEYS_HOME` overrides it):
 | `config.json.bak1`…`bakN` | Previous versions (N = `limits.backup_count`) |
 | `config.json.corrupt-<secs>` | A damaged file set aside at load |
 | `config.json.tmp` | A write in progress; a leftover one (after a crash) is ignored and replaced by the next write |
+| `soundmap.json` | The sound map (`fk_model::soundmap::SoundMap`, spec §4.3); backups, quarantine and temporary files as for `config.json` |
 | `logs/` | Log files (from Plan 5) |
 
 Writes are atomic (temporary file, `fsync`, rename) and rotate the backups
@@ -50,12 +51,17 @@ fields, unknown fields are ignored with a warning, and then
 | `sound.master_volume` | 0.8 | 0.0..=1.0 |
 | `sound.drum_bank_msbs` | `[120, 126, 127]` | each 0..=127 |
 | `sound.sample_storage` | `F32` | `F32`, `I16` |
+| `sound.reverb_type` | `Hall` | `Room`, `Hall`, `Stage`, `Plate` |
+| `sound.chorus_type` | `Chorus` | `Chorus`, `Flanger` |
+| `sound.eq_low_db`, `sound.eq_mid_db`, `sound.eq_high_db` | 0.0 | −12.0..=12.0 (dB at 200 Hz, 1 kHz, 5 kHz) |
+| `sound.limiter_ceiling_db` | −0.3 | −6.0..=0.0 (dBFS) |
 | `ui.language` | none (follow the system) | — |
 | `ui.scale` | 1.0 | 0.5..=3.0 |
 | `limits.max_style_file_bytes` | 8 MiB | 64 KiB..=64 MiB |
 | `limits.max_smf_bytes` | 16 MiB | 64 KiB..=256 MiB |
 | `limits.max_sample_memory_bytes` | 4 GiB | 64 MiB..=64 GiB |
 | `limits.max_sfz_regions` | 100000 | 1000..=1000000 |
+| `limits.max_sfz_text_bytes` | 16 MiB | 64 KiB..=256 MiB |
 | `limits.backup_count` | 3 | 0..=20 |
 | `tuning.max_commands_per_block` | 64 | 1..=1024 |
 | `tuning.midi_queue_capacity` | 1024 | 64..=65536 |
@@ -63,3 +69,25 @@ fields, unknown fields are ignored with a warning, and then
 | `tuning.release_tail_limit_ms` | 10000 | 100..=60000 |
 | `tuning.conductor_tick_ms` | 10 | 1..=100 |
 | `tuning.sounding_notes_per_part` | 64 | 8..=512 |
+
+## The sound map file
+
+`soundmap.json` holds `schema_version` (1) and `entries`. Each entry has
+`msb` and optionally `lsb`, `program`, `target` (`{"Gm": {"program": n}}`,
+`{"GmKit": {"program": n}}`, `{"Bank": {"source": "...", "bank": n,
+"program": n}}` or `{"File": {"source": "..."}}`), `transpose`
+(semitones, −48..=48), `volume_offset_db` and `velocity_zones` (`lo`,
+`hi`, `action`: `"Play"`, `"Drop"` or `{"Remap": {"lo": n, "hi": n}}`).
+Bank and program numbers are 0..=127; a zone needs `lo <= hi`.
+
+Loading never fails. A missing file gives the default map built into the
+binary (numbers only: MSB 8 remaps velocities 1–100 onto 1–127 and drops
+101–127). A damaged file (not JSON, not an object, or larger than 16 MiB,
+a format bound like the configuration's 4 MiB) is renamed
+`soundmap.json.corrupt-<secs>` and the default map is used. Valid JSON
+without an `entries` array gives the default map with a warning and is
+left in place. Each entry is read on its own: one that does not
+parse or holds a number out of range is dropped with a warning and the
+rest are kept. A file from a newer version is read for the entries this
+build understands, and `save_sound_map` then refuses to overwrite it.
+Saving is atomic with `limits.backup_count` backups.

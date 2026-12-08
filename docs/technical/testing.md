@@ -13,17 +13,23 @@
   pitch by counting zero crossings, levels in dB, clicks as the largest
   second difference of the output (`stealing_does_not_click`), and voice
   counts for pedals and stealing.
-- **Total parsers.** `fk-midi`, `fk-style` and `fk-synth` (`read_sf2`)
-  have proptest cases over random bytes and mutated valid files; a parser
-  must never panic. The `smf`, `style` and `sf2` cargo-fuzz targets run
-  nightly in CI (`sf2` runs both `read_sf2` and `load_sf2`).
+- **Total parsers.** `fk-midi`, `fk-style` and `fk-synth` (`read_sf2`,
+  `parse_sfz`, `decode_audio`) have proptest cases over random bytes and
+  mutated valid files; a parser must never panic. The `smf`, `style`,
+  `sf2` and `sfz` cargo-fuzz targets run nightly in CI (`sf2` runs both
+  `read_sf2` and `load_sf2`; `sfz` answers every include with the input
+  itself, so includes nest to their limit).
 - **Fixtures are written, not committed.** `fk_midi::testing::SmfWriter`
   (feature `testing`) builds MIDI files, including lying chunk lengths;
   `fk-style`'s `tests/it/support.rs` builds style files (sections,
   `CASM`, `CSEG`, `Sdec`, chord-table records, wrong track lengths);
   `fk_synth::testing::Sf2Writer` builds SoundFonts (samples, instruments
-  and presets with any generators), which tests then corrupt byte by
-  byte.
+  and presets with any generators, SF3 samples), which tests then corrupt
+  byte by byte; `WavWriter` builds WAV files (16/24-bit PCM, float, a
+  `smpl` loop) and `MemFiles` serves SFZ instruments from memory. The one
+  exception is `crates/fk-synth/tests/fixtures/`: three short FLAC and Ogg
+  Vorbis sines, committed because no encoder for those formats is part of
+  the tests; its README gives the commands that made them.
 - **Corpus tests** (ignored by default, never in CI): with a local folder
   in `FK_TEST_MIDI` (default `test-data/midi`),
   `cargo test --release -p fk-midi --test it corpus:: -- --ignored --nocapture`
@@ -45,3 +51,9 @@
   file with a preset at bank 0, program 0 checks it has at least 128
   presets and that a note renders sound. It passes with a note when the
   folder is empty.
+- **SFZ corpus** (ignored, never in CI): with instruments under
+  `FK_TEST_SFZ` (default `test-data/sfz`, searched recursively),
+  `cargo test --release -p fk-synth --test it sfz_corpus -- --ignored --nocapture`
+  loads every `.sfz` file from disk and prints its region, sample and
+  warning counts (the first 20 warnings each). It fails only on a panic,
+  and passes with a note when the folder is empty.

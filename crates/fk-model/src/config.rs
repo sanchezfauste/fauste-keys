@@ -170,6 +170,24 @@ pub enum SampleStorage {
     I16,
 }
 
+/// The shared reverb's character (spec §4.4).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ReverbType {
+    Room,
+    #[default]
+    Hall,
+    Stage,
+    Plate,
+}
+
+/// The shared modulation effect (spec §4.4).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ChorusType {
+    #[default]
+    Chorus,
+    Flanger,
+}
+
 /// Sound generation (spec §4.3, §4.4).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -185,6 +203,18 @@ pub struct SoundConfig {
     pub drum_bank_msbs: Vec<u8>,
     /// Default `F32`.
     pub sample_storage: SampleStorage,
+    /// Default `Hall`.
+    pub reverb_type: ReverbType,
+    /// Default `Chorus`.
+    pub chorus_type: ChorusType,
+    /// Master EQ low shelf (200 Hz) gain. Default 0; −12.0..=12.0 dB.
+    pub eq_low_db: f32,
+    /// Master EQ mid peak (1 kHz) gain. Default 0; −12.0..=12.0 dB.
+    pub eq_mid_db: f32,
+    /// Master EQ high shelf (5 kHz) gain. Default 0; −12.0..=12.0 dB.
+    pub eq_high_db: f32,
+    /// The limiter's output ceiling. Default −0.3; −6.0..=0.0 dBFS.
+    pub limiter_ceiling_db: f32,
 }
 
 impl Default for SoundConfig {
@@ -195,6 +225,12 @@ impl Default for SoundConfig {
             master_volume: 0.8,
             drum_bank_msbs: vec![120, 126, 127],
             sample_storage: SampleStorage::F32,
+            reverb_type: ReverbType::Hall,
+            chorus_type: ChorusType::Chorus,
+            eq_low_db: 0.0,
+            eq_mid_db: 0.0,
+            eq_high_db: 0.0,
+            limiter_ceiling_db: -0.3,
         }
     }
 }
@@ -231,6 +267,9 @@ pub struct Limits {
     /// Regions one sound file (SF2 or SFZ) may make. Default 100 000;
     /// 1000..=1 000 000.
     pub max_sfz_regions: u32,
+    /// Bytes of SFZ text one instrument may read, its includes counted.
+    /// Default 16 MiB; 64 KiB..=256 MiB.
+    pub max_sfz_text_bytes: u64,
     /// Default 3; 0..=20.
     pub backup_count: u32,
 }
@@ -242,6 +281,7 @@ impl Default for Limits {
             max_smf_bytes: 16 * MIB,
             max_sample_memory_bytes: 4 * GIB,
             max_sfz_regions: 100_000,
+            max_sfz_text_bytes: 16 * MIB,
             backup_count: 3,
         }
     }
@@ -332,6 +372,19 @@ impl Config {
             "sound.master_volume",
             &mut w,
         );
+        for (value, field) in [
+            (&mut s.eq_low_db, "sound.eq_low_db"),
+            (&mut s.eq_mid_db, "sound.eq_mid_db"),
+            (&mut s.eq_high_db, "sound.eq_high_db"),
+        ] {
+            clamp_finite(value, (-12.0, 12.0, 0.0), field, &mut w);
+        }
+        clamp_finite(
+            &mut s.limiter_ceiling_db,
+            (-6.0, 0.0, d.sound.limiter_ceiling_db),
+            "sound.limiter_ceiling_db",
+            &mut w,
+        );
         let before = s.drum_bank_msbs.len();
         s.drum_bank_msbs.retain(|msb| *msb <= 127);
         if s.drum_bank_msbs.len() != before {
@@ -375,6 +428,13 @@ impl Config {
             1000,
             1_000_000,
             "limits.max_sfz_regions",
+            &mut w,
+        );
+        clamp_to(
+            &mut l.max_sfz_text_bytes,
+            64 * KIB,
+            256 * MIB,
+            "limits.max_sfz_text_bytes",
             &mut w,
         );
         clamp_to(&mut l.backup_count, 0, 20, "limits.backup_count", &mut w);

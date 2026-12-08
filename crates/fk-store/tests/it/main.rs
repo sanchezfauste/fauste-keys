@@ -1,3 +1,4 @@
 //! Integration tests of `fk-store` (one binary per crate).
 mod atomic;
 mod config_io;
+mod soundmap_io;

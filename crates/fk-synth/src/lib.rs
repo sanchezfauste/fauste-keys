@@ -3,16 +3,22 @@
 #![deny(clippy::indexing_slicing)]
 
 pub mod channel;
+pub mod decode;
 pub mod dsp;
+pub mod fx;
 mod instrument;
+mod options;
 pub mod sf2;
+pub mod sfz;
 mod synth;
 #[cfg(feature = "testing")]
 pub mod testing;
 pub mod voice;
 
 pub use instrument::{
-    Envelope, FilterParams, Instrument, LoadWarning, LoopMode, Preset, Region, Sample, SampleData,
-    SoundBank, VelocityGain, Vibrato,
+    Envelope, FilterParams, Instrument, KeySwitch, LoadWarning, LoopMode, Preset, Region, Sample,
+    SampleData, SoundBank, Trigger, VelocityGain, Vibrato,
 };
+pub use options::LoadOptions;
+pub use sfz::SfzWarning;
 pub use synth::{Buses, CHANNELS, Synth, SynthEvent, SynthSettings};

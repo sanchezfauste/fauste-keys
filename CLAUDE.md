@@ -69,9 +69,11 @@ cargo run -p fk-app                             # run the app (FAUSTE_KEYS_HOME=
 cargo test --release -p fk-style --test it corpus:: -- --ignored --nocapture   # parse a style collection (FK_TEST_STYLES=<dir>)
 cargo test --release -p fk-midi --test it corpus:: -- --ignored --nocapture    # parse a MIDI collection (FK_TEST_MIDI=<dir>)
 cargo test --release -p fk-synth --test it sf2_corpus -- --ignored --nocapture # load SoundFonts (FK_TEST_SF2=<dir>)
+cargo test --release -p fk-synth --test it sfz_corpus -- --ignored --nocapture # load SFZ instruments (FK_TEST_SFZ=<dir>)
 cargo +nightly fuzz run --fuzz-dir fuzz smf                                    # fuzz the SMF reader (cargo-fuzz)
 cargo +nightly fuzz run --fuzz-dir fuzz style                                  # fuzz the style parser
 cargo +nightly fuzz run --fuzz-dir fuzz sf2                                    # fuzz the SoundFont reader and loader
+cargo +nightly fuzz run --fuzz-dir fuzz sfz                                    # fuzz the SFZ text parser
 scripts/check-commits.sh origin/master                                         # commit subjects vs Conventional Commits
 ```
 
@@ -172,20 +174,20 @@ locale file.
 
 | Path | Content |
 |---|---|
-| `crates/fk-model` | Config, domain types, pure arranger logic (chords, sections, transposition, zones, velocity curves) |
+| `crates/fk-model` | Config, domain types, pure arranger logic (chords, sections, transposition, zones, velocity curves), the sound map and its resolution |
 | `crates/fk-midi` | MIDI messages and Standard MIDI File reading |
 | `crates/fk-style` | Style file parsing (SMF + `CASM` chord tables) into an immutable `Style` |
 | `crates/fk-synth` | Sampler: SF2/SF3 and SFZ loaders, instrument model, voices, effects |
 | `crates/fk-engine` | The render (sequencers + synth), conductor, loader, telemetry |
 | `crates/fk-backends` | `AudioBackend` trait, cpal, Null, Offline |
 | `crates/fk-control` | MIDI ports, input thread, bindings and learn, shortcuts |
-| `crates/fk-store` | Persistence, migrations, lenient config |
+| `crates/fk-store` | Persistence, migrations, lenient config, the sound map file |
 | `crates/fk-app` | egui UI, services thread, session start-up, logging, locales |
 | `docs/superpowers/specs` | The binding design spec |
 | `docs/superpowers/plans` | Implementation plans |
 | `docs/user`, `docs/technical` | User and technical documentation |
 | `test-data/` | Local corpora for opt-in tests (git-ignored except its README) |
-| `fuzz/` | cargo-fuzz targets (`smf`, `style`, `sf2`), a workspace of their own built with nightly |
+| `fuzz/` | cargo-fuzz targets (`smf`, `style`, `sf2`, `sfz`), a workspace of their own built with nightly |
 | `.github/` | CI (`ci.yml`: fmt, clippy and tests on Linux, Windows and macOS, cargo-deny, the fuzz build), `commits.yml` (Conventional Commits for PR titles and commits), `release-please.yml`, nightly `fuzz.yml`, Dependabot, the PR and issue templates, `actions/apt-install` (cached Ubuntu packages) |
 | `scripts/` | `check-commits.sh` |
 

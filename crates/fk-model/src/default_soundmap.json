@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "msb": 8,
+      "velocity_zones": [
+        { "lo": 1, "hi": 100, "action": { "Remap": { "lo": 1, "hi": 127 } } },
+        { "lo": 101, "hi": 127, "action": "Drop" }
+      ]
+    }
+  ]
+}

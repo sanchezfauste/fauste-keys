@@ -6,8 +6,8 @@ These pages describe what is **implemented** and how.
 
 | Document | Content |
 |---|---|
-| [Architecture](architecture.md) | Crates, what exists today, dependency direction, real-time functions, section transport, style file parsing, synth, SoundFont loading |
-| [Persistence and configuration](persistence.md) | Files, atomic writes, lenient loading, every configuration field |
+| [Architecture](architecture.md) | Crates, what exists today, dependency direction, real-time functions, section transport, style file parsing, synth, SoundFont loading, sample decoding, SFZ loading, effects, sound map |
+| [Persistence and configuration](persistence.md) | Files, atomic writes, lenient loading, every configuration field, the sound map file |
 | [Testing](testing.md) | Test layout, allocation checks, audio tests, total parsers and fuzzing, corpus tests |
 
 The implementation plans in [`docs/superpowers/plans`](../superpowers/plans)

@@ -34,4 +34,9 @@ impl AppPaths {
     pub fn config_file(&self) -> PathBuf {
         self.data.join("config.json")
     }
+
+    /// The user's sound map (spec §4.3).
+    pub fn sound_map_file(&self) -> PathBuf {
+        self.data.join("soundmap.json")
+    }
 }

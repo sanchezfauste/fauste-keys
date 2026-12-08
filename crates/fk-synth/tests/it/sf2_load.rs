@@ -18,6 +18,7 @@ fn opts() -> LoadOptions {
         storage: SampleStorage::F32,
         max_sample_bytes: 1 << 30,
         max_regions: 100_000,
+        max_sfz_text_bytes: 1 << 24,
     }
 }
 
@@ -119,7 +120,7 @@ fn generators_map_to_the_region() {
         (r.start, r.end, r.loop_start, r.loop_end),
         (32_778, 39_980, 105, 38_995)
     );
-    assert_eq!(r.exclusive_class, 3);
+    assert_eq!((r.group, r.off_by), (3, 3));
     assert!(close(r.reverb_send, 0.5) && close(r.chorus_send, 0.25));
     assert!(
         close(r.vibrato.delay, 0.5)
@@ -357,6 +358,7 @@ fn memory_limit_drops_and_reports() {
         storage: SampleStorage::F32,
         max_sample_bytes: 5000,
         max_regions: 100_000,
+        max_sfz_text_bytes: 1 << 24,
     };
     let bank = load_sf2(&two_presets(), &o).unwrap();
     assert!(bank.find(0, 0).is_some());
@@ -379,6 +381,7 @@ fn i16_storage_halves_memory() {
             storage: SampleStorage::I16,
             max_sample_bytes: 1 << 30,
             max_regions: 100_000,
+            max_sfz_text_bytes: 1 << 24,
         },
     )
     .unwrap();
@@ -408,6 +411,7 @@ fn region_limit_drops_presets_that_would_pass_it() {
         storage: SampleStorage::F32,
         max_sample_bytes: 1 << 30,
         max_regions: 2,
+        max_sfz_text_bytes: 1 << 24,
     };
     let bank = load_sf2(&two_presets(), &o).unwrap();
     assert!(bank.find(0, 0).is_some());
@@ -435,6 +439,7 @@ fn many_zones_in_a_small_file_stop_at_the_limit() {
         storage: SampleStorage::F32,
         max_sample_bytes: 1 << 30,
         max_regions: 100_000,
+        max_sfz_text_bytes: 1 << 24,
     };
     let t = std::time::Instant::now();
     let bank = load_sf2(&bytes, &o).unwrap();
@@ -444,4 +449,11 @@ fn many_zones_in_a_small_file_stop_at_the_limit() {
             .contains(&LoadWarning::RegionLimit { dropped_presets: 1 })
     );
     assert!(t.elapsed().as_secs_f32() < 2.0, "{:?}", t.elapsed());
+}
+
+#[test]
+fn sf2_exclusive_class_maps_to_group_and_off_by() {
+    let bank = one(&[&[g(57, 3), g(53, 0)]]);
+    let r = &regions(&bank)[0];
+    assert_eq!((r.group, r.off_by), (3, 3));
 }

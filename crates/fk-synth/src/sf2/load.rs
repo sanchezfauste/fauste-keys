@@ -5,34 +5,15 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use fk_model::config::{Config, SampleStorage};
+use fk_model::config::SampleStorage;
 
 use super::{Bag, Gen, Sf2Error, Sf2File, read_sf2};
+use crate::LoadOptions;
+use crate::decode::{DecodeError, decode_audio};
 use crate::instrument::{
     Envelope, FilterParams, Instrument, LoadWarning, LoopMode, Preset, Region, Sample, SoundBank,
     VelocityGain, Vibrato,
 };
-
-/// How a file is loaded.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LoadOptions {
-    pub storage: SampleStorage,
-    /// Samples past this total are not loaded; their regions are dropped.
-    pub max_sample_bytes: u64,
-    /// Regions over the whole file; a preset that would pass the limit is
-    /// dropped.
-    pub max_regions: u32,
-}
-
-impl LoadOptions {
-    pub fn from_config(cfg: &Config) -> LoadOptions {
-        LoadOptions {
-            storage: cfg.sound.sample_storage,
-            max_sample_bytes: cfg.limits.max_sample_memory_bytes,
-            max_regions: cfg.limits.max_sfz_regions,
-        }
-    }
-}
 
 /// Generator operators (SoundFont 2.04 §8.1.2).
 mod op {
@@ -213,9 +194,7 @@ impl Loader<'_, '_> {
             return SampleSlot::Unusable;
         };
         if h.kind & SAMPLE_COMPRESSED != 0 {
-            self.warnings
-                .push(LoadWarning::CompressedSample(h.name.clone()));
-            return SampleSlot::Unusable;
+            return self.read_compressed(h);
         }
         let (start, end) = (h.start as usize, h.end as usize);
         let raw = start
@@ -253,6 +232,45 @@ impl Loader<'_, '_> {
         )))
     }
 
+    /// An SF3 sample: Ogg Vorbis bytes at byte offsets `start..end`.
+    fn read_compressed(&mut self, h: &super::SampleHeader) -> SampleSlot {
+        let bytes = self.file.samples_raw.get(h.start as usize..h.end as usize);
+        let Some(bytes) = bytes.filter(|b| !b.is_empty()) else {
+            self.warnings
+                .push(LoadWarning::SamplePastData(h.name.clone()));
+            return SampleSlot::Unusable;
+        };
+        let left = self.opts.max_sample_bytes.saturating_sub(self.bytes_used);
+        // The decoder counts `f32` values; i16 storage halves the cost.
+        let budget = match self.opts.storage {
+            SampleStorage::F32 => left,
+            SampleStorage::I16 => left.saturating_mul(2),
+        };
+        let decoded = match decode_audio(bytes, "ogg", budget) {
+            Ok(d) => d,
+            Err(DecodeError::TooLarge) => return SampleSlot::NoMemory,
+            Err(_) => {
+                self.warnings
+                    .push(LoadWarning::CompressedSample(h.name.clone()));
+                return SampleSlot::Unusable;
+            }
+        };
+        let rate = if decoded.rate == 0 {
+            44_100
+        } else {
+            decoded.rate
+        };
+        let sample = Sample::from_f32(
+            &h.name,
+            rate,
+            decoded.channels,
+            &decoded.samples,
+            self.opts.storage,
+        );
+        self.bytes_used += sample.bytes() as u64;
+        SampleSlot::Loaded(Arc::new(sample))
+    }
+
     /// The instrument of preset `p`, or `None` when its zones are bad or
     /// it would pass the region limit (`over_limit` tells which).
     fn preset(&mut self, p: usize, over_limit: &mut bool) -> Option<Instrument> {
@@ -266,6 +284,8 @@ impl Loader<'_, '_> {
         )?;
         let pzones = self.zones(&file.preset_bags, &file.preset_gens, from, to)?;
         let mut inst = Instrument {
+            keyswitch: None,
+            key_index: Vec::new(),
             name: header.name.clone(),
             samples: Vec::new(),
             regions: Vec::new(),
@@ -374,7 +394,16 @@ fn region(
     let addr = |base: i64, fine: u16, coarse: u16| {
         (base + i64::from(v(fine, 0)) + 32_768 * i64::from(v(coarse, 0))).clamp(0, len) as usize
     };
-    let rel = |x: u32| i64::from(x) - i64::from(h.start);
+    // Loop points count from the sample's start. In an SF3 sample `start`
+    // is a byte offset, so a loop point that is already relative is kept.
+    // SF3 loop points already count from the decoded sample's start.
+    let rel = |x: u32| {
+        if h.kind & SAMPLE_COMPRESSED != 0 {
+            i64::from(x)
+        } else {
+            i64::from(x) - i64::from(h.start)
+        }
+    };
     Region {
         keys,
         velocities: vels,
@@ -408,9 +437,12 @@ fn region(
             op::LOOP_START_COARSE,
         ),
         loop_end: addr(rel(h.loop_end), op::LOOP_END_OFFSET, op::LOOP_END_COARSE),
-        exclusive_class: v(op::EXCLUSIVE_CLASS, 0).clamp(0, 127) as u32,
+        // An exclusive class chokes its own class: group and "off by" alike.
+        group: v(op::EXCLUSIVE_CLASS, 0).clamp(0, 127) as u32,
+        off_by: v(op::EXCLUSIVE_CLASS, 0).clamp(0, 127) as u32,
         reverb_send: v(op::REVERB_SEND, 0).clamp(0, 1000) as f32 / 1000.0,
         chorus_send: v(op::CHORUS_SEND, 0).clamp(0, 1000) as f32 / 1000.0,
+        ..Region::new(sample, frames)
     }
 }
 
@@ -458,7 +490,11 @@ pub fn load_sf2(bytes: &[u8], opts: &LoadOptions) -> Result<SoundBank, Sf2Error>
             bank: header.bank * 128,
             program,
             name: header.name.clone(),
-            instrument: Arc::new(inst),
+            instrument: Arc::new({
+                let mut inst = inst;
+                inst.build_key_index();
+                inst
+            }),
         });
     }
     if loader.dropped_presets > 0 {

@@ -7,7 +7,9 @@ fuzz_target!(|data: &[u8]| {
     let _ = fk_synth::sf2::read_sf2(data);
     let opts = fk_synth::sf2::LoadOptions {
         storage: fk_model::config::SampleStorage::I16,
-        max_sample_bytes: 1 << 26, max_regions: 100_000
+        max_sample_bytes: 1 << 26,
+        max_regions: 100_000,
+        max_sfz_text_bytes: 1 << 20,
     };
     let _ = fk_synth::sf2::load_sf2(data, &opts);
 });
