@@ -5,7 +5,7 @@
 //! as [`Request`]s.
 
 use crate::config::ArrangerConfig;
-use crate::section::{Section, SectionSet, Variation};
+use crate::section::{BREAK, Section, SectionSet, Variation};
 
 /// Slowest tempo, BPM × 100.
 pub const TEMPO_MIN: u32 = 500;
@@ -418,8 +418,8 @@ impl Transport {
     fn change_variation(
         &mut self,
         v: Variation,
-        _bar_fraction: f32,
-        _cfg: &ArrangerConfig,
+        bar_fraction: f32,
+        cfg: &ArrangerConfig,
     ) -> Action {
         self.selected = v;
         let Some(current) = self.current else {
@@ -428,18 +428,80 @@ impl Transport {
         if matches!(current, Section::Intro(_) | Section::Ending(_)) {
             return Action::None;
         }
-        if let Some(target) = self.available.main_for(v) {
-            self.pending = Some(Section::Main(target));
+        let Some(target) = self.available.main_for(v) else {
+            return Action::None;
+        };
+        if current.is_fill() {
+            // A fill already plays: it now leads to the new target (no
+            // second fill).
+            self.after_fill = Some(target);
+            if matches!(self.pending, Some(Section::Main(_))) {
+                self.pending = None;
+            }
+            return Action::None;
         }
+        if cfg.fill_on_change
+            && let Some(fill) = self.available.fill_toward(target)
+        {
+            return self.place_fill(fill, target, bar_fraction, cfg);
+        }
+        self.pending = Some(Section::Main(target));
         Action::None
     }
 
-    fn fill(&mut self, _bar_fraction: f32, _cfg: &ArrangerConfig) -> Action {
-        Action::None
+    /// The main variation the style is heading for.
+    fn heading(&self) -> Option<Variation> {
+        match (self.pending, self.current) {
+            (Some(Section::Main(v)), _) => Some(v),
+            (_, Some(Section::Fill { .. })) => Some(self.after_fill.unwrap_or(self.selected)),
+            (_, Some(Section::Main(v))) => Some(v),
+            _ => None,
+        }
     }
 
-    fn break_(&mut self, _bar_fraction: f32, _cfg: &ArrangerConfig) -> Action {
-        Action::None
+    /// R20: a fill toward the variation the style is heading for.
+    fn fill(&mut self, bar_fraction: f32, cfg: &ArrangerConfig) -> Action {
+        let Some(target) = self.heading() else {
+            return Action::None;
+        };
+        match self.available.fill_toward(target) {
+            Some(fill) => self.place_fill(fill, target, bar_fraction, cfg),
+            None => Action::None,
+        }
+    }
+
+    /// R21: the break, then back to the current variation.
+    fn break_(&mut self, bar_fraction: f32, cfg: &ArrangerConfig) -> Action {
+        let Some(target) = self.heading() else {
+            return Action::None;
+        };
+        if !self.available.contains(BREAK) {
+            return Action::None;
+        }
+        self.place_fill(BREAK, target, bar_fraction, cfg)
+    }
+
+    /// Plays `fill` now from `bar_fraction` when it is early in the bar,
+    /// else from the next bar line; `target` follows it.
+    fn place_fill(
+        &mut self,
+        fill: Section,
+        target: Variation,
+        bar_fraction: f32,
+        cfg: &ArrangerConfig,
+    ) -> Action {
+        self.after_fill = Some(target);
+        if bar_fraction < cfg.late_fill_threshold {
+            self.current = Some(fill);
+            self.pending = None;
+            Action::Enter {
+                section: fill,
+                bar_fraction: bar_fraction.clamp(0.0, 1.0),
+            }
+        } else {
+            self.pending = Some(fill);
+            Action::None
+        }
     }
 
     fn intro(&mut self, v: Variation) {

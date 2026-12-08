@@ -333,3 +333,240 @@ fn transport_does_not_allocate() {
         t.load_style(full(), 10000, &c);
     });
 }
+
+// ---- Task 3: fills, break, tempo, transpose, mutes, panic ----
+
+use fk_model::section::BREAK;
+use fk_model::tap::TapTempo;
+use fk_model::transport::{TEMPO_MAX, TEMPO_MIN};
+
+fn fill(v: Variation) -> Section {
+    Section::Fill { from: v, to: v }
+}
+
+/// Defaults: fills on change, late-fill threshold 0.75.
+fn fills() -> ArrangerConfig {
+    ArrangerConfig::default()
+}
+
+fn running_with_fills(v: Variation, available: SectionSet) -> Transport {
+    let c = fills();
+    let mut t = Transport::new(available, 12000, &c);
+    t.request(Request::Variation(v), 0.0, &c);
+    t.request(Request::StartStop, 0.0, &c);
+    t
+}
+
+#[test]
+fn r16_variation_change_with_fill_plays_fill_then_target() {
+    let c = fills();
+    let mut t = running_with_fills(A, full());
+    assert_eq!(t.request(Request::Variation(C), 0.9, &c), Action::None);
+    assert_eq!(t.pending(), Some(fill(C)));
+    assert_eq!(t.bar_line(false), BarLine::Switch(fill(C)));
+    assert_eq!(t.bar_line(false), BarLine::Switch(Main(C)));
+}
+
+#[test]
+fn r16_early_variation_change_enters_fill_now() {
+    let c = fills();
+    let mut t = running_with_fills(A, full());
+    assert_eq!(
+        t.request(Request::Variation(B), 0.5, &c),
+        Action::Enter {
+            section: fill(B),
+            bar_fraction: 0.5
+        }
+    );
+    assert_eq!(t.current(), Some(fill(B)));
+    assert_eq!(t.bar_line(false), BarLine::Switch(Main(B)));
+}
+
+#[test]
+fn r20_early_fill_enters_now_at_same_position() {
+    let c = fills();
+    let mut t = running_with_fills(B, full());
+    assert_eq!(
+        t.request(Request::Fill, 0.25, &c),
+        Action::Enter {
+            section: fill(B),
+            bar_fraction: 0.25
+        }
+    );
+    assert_eq!(t.bar_line(false), BarLine::Switch(Main(B)));
+}
+
+#[test]
+fn r20_late_fill_waits_a_bar() {
+    let c = fills();
+    let mut t = running_with_fills(B, full());
+    assert_eq!(t.request(Request::Fill, 0.8, &c), Action::None);
+    assert_eq!(t.bar_line(false), BarLine::Switch(fill(B)));
+    assert_eq!(t.bar_line(false), BarLine::Switch(Main(B)));
+}
+
+#[test]
+fn r20_missing_fill_uses_fallback_or_none() {
+    let c = fills();
+    let mains = only(&[Main(A), Main(B), Main(C), fill(A)]);
+    let mut t = running_with_fills(B, mains);
+    assert_eq!(
+        t.request(Request::Fill, 0.1, &c),
+        Action::Enter {
+            section: fill(A),
+            bar_fraction: 0.1
+        }
+    );
+    assert_eq!(t.bar_line(false), BarLine::Switch(Main(B)), "back to B");
+
+    let no_fills = only(&[Main(A), Main(B), Main(C)]);
+    let mut n = running_with_fills(A, no_fills);
+    assert_eq!(n.request(Request::Fill, 0.1, &c), Action::None);
+    assert_eq!(n.bar_line(false), BarLine::Continue);
+    assert_eq!(n.request(Request::Variation(C), 0.1, &c), Action::None);
+    assert_eq!(n.bar_line(false), BarLine::Switch(Main(C)));
+}
+
+#[test]
+fn r20_fill_during_intro_or_ending_is_ignored() {
+    let c = fills();
+    let mut t = Transport::new(full(), 12000, &c);
+    t.request(Request::Intro(A), 0.0, &c);
+    t.request(Request::StartStop, 0.0, &c);
+    assert_eq!(t.request(Request::Fill, 0.1, &c), Action::None);
+    assert_eq!(t.bar_line(false), BarLine::Continue);
+}
+
+#[test]
+fn r16_second_variation_change_during_fill_retargets() {
+    let c = fills();
+    let mut t = running_with_fills(A, full());
+    t.request(Request::Variation(C), 0.2, &c);
+    assert_eq!(t.current(), Some(fill(C)));
+    assert_eq!(t.request(Request::Variation(D), 0.6, &c), Action::None);
+    assert_eq!(t.bar_line(false), BarLine::Switch(Main(D)));
+}
+
+#[test]
+fn r21_break_returns_to_current_variation() {
+    let c = fills();
+    let mut t = running_with_fills(C, full());
+    assert_eq!(
+        t.request(Request::Break, 0.1, &c),
+        Action::Enter {
+            section: BREAK,
+            bar_fraction: 0.1
+        }
+    );
+    assert_eq!(t.bar_line(false), BarLine::Switch(Main(C)));
+
+    let mut late = running_with_fills(C, full());
+    assert_eq!(late.request(Request::Break, 0.9, &c), Action::None);
+    assert_eq!(late.bar_line(false), BarLine::Switch(BREAK));
+    assert_eq!(late.bar_line(false), BarLine::Switch(Main(C)));
+
+    let mut none = running_with_fills(A, only(&[Main(A), fill(A)]));
+    assert_eq!(none.request(Request::Break, 0.1, &c), Action::None);
+    assert_eq!(none.bar_line(false), BarLine::Continue);
+}
+
+#[test]
+fn r2b_accompaniment_toggle_is_state_only() {
+    let c = fills();
+    let mut t = running_with_fills(A, full());
+    assert_eq!(
+        t.request(Request::Accompaniment(false), 0.3, &c),
+        Action::None
+    );
+    assert!(!t.accompaniment());
+    assert!(t.running());
+}
+
+#[test]
+fn r24_tempo_is_clamped() {
+    let c = fills();
+    let mut t = Transport::new(full(), 12000, &c);
+    t.request(Request::SetTempo(10), 0.0, &c);
+    assert_eq!(t.tempo(), TEMPO_MIN);
+    t.request(Request::SetTempo(99_999), 0.0, &c);
+    assert_eq!(t.tempo(), TEMPO_MAX);
+    t.request(Request::SetTempo(9_850), 0.0, &c);
+    assert_eq!(t.tempo(), 9_850);
+}
+
+#[test]
+fn r24_tap_tempo_averages_last_taps() {
+    let mut tap = TapTempo::new();
+    assert_eq!(tap.tap(0, 4), None);
+    assert_eq!(tap.tap(500_000, 4), None);
+    assert_eq!(tap.tap(1_000_000, 4), None);
+    assert_eq!(tap.tap(1_500_000, 4), Some(12_000));
+    assert_eq!(
+        tap.tap(2_100_000, 4),
+        Some(11_250),
+        "mean interval of the last 4 taps"
+    );
+    assert_eq!(tap.tap(6_200_000, 4), None, "a long gap starts over");
+    assert_eq!(tap.tap(6_600_000, 2), Some(15_000));
+}
+
+#[test]
+fn r25_transpose_is_clamped() {
+    let c = fills();
+    let mut t = Transport::new(full(), 12000, &c);
+    t.request(Request::Transpose(3), 0.0, &c);
+    assert_eq!(t.transpose(), 3);
+    t.request(Request::Transpose(20), 0.0, &c);
+    assert_eq!(t.transpose(), 12);
+    t.request(Request::Transpose(-30), 0.0, &c);
+    assert_eq!(t.transpose(), -12);
+}
+
+#[test]
+fn r26_mutes_toggle_per_part() {
+    let c = fills();
+    let mut t = Transport::new(full(), 12000, &c);
+    t.request(Request::ToggleMute(3), 0.0, &c);
+    assert_eq!(t.mutes(), 0b1000);
+    t.request(Request::ToggleMute(3), 0.0, &c);
+    assert_eq!(t.mutes(), 0);
+    t.request(Request::ToggleMute(8), 0.0, &c);
+    assert_eq!(t.mutes(), 0);
+}
+
+#[test]
+fn r27_panic_stops_and_keeps_settings() {
+    let c = fills();
+    let mut t = running_with_fills(B, full());
+    t.request(Request::Transpose(2), 0.0, &c);
+    t.request(Request::ToggleMute(1), 0.0, &c);
+    t.request(Request::SetTempo(9000), 0.0, &c);
+    t.request(Request::Fill, 0.9, &c);
+    assert_eq!(t.request(Request::Panic, 0.5, &c), Action::Stop);
+    assert!(!t.running());
+    assert_eq!(t.pending(), None);
+    assert_eq!(
+        (t.tempo(), t.transpose(), t.mutes(), t.selected_variation()),
+        (9000, 2, 0b10, B)
+    );
+    assert_eq!(t.request(Request::Panic, 0.0, &c), Action::None);
+}
+
+#[test]
+fn fills_and_tap_do_not_allocate() {
+    let c = fills();
+    let mut t = running_with_fills(A, full());
+    let mut tap = TapTempo::new();
+    assert_no_alloc(|| {
+        t.request(Request::Fill, 0.2, &c);
+        t.bar_line(false);
+        t.request(Request::Variation(C), 0.9, &c);
+        t.bar_line(false);
+        t.request(Request::Break, 0.1, &c);
+        t.bar_line(false);
+        t.request(Request::Panic, 0.0, &c);
+        for i in 0..6u64 {
+            tap.tap(i * 400_000, 4);
+        }
+    });
+}
