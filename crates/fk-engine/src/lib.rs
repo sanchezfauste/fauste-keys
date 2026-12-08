@@ -7,10 +7,12 @@
 pub mod audio;
 mod command;
 mod keyboard;
+pub mod loader;
 mod output;
 mod parts;
 mod render;
 mod sequencer;
+pub mod sounds;
 mod telemetry;
 
 pub use command::{Garbage, InputEvent, LoggedEvent, RenderCommand, RenderEvent, SoundAdjust};

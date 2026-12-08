@@ -14,10 +14,14 @@ fk-style.workspace = true
 fk-synth.workspace = true
 fk-backends.workspace = true
 rtrb.workspace = true
+crossbeam-channel.workspace = true
 thread-priority.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+fk-synth = { workspace = true, features = ["testing"] }
+fk-midi = { workspace = true, features = ["testing"] }
+tempfile.workspace = true
 assert_no_alloc.workspace = true
 proptest.workspace = true
 
