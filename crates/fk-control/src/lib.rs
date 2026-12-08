@@ -4,5 +4,9 @@
 #![deny(clippy::indexing_slicing)]
 
 pub mod input;
+mod midir_system;
+pub mod ports;
 
 pub use input::{InputHub, Sink};
+pub use midir_system::MidirSystem;
+pub use ports::{MidiSystem, PortConnection, Ports};
