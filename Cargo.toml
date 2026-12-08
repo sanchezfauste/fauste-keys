@@ -1,0 +1,44 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+publish = false
+license = "GPL-3.0-or-later"
+
+[workspace.dependencies]
+fk-model = { path = "crates/fk-model" }
+fk-midi = { path = "crates/fk-midi" }
+fk-store = { path = "crates/fk-store" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.151"
+thiserror = "2.0.21"
+directories = "6.0.0"
+tracing = "0.1.44"
+proptest = "1.11.0"
+tempfile = "3.27.0"
+assert_no_alloc = "1.1.2"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+# Panics must unwind so that the UI's panic isolation works (spec §6.4).
+[profile.dev]
+panic = "unwind"
+# File and line in backtraces, without full debug info: every test binary
+# carries its own copy.
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+panic = "unwind"
