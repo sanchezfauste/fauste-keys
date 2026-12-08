@@ -9,17 +9,21 @@ Fauste Keys is a Cargo workspace (spec §2.1). Implemented so far:
 | `fk-store` | partial | `AppPaths` (`FAUSTE_KEYS_HOME`), `write_atomic` with backups, `load_config`/`save_config` (lenient, quarantine, newer-version protection), `load_sound_map`/`save_sound_map` |
 | `fk-style` | partial | `parse_style` (total): the track split into sections, the setup events, tempo, time signature, generation, and the `CASM` chord-table records kept raw (decoded in Plan 2b) |
 | `fk-synth` | partial | the instrument model (`Instrument`, `Region`, `Sample` in `f32` or `i16`), DSP units (`dsp`: envelope, low-pass filter, LFO), `Voice`, `ChannelState`, `Synth` (voice pool, channel groups, pedals, stealing, retire list), `sf2` (`read_sf2` raw records, total; `load_sf2` into a `SoundBank`, SF3 included), `decode` (WAV, FLAC, Ogg Vorbis), `sfz` (`parse_sfz`, `load_sfz` through a `FileSource`), `fx` (reverb, chorus, master EQ, compressor, limiter, the `Effects` rack), `LoadOptions`; `testing::{Sf2Writer, WavWriter, MemFiles}` behind the `testing` feature |
-| `fk-engine`, `fk-backends`, `fk-control`, `fk-app` | planned | Phase 1, plans 4–5 |
+| `fk-engine` | partial | the render (`Render`, `RenderSettings`, `RenderHandle`): the command, input, event and garbage queues (`RenderCommand`, `InputEvent`, `RenderEvent`, `Garbage`), the keyboard path, the style sequencer with the parts' sounding-note tables and a stand-in transposition, Panic, `Telemetry`, the event log |
+| `fk-backends` | done for Phase 1 | `AudioCallback`, `Offline` (renders into memory, for tests), `Null` (a thread that keeps time without a device), `CpalBackend` (`hosts`, `output_devices`, `plan`, `start`) |
+| `fk-control`, `fk-app` | planned | Phase 1, plans 4b–5 |
 
-Dependency direction: `fk-store → fk-model`; `fk-style → fk-midi, fk-model`;
+Dependency direction: `fk-engine → fk-synth, fk-style, fk-midi, fk-model,
+fk-backends`; `fk-backends → fk-model`; `fk-store → fk-model`;
+`fk-style → fk-midi, fk-model`;
 `fk-synth → fk-midi, fk-model`;
 `fk-midi` depends on nothing internal; `fk-model` depends on nothing internal.
 
 ## Real-time functions
 
+The [render](#the-render) runs on the audio thread, and with it
 `recognize`, `VelocityCurve::apply`, `KeyboardRouter`, `KeySet`, `Transport`
-and `TapTempo` will run
-on the audio thread, and so will `fk-synth`'s `Synth::handle`,
+and `TapTempo` (`TapTempo` from plan 4b), and so will `fk-synth`'s `Synth::handle`,
 `set_instrument` and `render`, `Voice`, `ChannelState` and the `dsp` units
 (see [Synth](#synth)). They use fixed-size data (`KeySet` is two `u64`s, the
 router a 128-entry array) and never allocate; tests check this with
@@ -76,7 +80,8 @@ or `Ctb2` (generation 2) records, each optionally followed by a 2-byte
 
 `Synth::new` allocates everything the render uses: `max_voices` voices,
 `max_voices` fade slots, `groups × 16` channels, and a retire list
-with room for every voice. After that, `handle`, `set_instrument` and
+with room for every voice, every fade slot and every channel's
+instrument. After that, `handle`, `set_instrument` and
 `render` never allocate (checked with `assert_no_alloc`).
 
 - **Voices.** A `Voice` plays one region of one instrument: 4-point
@@ -146,10 +151,14 @@ with room for every voice. After that, `handle`, `set_instrument` and
 - **Instruments in and out.** `set_instrument` returns the previous
   instrument for the caller to drop off the audio thread. Voices hold an
   `Arc<Instrument>`; when a voice ends its instrument goes to the retire
-  list (once: an instrument already listed only has its count lowered),
-  which the engine drains every block (`drain_retired`) and moves to the
-  garbage queue. If the list were ever full, the `Arc` would be dropped in
-  place, freeing it on the audio thread if it was the last reference.
+  list (once: an instrument already listed only has its count lowered).
+  The render hands the list to its garbage queue after every batch of
+  commands and input and after every render (`retire_into`, which stops
+  when the queue is full and keeps the rest for the next block); `keep`
+  puts an instrument the caller cannot drop into the list. If the list
+  were ever full, the `Arc` would be dropped in place (freeing it on the
+  audio thread if it was the last reference) and `retire_overflows`
+  counts it.
 - **Program changes.** `handle` returns `SynthEvent::ProgramChange` with
   the bank (`MSB · 128 + LSB`) and program; resolving that to a sound is
   the sound map's work (Plan 4).
@@ -300,7 +309,8 @@ at the rack's input.
 - **Compressor.** Threshold −12 dBFS, ratio 3:1, attack 10 ms, release
   100 ms, stereo-linked peak detector.
 - **Limiter.** 1.5 ms look-ahead, 50 ms release; the output never passes
-  `sound.limiter_ceiling_db`.
+  `sound.limiter_ceiling_db`. The window's minimum gain is a monotonic
+  deque in a ring: O(1) per frame whatever the sample rate.
 
 The dynamics constants are engine tuning, not user settings.
 `EffectSettings::from_config` gathers the user's values.
@@ -323,3 +333,109 @@ the velocity decide: `Play`, `Drop`, or `Remap` linearly with rounding;
 no zone leaves it unchanged. The default map (numbers only) remaps MSB 8
 velocities 1–100 onto 1–127 and drops 101–127. `fk-store` reads and
 writes it as `soundmap.json` (see [persistence](persistence.md)).
+
+## The render
+
+`fk_engine::Render` is what the audio backend calls (`AudioCallback`).
+`Render::new` builds it with every buffer and queue sized from the
+configuration and returns the other ends of its queues in a
+`RenderHandle`: `commands` (`RenderCommand`, capacity
+`tuning.render_queue_capacity`), `input` (`InputEvent`, capacity
+`tuning.midi_queue_capacity`), `events` (`RenderEvent`) and `garbage`
+(`Garbage`), plus the shared `Telemetry`. A new render is silent and
+stopped, with no style and no instrument (rule 10).
+
+`process(out, frames, channels)` renders in passes of at most
+`max_block` frames (the device buffer may be larger) and writes left and
+right; a mono device gets their mean and channels past the second get
+silence. Each pass:
+
+1. applies up to `tuning.max_commands_per_block` commands;
+2. plays every waiting input event at the start of the pass;
+3. hands retired instruments to the garbage queue;
+4. advances the style sequencer through the pass;
+5. renders the synth to the end of the pass and hands off again;
+6. runs the effects rack into the output.
+
+Every message reaches the synth through one function that first renders
+the synth up to the message's frame, so style events are sample-accurate.
+
+- **Synth groups.** `KEYBOARD` (0): Right 1–3 and Left on channels 1–4.
+  `ACCOMPANIMENT` (1): the eight style parts on channels 9–16. `SONG` (2):
+  the song player (Phase 3).
+- **Garbage.** Nothing the render lets go of is freed on the audio thread.
+  A command that replaces something (`SetInstrument`, `SetTouch`, a
+  `LoadStyle` that replaces a style) waits in the command queue while the
+  garbage queue is full; a style replaced at a bar line waits in a spare
+  slot, and further loads wait until it leaves. A stalled conductor
+  therefore delays sound changes but never makes the audio thread free
+  memory.
+- **Keyboard.** The touch curve, then `midi.input_transpose`, then the
+  zones (`KeyboardRouter`) decide the parts; each part adds its octave and
+  the transport's transpose. A table of the key each part plays for each
+  held key sends the note-off to the right part and key whatever changed
+  in between. Pedals (CC64/66/67) go to the four keyboard channels; every
+  other message goes to Right 1's channel. Chords are recognised when a
+  chord-zone key goes down (never on release); with `left_hold` off,
+  releasing every chord-zone key clears the chord.
+- **Panic (R27).** Reset-controllers, all-notes-off and all-sound-off on
+  every channel of every group; the keyboard and the accompaniment
+  release what sounds; the held keys and the chord are forgotten;
+  settings stay.
+- **Telemetry.** Voices, blocks, load (‰ of the block's duration), tempo,
+  bar, beat, section (`Section::index`, `u32::MAX` when stopped), chord
+  (root · 64 + type + 1, 0 for none), and counters: commands deferred past
+  a block, events dropped, garbage waiting, retire overflows, style SysEx
+  ignored, style events on foreign channels. Queue drops are counted by
+  the producers (a full queue refuses the push).
+- **Event log.** `RenderSettings::event_log` pre-allocates a log of the
+  messages sent to the synth (`LoggedEvent`: frame since the first frame,
+  group, message), kept while it has room. Tests read it with
+  `event_log()`.
+
+## Style sequencer
+
+The sequencer walks the playing section's events at
+`tempo / 6000 · ticks_per_quarter / sample_rate` ticks per frame; an event
+at tick *t* sounds at the first frame whose position reaches *t*. A bar
+is `ticks_per_quarter · 4 · numerator / denominator` ticks, and a section
+plays its written length rounded to whole bars, at least one; events past
+that length are not played. Tempo changes keep the tick position (R24).
+
+At each bar line the transport decides (`Transport::bar_line`): continue,
+switch to another section (sounding notes are released and the new
+section starts at tick 0 on that frame), or stop. A transport action
+from a command or a key applies at once: `Start` plays from tick 0,
+`Enter` (an early fill, R20) starts at the bar fraction and skips the
+events before it, `Stop` releases everything. A style loaded while
+running is queued and takes over at the next section change or stop.
+
+Each accompaniment part keeps a table of `tuning.sounding_notes_per_part`
+sounding notes (the key the style wrote and the key that plays); a full
+table releases its oldest note. Stop, section changes, a part's mute
+(R26) and accompaniment off (R2b) release from it; a style note-off
+releases the key the note-on played.
+
+- **Rhythm parts** (channels 9 and 10) play as written and without a
+  chord. The other parts play only with accompaniment on and a chord,
+  through a stand-in transposition (the nearer way to the chord's root:
+  up to six semitones up, otherwise down) until the chord tables' note
+  transposition (Plan 2b) replaces it.
+- **Setup (R33).** The style's setup bar (controllers, banks and programs)
+  reaches the accompaniment channels when the style loads (or takes over)
+  and at every start; notes in it are skipped, SysEx is counted, not
+  applied.
+
+## Backends
+
+`fk_backends::AudioCallback::process(out, frames, channels)` fills an
+interleaved buffer. `Offline` calls it block by block into memory, with
+time advanced by the caller (every engine test runs on it); `Null` calls
+it from a thread at the device's pace and discards the sound (the
+virtual clock of spec §4.7). `CpalBackend` plays on a device in two
+steps: `plan` settles the rate (the configured one when the device has
+it, else its default), the buffer (`audio.buffer_frames` when the device
+allows it, else its default), the channels and the sample format, so the
+render is built for them; `start` plays the callback. Devices that refuse
+`f32` get a scratch buffer, allocated when the stream is built, converted
+to `i16`, `i32` or `u16`. Stream errors are counted (`CpalStream::errors`).

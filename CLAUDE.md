@@ -70,6 +70,7 @@ cargo test --release -p fk-style --test it corpus:: -- --ignored --nocapture   #
 cargo test --release -p fk-midi --test it corpus:: -- --ignored --nocapture    # parse a MIDI collection (FK_TEST_MIDI=<dir>)
 cargo test --release -p fk-synth --test it sf2_corpus -- --ignored --nocapture # load SoundFonts (FK_TEST_SF2=<dir>)
 cargo test --release -p fk-synth --test it sfz_corpus -- --ignored --nocapture # load SFZ instruments (FK_TEST_SFZ=<dir>)
+cargo test --release -p fk-engine --test it stress:: -- --ignored               # three hours of simulated random play
 cargo +nightly fuzz run --fuzz-dir fuzz smf                                    # fuzz the SMF reader (cargo-fuzz)
 cargo +nightly fuzz run --fuzz-dir fuzz style                                  # fuzz the style parser
 cargo +nightly fuzz run --fuzz-dir fuzz sf2                                    # fuzz the SoundFont reader and loader
@@ -179,7 +180,7 @@ locale file.
 | `crates/fk-style` | Style file parsing (SMF + `CASM` chord tables) into an immutable `Style` |
 | `crates/fk-synth` | Sampler: SF2/SF3 and SFZ loaders, instrument model, voices, effects |
 | `crates/fk-engine` | The render (sequencers + synth), conductor, loader, telemetry |
-| `crates/fk-backends` | `AudioBackend` trait, cpal, Null, Offline |
+| `crates/fk-backends` | `AudioCallback` trait, cpal, Null, Offline |
 | `crates/fk-control` | MIDI ports, input thread, bindings and learn, shortcuts |
 | `crates/fk-store` | Persistence, migrations, lenient config, the sound map file |
 | `crates/fk-app` | egui UI, services thread, session start-up, logging, locales |

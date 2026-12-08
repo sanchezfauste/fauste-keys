@@ -92,7 +92,7 @@ Fauste Keys follows the architecture of Fauste Player: a Cargo workspace of smal
 | `fk-style` | Style file parsing (SMF part through `fk-midi`, the `CASM` chord-table chunk in both generations, `OTSc`, `MDB`) into an immutable `Style` with per-section, per-part pattern data and transposition tables. | `forbid` | 1 |
 | `fk-synth` | The sampler: loaders for SF2/SF3 and SFZ into one internal instrument model, the voice engine, the 16-channel-per-group MIDI channel model, effects (reverb, chorus, master EQ, compressor/limiter). Its render path is real-time safe. | `forbid` | 1 |
 | `fk-engine` | The audio graph and the conductor: the **render** (sequencers + synth + effects) that the backend calls, the command/event queues, the loader thread, telemetry. | `forbid` | 1 |
-| `fk-backends` | `AudioBackend` trait; cpal backend (ALSA/PulseAudio/PipeWire through cpal, WASAPI, Core Audio), `Null` and `Offline` (test) backends; real-time priority. | `forbid` (as long as no backend needs FFI; a backend that does gets an isolated module with an explicit exception, like Fauste Player's) | 1 |
+| `fk-backends` | `AudioCallback` trait (what a backend drives); cpal backend (ALSA/PulseAudio/PipeWire through cpal, WASAPI, Core Audio), `Null` and `Offline` (test) backends; real-time priority. | `forbid` (as long as no backend needs FFI; a backend that does gets an isolated module with an explicit exception, like Fauste Player's) | 1 |
 | `fk-control` | MIDI input and output ports (`midir`), the MIDI input thread, timestamping, controller bindings ("learn"), pedal-as-switch handling, computer-keyboard shortcut map. | `forbid` | 1 |
 | `fk-store` | Persistence: lenient config, registrations, setlists, sound maps, atomic writes, backups, schema migrations; the library index database (Phase 2). | `forbid` | 1 |
 | `fk-library` | Scanning and indexing styles, MIDI songs and sound libraries on helper threads (Phase 2). | `forbid` | 2 |
@@ -215,7 +215,7 @@ A `Registration` captures: style (path) and its tempo, variation, accompaniment 
 
 ### 4.1 The render
 
-The backend calls `Render::process(out: &mut [f32], frames, now)` once per block. In order:
+The backend calls `Render::process(out: &mut [f32], frames, channels)` once per block (in passes of at most the configured block size). In order:
 
 1. Apply pending `RenderCommand`s (bounded count per block; asset swaps are pointer swaps; the replaced asset goes to the garbage queue).
 2. Drain `InputEvent`s; each one is placed at the start of the current block (Phase 1). A config option `input_timing = block_start | offset` reserves the timestamp-offset mode for later; `offset` places the event at `arrival − block_start_time` frames, clamped to the block, smoothing jitter at the cost of up to one block of latency.
