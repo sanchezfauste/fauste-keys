@@ -1,0 +1,17 @@
+/target
+/.superpowers
+
+# Local git worktrees
+.worktrees/
+
+# Local CodeGraph index (see CLAUDE.md)
+/.codegraph/
+
+# Local corpora for opt-in tests (see docs/technical/testing.md)
+/test-data/*
+!/test-data/README.md
+
+# Claude Code: personal settings and runtime files (the shared ones are in .claude/)
+/.claude/settings.local.json
+/.claude/worktrees/
+/.claude/scheduled_tasks.lock
