@@ -9,4 +9,5 @@ mod keyboard;
 mod parts;
 mod render;
 mod sequencer;
+mod stress;
 mod support;

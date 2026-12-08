@@ -4,11 +4,12 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use fk_backends::AudioCallback;
+use fk_midi::MidiMessage;
 use fk_model::chord::Chord;
 use fk_model::config::{ArrangerConfig, Config};
 use fk_model::section::{Section, SectionSet};
 use fk_model::touch::VelocityCurve;
-use fk_model::transport::{Action, Transport};
+use fk_model::transport::{Action, Request, Transport};
 use fk_synth::fx::{EffectSettings, Effects};
 use fk_synth::{Buses, Synth, SynthSettings};
 use rtrb::{Consumer, Producer, RingBuffer};
@@ -20,6 +21,10 @@ use crate::output::Output;
 use crate::parts::Feel;
 use crate::sequencer::Sequencer;
 use crate::telemetry::{Telemetry, set};
+
+const ALL_SOUND_OFF: u8 = 120;
+const RESET_CONTROLLERS: u8 = 121;
+const ALL_NOTES_OFF: u8 = 123;
 
 /// The tempo before any style is loaded, BPM × 100.
 const DEFAULT_TEMPO: u32 = 12_000;
@@ -257,8 +262,29 @@ impl Render {
                         self.out.event(RenderEvent::ChordChanged(None));
                     }
                 }
+                if r == Request::Panic {
+                    self.panic();
+                }
                 self.sync_zones();
             }
+        }
+    }
+
+    /// R27: every note and sound off on every channel, the controllers and
+    /// pedals reset, the held keys and the chord forgotten. Settings stay.
+    fn panic(&mut self) {
+        self.keyboard.release_all(0, &mut self.out);
+        self.sequencer.release_parts(u8::MAX, 0, &mut self.out);
+        for group in 0..GROUPS {
+            for ch in 0..fk_synth::CHANNELS as u8 {
+                for cc in [RESET_CONTROLLERS, ALL_NOTES_OFF, ALL_SOUND_OFF] {
+                    self.out
+                        .emit(0, group, MidiMessage::ControlChange { ch, cc, value: 0 });
+                }
+            }
+        }
+        if self.keyboard.clear_chord() {
+            self.out.event(RenderEvent::ChordChanged(None));
         }
     }
 

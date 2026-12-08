@@ -220,6 +220,23 @@ impl Keyboard {
     }
 }
 
+impl Keyboard {
+    /// Releases every sounding note and forgets every held key and the
+    /// chord (Panic, R27).
+    pub fn release_all(&mut self, frame: usize, out: &mut Output) {
+        for part in KeyboardPart::ALL {
+            let ch = channel(part);
+            if let Some(keys) = self.sounding.get_mut(part_index(part)) {
+                for slot in keys.iter_mut().filter(|s| **s != NONE) {
+                    let key = std::mem::replace(slot, NONE);
+                    out.emit(frame, KEYBOARD, MidiMessage::NoteOff { ch, key, vel: 0 });
+                }
+            }
+        }
+        self.router.clear();
+    }
+}
+
 /// What the keyboard reads from the rest of the render.
 pub(crate) struct Context<'a> {
     pub out: &'a mut Output,
