@@ -419,10 +419,17 @@ impl Voice {
         if !self.active {
             return;
         }
-        let Some(inst) = self.instrument.clone() else {
+        // Borrowed for the block: taken out and put back, so the render
+        // touches no reference count.
+        let Some(inst) = self.instrument.take() else {
             self.active = false;
             return;
         };
+        self.render_with(&inst, out, mods);
+        self.instrument = Some(inst);
+    }
+
+    fn render_with(&mut self, inst: &Instrument, out: &mut BusSlices<'_>, mods: &VoiceMods) {
         let Some(sample) = inst
             .regions
             .get(self.region)

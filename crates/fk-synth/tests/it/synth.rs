@@ -807,3 +807,89 @@ fn one_note_starts_at_most_max_voices_layers() {
         "the first layers, none stolen"
     );
 }
+
+/// Retires `n` distinct instruments: each is swapped out while a note
+/// sounds, and the note then ends.
+fn retire_n(s: &mut Synth, n: usize) -> Vec<Arc<Instrument>> {
+    let all: Vec<_> = (0..n).map(|_| instrument(0.001, |_| {})).collect();
+    for (ch, inst) in all.iter().enumerate() {
+        let ch = ch as u8;
+        s.set_instrument(0, ch, Some(inst.clone()));
+        s.handle(
+            0,
+            &MidiMessage::NoteOn {
+                ch,
+                key: 60,
+                vel: 100,
+            },
+        );
+        drop(s.set_instrument(0, ch, None));
+        s.handle(
+            0,
+            &MidiMessage::NoteOff {
+                ch,
+                key: 60,
+                vel: 0,
+            },
+        );
+    }
+    render(s, 4800);
+    all
+}
+
+#[test]
+fn retire_into_stops_when_refused() {
+    let mut s = Synth::new(&settings(16));
+    let all = retire_n(&mut s, 3);
+    let mut out = Vec::new();
+    s.retire_into(&mut |a| {
+        if out.is_empty() {
+            out.push(a);
+            Ok(())
+        } else {
+            Err(a)
+        }
+    });
+    assert_eq!(out.len(), 1);
+    let mut rest = Vec::new();
+    s.retire_into(&mut |a| {
+        rest.push(a);
+        Ok(())
+    });
+    assert_eq!(rest.len(), 2);
+    out.extend(rest);
+    for inst in &all {
+        assert!(out.iter().any(|o| Arc::ptr_eq(o, inst)));
+    }
+    assert_eq!(s.retire_overflows(), 0);
+}
+
+#[test]
+fn retire_overflow_is_counted() {
+    // 1 voice + 1 fade + 2 groups · 16 channels = 34 slots: 48 retired
+    // instruments without a hand-off overflow it.
+    let mut s = Synth::new(&settings(1));
+    let rounds: Vec<_> = (0..3).map(|_| retire_n(&mut s, 16)).collect();
+    assert!(s.retire_overflows() > 0);
+    let mut out = Vec::new();
+    s.retire_into(&mut |a| {
+        out.push(a);
+        Ok(())
+    });
+    assert_eq!(out.len() as u64 + s.retire_overflows(), 48);
+    drop(rounds);
+}
+
+#[test]
+fn kept_instrument_leaves_with_the_next_hand_off() {
+    let mut s = Synth::new(&settings(4));
+    let inst = instrument(0.01, |_| {});
+    s.keep(inst.clone());
+    let mut out = Vec::new();
+    s.retire_into(&mut |a| {
+        out.push(a);
+        Ok(())
+    });
+    assert_eq!(out.len(), 1);
+    assert!(Arc::ptr_eq(&out[0], &inst));
+}

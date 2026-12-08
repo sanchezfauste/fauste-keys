@@ -1,0 +1,308 @@
+use std::sync::{Arc, Weak};
+
+use assert_no_alloc::assert_no_alloc;
+use fk_backends::{AudioCallback, Offline};
+use fk_engine::{ACCOMPANIMENT, Garbage, KEYBOARD, Render, RenderCommand, RenderEvent};
+use fk_midi::MidiMessage;
+
+use crate::support::{BLOCK, SR, peak, render, run, send, settings, sine};
+
+fn set(group: usize, channel: u8, inst: &Arc<fk_synth::Instrument>) -> RenderCommand {
+    RenderCommand::SetInstrument {
+        group: group as u8,
+        channel,
+        instrument: Some(Arc::clone(inst)),
+    }
+}
+
+fn note_on(key: u8) -> RenderCommand {
+    RenderCommand::Channel {
+        group: KEYBOARD as u8,
+        msg: MidiMessage::NoteOn {
+            ch: 0,
+            key,
+            vel: 100,
+        },
+    }
+}
+
+#[test]
+fn new_render_is_silent_and_stopped() {
+    let (mut r, h) = render();
+    let out = run(&mut r, SR as usize);
+    assert_eq!(peak(&out), 0.0);
+    assert_eq!(h.telemetry.section(), u32::MAX);
+    assert_eq!(h.telemetry.voices(), 0);
+    assert!(h.telemetry.blocks() > 0);
+}
+
+#[test]
+fn instrument_and_note_make_sound() {
+    let (mut r, mut h) = render();
+    send(&mut h, set(KEYBOARD, 0, &sine()));
+    send(&mut h, note_on(60));
+    let out = run(&mut r, 4800);
+    assert!(peak(&out) > 0.1, "{}", peak(&out));
+    assert_eq!(h.telemetry.voices(), 1);
+}
+
+#[test]
+fn replaced_instrument_reaches_the_garbage_queue() {
+    let (mut r, mut h) = render();
+    let a = sine();
+    let b = sine();
+    send(&mut h, set(KEYBOARD, 0, &a));
+    run(&mut r, BLOCK);
+    send(&mut h, set(KEYBOARD, 0, &b));
+    run(&mut r, BLOCK);
+    match h.garbage.pop() {
+        Ok(Garbage::Instrument(old)) => assert!(Arc::ptr_eq(&old, &a)),
+        _ => panic!("no instrument in the garbage queue"),
+    }
+    assert_eq!(Arc::strong_count(&a), 1);
+}
+
+#[test]
+fn full_garbage_keeps_instruments_alive() {
+    let mut s = settings();
+    s.queue_capacity = 16;
+    let (mut r, mut h) = Render::new(&s);
+    let mut weak: Vec<Weak<fk_synth::Instrument>> = Vec::new();
+    let mut blocks = 0;
+    while weak.len() < 40 && blocks < 10_000 {
+        if h.commands.slots() >= 3 {
+            let inst = sine();
+            weak.push(Arc::downgrade(&inst));
+            let key = 60 + (weak.len() % 12) as u8;
+            send(&mut h, set(KEYBOARD, 0, &inst));
+            send(&mut h, note_on(key));
+            send(
+                &mut h,
+                RenderCommand::Channel {
+                    group: KEYBOARD as u8,
+                    msg: MidiMessage::NoteOff { ch: 0, key, vel: 0 },
+                },
+            );
+        }
+        run(&mut r, BLOCK);
+        blocks += 1;
+    }
+    // Nothing was drained: every instrument is alive somewhere (the
+    // garbage queue, the synth's retire list or the command queue).
+    assert!(weak.iter().all(|w| w.upgrade().is_some()));
+    assert!(h.telemetry.garbage_waiting() > 0);
+    for _ in 0..2000 {
+        while h.garbage.pop().is_ok() {}
+        run(&mut r, BLOCK);
+    }
+    while h.garbage.pop().is_ok() {}
+    let alive = weak.iter().filter(|w| w.upgrade().is_some()).count();
+    // The instrument still on channel 0 stays.
+    assert_eq!(alive, 1);
+    assert_eq!(h.telemetry.retire_overflows(), 0);
+}
+
+#[test]
+fn full_queues_count_and_drop() {
+    let mut s = settings();
+    s.queue_capacity = 16;
+    s.max_commands_per_block = 4;
+    let (mut r, mut h) = Render::new(&s);
+    let cc = |value: u8| RenderCommand::Channel {
+        group: KEYBOARD as u8,
+        msg: MidiMessage::ControlChange {
+            ch: 0,
+            cc: 7,
+            value,
+        },
+    };
+    let refused = (0..20).filter(|v| h.commands.push(cc(*v)).is_err()).count();
+    assert_eq!(refused, 4);
+    run(&mut r, BLOCK);
+    assert_eq!(r.event_log().len(), 4);
+    run(&mut r, 3 * BLOCK);
+    let values: Vec<u8> = r
+        .event_log()
+        .iter()
+        .filter_map(|e| match e.msg {
+            MidiMessage::ControlChange { value, .. } => Some(value),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(values, (0..16).collect::<Vec<u8>>());
+}
+
+#[test]
+fn large_and_multichannel_buffers() {
+    let (mut r, mut h) = render();
+    send(&mut h, set(KEYBOARD, 0, &sine()));
+    send(&mut h, note_on(60));
+    let out = Offline {
+        rate: SR,
+        block: 1000,
+        channels: 4,
+    }
+    .run(&mut r, 4800);
+    let channel = |c: usize| -> Vec<f32> { out.iter().skip(c).step_by(4).copied().collect() };
+    assert!(peak(&channel(0)) > 0.1);
+    assert_eq!(peak(&channel(2)), 0.0);
+    assert_eq!(peak(&channel(3)), 0.0);
+    let left = channel(0);
+    let step = left
+        .windows(2)
+        .map(|w| (w[1] - w[0]).abs())
+        .fold(0.0, f32::max);
+    assert!(step < 0.1, "discontinuity {step}");
+}
+
+#[test]
+fn process_does_not_allocate() {
+    let (mut r, mut h) = render();
+    let (a, b) = (sine(), sine());
+    let mut buf = vec![0.0f32; BLOCK * 2];
+    for ch in 0..4 {
+        send(&mut h, set(KEYBOARD, ch, &a));
+    }
+    r.process(&mut buf, BLOCK, 2);
+    assert_no_alloc(|| {
+        for i in 0..(2 * SR as usize / BLOCK) {
+            let key = 48 + (i % 24) as u8;
+            let _ = h.input.push(fk_engine::InputEvent {
+                message: MidiMessage::NoteOn {
+                    ch: 0,
+                    key,
+                    vel: 90,
+                },
+                arrival_us: 0,
+            });
+            if i % 7 == 0 {
+                let _ = h.input.push(fk_engine::InputEvent {
+                    message: MidiMessage::NoteOff { ch: 0, key, vel: 0 },
+                    arrival_us: 0,
+                });
+            }
+            if i % 50 == 0 {
+                let next = if i % 100 == 0 { &a } else { &b };
+                let _ = h.commands.push(set(KEYBOARD, (i % 4) as u8, next));
+            }
+            r.process(&mut buf, BLOCK, 2);
+            while h.garbage.pop().is_ok() {}
+            while h.events.pop().is_ok() {}
+        }
+    });
+}
+
+#[test]
+fn program_changes_are_reported() {
+    let (mut r, mut h) = render();
+    send(
+        &mut h,
+        RenderCommand::Channel {
+            group: ACCOMPANIMENT as u8,
+            msg: MidiMessage::ProgramChange { ch: 9, program: 5 },
+        },
+    );
+    run(&mut r, BLOCK);
+    let mut found = false;
+    while let Ok(e) = h.events.pop() {
+        if let RenderEvent::ProgramChange {
+            group,
+            channel,
+            program,
+            ..
+        } = e
+        {
+            assert_eq!((group, channel, program), (ACCOMPANIMENT as u8, 9, 5));
+            found = true;
+        }
+    }
+    assert!(found);
+}
+
+#[test]
+fn out_of_range_instrument_leaves_through_the_garbage_queue() {
+    let (mut r, mut h) = render();
+    let inst = sine();
+    let weak = Arc::downgrade(&inst);
+    send(
+        &mut h,
+        RenderCommand::SetInstrument {
+            group: 7,
+            channel: 0,
+            instrument: Some(inst),
+        },
+    );
+    assert_no_alloc(|| {
+        let mut buf = [0.0f32; BLOCK * 2];
+        r.process(&mut buf, BLOCK, 2);
+    });
+    // Not freed on the audio thread: it waits in the garbage queue.
+    assert!(weak.upgrade().is_some());
+    assert!(matches!(h.garbage.pop(), Ok(Garbage::Instrument(_))));
+}
+
+#[test]
+fn trickling_garbage_never_overflows_the_retire_list() {
+    let mut s = settings();
+    s.queue_capacity = 16;
+    s.synth.max_voices = 2;
+    let (mut r, mut h) = Render::new(&s);
+    // The conductor frees one slot per block and fills it with a new sound
+    // that plays a short note.
+    for i in 0..400 {
+        let _ = h.garbage.pop();
+        if h.commands.slots() >= 3 {
+            let key = 60 + (i % 12) as u8;
+            send(&mut h, set(KEYBOARD, 0, &sine()));
+            send(&mut h, note_on(key));
+            send(
+                &mut h,
+                RenderCommand::Channel {
+                    group: KEYBOARD as u8,
+                    msg: MidiMessage::NoteOff { ch: 0, key, vel: 0 },
+                },
+            );
+        }
+        run(&mut r, BLOCK);
+    }
+    assert_eq!(h.telemetry.retire_overflows(), 0);
+}
+
+#[test]
+fn panic_is_not_held_behind_a_waiting_sound_change() {
+    let mut s = settings();
+    s.queue_capacity = 16;
+    let (mut r, mut h) = Render::new(&s);
+    send(
+        &mut h,
+        RenderCommand::LoadStyle(crate::support::style(vec![crate::support::marked(
+            fk_model::section::Section::Main(fk_model::section::Variation::A),
+            40,
+        )])),
+    );
+    send(
+        &mut h,
+        RenderCommand::Transport(fk_model::transport::Request::StartStop),
+    );
+    run(&mut r, BLOCK);
+    // Fill the garbage queue and never drain it.
+    let mut queued = 0;
+    while queued < 40 {
+        if h.commands.slots() > 2 {
+            send(&mut h, set(KEYBOARD, 0, &sine()));
+            queued += 1;
+        }
+        run(&mut r, BLOCK);
+        if h.telemetry.garbage_waiting() == 16 && h.commands.slots() > 2 {
+            break;
+        }
+    }
+    assert_eq!(h.telemetry.garbage_waiting(), 16);
+    send(&mut h, set(KEYBOARD, 0, &sine()));
+    send(
+        &mut h,
+        RenderCommand::Transport(fk_model::transport::Request::Panic),
+    );
+    run(&mut r, BLOCK);
+    assert_eq!(r.position(), None, "Panic waited behind the sound change");
+}

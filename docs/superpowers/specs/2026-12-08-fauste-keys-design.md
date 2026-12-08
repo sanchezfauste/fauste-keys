@@ -92,7 +92,7 @@ Fauste Keys follows the architecture of Fauste Player: a Cargo workspace of smal
 | `fk-style` | Style file parsing (SMF part through `fk-midi`, the `CASM` chord-table chunk in both generations, `OTSc`, `MDB`) into an immutable `Style` with per-section, per-part pattern data and transposition tables. | `forbid` | 1 |
 | `fk-synth` | The sampler: loaders for SF2/SF3 and SFZ into one internal instrument model, the voice engine, the 16-channel-per-group MIDI channel model, effects (reverb, chorus, master EQ, compressor/limiter). Its render path is real-time safe. | `forbid` | 1 |
 | `fk-engine` | The audio graph and the conductor: the **render** (sequencers + synth + effects) that the backend calls, the command/event queues, the loader thread, telemetry. | `forbid` | 1 |
-| `fk-backends` | `AudioBackend` trait; cpal backend (ALSA/PulseAudio/PipeWire through cpal, WASAPI, Core Audio), `Null` and `Offline` (test) backends; real-time priority. | `forbid` (as long as no backend needs FFI; a backend that does gets an isolated module with an explicit exception, like Fauste Player's) | 1 |
+| `fk-backends` | `AudioCallback` trait (what a backend drives); cpal backend (ALSA/PulseAudio/PipeWire through cpal, WASAPI, Core Audio), `Null` and `Offline` (test) backends; real-time priority. | `forbid` (as long as no backend needs FFI; a backend that does gets an isolated module with an explicit exception, like Fauste Player's) | 1 |
 | `fk-control` | MIDI input and output ports (`midir`), the MIDI input thread, timestamping, controller bindings ("learn"), pedal-as-switch handling, computer-keyboard shortcut map. | `forbid` | 1 |
 | `fk-store` | Persistence: lenient config, registrations, setlists, sound maps, atomic writes, backups, schema migrations; the library index database (Phase 2). | `forbid` | 1 |
 | `fk-library` | Scanning and indexing styles, MIDI songs and sound libraries on helper threads (Phase 2). | `forbid` | 2 |
@@ -162,7 +162,7 @@ The transport state (`fk-model::transport::Transport`) holds: the loaded style's
 
 ### 3.3 Chord recognition
 
-- **R6** Chord recognition reads the chord-zone keys whenever they change and yields `Some(chord)` or "no change". In `Fingered`, a set of keys that matches no chord type keeps the previous chord.
+- **R6** Chord recognition reads the chord-zone keys whenever a chord-zone key goes down and yields `Some(chord)` or "no change". In `Fingered`, a set of keys that matches no chord type keeps the previous chord. Lifting keys never changes the chord: lifting a chord finger by finger would otherwise walk through the chords the remaining keys form, ending on the last key's major; releasing them all is R11.
 - **R7** `Fingered`: one key is a major chord; one pitch class in several octaves is 1+8. Otherwise the pitch-class set of the held keys is matched against the chord dictionary (§3.3.1), allowing the perfect fifth to be left out where a type marks it optional. An exact match on any root beats a match that needs the fifth left out (F-A-D is D minor, not F6 without its fifth; 7aug is not 7(b13) without its fifth); within each kind of match the lowest key's pitch class is preferred as root (C-E-G-A is C6, A-C-E-G is Am7), then the earliest type in dictionary order, then the lowest root.
 - **R8** `SingleFinger`: one key = major on that root; the root plus any key below it that is a white key = seventh; plus a black key below = minor; plus both a white and a black key below = minor seventh. More than three keys falls back to `Fingered`.
 - **R9** `FullKeyboard` (Phase 5): chords are read from all held keys with a short recognition window; not in Phase 1.
@@ -215,9 +215,9 @@ A `Registration` captures: style (path) and its tempo, variation, accompaniment 
 
 ### 4.1 The render
 
-The backend calls `Render::process(out: &mut [f32], frames, now)` once per block. In order:
+The backend calls `Render::process(out: &mut [f32], frames, channels)` once per block (in passes of at most the configured block size). In order:
 
-1. Apply pending `RenderCommand`s (bounded count per block; asset swaps are pointer swaps; the replaced asset goes to the garbage queue).
+1. Apply pending `RenderCommand`s (bounded count per block; asset swaps are pointer swaps; the replaced asset goes to the garbage queue, and a command that would replace an asset waits in its queue while the garbage queue is full).
 2. Drain `InputEvent`s; each one is placed at the start of the current block (Phase 1). A config option `input_timing = block_start | offset` reserves the timestamp-offset mode for later; `offset` places the event at `arrival − block_start_time` frames, clamped to the block, smoothing jitter at the cost of up to one block of latency.
 3. Route keyboard events (§3.2) to the keyboard channel group; update chord recognition (§3.3).
 4. Advance the **style sequencer** through the block: it walks the current section's events by tick, converts ticks to frames with the current tempo, transposes notes (§3.5), applies the section transitions (§3.4) at their exact frame, and writes MIDI messages into the accompaniment channel group with frame offsets.

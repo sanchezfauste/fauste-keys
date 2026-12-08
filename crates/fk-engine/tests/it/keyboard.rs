@@ -1,0 +1,408 @@
+use fk_engine::{InputEvent, KEYBOARD, Render, RenderCommand, RenderEvent, RenderHandle};
+use fk_midi::MidiMessage;
+use fk_model::chord::{Chord, ChordType};
+use fk_model::config::ArrangerConfig;
+use fk_model::note::PitchClass;
+use fk_model::touch::VelocityCurve;
+use fk_model::transport::Request;
+use fk_model::zones::{KeyboardPart, PartsMask, ZoneSettings};
+
+use crate::support::{BLOCK, render, run, send, settings};
+
+fn input(h: &mut RenderHandle, message: MidiMessage) {
+    assert!(
+        h.input
+            .push(InputEvent {
+                message,
+                arrival_us: 0
+            })
+            .is_ok()
+    );
+}
+
+fn down(h: &mut RenderHandle, key: u8) {
+    input(
+        h,
+        MidiMessage::NoteOn {
+            ch: 0,
+            key,
+            vel: 100,
+        },
+    );
+}
+
+fn up(h: &mut RenderHandle, key: u8) {
+    input(h, MidiMessage::NoteOff { ch: 0, key, vel: 0 });
+}
+
+fn zones(split_point: u8, parts: &[KeyboardPart]) -> RenderCommand {
+    let mut enabled = PartsMask::default();
+    for p in parts {
+        enabled.insert(*p);
+    }
+    RenderCommand::SetZones(ZoneSettings {
+        split_point,
+        accompaniment: true,
+        enabled,
+    })
+}
+
+/// The keyboard group's messages since the last call.
+fn played(r: &mut Render) -> Vec<MidiMessage> {
+    let out = r
+        .event_log()
+        .iter()
+        .filter(|e| usize::from(e.group) == KEYBOARD)
+        .map(|e| e.msg)
+        .collect();
+    r.clear_event_log();
+    out
+}
+
+fn chord(root: u8, kind: ChordType) -> Chord {
+    Chord {
+        root: PitchClass::new(root),
+        kind,
+        bass: None,
+    }
+}
+
+fn accompaniment(h: &mut RenderHandle, on: bool) {
+    send(h, RenderCommand::Transport(Request::Accompaniment(on)));
+}
+
+#[test]
+fn r1_split_routes_right_and_left() {
+    let (mut r, mut h) = render();
+    send(
+        &mut h,
+        zones(54, &[KeyboardPart::Right1, KeyboardPart::Left]),
+    );
+    down(&mut h, 60);
+    down(&mut h, 40);
+    run(&mut r, BLOCK);
+    assert_eq!(
+        played(&mut r),
+        vec![
+            MidiMessage::NoteOn {
+                ch: 0,
+                key: 60,
+                vel: 100
+            },
+            MidiMessage::NoteOn {
+                ch: 3,
+                key: 40,
+                vel: 100
+            },
+        ]
+    );
+}
+
+#[test]
+fn r1_right_layers_sound_together() {
+    let (mut r, mut h) = render();
+    send(
+        &mut h,
+        zones(54, &[KeyboardPart::Right1, KeyboardPart::Right2]),
+    );
+    down(&mut h, 60);
+    run(&mut r, BLOCK);
+    assert_eq!(
+        played(&mut r),
+        vec![
+            MidiMessage::NoteOn {
+                ch: 0,
+                key: 60,
+                vel: 100
+            },
+            MidiMessage::NoteOn {
+                ch: 1,
+                key: 60,
+                vel: 100
+            },
+        ]
+    );
+}
+
+#[test]
+fn r2_accompaniment_feeds_chords_without_sound() {
+    let (mut r, mut h) = render();
+    send(&mut h, zones(54, &[KeyboardPart::Right1]));
+    accompaniment(&mut h, true);
+    for k in [36, 40, 43] {
+        down(&mut h, k);
+    }
+    run(&mut r, BLOCK);
+    assert_eq!(played(&mut r), vec![]);
+    assert_eq!(r.chord(), Some(chord(0, ChordType::Major)));
+    let mut changed = Vec::new();
+    while let Ok(e) = h.events.pop() {
+        if let RenderEvent::ChordChanged(c) = e {
+            changed.push(c);
+        }
+    }
+    assert_eq!(changed.last(), Some(&Some(chord(0, ChordType::Major))));
+}
+
+#[test]
+fn r2_without_accompaniment_the_whole_keyboard_plays_right() {
+    let (mut r, mut h) = render();
+    send(&mut h, zones(54, &[KeyboardPart::Right1]));
+    accompaniment(&mut h, false);
+    down(&mut h, 40);
+    run(&mut r, BLOCK);
+    assert_eq!(
+        played(&mut r),
+        vec![MidiMessage::NoteOn {
+            ch: 0,
+            key: 40,
+            vel: 100
+        }]
+    );
+    assert_eq!(r.chord(), None);
+}
+
+#[test]
+fn r3_note_off_follows_its_note_on() {
+    let (mut r, mut h) = render();
+    send(
+        &mut h,
+        zones(54, &[KeyboardPart::Right1, KeyboardPart::Left]),
+    );
+    down(&mut h, 50);
+    run(&mut r, BLOCK);
+    send(&mut h, zones(40, &[KeyboardPart::Right1]));
+    send(
+        &mut h,
+        RenderCommand::SetOctave {
+            part: KeyboardPart::Left,
+            octave: 1,
+        },
+    );
+    send(&mut h, RenderCommand::Transport(Request::Transpose(3)));
+    up(&mut h, 50);
+    run(&mut r, BLOCK);
+    assert_eq!(
+        played(&mut r),
+        vec![
+            MidiMessage::NoteOn {
+                ch: 3,
+                key: 50,
+                vel: 100
+            },
+            MidiMessage::NoteOff {
+                ch: 3,
+                key: 50,
+                vel: 0
+            },
+        ]
+    );
+}
+
+#[test]
+fn r3_octave_shifts_the_part() {
+    let (mut r, mut h) = render();
+    send(
+        &mut h,
+        RenderCommand::SetOctave {
+            part: KeyboardPart::Right1,
+            octave: 1,
+        },
+    );
+    down(&mut h, 60);
+    run(&mut r, BLOCK);
+    assert_eq!(
+        played(&mut r),
+        vec![MidiMessage::NoteOn {
+            ch: 0,
+            key: 72,
+            vel: 100
+        }]
+    );
+}
+
+#[test]
+fn r4_pedals_reach_every_part() {
+    let (mut r, mut h) = render();
+    for cc in [64, 66, 67] {
+        input(
+            &mut h,
+            MidiMessage::ControlChange {
+                ch: 0,
+                cc,
+                value: 127,
+            },
+        );
+    }
+    input(
+        &mut h,
+        MidiMessage::ControlChange {
+            ch: 0,
+            cc: 1,
+            value: 50,
+        },
+    );
+    run(&mut r, BLOCK);
+    let log = played(&mut r);
+    for cc in [64, 66, 67] {
+        for ch in 0..4 {
+            assert!(log.contains(&MidiMessage::ControlChange { ch, cc, value: 127 }));
+        }
+    }
+    let modulation: Vec<_> = log
+        .iter()
+        .filter(|m| matches!(m, MidiMessage::ControlChange { cc: 1, .. }))
+        .collect();
+    assert_eq!(
+        modulation,
+        vec![&MidiMessage::ControlChange {
+            ch: 0,
+            cc: 1,
+            value: 50
+        }]
+    );
+}
+
+#[test]
+fn r5_touch_curve_maps_velocity() {
+    let (mut r, mut h) = render();
+    send(
+        &mut h,
+        RenderCommand::SetTouch(Box::new(VelocityCurve::Fixed(127))),
+    );
+    input(
+        &mut h,
+        MidiMessage::NoteOn {
+            ch: 0,
+            key: 60,
+            vel: 30,
+        },
+    );
+    run(&mut r, BLOCK);
+    assert_eq!(
+        played(&mut r),
+        vec![MidiMessage::NoteOn {
+            ch: 0,
+            key: 60,
+            vel: 127
+        }]
+    );
+    assert!(matches!(h.garbage.pop(), Ok(fk_engine::Garbage::Touch(_))));
+}
+
+#[test]
+fn r6_r7_chord_from_held_keys() {
+    let (mut r, mut h) = render();
+    // A-C-E-G is A minor seventh (R7: the lowest key's pitch class first).
+    for k in [33, 36, 40, 43] {
+        down(&mut h, k);
+    }
+    run(&mut r, BLOCK);
+    assert_eq!(r.chord(), Some(chord(9, ChordType::Minor7)));
+    // A key added that makes a set matching nothing keeps the chord (R6):
+    // A-C-D#-E-G has both a flat and a natural fifth.
+    down(&mut h, 39);
+    run(&mut r, BLOCK);
+    assert_eq!(r.chord(), Some(chord(9, ChordType::Minor7)));
+}
+
+#[test]
+fn r11_left_hold_keeps_or_clears() {
+    let (mut r, mut h) = render();
+    for k in [36, 40, 43] {
+        down(&mut h, k);
+    }
+    run(&mut r, BLOCK);
+    for k in [36, 40, 43] {
+        up(&mut h, k);
+    }
+    run(&mut r, BLOCK);
+    assert_eq!(r.chord(), Some(chord(0, ChordType::Major)));
+
+    let arranger = ArrangerConfig {
+        left_hold: false,
+        ..ArrangerConfig::default()
+    };
+    send(&mut h, RenderCommand::SetArranger(arranger));
+    for k in [36, 40, 43] {
+        down(&mut h, k);
+    }
+    run(&mut r, BLOCK);
+    for k in [36, 40, 43] {
+        up(&mut h, k);
+    }
+    run(&mut r, BLOCK);
+    assert_eq!(r.chord(), None);
+    let mut last = None;
+    while let Ok(e) = h.events.pop() {
+        if let RenderEvent::ChordChanged(c) = e {
+            last = Some(c);
+        }
+    }
+    assert_eq!(last, Some(None));
+}
+
+#[test]
+fn r12_chord_changes_at_the_next_block() {
+    let (mut r, mut h) = render();
+    run(&mut r, BLOCK);
+    for k in [36, 40, 43] {
+        down(&mut h, k);
+    }
+    // One block: the chord is there when it ends.
+    run(&mut r, BLOCK);
+    assert_eq!(r.chord(), Some(chord(0, ChordType::Major)));
+    assert_eq!(h.telemetry.chord(), 1);
+}
+
+#[test]
+fn r25_transpose_moves_keys_and_chord() {
+    let (mut r, mut h) = render();
+    send(&mut h, RenderCommand::Transport(Request::Transpose(2)));
+    down(&mut h, 60);
+    for k in [36, 40, 43] {
+        down(&mut h, k);
+    }
+    run(&mut r, BLOCK);
+    assert_eq!(
+        played(&mut r),
+        vec![MidiMessage::NoteOn {
+            ch: 0,
+            key: 62,
+            vel: 100
+        }]
+    );
+    assert_eq!(r.chord(), Some(chord(2, ChordType::Major)));
+}
+
+#[test]
+fn input_transpose_applies_before_zones() {
+    let mut s = settings();
+    s.input_transpose = 12;
+    let (mut r, mut h) = Render::new(&s);
+    down(&mut h, 50);
+    run(&mut r, BLOCK);
+    assert_eq!(
+        played(&mut r),
+        vec![MidiMessage::NoteOn {
+            ch: 0,
+            key: 62,
+            vel: 100
+        }]
+    );
+    assert_eq!(r.chord(), None);
+}
+
+#[test]
+fn r6_releasing_keys_one_by_one_keeps_the_chord() {
+    let (mut r, mut h) = render();
+    for k in [36, 40, 43] {
+        down(&mut h, k);
+    }
+    run(&mut r, BLOCK);
+    for k in [36, 40, 43] {
+        up(&mut h, k);
+        run(&mut r, BLOCK);
+        assert_eq!(r.chord(), Some(chord(0, ChordType::Major)));
+    }
+}

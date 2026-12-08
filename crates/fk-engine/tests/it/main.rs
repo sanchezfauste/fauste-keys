@@ -1,0 +1,13 @@
+//! Integration tests of `fk-engine` (one binary per crate).
+
+// Allocations inside `assert_no_alloc` blocks fail the test (debug builds).
+#[cfg(debug_assertions)]
+#[global_allocator]
+static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
+
+mod keyboard;
+mod parts;
+mod render;
+mod sequencer;
+mod stress;
+mod support;

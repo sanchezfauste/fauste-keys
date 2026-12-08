@@ -4,11 +4,11 @@
   `crates/<crate>/tests/it/`, one file per topic with a `mod` line in
   `tests/it/main.rs`. Run one with
   `cargo test -p <crate> --test it <file>::<name>`.
-- **Allocation checks.** `fk-model`'s and `fk-synth`'s test binaries install
+- **Allocation checks.** `fk-model`'s, `fk-synth`'s and `fk-engine`'s test binaries install
   `assert_no_alloc::AllocDisabler` as their global allocator; code that will
   run on the audio thread is exercised inside `assert_no_alloc(|| …)` and
-  any allocation aborts the test. `fk-synth`'s installs it only in debug
-  builds, so its corpus test can run with `--release`.
+  any allocation aborts the test. `fk-synth`'s and `fk-engine`'s install it
+  only in debug builds, so their long runs can use `--release`.
 - **Audio tests.** `fk-synth` tests render into buffers and measure:
   pitch by counting zero crossings, levels in dB, clicks as the largest
   second difference of the output (`stealing_does_not_click`), and voice
@@ -57,3 +57,18 @@
   loads every `.sfz` file from disk and prints its region, sample and
   warning counts (the first 20 warnings each). It fails only on a panic,
   and passes with a note when the folder is empty.
+- **Engine tests** drive the render on the `Offline` backend with time
+  advanced explicitly (never sleeps) and read the render's event log:
+  frames of style events, section changes on bar lines, routing, chords,
+  Panic. A property test (`stress::no_note_on_without_its_note_off`)
+  plays random input, zone, transpose, transport and style changes and
+  checks every note-on gets its note-off and every voice ends;
+  `stress::rt_safety_under_assert_no_alloc` plays a minute of random
+  input under `assert_no_alloc` (debug builds). The three-hour version is
+  ignored and meant for `--release`, where the allocation check is
+  compiled out: it checks for panics, finite output and no retire
+  overflow (`cargo test --release -p fk-engine --test it stress:: -- --ignored`).
+- **Audio devices** are never needed: `fk-backends`' cpal tests only list
+  hosts and devices and check errors; playing a tone on the default
+  device is an ignored test
+  (`cargo test -p fk-backends --test it cpal:: -- --ignored`).

@@ -1,0 +1,279 @@
+//! Live input (spec §3.2, §3.3): touch, zones and parts, octave and
+//! transpose, pedals, and chord recognition. Allocation-free.
+
+use fk_midi::MidiMessage;
+use fk_model::chord::Chord;
+use fk_model::config::ArrangerConfig;
+use fk_model::note::KeySet;
+use fk_model::recognize::{Recognition, recognize};
+use fk_model::touch::VelocityCurve;
+use fk_model::zones::{KeyboardPart, KeyboardRouter, PartsMask, ZoneSettings};
+
+use crate::KEYBOARD;
+use crate::output::Output;
+
+/// Marks a key with no sounding note.
+const NONE: u8 = u8::MAX;
+/// Damper, sostenuto and soft pedal (R4).
+const PEDALS: [u8; 3] = [64, 66, 67];
+
+/// The keyboard group's channel for a part.
+pub(crate) fn channel(part: KeyboardPart) -> u8 {
+    match part {
+        KeyboardPart::Right1 => 0,
+        KeyboardPart::Right2 => 1,
+        KeyboardPart::Right3 => 2,
+        KeyboardPart::Left => 3,
+    }
+}
+
+fn part_index(part: KeyboardPart) -> usize {
+    usize::from(channel(part))
+}
+
+/// What an input message meant for the transport.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct KeyNews {
+    /// A key went down.
+    pub key_pressed: bool,
+    /// The chord zone went from empty to held.
+    pub chord_zone_pressed: bool,
+    /// The chord zone went from held to empty.
+    pub chord_zone_released: bool,
+    /// The chord changed.
+    pub chord_changed: bool,
+}
+
+pub(crate) struct Keyboard {
+    router: KeyboardRouter,
+    pub zones: ZoneSettings,
+    /// Octave shift per part (R3), −2..=2.
+    octave: [i8; 4],
+    input_transpose: i8,
+    /// The key each part sounds for each held (input-transposed) key, so
+    /// the note-off finds it whatever changed in between (R3).
+    sounding: [[u8; 128]; 4],
+    chord: Option<Chord>,
+}
+
+impl Keyboard {
+    pub fn new(arranger: &ArrangerConfig, input_transpose: i8) -> Keyboard {
+        let mut enabled = PartsMask::default();
+        enabled.insert(KeyboardPart::Right1);
+        Keyboard {
+            router: KeyboardRouter::default(),
+            zones: ZoneSettings {
+                split_point: arranger.split_point,
+                accompaniment: true,
+                enabled,
+            },
+            octave: [0; 4],
+            input_transpose,
+            sounding: [[NONE; 128]; 4],
+            chord: None,
+        }
+    }
+
+    pub fn chord(&self) -> Option<Chord> {
+        self.chord
+    }
+
+    pub fn set_octave(&mut self, part: KeyboardPart, octave: i8) {
+        if let Some(o) = self.octave.get_mut(part_index(part)) {
+            *o = octave.clamp(-2, 2);
+        }
+    }
+
+    /// Forgets the chord (accompaniment off, Panic); whether there was
+    /// one.
+    pub fn clear_chord(&mut self) -> bool {
+        self.chord.take().is_some()
+    }
+
+    /// Moves the chord by `semitones`; whether there was one.
+    pub fn shift_chord(&mut self, semitones: i8) -> bool {
+        match self.chord.as_mut() {
+            Some(c) => {
+                *c = c.transposed(semitones);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Plays one input message at `frame`; `transpose` is the transport's.
+    pub fn input(&mut self, msg: MidiMessage, frame: usize, ctx: &mut Context<'_>) -> KeyNews {
+        match msg {
+            MidiMessage::NoteOn { key, vel, .. } if vel > 0 => {
+                self.press(key, ctx.touch.apply(vel), frame, ctx)
+            }
+            MidiMessage::NoteOn { key, .. } | MidiMessage::NoteOff { key, .. } => {
+                self.release(key, frame, ctx)
+            }
+            MidiMessage::ControlChange { cc, value, .. } if PEDALS.contains(&cc) => {
+                for part in KeyboardPart::ALL {
+                    let ch = channel(part);
+                    ctx.out.emit(
+                        frame,
+                        KEYBOARD,
+                        MidiMessage::ControlChange { ch, cc, value },
+                    );
+                }
+                KeyNews::default()
+            }
+            other => {
+                ctx.out.emit(frame, KEYBOARD, with_channel(other, 0));
+                KeyNews::default()
+            }
+        }
+    }
+
+    fn shifted(&self, key: u8) -> u8 {
+        offset(key, self.input_transpose)
+    }
+
+    fn press(&mut self, key: u8, vel: u8, frame: usize, ctx: &mut Context<'_>) -> KeyNews {
+        let key = self.shifted(key);
+        let before = self.router.chord_keys();
+        let parts = self.router.note_on(key, &self.zones);
+        for part in parts.iter() {
+            let ch = channel(part);
+            let octave = self.octave.get(part_index(part)).copied().unwrap_or(0);
+            let out = offset(key, ctx.transpose.saturating_add(octave.saturating_mul(12)));
+            let Some(slot) = self
+                .sounding
+                .get_mut(part_index(part))
+                .and_then(|s| s.get_mut(usize::from(key)))
+            else {
+                continue;
+            };
+            if *slot != NONE {
+                let old = *slot;
+                ctx.out.emit(
+                    frame,
+                    KEYBOARD,
+                    MidiMessage::NoteOff {
+                        ch,
+                        key: old,
+                        vel: 0,
+                    },
+                );
+            }
+            *slot = out;
+            ctx.out
+                .emit(frame, KEYBOARD, MidiMessage::NoteOn { ch, key: out, vel });
+        }
+        let mut news = self.chord_zone(before, ctx);
+        news.key_pressed = true;
+        news
+    }
+
+    fn release(&mut self, key: u8, frame: usize, ctx: &mut Context<'_>) -> KeyNews {
+        let key = self.shifted(key);
+        let before = self.router.chord_keys();
+        let parts = self.router.note_off(key);
+        for part in parts.iter() {
+            let ch = channel(part);
+            let Some(slot) = self
+                .sounding
+                .get_mut(part_index(part))
+                .and_then(|s| s.get_mut(usize::from(key)))
+            else {
+                continue;
+            };
+            if *slot != NONE {
+                let out = std::mem::replace(slot, NONE);
+                ctx.out.emit(
+                    frame,
+                    KEYBOARD,
+                    MidiMessage::NoteOff {
+                        ch,
+                        key: out,
+                        vel: 0,
+                    },
+                );
+            }
+        }
+        self.chord_zone(before, ctx)
+    }
+
+    /// Chord recognition after the chord-zone keys changed (R6–R12).
+    fn chord_zone(&mut self, before: KeySet, ctx: &Context<'_>) -> KeyNews {
+        let now = self.router.chord_keys();
+        let mut news = KeyNews::default();
+        if now == before {
+            return news;
+        }
+        if now.is_empty() {
+            news.chord_zone_released = true;
+            if !ctx.arranger.left_hold && self.chord.take().is_some() {
+                news.chord_changed = true;
+            }
+            return news;
+        }
+        news.chord_zone_pressed = before.is_empty();
+        // Only a key going down changes the chord: lifting the fingers of a
+        // chord one by one would otherwise walk through the chords the
+        // remaining keys form, ending on the last key's major (R6, R11).
+        if now.len() < before.len() {
+            return news;
+        }
+        if let Recognition::Chord(c) =
+            recognize(now, ctx.arranger.chord_mode, ctx.arranger.bass_inversion)
+        {
+            let c = c.transposed(ctx.transpose);
+            if self.chord != Some(c) {
+                self.chord = Some(c);
+                news.chord_changed = true;
+            }
+        }
+        news
+    }
+}
+
+impl Keyboard {
+    /// Releases every sounding note and forgets every held key and the
+    /// chord (Panic, R27).
+    pub fn release_all(&mut self, frame: usize, out: &mut Output) {
+        for part in KeyboardPart::ALL {
+            let ch = channel(part);
+            if let Some(keys) = self.sounding.get_mut(part_index(part)) {
+                for slot in keys.iter_mut().filter(|s| **s != NONE) {
+                    let key = std::mem::replace(slot, NONE);
+                    out.emit(frame, KEYBOARD, MidiMessage::NoteOff { ch, key, vel: 0 });
+                }
+            }
+        }
+        self.router.clear();
+    }
+}
+
+/// What the keyboard reads from the rest of the render.
+pub(crate) struct Context<'a> {
+    pub out: &'a mut Output,
+    pub touch: &'a VelocityCurve,
+    pub arranger: &'a ArrangerConfig,
+    /// The transport's transpose (R25).
+    pub transpose: i8,
+}
+
+fn offset(key: u8, by: i8) -> u8 {
+    (i16::from(key) + i16::from(by)).clamp(0, 127) as u8
+}
+
+/// `msg` moved to channel `ch`.
+pub(crate) fn with_channel(msg: MidiMessage, ch: u8) -> MidiMessage {
+    match msg {
+        MidiMessage::NoteOff { key, vel, .. } => MidiMessage::NoteOff { ch, key, vel },
+        MidiMessage::NoteOn { key, vel, .. } => MidiMessage::NoteOn { ch, key, vel },
+        MidiMessage::PolyPressure { key, value, .. } => {
+            MidiMessage::PolyPressure { ch, key, value }
+        }
+        MidiMessage::ControlChange { cc, value, .. } => {
+            MidiMessage::ControlChange { ch, cc, value }
+        }
+        MidiMessage::ProgramChange { program, .. } => MidiMessage::ProgramChange { ch, program },
+        MidiMessage::ChannelPressure { value, .. } => MidiMessage::ChannelPressure { ch, value },
+        MidiMessage::PitchBend { value, .. } => MidiMessage::PitchBend { ch, value },
+    }
+}

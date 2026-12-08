@@ -1,0 +1,439 @@
+//! The render (spec §4.1), called by the audio backend once per block.
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use fk_backends::AudioCallback;
+use fk_midi::MidiMessage;
+use fk_model::chord::Chord;
+use fk_model::config::{ArrangerConfig, Config};
+use fk_model::section::{Section, SectionSet};
+use fk_model::touch::VelocityCurve;
+use fk_model::transport::{Action, Request, Transport};
+use fk_synth::fx::{EffectSettings, Effects};
+use fk_synth::{Buses, Synth, SynthSettings};
+use rtrb::{Consumer, Producer, RingBuffer};
+
+use crate::GROUPS;
+use crate::command::{Garbage, InputEvent, LoggedEvent, RenderCommand, RenderEvent};
+use crate::keyboard::{Context, KeyNews, Keyboard};
+use crate::output::Output;
+use crate::parts::Feel;
+use crate::sequencer::Sequencer;
+use crate::telemetry::{Telemetry, set};
+
+const ALL_SOUND_OFF: u8 = 120;
+const RESET_CONTROLLERS: u8 = 121;
+const ALL_NOTES_OFF: u8 = 123;
+
+/// The tempo before any style is loaded, BPM × 100.
+const DEFAULT_TEMPO: u32 = 12_000;
+
+/// Everything a render is built from; capacities come from the config.
+#[derive(Clone, Debug)]
+pub struct RenderSettings {
+    pub sample_rate: u32,
+    /// The most frames one internal pass renders; a device buffer larger
+    /// than this is processed in chunks.
+    pub max_block: usize,
+    pub synth: SynthSettings,
+    pub effects: EffectSettings,
+    pub arranger: ArrangerConfig,
+    pub touch: VelocityCurve,
+    /// Semitones added to every incoming key.
+    pub input_transpose: i8,
+    /// Capacity of the command, event and garbage queues.
+    pub queue_capacity: usize,
+    /// Capacity of the MIDI input queue.
+    pub input_capacity: usize,
+    pub max_commands_per_block: usize,
+    pub sounding_notes_per_part: usize,
+    /// Events kept by [`Render::event_log`]; 0 keeps none.
+    pub event_log: usize,
+}
+
+impl RenderSettings {
+    pub fn from_config(cfg: &Config, sample_rate: u32, max_block: usize) -> RenderSettings {
+        let max_block = max_block.max(1);
+        RenderSettings {
+            sample_rate,
+            max_block,
+            synth: SynthSettings::from_config(cfg, sample_rate, max_block, GROUPS),
+            effects: EffectSettings::from_config(cfg),
+            arranger: cfg.arranger.clone(),
+            touch: cfg.midi.touch.clone(),
+            input_transpose: cfg.midi.input_transpose,
+            queue_capacity: cfg.tuning.render_queue_capacity as usize,
+            input_capacity: cfg.tuning.midi_queue_capacity as usize,
+            max_commands_per_block: cfg.tuning.max_commands_per_block as usize,
+            sounding_notes_per_part: cfg.tuning.sounding_notes_per_part as usize,
+            event_log: 0,
+        }
+    }
+}
+
+/// The other ends of the render's queues.
+pub struct RenderHandle {
+    pub commands: Producer<RenderCommand>,
+    pub input: Producer<InputEvent>,
+    pub events: Consumer<RenderEvent>,
+    pub garbage: Consumer<Garbage>,
+    pub telemetry: Arc<Telemetry>,
+}
+
+pub struct Render {
+    out: Output,
+    effects: Effects,
+    left: Vec<f32>,
+    right: Vec<f32>,
+    commands: Consumer<RenderCommand>,
+    input: Consumer<InputEvent>,
+    telemetry: Arc<Telemetry>,
+    rate: u32,
+    max_block: usize,
+    max_commands: usize,
+    /// Frames rendered since the render was built.
+    frames: u64,
+    blocks: u64,
+    sequencer: Sequencer,
+    /// A command waiting for room in the garbage queue.
+    held: Option<RenderCommand>,
+    touch: Box<VelocityCurve>,
+    arranger: ArrangerConfig,
+    keyboard: Keyboard,
+    transport: Transport,
+}
+
+impl Render {
+    pub fn new(s: &RenderSettings) -> (Render, RenderHandle) {
+        let max_block = s.max_block.max(1);
+        let q = s.queue_capacity.max(1);
+        let (cmd_tx, cmd_rx) = RingBuffer::new(q);
+        let (in_tx, in_rx) = RingBuffer::new(s.input_capacity.max(1));
+        let (ev_tx, ev_rx) = RingBuffer::new(q);
+        let (gb_tx, gb_rx) = RingBuffer::new(q);
+        let telemetry = Arc::new(Telemetry::default());
+        set::section(&telemetry, u32::MAX);
+        let mut synth_settings = s.synth.clone();
+        synth_settings.max_block = max_block;
+        let out = Output::new(
+            Synth::new(&synth_settings),
+            Buses::new(max_block),
+            s.event_log,
+            ev_tx,
+            gb_tx,
+        );
+        let render = Render {
+            out,
+            effects: Effects::new(&s.effects, s.sample_rate, max_block),
+            left: vec![0.0; max_block],
+            right: vec![0.0; max_block],
+            commands: cmd_rx,
+            input: in_rx,
+            telemetry: Arc::clone(&telemetry),
+            rate: s.sample_rate.max(1),
+            max_block,
+            max_commands: s.max_commands_per_block.max(1),
+            frames: 0,
+            blocks: 0,
+            sequencer: Sequencer::new(s.sample_rate, s.sounding_notes_per_part),
+            held: None,
+            touch: Box::new(s.touch.clone()),
+            arranger: s.arranger.clone(),
+            keyboard: Keyboard::new(&s.arranger, s.input_transpose),
+            transport: Transport::new(SectionSet::default(), DEFAULT_TEMPO, &s.arranger),
+        };
+        let handle = RenderHandle {
+            commands: cmd_tx,
+            input: in_tx,
+            events: ev_rx,
+            garbage: gb_rx,
+            telemetry,
+        };
+        (render, handle)
+    }
+
+    /// The messages sent to the synth so far (up to the configured
+    /// capacity).
+    pub fn event_log(&self) -> &[LoggedEvent] {
+        self.out.log()
+    }
+
+    pub fn clear_event_log(&mut self) {
+        self.out.clear_log();
+    }
+
+    /// The playing section, its bar and beat (from 1); `None` when
+    /// stopped.
+    pub fn position(&self) -> Option<(Section, u32, u32)> {
+        self.sequencer.position()
+    }
+
+    /// The chord the accompaniment follows.
+    pub fn chord(&self) -> Option<Chord> {
+        self.keyboard.chord()
+    }
+
+    /// One pass of at most `max_block` frames into `left`/`right`.
+    fn chunk(&mut self, len: usize) {
+        self.out.begin(self.frames, len);
+        // Retired instruments go first: commands must not take every free
+        // garbage slot and leave the retire list to overflow.
+        self.out.hand_off();
+        self.apply_commands();
+        self.drain_input();
+        self.out.hand_off();
+        let feel = Feel {
+            chord: self.keyboard.chord(),
+            mutes: self.transport.mutes(),
+            accompaniment: self.transport.accompaniment(),
+        };
+        self.sequencer
+            .advance(len, feel, &mut self.transport, &mut self.out);
+        self.sequencer.tidy(&mut self.out);
+        self.out.finish();
+        self.effects
+            .process(&self.out.buses, len, &mut self.left, &mut self.right);
+        self.frames += len as u64;
+    }
+
+    /// Step 1: commands, at most `max_commands` per pass. A command that
+    /// would let go of something waits while the garbage queue is full.
+    /// Whether applying `cmd` would let go of something, and whether it
+    /// must wait anyway.
+    fn needs(&self, cmd: &RenderCommand) -> (bool, bool) {
+        match cmd {
+            RenderCommand::SetInstrument { .. } | RenderCommand::SetTouch(_) => (true, false),
+            RenderCommand::LoadStyle(_) => self.sequencer.load_needs(self.transport.running()),
+            _ => (false, false),
+        }
+    }
+
+    fn ready(&self, cmd: &RenderCommand) -> bool {
+        let (needs_room, wait) = self.needs(cmd);
+        !wait && (!needs_room || self.out.garbage_room() > 0)
+    }
+
+    /// Step 1: commands, at most `max_commands` per pass. A command that
+    /// would let go of something while the garbage queue is full is held
+    /// back; while it waits, only transport commands pass it (Panic never
+    /// waits), and everything else keeps its order behind it.
+    fn apply_commands(&mut self) {
+        for _ in 0..self.max_commands {
+            if let Some(cmd) = self.held.take() {
+                if self.ready(&cmd) {
+                    self.apply(cmd);
+                    continue;
+                }
+                self.held = Some(cmd);
+                if !matches!(self.commands.peek(), Ok(RenderCommand::Transport(_))) {
+                    break;
+                }
+            }
+            let Ok(next) = self.commands.peek() else {
+                break;
+            };
+            let ready = self.ready(next);
+            let Ok(cmd) = self.commands.pop() else {
+                break;
+            };
+            if ready {
+                self.apply(cmd);
+            } else {
+                self.held = Some(cmd);
+            }
+        }
+        if self.held.is_some() || !self.commands.is_empty() {
+            self.out.counters.commands_deferred += 1;
+        }
+    }
+
+    fn apply(&mut self, cmd: RenderCommand) {
+        match cmd {
+            RenderCommand::SetInstrument {
+                group,
+                channel,
+                instrument,
+            } => self
+                .out
+                .set_instrument(usize::from(group), channel, instrument),
+            RenderCommand::Channel { group, msg } => self.out.emit(0, usize::from(group), msg),
+            RenderCommand::SetEffects(e) => self.effects.set(&e),
+            RenderCommand::SetGroupVolume { group, gain } => {
+                self.out.synth.set_group_gain(usize::from(group), gain);
+            }
+            RenderCommand::LoadStyle(style) => {
+                self.sequencer
+                    .load(style, &mut self.transport, &self.arranger, &mut self.out);
+            }
+            RenderCommand::SetTouch(touch) => {
+                let old = std::mem::replace(&mut self.touch, touch);
+                self.out.discard(Garbage::Touch(old));
+            }
+            RenderCommand::SetArranger(a) => self.arranger = a,
+            RenderCommand::SetZones(z) => {
+                self.keyboard.zones = z;
+                self.sync_zones();
+            }
+            RenderCommand::SetOctave { part, octave } => self.keyboard.set_octave(part, octave),
+            RenderCommand::Transport(r) => {
+                let (mutes, accompaniment) =
+                    (self.transport.mutes(), self.transport.accompaniment());
+                let transpose = self.transport.transpose();
+                let fraction = self.sequencer.bar_fraction();
+                let action = self.transport.request(r, fraction, &self.arranger);
+                self.sequencer.act(action, 0, &mut self.out);
+                // A part muted now stops sounding (R26).
+                let muted = self.transport.mutes() & !mutes;
+                self.sequencer.release_parts(muted, 0, &mut self.out);
+                if accompaniment && !self.transport.accompaniment() {
+                    // Accompaniment off: only the rhythm plays, and the
+                    // other parts wait for the next chord (R2b).
+                    self.sequencer.release_parts(!0b11, 0, &mut self.out);
+                    if self.keyboard.clear_chord() {
+                        self.out.event(RenderEvent::ChordChanged(None));
+                    }
+                }
+                // The chord being followed moves with the transpose (R25).
+                let delta = self.transport.transpose() - transpose;
+                if delta != 0 && self.keyboard.shift_chord(delta) {
+                    self.out
+                        .event(RenderEvent::ChordChanged(self.keyboard.chord()));
+                }
+                if r == Request::Panic {
+                    self.panic();
+                }
+                self.sync_zones();
+            }
+        }
+    }
+
+    /// R27: every note and sound off on every channel, the controllers and
+    /// pedals reset, the held keys and the chord forgotten. Settings stay.
+    fn panic(&mut self) {
+        self.keyboard.release_all(0, &mut self.out);
+        self.sequencer.release_parts(u8::MAX, 0, &mut self.out);
+        for group in 0..GROUPS {
+            for ch in 0..fk_synth::CHANNELS as u8 {
+                for cc in [RESET_CONTROLLERS, ALL_NOTES_OFF, ALL_SOUND_OFF] {
+                    self.out
+                        .emit(0, group, MidiMessage::ControlChange { ch, cc, value: 0 });
+                }
+            }
+        }
+        if self.keyboard.clear_chord() {
+            self.out.event(RenderEvent::ChordChanged(None));
+        }
+    }
+
+    /// The zones follow the transport's accompaniment switch (R2).
+    fn sync_zones(&mut self) {
+        self.keyboard.zones.accompaniment = self.transport.accompaniment();
+    }
+
+    /// Step 2: live input, each event at the start of the pass.
+    fn drain_input(&mut self) {
+        // What is queued now, not what keeps arriving while this runs: a
+        // flooding port cannot hold the pass past its deadline.
+        for _ in 0..self.input.slots() {
+            let Ok(e) = self.input.pop() else {
+                break;
+            };
+            let mut ctx = Context {
+                out: &mut self.out,
+                touch: &self.touch,
+                arranger: &self.arranger,
+                transpose: self.transport.transpose(),
+            };
+            let n = self.keyboard.input(e.message, 0, &mut ctx);
+            if n.chord_changed {
+                self.out
+                    .event(RenderEvent::ChordChanged(self.keyboard.chord()));
+            }
+            self.transport_news(n);
+        }
+    }
+
+    /// What the keys mean for the transport (R15, R18).
+    fn transport_news(&mut self, n: KeyNews) {
+        let mut actions = [Action::None; 3];
+        if n.chord_zone_released {
+            actions[0] = self.transport.chord_zone_released();
+        }
+        if n.chord_zone_pressed {
+            actions[1] = self.transport.chord_zone_pressed();
+        }
+        if n.key_pressed {
+            actions[2] = self.transport.key_pressed();
+        }
+        for a in actions {
+            self.sequencer.act(a, 0, &mut self.out);
+        }
+    }
+
+    fn publish(&mut self, started: Instant, frames: usize) {
+        let t = &self.telemetry;
+        let c = &self.out.counters;
+        set::voices(t, self.out.synth.active_voices() as u32);
+        set::blocks(t, self.blocks);
+        set::events_dropped(t, c.events_dropped);
+        set::sysex_ignored(t, c.sysex_ignored);
+        set::foreign_channel_events(t, c.foreign_channel_events);
+        set::commands_deferred(t, c.commands_deferred);
+        set::garbage_waiting(t, self.out.garbage_waiting() as u32);
+        set::retire_overflows(t, self.out.synth.retire_overflows());
+        set::chord(t, chord_code(self.keyboard.chord()));
+        set::tempo(t, self.transport.tempo());
+        let (section, bar, beat) = self
+            .sequencer
+            .position()
+            .map_or((u32::MAX, 0, 0), |(s, bar, beat)| {
+                (u32::from(s.index()), bar, beat)
+            });
+        set::section(t, section);
+        set::bar(t, bar);
+        set::beat(t, beat);
+        let budget = frames as f64 / f64::from(self.rate);
+        if budget > 0.0 {
+            let load = started.elapsed().as_secs_f64() / budget * 1000.0;
+            set::load_permille(t, load.min(f64::from(u32::MAX)) as u32);
+        }
+    }
+}
+
+impl AudioCallback for Render {
+    fn process(&mut self, out: &mut [f32], frames: usize, channels: usize) {
+        let started = Instant::now();
+        let channels = channels.max(1);
+        let frames = frames.min(out.len() / channels);
+        let mut done = 0;
+        while done < frames {
+            let len = (frames - done).min(self.max_block);
+            self.chunk(len);
+            let dst = out
+                .get_mut(done * channels..(done + len) * channels)
+                .unwrap_or(&mut []);
+            for (f, frame) in dst.chunks_mut(channels).enumerate() {
+                let l = self.left.get(f).copied().unwrap_or(0.0);
+                let r = self.right.get(f).copied().unwrap_or(0.0);
+                match frame {
+                    [mono] => *mono = 0.5 * (l + r),
+                    [a, b, rest @ ..] => {
+                        *a = l;
+                        *b = r;
+                        rest.fill(0.0);
+                    }
+                    [] => {}
+                }
+            }
+            done += len;
+        }
+        self.blocks += 1;
+        self.publish(started, frames);
+    }
+}
+
+/// The chord as one number: root · 64 + type index + 1, or 0 for none.
+fn chord_code(c: Option<Chord>) -> u32 {
+    c.map_or(0, |c| u32::from(c.root.get()) * 64 + c.kind as u32 + 1)
+}
