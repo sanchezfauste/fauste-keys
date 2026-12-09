@@ -184,3 +184,168 @@ fn huge_chunk_lengths_do_not_overflow() {
     let s = parse_style(&b, MAX).unwrap();
     assert!(s.warnings.contains(&StyleWarning::NoChordTables));
 }
+
+use fk_model::chord::{Chord, ChordType};
+use fk_model::note::PitchClass;
+use fk_model::transpose::{ChannelRules, Ntr, Ntt, Rtr};
+
+fn rules_of(chunks: &[Vec<u8>]) -> (Option<ChannelRules>, Vec<StyleWarning>) {
+    let c = casm(&[cseg("Main A", chunks)]);
+    let Ok(s) = parse_style(&main_and_fill(&[c]), MAX) else {
+        return (None, Vec::new());
+    };
+    let channel = chunks
+        .first()
+        .and_then(|c| c.get(8))
+        .map_or(0, |c| usize::from(*c & 0x0F));
+    let rules = s
+        .sections
+        .iter()
+        .find(|d| d.section == Section::Main(Variation::A))
+        .and_then(|d| d.channels[channel]);
+    (rules, s.warnings)
+}
+
+#[test]
+fn ctab_fields_decode() {
+    let mut t = table(27, 3, b"Chord   ");
+    t[9] = 12;
+    (t[11], t[12]) = (0x0F, 0xFE);
+    t[16] = 0xFE; // no Minor (type 8)
+    (t[18], t[19]) = (2, 0x0A);
+    (t[20], t[21], t[22], t[23], t[24], t[25]) = (1, 2, 7, 40, 80, 3);
+    let (r, w) = rules_of(&[chunk(b"Ctab", &t)]);
+    let r = r.expect("decoded");
+    assert!(w.is_empty(), "{w:?}");
+    assert_eq!(r.part, 4);
+    assert_eq!(r.note_mute, 0x0FFE);
+    assert_eq!(r.chord_mute & (1 << 8), 0);
+    assert_ne!(r.chord_mute & (1 << 9), 0);
+    assert_eq!(
+        r.source_chord,
+        Chord {
+            root: PitchClass::new(2),
+            kind: ChordType::Minor7,
+            bass: None
+        }
+    );
+    assert_eq!(r.middle, (0, 127));
+    let n = r.rules[1];
+    assert_eq!(
+        (n.ntr, n.ntt, n.bass_on),
+        (Ntr::RootFixed, Ntt::Chord, false)
+    );
+    assert_eq!(n.high_key, PitchClass::new(7));
+    assert_eq!((n.low, n.high, n.rtr), (40, 80, Rtr::Retrigger));
+    assert_eq!(r.rules[0], n);
+    assert_eq!(r.rules[2], n);
+}
+
+#[test]
+fn ctb2_ranges_decode() {
+    let mut t = table(47, 10, b"Guitar  ");
+    (t[20], t[21]) = (50, 70);
+    t[22..28].copy_from_slice(&[0, 0x81, 6, 0, 127, 2]);
+    t[28..34].copy_from_slice(&[1, 0x0A, 6, 0, 127, 1]);
+    t[34..40].copy_from_slice(&[2, 0x01, 6, 0, 127, 0]);
+    let (r, w) = rules_of(&[chunk(b"Ctb2", &t)]);
+    let r = r.expect("decoded");
+    assert!(w.is_empty(), "{w:?}");
+    assert_eq!(r.middle, (50, 70));
+    let [lo, mid, hi] = r.rules;
+    assert_eq!(
+        (lo.ntr, lo.ntt, lo.bass_on, lo.rtr),
+        (
+            Ntr::RootTransposition,
+            Ntt::Melody,
+            true,
+            Rtr::PitchShiftToRoot
+        )
+    );
+    assert_eq!((mid.ntr, mid.ntt), (Ntr::RootFixed, Ntt::Dorian5));
+    assert_eq!(
+        (hi.ntr, hi.ntt, hi.rtr),
+        (Ntr::Guitar, Ntt::GuitarStroke, Rtr::Stop)
+    );
+}
+
+#[test]
+fn cntt_overrides_the_ctab_ntt() {
+    let t = table(27, 11, b"Pad     ");
+    let (r, _) = rules_of(&[chunk(b"Ctab", &t), chunk(b"Cntt", &[11, 0x85])]);
+    let n = r.unwrap().rules[1];
+    assert_eq!((n.ntt, n.bass_on), (Ntt::HarmonicMinor, true));
+}
+
+#[test]
+fn ctab_ntt_bass_is_melody_with_bass_on() {
+    let mut t = table(27, 10, b"Bass    ");
+    t[21] = 3;
+    let (r, _) = rules_of(&[chunk(b"Ctab", &t)]);
+    let n = r.unwrap().rules[1];
+    assert_eq!((n.ntt, n.bass_on), (Ntt::Melody, true));
+}
+
+#[test]
+fn odd_values_fall_back_with_warnings() {
+    let mut t = table(27, 12, b"Odd     ");
+    (t[20], t[25]) = (28, 110);
+    let (r, w) = rules_of(&[chunk(b"Ctab", &t)]);
+    let n = r.unwrap().rules[1];
+    assert_eq!((n.ntr, n.rtr), (Ntr::RootTransposition, Rtr::PitchShift));
+    assert!(w.contains(&StyleWarning::ChordTableValue {
+        field: "NTR",
+        value: 28
+    }));
+    assert!(w.contains(&StyleWarning::ChordTableValue {
+        field: "RTR",
+        value: 110
+    }));
+
+    let mut t = table(27, 13, b"Nowhere ");
+    t[9] = 3;
+    let (r, w) = rules_of(&[chunk(b"Ctab", &t)]);
+    assert_eq!(r, None);
+    assert!(w.contains(&StyleWarning::ChordTableDestination(3)));
+}
+
+#[test]
+fn sections_get_their_channels() {
+    let mut a = table(27, 3, b"One     ");
+    a[9] = 12;
+    let mut b = table(27, 3, b"Two     ");
+    b[9] = 14;
+    let c = casm(&[
+        cseg("Main A", &[chunk(b"Ctab", &a)]),
+        cseg("Fill In AA", &[chunk(b"Ctab", &b)]),
+    ]);
+    let s = parse_style(&main_and_fill(&[c]), MAX).unwrap();
+    let part = |sec: Section| {
+        s.sections
+            .iter()
+            .find(|d| d.section == sec)
+            .unwrap()
+            .channels[3]
+            .map(|r| r.part)
+    };
+    assert_eq!(part(Section::Main(Variation::A)), Some(4));
+    assert_eq!(part(fill_aa()), Some(6));
+    // Channels the group does not list have no rules.
+    let main = s
+        .sections
+        .iter()
+        .find(|d| d.section == Section::Main(Variation::A))
+        .unwrap();
+    assert_eq!(main.channels[10], None);
+}
+
+#[test]
+fn no_casm_routes_9_to_16_by_default() {
+    let s = parse_style(&main_and_fill(&[]), MAX).unwrap();
+    for d in &s.sections {
+        for c in 0..16u8 {
+            let want = (c >= 8).then(|| ChannelRules::default_for_part(c - 8));
+            assert_eq!(d.channels[usize::from(c)], want, "{:?} ch {c}", d.section);
+        }
+    }
+}

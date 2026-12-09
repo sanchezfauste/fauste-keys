@@ -34,12 +34,21 @@ pub enum StyleWarning {
     UnknownChunk([u8; 4]),
     /// A `Cntt` with no chord table before it.
     OrphanCntt,
-    /// A chord-table record too short to hold its channel and name.
+    /// A chord-table record too short to hold its fields.
     ShortChordTable,
     /// `Sdec` names a section the track does not have.
     ChordTableForMissingSection(Section),
     /// `Sdec` names something that is not a section.
     UnknownSectionName(String),
+    /// A chord-table field holds a value the format does not define; a
+    /// fallback is used (once per field and value per style).
+    ChordTableValue {
+        field: &'static str,
+        value: u8,
+    },
+    /// A chord table sends its channel to a channel that is not one of the
+    /// parts (9–16); the channel is not played.
+    ChordTableDestination(u8),
 }
 
 /// Longest name quoted in a warning, in characters.

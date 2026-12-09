@@ -106,6 +106,7 @@ pub fn style_with_setup(
                 section,
                 length_ticks,
                 events,
+                channels: fk_style::default_channels(),
             }
         })
         .collect();

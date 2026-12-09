@@ -82,10 +82,35 @@ pub fn chunk(tag: &[u8; 4], body: &[u8]) -> Vec<u8> {
     v
 }
 
-/// A chord-table record of `len` bytes for `channel` named `name`.
+/// A chord-table record of `len` bytes for `channel` named `name`: the
+/// channel plays on its own part (or the rhythm part when below 9), every
+/// root and chord type plays, source CM7, root transposition with the
+/// melody table, full limits, pitch shift.
 pub fn table(len: usize, channel: u8, name: &[u8; 8]) -> Vec<u8> {
     let mut v = vec![channel];
     v.extend_from_slice(name);
+    v.extend([
+        channel.max(8),
+        0,
+        0x0F,
+        0xFF,
+        0x03,
+        0xFF,
+        0xFF,
+        0xFF,
+        0xFF,
+        0,
+        2,
+    ]);
+    if len >= 40 {
+        // Ctb2: the middle range is everything; three sub-structures.
+        v.extend([0, 127]);
+        for _ in 0..3 {
+            v.extend([0, 1, 6, 0, 127, 1]);
+        }
+    } else {
+        v.extend([0, 1, 6, 0, 127, 1, 0]);
+    }
     v.resize(len, 0);
     v
 }
