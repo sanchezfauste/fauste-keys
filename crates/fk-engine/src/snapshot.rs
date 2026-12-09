@@ -45,6 +45,9 @@ pub struct AppSnapshot {
     pub part_volumes: [u8; 4],
     /// The gain of each channel group (keyboard, style, song).
     pub group_volumes: [f32; 3],
+    /// The audio hosts and their output devices, once the services thread
+    /// listed them (empty before).
+    pub audio_devices: Vec<AudioHost>,
 }
 
 impl Default for AppSnapshot {
@@ -67,6 +70,7 @@ impl Default for AppSnapshot {
             zones: ZoneSettings::new(ArrangerConfig::default().split_point),
             part_volumes: [DEFAULT_PART_VOLUME; 4],
             group_volumes: [1.0; 3],
+            audio_devices: Vec::new(),
         }
     }
 }
@@ -185,4 +189,11 @@ pub struct Counters {
     pub render_commands_dropped: u64,
     /// Render commands waiting for room in the render's queue.
     pub render_commands_waiting: usize,
+}
+
+/// An audio host (a system audio layer) and its output devices.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AudioHost {
+    pub name: String,
+    pub devices: Vec<String>,
 }

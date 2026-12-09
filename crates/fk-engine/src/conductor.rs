@@ -29,8 +29,8 @@ use crate::command::{RenderCommand, RenderEvent, SoundAdjust};
 use crate::loader::{Job, LoadError, Loaded, Loader};
 use crate::render::RenderLink;
 use crate::snapshot::{
-    AppSnapshot, DEFAULT_PART_VOLUME, Notice, PartSound, SourceInfo, StyleInfo, Substitution,
-    TransportView,
+    AppSnapshot, AudioHost, DEFAULT_PART_VOLUME, Notice, PartSound, SourceInfo, StyleInfo,
+    Substitution, TransportView,
 };
 use crate::sounds::{Resolution, Sources, resolve_sound};
 use crate::telemetry::Telemetry;
@@ -80,6 +80,10 @@ pub enum Command {
     SetPorts(Vec<(String, bool)>),
     /// Ends a spawned conductor (other handles may still exist).
     Shutdown,
+    /// Restarts audio on the configured host and device.
+    RestartAudio,
+    /// The audio hosts and devices, listed by the services thread.
+    SetAudioDevices(Vec<AudioHost>),
     /// A notice from outside the conductor (a damaged state file at
     /// start), shown with the load notices.
     Notice(Notice),
@@ -156,6 +160,7 @@ pub struct Conductor {
     zones: ZoneSettings,
     part_volumes: [u8; 4],
     group_volumes: [f32; 3],
+    audio_devices: Vec<AudioHost>,
     ports: Vec<(String, bool)>,
     learn: Option<ControlAction>,
     /// The transport as last published, to notice the render's changes.
@@ -228,6 +233,7 @@ impl Conductor {
             zones: ZoneSettings::new(split),
             part_volumes: [DEFAULT_PART_VOLUME; 4],
             group_volumes: [1.0; 3],
+            audio_devices: Vec::new(),
             ports: Vec::new(),
             learn: None,
             shown: TransportView::default(),
@@ -382,6 +388,15 @@ impl Conductor {
             Command::SetPorts(p) => self.ports = p,
             // `spawn` ends after this round; a stepped conductor goes on.
             Command::Shutdown => self.shutdown = true,
+            Command::RestartAudio => {
+                if let Some(audio) = &mut self.audio {
+                    audio.restart(&self.config.audio, now);
+                }
+            }
+            Command::SetAudioDevices(hosts) => {
+                self.audio_devices = hosts;
+                self.changed = true;
+            }
             Command::Notice(n) => {
                 tracing::warn!("{}: {}", n.file, n.error);
                 self.push_notice(n);
@@ -762,6 +777,7 @@ impl Conductor {
             zones: self.zones,
             part_volumes: self.part_volumes,
             group_volumes: self.group_volumes,
+            audio_devices: self.audio_devices.clone(),
             audio: self.shown_audio.clone(),
             ports: self.ports.clone(),
             learn: self.learn,

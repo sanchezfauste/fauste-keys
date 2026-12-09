@@ -575,3 +575,89 @@ fn a_notice_command_is_shown() {
         [n] if n.file == "config.json" && n.error == LoadError::Damaged
     ));
 }
+
+/// Plays unless configured with the device "bad".
+struct NamedDevice {
+    bad: bool,
+    xruns: std::sync::Arc<std::sync::atomic::AtomicU64>,
+}
+
+impl fk_engine::audio::Device for NamedDevice {
+    fn configure(&mut self, config: &fk_model::config::AudioConfig) {
+        self.bad = config.device.as_deref() == Some("bad");
+    }
+    fn open(
+        &mut self,
+        rate: u32,
+        _cb: Box<dyn fk_backends::AudioCallback>,
+    ) -> Result<fk_engine::audio::OpenedStream, fk_engine::audio::OpenError> {
+        if self.bad {
+            return Err(fk_engine::audio::OpenError::Unavailable(
+                "no such device".into(),
+            ));
+        }
+        Ok(fk_engine::audio::OpenedStream {
+            rate,
+            block: BLOCK,
+            stream: Box::new(XrunStream(std::sync::Arc::clone(&self.xruns))),
+        })
+    }
+}
+
+#[test]
+fn restart_to_a_failing_device_and_back() {
+    use fk_engine::audio::{AudioOut, AudioStatus, AudioTiming, ClockMode};
+    let mut rig = Rig::new(Config::default());
+    let (r, h) = crate::support::render();
+    std::mem::forget(h);
+    let out = AudioOut::new(
+        std::sync::Arc::new(std::sync::Mutex::new(r)),
+        Box::new(NamedDevice {
+            bad: false,
+            xruns: std::sync::Arc::default(),
+        }),
+        SR,
+        BLOCK,
+        AudioTiming {
+            watchdog: Duration::from_secs(3600),
+            reconnect: Duration::from_secs(3600),
+        },
+        ClockMode::Manual,
+        rig.now,
+    );
+    rig.c.attach_audio(out);
+    let status = |rig: &Rig| rig.snap().audio.as_ref().map(|a| a.status.clone());
+    let mut cfg = Config::default();
+    cfg.audio.device = Some("bad".into());
+    rig.send(Command::SetConfig(Box::new(cfg.clone())));
+    rig.send(Command::RestartAudio);
+    rig.tick(10);
+    assert!(
+        matches!(status(&rig), Some(AudioStatus::Lost { .. })),
+        "{:?}",
+        status(&rig)
+    );
+    // A working device again, long before the retry interval.
+    cfg.audio.device = Some("good".into());
+    rig.send(Command::SetConfig(Box::new(cfg)));
+    rig.send(Command::RestartAudio);
+    rig.tick(10);
+    assert!(
+        matches!(status(&rig), Some(AudioStatus::Running { .. })),
+        "{:?}",
+        status(&rig)
+    );
+}
+
+#[test]
+fn audio_devices_reach_the_snapshot() {
+    use fk_engine::snapshot::AudioHost;
+    let mut rig = Rig::new(Config::default());
+    let hosts = vec![AudioHost {
+        name: "ALSA".into(),
+        devices: vec!["default".into()],
+    }];
+    rig.send(Command::SetAudioDevices(hosts.clone()));
+    rig.tick(10);
+    assert_eq!(rig.snap().audio_devices, hosts);
+}
