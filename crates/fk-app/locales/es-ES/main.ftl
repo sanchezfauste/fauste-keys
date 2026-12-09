@@ -245,3 +245,4 @@ reverb-stage = Escenario
 reverb-plate = Placa
 chorus-chorus = Chorus
 chorus-flanger = Flanger
+picker-sources-in-settings = Las bibliotecas de sonidos están en Ajustes, en Sonido.

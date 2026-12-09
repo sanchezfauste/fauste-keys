@@ -210,9 +210,14 @@ impl Picker {
                     r.request_focus();
                     self.focused = true;
                 }
-                // Until the settings screen exists, libraries are added here.
-                if ui.button(t.tr("picker-add-sources")).clicked() {
-                    f.request(ServiceRequest::AddSources);
+                // The first library can be added here; later ones from
+                // the settings.
+                if all.is_empty() {
+                    if ui.button(t.tr("picker-add-sources")).clicked() {
+                        f.request(ServiceRequest::AddSources);
+                    }
+                } else {
+                    ui.weak(t.tr("picker-sources-in-settings"));
                 }
                 let groups = group(&all, &f.snap.config.sound.drum_bank_msbs, &self.query);
                 if all.is_empty() {

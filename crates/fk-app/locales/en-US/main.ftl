@@ -245,3 +245,4 @@ reverb-stage = Stage
 reverb-plate = Plate
 chorus-chorus = Chorus
 chorus-flanger = Flanger
+picker-sources-in-settings = Sound libraries are in Settings, under Sound.
