@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use arc_swap::ArcSwap;
 use crossbeam_channel::Sender;
 use fk_control::{InputHub, MidiSystem, Ports, Sink};
 use fk_engine::audio::{AudioOut, AudioTiming, ClockMode, Device};
@@ -14,10 +15,11 @@ use fk_engine::conductor::{Command, Conductor, ConductorHandle};
 use fk_engine::loader::{LoadError, Loader};
 use fk_engine::snapshot::Notice;
 use fk_engine::{InputEvent, Render, RenderSettings};
+use fk_library::{LibraryHandle, LibraryRequest, LibraryView, spawn_library};
 use fk_model::config::Limits;
-use fk_store::{AppPaths, LoadedConfig, load_config, load_sound_map};
+use fk_store::{AppPaths, LoadedConfig, load_config, load_favourites, load_sound_map};
 
-use crate::services::Services;
+use crate::services::{ServiceParts, Services};
 
 /// File dialogs; they block, so they run on the services thread.
 pub trait Dialogs: Send {
@@ -25,6 +27,8 @@ pub trait Dialogs: Send {
     fn open_style(&mut self) -> Option<PathBuf>;
     /// Sound files to add as sources.
     fn add_sources(&mut self) -> Vec<PathBuf>;
+    /// A folder to add to the style library.
+    fn pick_folder(&mut self) -> Option<PathBuf>;
 }
 
 /// What the interface asks of the services thread.
@@ -34,6 +38,10 @@ pub enum ServiceRequest {
     AddSources,
     /// Lists the audio hosts and devices into the snapshot.
     ListAudioDevices,
+    /// Asks for a folder and adds it to the style library.
+    AddLibraryFolder,
+    /// Marks a style path as a favourite, or unmarks it, and saves the list.
+    ToggleFavourite(String),
 }
 
 /// Lists the audio hosts and their output devices. It may take a while
@@ -58,9 +66,14 @@ pub struct Session {
     /// The MIDI input hub (the ports feed it).
     pub hub: Arc<InputHub>,
     pub paths: AppPaths,
+    /// The style library thread.
+    pub library: LibraryHandle,
+    /// The favourite style paths, as last saved.
+    pub favourites: Arc<ArcSwap<Vec<String>>>,
     requests: Sender<Request>,
     conductor: Option<JoinHandle<()>>,
     services: Option<JoinHandle<()>>,
+    library_thread: Option<JoinHandle<()>>,
 }
 
 /// The services thread's mailbox.
@@ -155,13 +168,33 @@ impl Session {
             config.midi.inputs.clone(),
             Duration::from_millis(u64::from(config.midi.rescan_ms)),
         );
+        let (library, library_thread) = match spawn_library(paths.library_file()) {
+            Ok((h, t)) => (h, Some(t)),
+            Err(e) => {
+                tracing::error!("cannot start the library thread: {e}");
+                (dead_library(), None)
+            }
+        };
+        let (list, warnings) = load_favourites(
+            &paths.favourites_file(),
+            config.limits.backup_count as usize,
+        );
+        for w in &warnings {
+            tracing::warn!("{w}");
+        }
+        let favourites = Arc::new(ArcSwap::from_pointee(list));
         let (requests, mailbox) = crossbeam_channel::unbounded();
         let services = Services::new(
             paths.clone(),
             handle.clone(),
             Arc::clone(&hub),
             ports,
-            (devices.dialogs, devices.audio_list),
+            ServiceParts {
+                dialogs: devices.dialogs,
+                audio_list: devices.audio_list,
+                library: library.clone(),
+                favourites: Arc::clone(&favourites),
+            },
             mailbox,
             tick,
         )
@@ -172,9 +205,12 @@ impl Session {
             handle,
             hub,
             paths,
+            library,
+            favourites,
             requests,
             conductor,
             services,
+            library_thread,
         }
     }
 
@@ -183,6 +219,8 @@ impl Session {
         crate::ui::controller::SessionController {
             handle: self.handle.clone(),
             requests: self.requests.clone(),
+            library: self.library.clone(),
+            favourites: Arc::clone(&self.favourites),
         }
     }
 
@@ -204,5 +242,19 @@ impl Session {
         if let Some(t) = self.services.take() {
             let _ = t.join();
         }
+        // A running scan stops at its next step.
+        let _ = self.library.requests.send(LibraryRequest::Shutdown);
+        if let Some(t) = self.library_thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+/// A library that answers nothing, when its thread could not start.
+fn dead_library() -> LibraryHandle {
+    let (requests, _) = crossbeam_channel::unbounded();
+    LibraryHandle {
+        requests,
+        view: Arc::new(ArcSwap::from_pointee(LibraryView::default())),
     }
 }

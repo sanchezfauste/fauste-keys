@@ -3,11 +3,13 @@
 
 mod atomic;
 mod config_io;
+mod favourites_io;
 mod lenient;
 mod paths;
 mod soundmap_io;
 
 pub use atomic::{backup_path, write_atomic};
 pub use config_io::{LoadSource, LoadedConfig, load_config, save_config};
+pub use favourites_io::{load_favourites, save_favourites};
 pub use paths::AppPaths;
 pub use soundmap_io::{LoadedSoundMap, load_sound_map, save_sound_map};

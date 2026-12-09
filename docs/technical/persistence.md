@@ -11,6 +11,8 @@ In the platform data directory (`FAUSTE_KEYS_HOME` overrides it):
 | `config.json.corrupt-<secs>` | A damaged file set aside at load |
 | `config.json.tmp` | A write in progress; a leftover one (after a crash) is ignored and replaced by the next write |
 | `soundmap.json` | The sound map (`fk_model::soundmap::SoundMap`, spec §4.3), written when a sound is chosen for a substitution in Settings › Sound; backups, quarantine and temporary files as for `config.json` |
+| `favourites.json` | The favourite styles: `{"schema_version": 1, "paths": [...]}`, saved on every toggle; backups, quarantine and temporary files as for `config.json`; entries that are not strings are dropped, repeats kept once |
+| `library.sqlite` | The style library's index: a cache of the style folders, never user data. Deleted and rebuilt when it does not open, is not a database or has another layout (`PRAGMA user_version` 1); in memory if it cannot be written |
 | `logs/fauste-keys.log`, `.1`…`.N` | The log, rotated at `limits.log_file_mb`, keeping `limits.log_files` files |
 | `logs/crash-<nanoseconds>.txt` | A crash report: thread, message and location of a panic (at most `limits.max_crash_reports` per run) |
 | `window.ron` | The window's size and position (`data/window.ron`) |

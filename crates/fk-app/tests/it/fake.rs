@@ -18,6 +18,7 @@ use fk_app::ui::controller::Controller;
 use fk_engine::Telemetry;
 use fk_engine::conductor::Command;
 use fk_engine::snapshot::AppSnapshot;
+use fk_library::{LibraryRequest, LibraryView};
 
 #[derive(Default)]
 pub struct FakeController {
@@ -25,6 +26,9 @@ pub struct FakeController {
     pub telemetry: Telemetry,
     pub commands: Mutex<Vec<Command>>,
     pub requests: Mutex<Vec<ServiceRequest>>,
+    pub library_view: ArcSwap<LibraryView>,
+    pub library_requests: Mutex<Vec<LibraryRequest>>,
+    pub favourites: ArcSwap<Vec<String>>,
 }
 
 impl FakeController {
@@ -57,6 +61,16 @@ impl Controller for FakeController {
     fn request(&self, r: ServiceRequest) -> bool {
         self.requests.lock().unwrap().push(r);
         true
+    }
+    fn library_view(&self) -> Arc<LibraryView> {
+        self.library_view.load_full()
+    }
+    fn library(&self, r: LibraryRequest) -> bool {
+        self.library_requests.lock().unwrap().push(r);
+        true
+    }
+    fn favourites(&self) -> Arc<Vec<String>> {
+        self.favourites.load_full()
     }
 }
 

@@ -60,4 +60,12 @@ impl Dialogs for RfdDialogs {
         self.remember(paths.first());
         paths
     }
+
+    fn pick_folder(&mut self) -> Option<PathBuf> {
+        let mut d = rfd::AsyncFileDialog::new();
+        if let Some(dir) = &self.last_dir {
+            d = d.set_directory(dir);
+        }
+        pollster::block_on(d.pick_folder()).map(|f| f.path().to_path_buf())
+    }
 }

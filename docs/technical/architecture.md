@@ -795,20 +795,28 @@ block, so neither the interface nor the conductor waits: every round it
 rescans the MIDI ports (`Ports`), applies changed switch settings and
 input-port choices, and saves the configuration when the snapshot's
 `config_revision` moved; between rounds it runs the file dialogs
-(`ServiceRequest::{OpenStyle, AddSources}`, on a dialog thread of its
-own) and sends their answers to the conductor, lists the audio hosts and
+(`ServiceRequest::{OpenStyle, AddSources, AddLibraryFolder}`, on a
+dialog thread of its own) and sends their answers to the conductor,
+sends the library a `Rescan` when `library.style_folders` differs from
+the folders it last sent (so the first round scans at start), toggles a
+favourite (`ServiceRequest::ToggleFavourite`: published in the session's
+`favourites` and saved to `favourites.json`), lists the audio hosts and
 devices (`ServiceRequest::ListAudioDevices` → `Command::SetAudioDevices`,
 through the `AudioList` the session was given), and saves `soundmap.json`
 when the snapshot's `sound_map_revision` moved. A failing save is
 retried each round and logged once per revision. `Session::shutdown` sends `Command::Shutdown` (the
 conductor ends after the round that publishes everything sent before
-it), then the services thread saves once more and ends. The loader's
+it), then the services thread saves once more and ends, then the
+`fk-library` thread is told to stop (a scan ends at its next step) and
+joined. The session starts the library thread on `library.sqlite`
+(`library`, a `LibraryHandle`) and loads the favourites. The loader's
 threads are not waited for: a library still loading cannot hold up
 quitting.
 
 **The interface** talks to a `Controller` (`SessionController` in the
 app, a recording fake in tests): the snapshot, the telemetry, `send`
-for conductor commands and `request` for the services thread. It never
+for conductor commands, `request` for the services thread, and the
+library (`library_view`, `library` for its requests, `favourites`). It never
 blocks. `Shell` draws each frame of `AppUi` inside `catch_unwind`; a
 panic shows a recovery banner and leaves the audio alone. Each frame
 reads the snapshot once (`Frame`) and draws, top to bottom: the header

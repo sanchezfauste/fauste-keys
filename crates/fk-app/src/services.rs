@@ -9,12 +9,22 @@ use std::time::{Duration, Instant};
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use arc_swap::ArcSwap;
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use fk_control::{InputHub, Ports};
 use fk_engine::conductor::{Command, ConductorHandle};
-use fk_store::{AppPaths, save_config, save_sound_map};
+use fk_library::{LibraryHandle, LibraryRequest};
+use fk_store::{AppPaths, save_config, save_favourites, save_sound_map};
 
 use crate::session::{AudioList, Dialogs, Request, ServiceRequest};
+
+/// What the services thread is given to work with besides the conductor.
+pub(crate) struct ServiceParts {
+    pub(crate) dialogs: Box<dyn Dialogs>,
+    pub(crate) audio_list: Box<dyn AudioList>,
+    pub(crate) library: LibraryHandle,
+    pub(crate) favourites: Arc<ArcSwap<Vec<String>>>,
+}
 
 pub(crate) struct Services {
     paths: AppPaths,
@@ -34,6 +44,10 @@ pub(crate) struct Services {
     failed_map_revision: Option<u64>,
     switch: (u8, u8, u16),
     inputs: Option<Vec<String>>,
+    library: LibraryHandle,
+    favourites: Arc<ArcSwap<Vec<String>>>,
+    /// The folders of the last rescan sent; `None` before the first.
+    scanned: Option<Vec<String>>,
 }
 
 impl Services {
@@ -42,10 +56,16 @@ impl Services {
         handle: ConductorHandle,
         hub: Arc<InputHub>,
         ports: Ports,
-        (dialogs, audio_list): (Box<dyn Dialogs>, Box<dyn AudioList>),
+        parts: ServiceParts,
         mailbox: Receiver<Request>,
         tick: Duration,
     ) -> Services {
+        let ServiceParts {
+            dialogs,
+            audio_list,
+            library,
+            favourites,
+        } = parts;
         let snap = handle.snapshot.load_full();
         let c = &snap.config;
         let dialog_open = Arc::new(AtomicBool::new(false));
@@ -63,6 +83,9 @@ impl Services {
             dialogs: spawn_dialogs(dialogs, handle.clone(), Arc::clone(&dialog_open)),
             dialog_open,
             audio_list,
+            library,
+            favourites,
+            scanned: None,
             paths,
             handle,
             hub,
@@ -99,6 +122,10 @@ impl Services {
             }
             return;
         }
+        if let ServiceRequest::ToggleFavourite(path) = r {
+            self.toggle_favourite(path);
+            return;
+        }
         if self.dialog_open.swap(true, Ordering::AcqRel) {
             return;
         }
@@ -126,8 +153,36 @@ impl Services {
             self.inputs.clone_from(&c.midi.inputs);
             self.ports.set_inputs(self.inputs.clone());
         }
+        // The library follows the folder list, from the first round on.
+        let folders = &c.library.style_folders;
+        if self.scanned.as_ref() != Some(folders) {
+            let sent = self.library.requests.send(LibraryRequest::Rescan {
+                roots: folders.iter().map(std::path::PathBuf::from).collect(),
+                max_bytes: usize::try_from(c.limits.max_style_file_bytes).unwrap_or(usize::MAX),
+            });
+            if sent.is_ok() {
+                self.scanned = Some(folders.clone());
+            }
+        }
         self.save();
         self.save_map();
+    }
+
+    /// Adds `path` to the favourites or takes it out, publishes the list
+    /// and saves it.
+    fn toggle_favourite(&mut self, path: String) {
+        let mut list = Vec::clone(&self.favourites.load());
+        match list.iter().position(|p| *p == path) {
+            Some(i) => {
+                list.remove(i);
+            }
+            None => list.push(path),
+        }
+        let backups = self.handle.snapshot.load().config.limits.backup_count as usize;
+        if let Err(e) = save_favourites(&self.paths.favourites_file(), &list, backups) {
+            tracing::warn!("cannot save the favourites: {e}");
+        }
+        self.favourites.store(Arc::new(list));
     }
 
     /// Saves the configuration if the conductor changed it since.
@@ -188,7 +243,14 @@ fn spawn_dialogs(
                         .map(Command::OpenStyle)
                         .into_iter()
                         .collect(),
-                    ServiceRequest::ListAudioDevices => Vec::new(),
+                    ServiceRequest::ListAudioDevices | ServiceRequest::ToggleFavourite(_) => {
+                        Vec::new()
+                    }
+                    ServiceRequest::AddLibraryFolder => dialogs
+                        .pick_folder()
+                        .map(Command::AddLibraryFolder)
+                        .into_iter()
+                        .collect(),
                     ServiceRequest::AddSources => dialogs
                         .add_sources()
                         .into_iter()

@@ -16,6 +16,7 @@ fk-model.workspace = true
 fk-midi.workspace = true
 fk-store.workspace = true
 fk-engine.workspace = true
+fk-library.workspace = true
 fk-backends.workspace = true
 fk-control.workspace = true
 fk-synth.workspace = true

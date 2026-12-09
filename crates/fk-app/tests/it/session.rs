@@ -260,3 +260,58 @@ fn the_device_list_is_served_off_the_ui_thread() {
         == *crate::support::fake_hosts()));
     s.shutdown();
 }
+
+#[test]
+fn a_library_folder_is_added_and_scanned() {
+    let dir = tempfile::tempdir().unwrap();
+    fast_config(dir.path(), |_| {});
+    let styles = dir.path().join("styles");
+    std::fs::create_dir_all(&styles).unwrap();
+    for n in ["a", "b"] {
+        std::fs::write(styles.join(format!("{n}.sty")), style_file()).unwrap();
+    }
+    let w = world();
+    lock(&w).folder_to_pick = Some(styles.clone());
+    let s = Session::start(paths(&dir), devices(&w));
+    assert!(s.request(ServiceRequest::AddLibraryFolder));
+    let want = styles.to_string_lossy().into_owned();
+    assert!(wait_for(&s.handle.snapshot, |x| x
+        .config
+        .library
+        .style_folders
+        .contains(&want)));
+    let view = std::sync::Arc::clone(&s.library.view);
+    assert!(until(|| view.load().count == 2));
+    s.shutdown();
+}
+
+#[test]
+fn favourites_toggle_and_are_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    fast_config(dir.path(), |_| {});
+    let w = world();
+    let s = Session::start(paths(&dir), devices(&w));
+    let file = s.paths.favourites_file();
+    let fav = std::sync::Arc::clone(&s.favourites);
+    assert!(s.request(ServiceRequest::ToggleFavourite("/s/a.sty".into())));
+    assert!(until(|| fav.load().len() == 1));
+    assert!(until(
+        || fk_store::load_favourites(&file, 0).0 == ["/s/a.sty"]
+    ));
+    assert!(s.request(ServiceRequest::ToggleFavourite("/s/a.sty".into())));
+    assert!(until(|| fav.load().is_empty()));
+    assert!(until(|| fk_store::load_favourites(&file, 0).0.is_empty()));
+    s.shutdown();
+}
+
+#[test]
+fn saved_favourites_load_at_start() {
+    let dir = tempfile::tempdir().unwrap();
+    fast_config(dir.path(), |_| {});
+    let p = paths(&dir);
+    fk_store::save_favourites(&p.favourites_file(), &["/x.sty".to_owned()], 0).unwrap();
+    let w = world();
+    let s = Session::start(p, devices(&w));
+    assert_eq!(**s.favourites.load(), ["/x.sty"]);
+    s.shutdown();
+}

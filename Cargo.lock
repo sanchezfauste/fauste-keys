@@ -1381,6 +1381,7 @@ dependencies = [
  "fk-backends",
  "fk-control",
  "fk-engine",
+ "fk-library",
  "fk-midi",
  "fk-model",
  "fk-store",
