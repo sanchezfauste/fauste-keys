@@ -525,3 +525,45 @@ fn same_key_two_sources_one_part() {
     assert_eq!(ons(&r, BASS), vec![53, 48]);
     assert_eq!(offs(&r, BASS), vec![48, 53]);
 }
+
+/// Two held phrase notes, C4 and E4 under C, then E major a quarter bar
+/// in: under root transposition both move up a third (R31).
+fn two_held_through_a_change(rtr: Rtr) -> Vec<u8> {
+    const PHRASE: u8 = 14;
+    let events = [note(PHRASE, 60, 0, BAR - 10), note(PHRASE, 64, 0, BAR - 10)].concat();
+    let s = routed(Vec::new(), one_main(events), |c| {
+        let mut p = ChannelRules::default_for_part(6);
+        p.rules = p.rules.map(|n| NoteRulesExt::with_rtr(n, rtr));
+        c[usize::from(PHRASE)] = Some(p);
+    });
+    let (mut r, mut h) = play_style(s, &C_MAJOR);
+    send(
+        &mut h,
+        RenderCommand::SetInstrument {
+            group: ACCOMPANIMENT as u8,
+            channel: PHRASE,
+            instrument: Some(sine()),
+            adjust: fk_engine::SoundAdjust::NEUTRAL,
+        },
+    );
+    run(&mut r, BAR_FRAMES as usize / 4);
+    change_chord(&mut h, &C_MAJOR, &[40, 44, 47]);
+    run(&mut r, 2 * BLOCK);
+    let mut keys: Vec<u8> = r
+        .voices_held()
+        .filter(|&(g, ch, _)| g == ACCOMPANIMENT && ch == PHRASE)
+        .map(|(_, _, k)| k)
+        .collect();
+    keys.sort_unstable();
+    keys
+}
+
+#[test]
+fn r31_shifts_move_held_notes_together() {
+    assert_eq!(two_held_through_a_change(Rtr::PitchShift), vec![64, 68]);
+}
+
+#[test]
+fn r31_restrikes_do_not_cut_each_other() {
+    assert_eq!(two_held_through_a_change(Rtr::Retrigger), vec![64, 68]);
+}

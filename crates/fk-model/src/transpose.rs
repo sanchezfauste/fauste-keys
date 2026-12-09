@@ -452,8 +452,14 @@ pub fn transpose_note(
         e = (bass.get() + 12 - rt) % 12;
     }
     let class = absolute.unwrap_or((rt + e) % 12);
-    let x = if fixed {
+    let x = if fixed && rules.ntt == Ntt::Chord {
+        // Each chord tone to its own nearest place: the inversion changes.
         nearest(n, class)
+    } else if fixed {
+        // A line keeps its shape: one nearest move of the root (a tie
+        // down), then each degree's change.
+        let shift = wrap(i16::from(rt) - i16::from(rs));
+        n + shift + wrap(i16::from(e) - i16::from(d))
     } else {
         let shift = root_position(chord.root, rules.high_key)
             - root_position(source_chord.root, rules.high_key);

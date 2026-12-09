@@ -62,16 +62,16 @@ fn ctb2_records_are_kept_whole() {
 }
 
 #[test]
-fn cntt_attaches_to_the_preceding_table() {
+fn cntt_attaches_to_its_channels_table() {
     let c = casm(&[cseg(
         "Main A",
         &[
             chunk(b"Ctab", &table(27, 8, b"Rhythm  ")),
-            chunk(b"Cntt", &[0x01, 0x02]),
+            chunk(b"Cntt", &[0x08, 0x02]),
         ],
     )]);
     let s = parse_style(&main_and_fill(&[c]), MAX).unwrap();
-    assert_eq!(s.chord_tables[0].tables[0].cntt, Some([1, 2]));
+    assert_eq!(s.chord_tables[0].tables[0].cntt, Some([8, 2]));
 
     let orphan = casm(&[cseg("Main A", &[chunk(b"Cntt", &[0x01, 0x02])])]);
     let s = parse_style(&main_and_fill(&[orphan]), MAX).unwrap();
@@ -348,4 +348,30 @@ fn no_casm_routes_9_to_16_by_default() {
             assert_eq!(d.channels[usize::from(c)], want, "{:?} ch {c}", d.section);
         }
     }
+}
+
+#[test]
+fn cntt_records_find_their_tables_by_channel() {
+    // The format groups every Cntt after the last Ctab.
+    let a = table(27, 10, b"Bass    ");
+    let b = table(27, 11, b"Chord   ");
+    let c = casm(&[cseg(
+        "Main A",
+        &[
+            chunk(b"Ctab", &a),
+            chunk(b"Ctab", &b),
+            chunk(b"Cntt", &[11, 0x05]),
+            chunk(b"Cntt", &[10, 0x81]),
+        ],
+    )]);
+    let s = parse_style(&main_and_fill(&[c]), MAX).unwrap();
+    let main = s
+        .sections
+        .iter()
+        .find(|d| d.section == Section::Main(Variation::A))
+        .unwrap();
+    let ntt = |ch: usize| main.channels[ch].map(|r| (r.rules[1].ntt, r.rules[1].bass_on));
+    assert_eq!(ntt(10), Some((Ntt::Melody, true)));
+    assert_eq!(ntt(11), Some((Ntt::HarmonicMinor, false)));
+    assert!(s.warnings.is_empty(), "{:?}", s.warnings);
 }

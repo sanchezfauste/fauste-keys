@@ -119,11 +119,12 @@ impl Output {
         }
     }
 
-    /// Moves the note sounding for `from` on a channel to `to` without a
-    /// new attack (R31), at `frame`. Both keys go through the channel's
-    /// sound adjustment as a note-on did; a note a velocity zone dropped
-    /// stays dropped under its new key.
-    pub fn shift(&mut self, frame: usize, group: usize, ch: u8, from: u8, to: u8) {
+    /// Moves the notes sounding for each `(from, to)` on a channel to `to`
+    /// without a new attack (R31), all at once, at `frame`. Both keys go
+    /// through the channel's sound adjustment as a note-on did; a note a
+    /// velocity zone dropped stays dropped under its new key. Each move is
+    /// logged as a note-off of the key it left with `shifted_to` set.
+    pub fn shift(&mut self, frame: usize, group: usize, ch: u8, pairs: &[(u8, u8)]) {
         let i = group * fk_synth::CHANNELS + usize::from(ch);
         let Some(transpose) = self.adjusts.get(i).map(|a| a.transpose) else {
             return;
@@ -131,38 +132,55 @@ impl Output {
         let Some(record) = self.played.get_mut(i) else {
             return;
         };
-        let was = record
-            .get_mut(usize::from(from))
-            .map(std::mem::take)
-            .unwrap_or(0);
-        let actual_to = (i16::from(to) + i16::from(transpose)).clamp(0, 127) as u8;
-        let actual_from = match was {
-            DROPPED => {
-                if let Some(slot) = record.get_mut(usize::from(to)) {
-                    *slot = DROPPED;
-                }
-                return;
+        let before = *record;
+        let key = |k: u8| (i16::from(k) + i16::from(transpose)).clamp(0, 127) as u8;
+        // The synth's keys, at most one move per key.
+        let mut actual = [(0u8, 0u8); 128];
+        let mut n = 0;
+        for &(from, _) in pairs {
+            if let Some(slot) = record.get_mut(usize::from(from)) {
+                *slot = 0;
             }
-            0 => (i16::from(from) + i16::from(transpose)).clamp(0, 127) as u8,
-            p => p - 1,
-        };
-        if let Some(slot) = record.get_mut(usize::from(to)) {
-            *slot = actual_to + 1;
         }
         self.render_to(frame);
-        if self.log.len() < self.log.capacity() {
-            self.log.push(LoggedEvent {
-                frame: self.origin + self.cursor as u64,
-                group: group as u8,
-                msg: MidiMessage::NoteOff {
-                    ch,
-                    key: actual_from,
-                    vel: 0,
-                },
-                shifted_to: Some(actual_to),
-            });
+        for &(from, to) in pairs {
+            let was = before.get(usize::from(from)).copied().unwrap_or(0);
+            let Some(slot) = self
+                .played
+                .get_mut(i)
+                .and_then(|r| r.get_mut(usize::from(to)))
+            else {
+                continue;
+            };
+            let actual_from = match was {
+                DROPPED => {
+                    *slot = DROPPED;
+                    continue;
+                }
+                0 => key(from),
+                p => p - 1,
+            };
+            let actual_to = key(to);
+            *slot = actual_to + 1;
+            if let Some(a) = actual.get_mut(n) {
+                *a = (actual_from, actual_to);
+                n += 1;
+            }
+            if self.log.len() < self.log.capacity() {
+                self.log.push(LoggedEvent {
+                    frame: self.origin + self.cursor as u64,
+                    group: group as u8,
+                    msg: MidiMessage::NoteOff {
+                        ch,
+                        key: actual_from,
+                        vel: 0,
+                    },
+                    shifted_to: Some(actual_to),
+                });
+            }
         }
-        self.synth.shift_note(group, ch, actual_from, actual_to);
+        self.synth
+            .shift_notes(group, ch, actual.get(..n).unwrap_or(&[]));
     }
 
     /// Applies the channel's sound adjustment to a note; `None` drops it.

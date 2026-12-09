@@ -253,6 +253,14 @@ impl Synth {
             .map(|v| (v.group, v.channel, v.key))
     }
 
+    /// The (group, channel, key) of every voice whose key is still down.
+    pub fn held(&self) -> impl Iterator<Item = (usize, u8, u8)> + '_ {
+        self.voices
+            .iter()
+            .filter(|v| v.is_active() && !v.is_fading() && !v.key_up)
+            .map(|v| (v.group, v.channel, v.key))
+    }
+
     /// The (key, region index) of every voice that is not fading out.
     pub fn sounding_regions(&self) -> impl Iterator<Item = (u8, usize)> + '_ {
         self.voices
@@ -297,27 +305,59 @@ impl Synth {
     /// new attack: their pitch follows, and the key is `to` from now on
     /// (a note-off for `to` ends them, one for `from` does nothing).
     pub fn shift_note(&mut self, group: usize, ch: u8, from: u8, to: u8) {
+        self.shift_notes(group, ch, &[(from, to)]);
+    }
+
+    /// [`Self::shift_note`] for several keys at once: every voice moves by
+    /// the key it had before any of them, so chains (60→64, 64→68) and
+    /// swaps keep their notes apart. A repeated `from` uses its first pair.
+    pub fn shift_notes(&mut self, group: usize, ch: u8, pairs: &[(u8, u8)]) {
         let Some(i) = self.index(group, ch) else {
             return;
         };
-        if from == to {
-            return;
+        let mut map: [Option<u8>; 128] = [None; 128];
+        for &(from, to) in pairs {
+            if let Some(slot) = map.get_mut(usize::from(from.min(127)))
+                && slot.is_none()
+            {
+                *slot = Some(to.min(127));
+            }
         }
         if let Some(keys) = self.keys.get_mut(i) {
-            let (f, t) = (usize::from(from.min(127)), usize::from(to.min(127)));
-            let vel = keys.vel.get(f).copied().unwrap_or(0);
-            let since = keys.since.get(f).copied().unwrap_or(0);
-            if let (Some(v), Some(s)) = (keys.vel.get_mut(t), keys.since.get_mut(t)) {
-                (*v, *s) = (vel, since);
+            let (vel, since) = (keys.vel, keys.since);
+            for (from, to) in map.iter().enumerate() {
+                if to.is_some()
+                    && let Some(v) = keys.vel.get_mut(from)
+                {
+                    *v = 0;
+                }
             }
-            if let Some(v) = keys.vel.get_mut(f) {
-                *v = 0;
+            for (from, to) in map.iter().enumerate() {
+                let Some(to) = to else {
+                    continue;
+                };
+                let t = usize::from(*to);
+                if let (Some(v), Some(s), Some(ov), Some(os)) = (
+                    keys.vel.get_mut(t),
+                    keys.since.get_mut(t),
+                    vel.get(from),
+                    since.get(from),
+                ) {
+                    // A key that is also a target keeps the note moved in.
+                    if *ov != 0 || *v == 0 {
+                        (*v, *s) = (*ov, *os);
+                    }
+                }
             }
         }
-        for v in self.voices.iter_mut().filter(|v| {
-            v.is_active() && v.group == group && v.channel == ch && !v.key_up && v.key == from
-        }) {
-            v.shift(to.min(127));
+        for v in self
+            .voices
+            .iter_mut()
+            .filter(|v| v.is_active() && v.group == group && v.channel == ch && !v.key_up)
+        {
+            if let Some(Some(to)) = map.get(usize::from(v.key)) {
+                v.shift(*to);
+            }
         }
     }
 

@@ -434,3 +434,25 @@ fn default_rules_follow_the_part_roles() {
     assert_eq!(c.rules[1].rtr, Rtr::PitchShift);
     assert_eq!((c.rules[1].low, c.rules[1].high), (0, 127));
 }
+
+#[test]
+fn r30_root_fixed_melody_keeps_the_contour() {
+    // A line D E F over CM7 under F# minor: one nearest root move (down a
+    // tritone, tie down), not each note to its own nearest octave.
+    let r = rules(Ntr::RootFixed, Ntt::Melody);
+    let src = chord(C, ChordType::Maj7);
+    assert_eq!(
+        all(&[62, 64, 65], src, chord(6, ChordType::Minor), &r),
+        some(&[56, 57, 59])
+    );
+    // Every root and type: rising scale tones stay rising.
+    for root in 0..12 {
+        for kind in ChordType::ALL {
+            let out = all(&[60, 62, 64, 65, 67, 69, 71], src, chord(root, kind), &r);
+            assert!(
+                out.windows(2).all(|w| w[0] <= w[1]),
+                "{root} {kind:?}: {out:?}"
+            );
+        }
+    }
+}

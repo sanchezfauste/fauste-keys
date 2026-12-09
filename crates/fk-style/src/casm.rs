@@ -180,10 +180,21 @@ fn read_cseg(
                     .push(table);
             }
             b"Cntt" => {
-                let last = group.as_mut().and_then(|g| g.tables.last_mut());
-                match (last, sub.get(..2)) {
-                    (Some(t), Some([a, b])) => t.cntt = Some([*a, *b]),
-                    _ => warnings.push(StyleWarning::OrphanCntt),
+                // Cntt records follow the group's last table, one per
+                // source channel (format guide §4.6.3.8): each belongs to
+                // the table of its channel.
+                let found = match (group.as_mut(), sub.get(..2)) {
+                    (Some(g), Some([a, b])) => g
+                        .tables
+                        .iter_mut()
+                        .rev()
+                        .find(|t| t.source_channel == *a & 0x0F)
+                        .map(|t| t.cntt = Some([*a, *b]))
+                        .is_some(),
+                    _ => false,
+                };
+                if !found {
+                    warnings.push(StyleWarning::OrphanCntt);
                 }
             }
             _ => warnings.push(StyleWarning::UnknownChunk(tag)),

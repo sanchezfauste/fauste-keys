@@ -211,6 +211,12 @@ impl Render {
         self.out.log()
     }
 
+    /// The (group, channel, key) of every synth voice whose key is down,
+    /// for tests.
+    pub fn voices_held(&self) -> impl Iterator<Item = (usize, u8, u8)> + '_ {
+        self.out.synth.held()
+    }
+
     pub fn clear_event_log(&mut self) {
         self.out.clear_log();
     }

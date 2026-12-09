@@ -32,7 +32,7 @@ pub enum StyleWarning {
     /// No `CASM` chunk: every part uses the default chord table.
     NoChordTables,
     UnknownChunk([u8; 4]),
-    /// A `Cntt` with no chord table before it.
+    /// A `Cntt` with no chord table for its source channel before it.
     OrphanCntt,
     /// A chord-table record too short to hold its fields.
     ShortChordTable,

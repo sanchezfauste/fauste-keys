@@ -27,6 +27,9 @@ pub(crate) struct Sounding {
     entries: Vec<Entry>,
     len: [usize; PARTS],
     per_part: usize,
+    /// One part's chord-change decisions and shifts (sized per part).
+    decisions: Vec<Retrigger>,
+    shifts: Vec<(u8, u8)>,
 }
 
 impl Sounding {
@@ -36,6 +39,8 @@ impl Sounding {
             entries: vec![Entry::default(); per_part * PARTS],
             len: [0; PARTS],
             per_part,
+            decisions: vec![Retrigger::Keep; per_part],
+            shifts: Vec::with_capacity(per_part),
         }
     }
 
@@ -144,7 +149,10 @@ impl Sounding {
     }
 
     /// A chord change (R29, R31): `decide` says what each sounding note of
-    /// `part` does.
+    /// `part` does. All notes change at once: first every decision, then
+    /// the note-offs (releases and the keys restrikes leave), then the
+    /// shifts together, then the restrikes' note-ons, so notes that move
+    /// onto each other's keys stay apart.
     pub fn retune(
         &mut self,
         part: usize,
@@ -153,31 +161,51 @@ impl Sounding {
         mut decide: impl FnMut(&Entry) -> Retrigger,
     ) {
         let ch = FIRST_CHANNEL + part as u8;
-        let Some((slice, len)) = self.part(part) else {
+        let Some(start) = part.checked_mul(self.per_part) else {
             return;
         };
+        let Some(len) = self.len.get_mut(part) else {
+            return;
+        };
+        let Some(slice) = self.entries.get_mut(start..start + self.per_part) else {
+            return;
+        };
+        let used = slice.get_mut(..*len).unwrap_or(&mut []);
+        for (e, d) in used.iter().zip(self.decisions.iter_mut()) {
+            *d = decide(e);
+        }
+        let decisions = self.decisions.get(..used.len()).unwrap_or(&[]);
+        for (e, d) in used.iter().zip(decisions) {
+            if matches!(d, Retrigger::Release | Retrigger::Restrike(_)) {
+                let off = MidiMessage::NoteOff {
+                    ch,
+                    key: e.played,
+                    vel: 0,
+                };
+                out.emit(frame, ACCOMPANIMENT, off);
+            }
+        }
+        self.shifts.clear();
+        for (e, d) in used.iter().zip(decisions) {
+            if let Retrigger::Shift(k) = d
+                && self.shifts.len() < self.shifts.capacity()
+            {
+                self.shifts.push((e.played, *k));
+            }
+        }
+        if !self.shifts.is_empty() {
+            out.shift(frame, ACCOMPANIMENT, ch, &self.shifts);
+        }
         let mut kept = 0;
-        for i in 0..*len {
-            let Some(mut e) = slice.get(i).copied() else {
+        for i in 0..used.len() {
+            let (Some(mut e), Some(d)) = (used.get(i).copied(), decisions.get(i)) else {
                 break;
             };
-            let off = MidiMessage::NoteOff {
-                ch,
-                key: e.played,
-                vel: 0,
-            };
-            match decide(&e) {
+            match *d {
                 Retrigger::Keep => {}
-                Retrigger::Release => {
-                    out.emit(frame, ACCOMPANIMENT, off);
-                    continue;
-                }
-                Retrigger::Shift(k) => {
-                    out.shift(frame, ACCOMPANIMENT, ch, e.played, k);
-                    e.played = k;
-                }
+                Retrigger::Release => continue,
+                Retrigger::Shift(k) => e.played = k,
                 Retrigger::Restrike(k) => {
-                    out.emit(frame, ACCOMPANIMENT, off);
                     e.played = k;
                     let on = MidiMessage::NoteOn {
                         ch,
@@ -187,7 +215,7 @@ impl Sounding {
                     out.emit(frame, ACCOMPANIMENT, on);
                 }
             }
-            if let Some(slot) = slice.get_mut(kept) {
+            if let Some(slot) = used.get_mut(kept) {
                 *slot = e;
             }
             kept += 1;
