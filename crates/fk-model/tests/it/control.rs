@@ -214,3 +214,18 @@ fn a_quick_tap_after_a_release_still_counts() {
         .collect();
     assert_eq!(presses, vec![true, false, true]);
 }
+
+#[test]
+fn open_library_has_a_default_key() {
+    let shortcuts = fk_model::control::default_shortcuts();
+    assert!(
+        shortcuts
+            .iter()
+            .any(|s| s.key == "L" && s.action == fk_model::control::ControlAction::OpenLibrary)
+    );
+    let mut keys: Vec<&str> = shortcuts.iter().map(|s| s.key.as_str()).collect();
+    keys.sort_unstable();
+    let n = keys.len();
+    keys.dedup();
+    assert_eq!(keys.len(), n, "two default shortcuts share a key");
+}

@@ -721,7 +721,7 @@ in again between rescans, and is closed and reopened. The system's ports sit beh
 `MidirSystem` in the app, a fake in tests. The default computer-keyboard
 shortcuts are in `controls.shortcuts` (Space start/stop, F1–F4 Main
 A–D, F5 fill, F6 break, F7 intro, F8 ending, F9 tap tempo, arrows for
-tempo and transpose, Escape Panic).
+tempo and transpose, Escape Panic, L open the library).
 
 ## The app
 

@@ -213,6 +213,7 @@ action-transpose-down = Bajar la transposición
 action-accompaniment = Acompañamiento sí / no
 action-mute = Silenciar { $part }
 action-panic = Pánico
+action-open-library = Abrir la biblioteca
 settings-chord-mode = Modo de acordes
 chord-mode-single = Un dedo
 chord-mode-fingered = Digitado

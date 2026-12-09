@@ -213,6 +213,7 @@ action-transpose-down = Transpose down
 action-accompaniment = Accompaniment on / off
 action-mute = Mute { $part }
 action-panic = Panic
+action-open-library = Open the library
 settings-chord-mode = Chord mode
 chord-mode-single = Single finger
 chord-mode-fingered = Fingered

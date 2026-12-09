@@ -29,6 +29,8 @@ pub enum ControlAction {
     /// Accompaniment part 0–7.
     ToggleMute(u8),
     Panic,
+    /// Opens the style library browser (the UI acts on it).
+    OpenLibrary,
 }
 
 /// The state the toggles and steps start from.
@@ -46,7 +48,8 @@ const TEMPO_STEP: u32 = 100;
 
 impl ControlAction {
     /// The transport request this action makes from `s`; `None` for
-    /// `TapTempo`, which the conductor times.
+    /// `TapTempo`, which the conductor times, and `OpenLibrary`, which is
+    /// not a transport request.
     pub fn request(&self, s: &ActionState) -> Option<Request> {
         Some(match *self {
             Self::StartStop => Request::StartStop,
@@ -58,7 +61,7 @@ impl ControlAction {
             Self::Break => Request::Break,
             Self::Intro(v) => Request::Intro(v),
             Self::Ending(v) => Request::Ending(v),
-            Self::TapTempo => return None,
+            Self::TapTempo | Self::OpenLibrary => return None,
             Self::TempoUp => Request::SetTempo(
                 s.tempo
                     .saturating_add(TEMPO_STEP)
@@ -269,6 +272,7 @@ pub fn default_shortcuts() -> Vec<Shortcut> {
         ("ArrowRight", A::TransposeUp),
         ("ArrowLeft", A::TransposeDown),
         ("Escape", A::Panic),
+        ("L", A::OpenLibrary),
     ];
     list.into_iter()
         .map(|(key, action)| Shortcut {

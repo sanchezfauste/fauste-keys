@@ -90,6 +90,7 @@ binds any other pedal, key or controller with Learn.
 | ↑ / ↓ | Tempo up / down |
 | → / ← | Transpose up / down |
 | Escape | Panic |
+| L | Open the style library |
 
 Shortcuts do nothing while you type in a text field, while the About
 window is open (Escape closes it) or in the settings (Escape goes back). They are listed in

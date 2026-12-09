@@ -33,6 +33,7 @@ pub struct Config {
     pub sound: SoundConfig,
     pub ui: UiConfig,
     pub controls: ControlsConfig,
+    pub library: LibraryConfig,
     pub limits: Limits,
     pub tuning: Tuning,
 }
@@ -47,6 +48,7 @@ impl Default for Config {
             sound: SoundConfig::default(),
             ui: UiConfig::default(),
             controls: ControlsConfig::default(),
+            library: LibraryConfig::default(),
             limits: Limits::default(),
             tuning: Tuning::default(),
         }
@@ -268,6 +270,28 @@ impl Default for UiConfig {
     }
 }
 
+/// The style library (Phase 2 design §2.1).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LibraryConfig {
+    /// Folders scanned for styles. Default none; at most 64.
+    pub style_folders: Vec<String>,
+    /// Most rows a search returns. Default 500; 10..=5000.
+    pub max_results: u32,
+}
+
+impl Default for LibraryConfig {
+    fn default() -> Self {
+        Self {
+            style_folders: Vec::new(),
+            max_results: 500,
+        }
+    }
+}
+
+/// Folders a library may scan.
+pub const MAX_STYLE_FOLDERS: usize = 64;
+
 /// Bindings, shortcuts and switches (spec §4.6).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -437,6 +461,16 @@ impl Config {
             &mut w,
         );
         clamp_to(&mut r.tap_taps, 2, 8, "arranger.tap_taps", &mut w);
+
+        let l = &mut self.library;
+        clamp_to(&mut l.max_results, 10, 5000, "library.max_results", &mut w);
+        if l.style_folders.len() > MAX_STYLE_FOLDERS {
+            l.style_folders.truncate(MAX_STYLE_FOLDERS);
+            w.push(ConfigWarning {
+                field: "library.style_folders",
+                message: format!("more than {MAX_STYLE_FOLDERS} folders; the rest dropped"),
+            });
+        }
 
         let s = &mut self.sound;
         clamp_to(&mut s.max_voices, 16, 2048, "sound.max_voices", &mut w);

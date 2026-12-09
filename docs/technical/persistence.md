@@ -64,10 +64,12 @@ fields, unknown fields are ignored with a warning, and then
 | `ui.refresh_ms` | 33 | 10..=1000 |
 | `ui.max_messages` | 20 | 1..=200 |
 | `controls.bindings` | CC67 → `NextVariation`, CC66 → `StartStop` (any channel) | a list of `{ source, action }` |
-| `controls.shortcuts` | Space, F1–F9, arrows, Escape (see the technical architecture) | a list of `{ key, action }` |
+| `controls.shortcuts` | Space, F1–F9, arrows, Escape, L (see the technical architecture) | a list of `{ key, action }` |
 | `controls.switch_threshold` | 64 | 1..=127 |
 | `controls.switch_hysteresis` | 8 | 0..=32, and below `controls.switch_threshold` |
 | `controls.switch_debounce_ms` | 40 | 0..=500 |
+| `library.style_folders` | none | at most 64; the rest dropped with a warning |
+| `library.max_results` | 500 | 10..=5000 |
 | `limits.max_style_file_bytes` | 8 MiB | 64 KiB..=64 MiB |
 | `limits.max_smf_bytes` | 16 MiB | 64 KiB..=256 MiB |
 | `limits.max_sample_memory_bytes` | 4 GiB | 64 MiB..=64 GiB |
