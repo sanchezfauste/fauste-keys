@@ -419,7 +419,14 @@ impl Conductor {
                     }
                     // The round publishes what came before a shutdown.
                     self.step(Instant::now());
-                    if self.shutdown || self.stop.load(Ordering::Acquire) {
+                    if self.shutdown {
+                        break;
+                    }
+                    if self.stop.load(Ordering::Acquire) {
+                        // Commands sent before the stop may have arrived
+                        // after this round took its commands: one more
+                        // round applies and publishes them.
+                        self.step(Instant::now());
                         break;
                     }
                 }
