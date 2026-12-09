@@ -11,10 +11,11 @@ use crossbeam_channel::Sender;
 use fk_control::{InputHub, MidiSystem, Ports, Sink};
 use fk_engine::audio::{AudioOut, AudioTiming, ClockMode, Device};
 use fk_engine::conductor::{Command, Conductor, ConductorHandle};
-use fk_engine::loader::Loader;
+use fk_engine::loader::{LoadError, Loader};
+use fk_engine::snapshot::Notice;
 use fk_engine::{InputEvent, Render, RenderSettings};
-use fk_model::config::{Config, Limits};
-use fk_store::{AppPaths, load_config, load_sound_map};
+use fk_model::config::Limits;
+use fk_store::{AppPaths, LoadedConfig, load_config, load_sound_map};
 
 use crate::services::Services;
 
@@ -69,15 +70,30 @@ impl Session {
         for w in &loaded.warnings {
             tracing::warn!("{w}");
         }
-        Session::start_loaded(paths, loaded.config, devices)
+        Session::start_loaded(paths, loaded, devices)
     }
 
     /// As [`Session::start`], with the configuration already loaded.
-    pub fn start_loaded(paths: AppPaths, config: Config, devices: Devices) -> Session {
+    /// A damaged configuration or sound map is shown as a notice.
+    pub fn start_loaded(paths: AppPaths, loaded: LoadedConfig, devices: Devices) -> Session {
+        let config = loaded.config;
         let map = load_sound_map(&paths.sound_map_file());
         for w in &map.warnings {
             tracing::warn!("{w}");
         }
+        let damaged: Vec<Notice> = [
+            (loaded.quarantined.is_some(), paths.config_file()),
+            (map.quarantined.is_some(), paths.sound_map_file()),
+        ]
+        .into_iter()
+        .filter(|(d, _)| *d)
+        .map(|(_, p)| Notice {
+            file: p
+                .file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
+            error: LoadError::Damaged,
+        })
+        .collect();
         let now = Instant::now();
         let rate = config.audio.sample_rate;
         let block = config.audio.buffer_frames as usize;
@@ -96,6 +112,9 @@ impl Session {
         let loader = Loader::spawn(config.tuning.loader_threads as usize);
         let (mut conductor, handle) = Conductor::new(config.clone(), map.map, link, loader, now);
         conductor.attach_audio(audio);
+        for n in damaged {
+            let _ = handle.send(Command::Notice(n));
+        }
         let tick = Duration::from_millis(u64::from(config.tuning.conductor_tick_ms));
         let conductor = conductor
             .spawn(tick)
@@ -167,7 +186,7 @@ impl Session {
     pub fn shutdown(mut self) {
         // The conductor first: its last snapshot holds every command sent
         // before, and the services thread saves it as it ends.
-        let _ = self.handle.send(Command::Shutdown);
+        self.handle.shutdown();
         if let Some(t) = self.conductor.take() {
             let _ = t.join();
         }

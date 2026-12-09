@@ -8,6 +8,10 @@ notice-too-large = { $file }: supera el límite de { $limit } MiB
 notice-not-sound-file = { $file }: no es un archivo de sonido (SF2, SF3 o SFZ)
 notice-unreadable = { $file }: no se puede leer ({ $detail })
 notice-invalid = { $file }: no es un archivo válido ({ $detail })
+notice-over-memory = { $file }: se ha alcanzado el límite de memoria de muestras de { $limit } MiB; faltan algunos sonidos
+notice-not-found = { $file }: no existe
+notice-permission-denied = { $file }: no hay permiso para leerlo
+notice-damaged = { $file }: estaba dañado; se ha guardado una copia y se usan los valores por defecto
 
 ## Recuperación de la interfaz.
 

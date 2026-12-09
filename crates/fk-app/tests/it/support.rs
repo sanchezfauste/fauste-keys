@@ -26,6 +26,10 @@ pub struct World {
     pub callback: Option<Box<dyn AudioCallback>>,
     pub ports: Vec<String>,
     pub style_to_open: Option<PathBuf>,
+    /// While set, a dialog stays open until a message arrives on it.
+    pub hold: Option<crossbeam_channel::Receiver<()>>,
+    /// Dialogs opened so far.
+    pub dialogs_opened: usize,
 }
 
 pub type Shared = Arc<Mutex<World>>;
@@ -97,6 +101,14 @@ struct FakeDialogs(Shared);
 
 impl Dialogs for FakeDialogs {
     fn open_style(&mut self) -> Option<PathBuf> {
+        let hold = {
+            let mut w = lock(&self.0);
+            w.dialogs_opened += 1;
+            w.hold.clone()
+        };
+        if let Some(rx) = hold {
+            let _ = rx.recv();
+        }
         lock(&self.0).style_to_open.clone()
     }
     fn add_sources(&mut self) -> Vec<PathBuf> {

@@ -1,6 +1,7 @@
 mod cli;
 mod crash;
 mod fake;
+mod first_start;
 mod i18n;
 mod logging;
 mod session;

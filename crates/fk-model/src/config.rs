@@ -250,6 +250,9 @@ pub struct UiConfig {
     pub language: Option<String>,
     /// Default 1.0; 0.5..=3.0.
     pub scale: f32,
+    /// How often the screen redraws to follow what is played (held keys,
+    /// bar, chord), in ms. Default 33; 10..=1000.
+    pub refresh_ms: u32,
     /// Messages kept for the status bar. Default 20; 1..=200.
     pub max_messages: u32,
 }
@@ -259,6 +262,7 @@ impl Default for UiConfig {
         Self {
             language: None,
             scale: 1.0,
+            refresh_ms: 33,
             max_messages: 20,
         }
     }
@@ -466,6 +470,7 @@ impl Config {
             "ui.scale",
             &mut w,
         );
+        clamp_to(&mut self.ui.refresh_ms, 10, 1000, "ui.refresh_ms", &mut w);
 
         let l = &mut self.limits;
         clamp_to(

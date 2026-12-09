@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use fk_engine::Render;
 use fk_engine::conductor::{Command, Conductor, ConductorHandle};
-use fk_engine::loader::Loader;
+use fk_engine::loader::{LoadError, Loader};
 use fk_midi::MidiMessage;
 use fk_model::config::Config;
 use fk_model::control::{Binding, ControlAction, ControlEvent, ControlSource, SoundChoice};
@@ -285,7 +285,7 @@ fn a_failed_load_becomes_a_message() {
     let notice = &snap.messages[0];
     assert_eq!(notice.file, "missing.sty");
     assert!(
-        matches!(notice.error, fk_engine::loader::LoadError::Unreadable(_)),
+        matches!(notice.error, fk_engine::loader::LoadError::NotFound),
         "{notice:?}"
     );
     assert!(snap.style.is_none());
@@ -508,4 +508,70 @@ fn shutdown_ends_the_spawned_conductor() {
     }
     assert!(thread.is_finished());
     drop(r);
+}
+
+#[test]
+fn shutdown_is_not_lost_when_the_queue_is_full() {
+    let mut cfg = Config::default();
+    cfg.tuning.conductor_queue_capacity = 16;
+    let Rig { c, h, r, .. } = Rig::new(cfg);
+    while h.send(Command::SetPorts(Vec::new())) {}
+    // The queue is full: a Shutdown command would be refused.
+    h.shutdown();
+    let Ok(thread) = c.spawn(Duration::from_millis(10)) else {
+        panic!("no thread");
+    };
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !thread.is_finished() && Instant::now() < deadline {
+        std::thread::yield_now();
+    }
+    assert!(thread.is_finished());
+    drop(r);
+}
+
+#[test]
+fn a_source_past_the_memory_limit_says_so() {
+    // a.sf2 takes 42 MB of the 64 MiB; c.sf2 (a 40 MB file) is larger
+    // than what is left plus the room for its headers.
+    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let mut cfg = Config::default();
+    for (name, frames) in [("a.sf2", 10_500_000), ("c.sf2", 20_000_000)] {
+        let p = dir.path().join(name);
+        std::fs::write(&p, sf2_file_long(frames)).unwrap_or_else(|e| panic!("{e}"));
+        cfg.sound.sources.push(p.to_string_lossy().into_owned());
+    }
+    cfg.limits.max_sample_memory_bytes = 64 << 20;
+    let mut rig = Rig::new(cfg);
+    // The loads run on the loader's threads: wait until all three ended.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        rig.tick(10);
+        let snap = rig.snap();
+        if snap.sources.len() + snap.messages.len() >= 2 || Instant::now() > deadline {
+            break;
+        }
+        std::thread::yield_now();
+    }
+    let snap = rig.snap();
+    let c = snap.messages.iter().find(|n| n.file == "c.sf2");
+    assert!(
+        matches!(c.map(|n| &n.error), Some(LoadError::OverMemory { limit }) if *limit == 64 << 20),
+        "{:?}",
+        snap.messages
+    );
+}
+
+#[test]
+fn a_notice_command_is_shown() {
+    let mut rig = Rig::new(Config::default());
+    assert!(rig.h.send(Command::Notice(fk_engine::snapshot::Notice {
+        file: "config.json".into(),
+        error: LoadError::Damaged,
+    })));
+    rig.tick(10);
+    let snap = rig.snap();
+    assert!(matches!(
+        snap.messages.as_slice(),
+        [n] if n.file == "config.json" && n.error == LoadError::Damaged
+    ));
 }

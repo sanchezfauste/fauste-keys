@@ -72,7 +72,8 @@ pub fn entries(sources: &[SourceInfo]) -> Vec<Entry> {
 }
 
 /// The entries matching `query` (in the name or the source, any case), by
-/// family; a bank whose MSB is in `drum_msbs` is a drum kit.
+/// family; a bank whose MSB is in `drum_msbs`, or a SoundFont kit bank,
+/// is a drum kit.
 pub fn group<'a>(
     entries: &'a [Entry],
     drum_msbs: &[u8],
@@ -88,7 +89,8 @@ pub fn group<'a>(
             continue;
         }
         let msb = u8::try_from(e.bank / 128).unwrap_or(u8::MAX);
-        let family = if drum_msbs.contains(&msb) {
+        // SoundFont kits (bank 128) are stored at the kit bank.
+        let family = if drum_msbs.contains(&msb) || e.bank >= fk_model::soundmap::GM_KIT_BANK {
             Family::Drums
         } else {
             Family::Gm(e.program / 8)

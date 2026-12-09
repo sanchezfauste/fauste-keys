@@ -156,3 +156,13 @@ fn log_limits_have_defaults_and_ranges() {
         (1, 50, 1)
     );
 }
+
+#[test]
+fn the_interface_refresh_has_a_default_and_a_range() {
+    let mut c = Config::default();
+    assert_eq!(c.ui.refresh_ms, 33);
+    c.ui.refresh_ms = 1;
+    let w = c.validate();
+    assert!(w.iter().any(|x| x.field == "ui.refresh_ms"));
+    assert_eq!(c.ui.refresh_ms, 10);
+}

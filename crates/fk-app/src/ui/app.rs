@@ -116,9 +116,11 @@ impl AppUi {
             snap: self.controller.snapshot(),
         };
         // Shortcuts first: this frame's key presses, unless a field is
-        // being typed in.
-        for action in shortcuts::pressed(&ctx, &f.snap.config.controls.shortcuts) {
-            f.send(Command::Control(action));
+        // being typed in or a window is open (Escape closes the window).
+        if !self.about_open {
+            for action in shortcuts::pressed(&ctx, &f.snap.config.controls.shortcuts) {
+                f.send(Command::Control(action));
+            }
         }
         egui::Panel::bottom("status")
             .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 4)))
@@ -156,6 +158,11 @@ impl AppUi {
         {
             self.picker = None;
         }
+        // Held keys, bar, chord and the snapshot change with no input
+        // event: redraw on a timer.
+        ctx.request_repaint_after(std::time::Duration::from_millis(u64::from(
+            f.snap.config.ui.refresh_ms,
+        )));
         if self.about_open && !about::show(&ctx, &self.i18n) {
             self.about_open = false;
         }

@@ -58,6 +58,7 @@ fields, unknown fields are ignored with a warning, and then
 | `sound.keyboard` | `[null, null, null, null]` | per part (Right 1, Right 2, Right 3, Left): `null` (the General MIDI default) or `{ source, bank, program }` |
 | `ui.language` | none (follow the system) | — |
 | `ui.scale` | 1.0 | 0.5..=3.0 |
+| `ui.refresh_ms` | 33 | 10..=1000 |
 | `ui.max_messages` | 20 | 1..=200 |
 | `controls.bindings` | CC67 → `NextVariation`, CC66 → `StartStop` (any channel) | a list of `{ source, action }` |
 | `controls.shortcuts` | Space, F1–F9, arrows, Escape (see the technical architecture) | a list of `{ key, action }` |

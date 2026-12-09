@@ -5,6 +5,7 @@
 pub mod cli;
 pub mod crash;
 pub mod dialogs;
+pub mod first_start;
 pub mod i18n;
 pub mod logging;
 mod services;
@@ -19,13 +20,14 @@ pub const APP_ID: &str = "fauste-keys";
 /// starts.
 pub fn start_app(
     paths: fk_store::AppPaths,
-    loaded: fk_store::LoadedConfig,
+    mut loaded: fk_store::LoadedConfig,
     make_devices: impl FnOnce(&fk_model::config::Config) -> session::Devices,
 ) -> session::Session {
     tracing::info!(source = ?loaded.source, "configuration loaded");
     for w in &loaded.warnings {
         tracing::warn!("{w}");
     }
+    first_start::prefill_sources(&mut loaded, &first_start::system_dirs());
     let devices = make_devices(&loaded.config);
-    session::Session::start_loaded(paths, loaded.config, devices)
+    session::Session::start_loaded(paths, loaded, devices)
 }

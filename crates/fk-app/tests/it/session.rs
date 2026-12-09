@@ -71,6 +71,10 @@ fn a_corrupt_config_starts_with_defaults() {
     std::fs::write(dir.path().join("config.json"), "{").unwrap();
     let w = world();
     let s = Session::start(paths(&dir), devices(&w));
+    // One visible notice; the conductor has published by then.
+    assert!(wait_for(&s.handle.snapshot, |x| x.messages.iter().any(
+        |n| n.file == "config.json" && n.error == fk_engine::loader::LoadError::Damaged
+    )));
     let snap = s.handle.snapshot.load_full();
     assert_eq!(*snap.config, {
         let mut c = fk_model::config::Config::default();
@@ -173,4 +177,46 @@ fn the_binary_wiring_starts_on_the_null_paths() {
     let t0 = Instant::now();
     s.shutdown();
     assert!(t0.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn an_open_dialog_does_not_hold_up_quitting() {
+    let dir = tempfile::tempdir().unwrap();
+    fast_config(dir.path(), |_| {});
+    let w = world();
+    let (release, hold) = crossbeam_channel::unbounded::<()>();
+    lock(&w).hold = Some(hold);
+    let s = Session::start(paths(&dir), devices(&w));
+    assert!(s.request(ServiceRequest::OpenStyle));
+    assert!(until(|| lock(&w).dialogs_opened == 1));
+    // Asked again while it is open: not a second dialog.
+    assert!(s.request(ServiceRequest::OpenStyle));
+    assert!(
+        s.handle
+            .send(Command::SetZones(fk_model::zones::ZoneSettings::new(62)))
+    );
+    let t0 = Instant::now();
+    s.shutdown();
+    assert!(
+        t0.elapsed() < Duration::from_secs(5),
+        "quitting waited for the dialog"
+    );
+    let saved = std::fs::read_to_string(dir.path().join("config.json")).unwrap();
+    assert!(saved.contains("\"split_point\": 62"), "{saved}");
+    drop(release);
+    std::thread::yield_now();
+    assert_eq!(lock(&w).dialogs_opened, 1);
+}
+
+#[test]
+fn a_corrupt_sound_map_is_kept_and_shown() {
+    let dir = tempfile::tempdir().unwrap();
+    fast_config(dir.path(), |_| {});
+    std::fs::write(dir.path().join("soundmap.json"), "{ nope").unwrap();
+    let w = world();
+    let s = Session::start(paths(&dir), devices(&w));
+    assert!(wait_for(&s.handle.snapshot, |x| x.messages.iter().any(
+        |n| n.file == "soundmap.json" && n.error == fk_engine::loader::LoadError::Damaged
+    )));
+    s.shutdown();
 }

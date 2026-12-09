@@ -189,8 +189,22 @@ fn load_errors_are_typed() {
     let gone = dir.path().join("gone.sf2");
     assert!(matches!(
         load_source_file(&gone, &opts(1 << 20)),
-        Err(LoadError::Unreadable(_))
+        Err(LoadError::NotFound)
     ));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let locked = dir.path().join("locked.sf2");
+        std::fs::write(&locked, b"RIFF").unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // Root reads anything; the check only means something for users.
+        if std::fs::read(&locked).is_err() {
+            assert!(matches!(
+                load_source_file(&locked, &opts(1 << 20)),
+                Err(LoadError::PermissionDenied)
+            ));
+        }
+    }
     let bad = dir.path().join("bad.sf2");
     std::fs::write(&bad, b"RIFF\x04\x00\x00\x00sfbk").unwrap();
     assert!(matches!(

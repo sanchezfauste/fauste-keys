@@ -7,7 +7,9 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use crossbeam_channel::{Receiver, RecvTimeoutError};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use fk_control::{InputHub, Ports};
 use fk_engine::conductor::{Command, ConductorHandle};
 use fk_store::{AppPaths, save_config};
@@ -19,7 +21,8 @@ pub(crate) struct Services {
     handle: ConductorHandle,
     hub: Arc<InputHub>,
     ports: Ports,
-    dialogs: Box<dyn Dialogs>,
+    dialogs: Sender<ServiceRequest>,
+    dialog_open: Arc<AtomicBool>,
     mailbox: Receiver<Request>,
     tick: Duration,
     saved_revision: u64,
@@ -39,6 +42,7 @@ impl Services {
     ) -> Services {
         let snap = handle.snapshot.load_full();
         let c = &snap.config;
+        let dialog_open = Arc::new(AtomicBool::new(false));
         Services {
             switch: (
                 c.controls.switch_threshold,
@@ -47,11 +51,12 @@ impl Services {
             ),
             inputs: c.midi.inputs.clone(),
             saved_revision: snap.config_revision,
+            dialogs: spawn_dialogs(dialogs, handle.clone(), Arc::clone(&dialog_open)),
+            dialog_open,
             paths,
             handle,
             hub,
             ports,
-            dialogs,
             mailbox,
             tick,
         }
@@ -73,18 +78,14 @@ impl Services {
             })
     }
 
+    /// Hands a dialog to the dialog thread; a request while one is open
+    /// is dropped (the user is already answering one).
     fn serve(&mut self, r: ServiceRequest) {
-        match r {
-            ServiceRequest::OpenStyle => {
-                if let Some(path) = self.dialogs.open_style() {
-                    self.handle.send(Command::OpenStyle(path));
-                }
-            }
-            ServiceRequest::AddSources => {
-                for path in self.dialogs.add_sources() {
-                    self.handle.send(Command::AddSource(path));
-                }
-            }
+        if self.dialog_open.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        if self.dialogs.send(r).is_err() {
+            self.dialog_open.store(false, Ordering::Release);
         }
     }
 
@@ -122,4 +123,44 @@ impl Services {
             Err(e) => tracing::warn!("cannot save the configuration: {e}"),
         }
     }
+}
+
+/// The thread the native dialogs run on. A dialog blocks until the user
+/// answers it, so neither the services thread nor quitting waits for one:
+/// this thread is never joined, and ends after its dialog once the
+/// services thread is gone.
+fn spawn_dialogs(
+    mut dialogs: Box<dyn Dialogs>,
+    handle: ConductorHandle,
+    open: Arc<AtomicBool>,
+) -> Sender<ServiceRequest> {
+    let (tx, rx) = crossbeam_channel::unbounded::<ServiceRequest>();
+    let spawned = std::thread::Builder::new()
+        .name("fk-dialogs".to_owned())
+        .spawn(move || {
+            while let Ok(r) = rx.recv() {
+                let commands: Vec<Command> = match r {
+                    ServiceRequest::OpenStyle => dialogs
+                        .open_style()
+                        .map(Command::OpenStyle)
+                        .into_iter()
+                        .collect(),
+                    ServiceRequest::AddSources => dialogs
+                        .add_sources()
+                        .into_iter()
+                        .map(Command::AddSource)
+                        .collect(),
+                };
+                for cmd in commands {
+                    if !handle.send(cmd) {
+                        tracing::warn!("the conductor refused a file chosen in a dialog");
+                    }
+                }
+                open.store(false, Ordering::Release);
+            }
+        });
+    if let Err(e) = spawned {
+        tracing::error!("cannot start the dialog thread: {e}");
+    }
+    tx
 }

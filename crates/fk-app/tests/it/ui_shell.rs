@@ -71,3 +71,21 @@ fn about_is_translated_but_the_attribution_is_not() {
     assert!(h.query_by_label(about::ATTRIBUTION).is_some());
     assert!(h.query_by_label("Cerrar").is_some());
 }
+
+#[test]
+fn escape_closes_about_without_a_panic() {
+    let (mut h, fake) = crate::fake::harness();
+    h.get_by_label("About Fauste Keys").click();
+    h.run_steps(2);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(h.query_by_label(about::ATTRIBUTION).is_none());
+    assert!(
+        !fake.commands().iter().any(|c| matches!(
+            c,
+            fk_engine::conductor::Command::Control(fk_model::control::ControlAction::Panic)
+        )),
+        "{:?}",
+        fake.commands()
+    );
+}

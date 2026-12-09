@@ -174,11 +174,17 @@ impl I18n {
 /// invalid file is the system's or the parser's own text.
 pub fn notice_text(t: &I18n, n: &Notice) -> String {
     let file = ("file", Arg::from(n.file.as_str()));
+    let mib = |limit: u64| Arg::from((limit as f64 / f64::from(1u32 << 20) * 10.0).round() / 10.0);
     match &n.error {
         LoadError::TooLarge { limit } => {
-            let mib = (*limit as f64 / f64::from(1u32 << 20) * 10.0).round() / 10.0;
-            t.tr_args("notice-too-large", &[file, ("limit", Arg::from(mib))])
+            t.tr_args("notice-too-large", &[file, ("limit", mib(*limit))])
         }
+        LoadError::OverMemory { limit } => {
+            t.tr_args("notice-over-memory", &[file, ("limit", mib(*limit))])
+        }
+        LoadError::NotFound => t.tr_args("notice-not-found", &[file]),
+        LoadError::PermissionDenied => t.tr_args("notice-permission-denied", &[file]),
+        LoadError::Damaged => t.tr_args("notice-damaged", &[file]),
         LoadError::NotASoundFile => t.tr_args("notice-not-sound-file", &[file]),
         LoadError::Unreadable(d) => t.tr_args(
             "notice-unreadable",

@@ -219,3 +219,28 @@ fn notices_are_localised() {
     assert!(es.contains("unexpected end of file"), "{es}");
     assert!(es.contains("a.sty"), "{es}");
 }
+
+#[test]
+fn every_load_error_has_its_own_words() {
+    use fk_app::i18n::notice_text;
+    use fk_engine::loader::LoadError;
+    use fk_engine::snapshot::Notice;
+    let es = I18n::new(Some("es-ES"));
+    let say = |error| {
+        notice_text(
+            &es,
+            &Notice {
+                file: "f".into(),
+                error,
+            },
+        )
+    };
+    assert!(say(LoadError::OverMemory { limit: 64 << 20 }).contains("memoria"));
+    assert!(say(LoadError::OverMemory { limit: 64 << 20 }).contains("64"));
+    assert_eq!(say(LoadError::NotFound), "f: no existe");
+    assert_eq!(
+        say(LoadError::PermissionDenied),
+        "f: no hay permiso para leerlo"
+    );
+    assert!(say(LoadError::Damaged).contains("dañado"));
+}

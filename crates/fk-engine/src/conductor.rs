@@ -21,6 +21,7 @@ use fk_model::tap::TapTempo;
 use fk_model::transport::Request;
 use fk_model::zones::{KeyboardPart, ZoneSettings};
 use fk_synth::LoadOptions;
+use fk_synth::LoadWarning;
 use fk_synth::fx::EffectSettings;
 
 use crate::audio::{AudioOut, AudioReport};
@@ -79,6 +80,9 @@ pub enum Command {
     SetPorts(Vec<(String, bool)>),
     /// Ends a spawned conductor (other handles may still exist).
     Shutdown,
+    /// A notice from outside the conductor (a damaged state file at
+    /// start), shown with the load notices.
+    Notice(Notice),
 }
 
 /// The other threads' ends of the conductor.
@@ -96,11 +100,23 @@ pub struct ConductorHandle {
     pub telemetry: Arc<Telemetry>,
     /// Commands refused because the channel was full.
     pub commands_dropped: Arc<AtomicU64>,
+    /// Set by `shutdown`.
+    stop: Arc<AtomicBool>,
 }
 
 impl ConductorHandle {
     /// Sends without waiting; a full channel drops the command and counts
     /// it.
+    /// Ends a spawned conductor after the round that publishes what was
+    /// sent before. Unlike `send(Command::Shutdown)` it cannot be refused
+    /// by a full queue.
+    pub fn shutdown(&self) {
+        self.stop.store(true, Ordering::Release);
+        // Wakes the conductor now if there is room; the flag is seen at
+        // the next tick otherwise.
+        let _ = self.commands.try_send(Command::Shutdown);
+    }
+
     pub fn send(&self, cmd: Command) -> bool {
         match self.commands.try_send(cmd) {
             Ok(()) => true,
@@ -152,6 +168,8 @@ pub struct Conductor {
     dropped: u64,
     changed: bool,
     shutdown: bool,
+    /// Set through `ConductorHandle::shutdown`.
+    stop: Arc<AtomicBool>,
 }
 
 impl Conductor {
@@ -171,6 +189,7 @@ impl Conductor {
         let bindings = Arc::new(ArcSwap::from_pointee(config.controls.bindings.clone()));
         let learning = Arc::new(AtomicBool::new(false));
         let snapshot = Arc::new(ArcSwap::from_pointee(AppSnapshot::default()));
+        let stop = Arc::new(AtomicBool::new(false));
         let handle = ConductorHandle {
             commands: tx,
             control: control_tx,
@@ -179,6 +198,7 @@ impl Conductor {
             learning: Arc::clone(&learning),
             telemetry: Arc::clone(&link.telemetry),
             commands_dropped: Arc::new(AtomicU64::new(0)),
+            stop: Arc::clone(&stop),
         };
         let split = config.arranger.split_point;
         let mut c = Conductor {
@@ -192,6 +212,7 @@ impl Conductor {
             snapshot,
             bindings,
             learning,
+            stop,
             audio: None,
             start: now,
             sources: Sources::default(),
@@ -289,7 +310,7 @@ impl Conductor {
                     }
                     // The round publishes what came before a shutdown.
                     self.step(Instant::now());
-                    if self.shutdown {
+                    if self.shutdown || self.stop.load(Ordering::Acquire) {
                         break;
                     }
                 }
@@ -361,6 +382,10 @@ impl Conductor {
             Command::SetPorts(p) => self.ports = p,
             // `spawn` ends after this round; a stepped conductor goes on.
             Command::Shutdown => self.shutdown = true,
+            Command::Notice(n) => {
+                tracing::warn!("{}: {}", n.file, n.error);
+                self.push_notice(n);
+            }
             Command::SetBindings(b) => {
                 self.bindings.store(Arc::new(b.clone()));
                 self.config.controls.bindings = b;
@@ -504,6 +529,16 @@ impl Conductor {
                         for w in &bank.warnings {
                             tracing::warn!("{}: {w:?}", path.display());
                         }
+                        // Loaded without the samples past the memory limit:
+                        // the user hears gaps, so say why.
+                        if bank
+                            .warnings
+                            .iter()
+                            .any(|w| matches!(w, LoadWarning::MemoryLimit { .. }))
+                        {
+                            let limit = self.config.limits.max_sample_memory_bytes;
+                            self.message(&path, &LoadError::OverMemory { limit });
+                        }
                         let p = path.to_string_lossy().into_owned();
                         if !self.config.sound.sources.contains(&p) {
                             self.config.sound.sources.push(p);
@@ -511,6 +546,12 @@ impl Conductor {
                         }
                         self.sources.add(path, bank);
                         self.resolve_all();
+                    }
+                    // A SoundFont is read up to the memory left: too large
+                    // means the sample memory limit is reached.
+                    Err(LoadError::TooLarge { .. }) => {
+                        let limit = self.config.limits.max_sample_memory_bytes;
+                        self.message(&path, &LoadError::OverMemory { limit });
                     }
                     Err(e) => self.message(&path, &e),
                 }
@@ -526,10 +567,15 @@ impl Conductor {
             |n| n.to_string_lossy().into_owned(),
         );
         tracing::warn!("{name}: {e}");
-        self.messages.push_back(Notice {
+        self.push_notice(Notice {
             file: name,
             error: e.clone(),
         });
+    }
+
+    fn push_notice(&mut self, n: Notice) {
+        self.changed = true;
+        self.messages.push_back(n);
         while self.messages.len() > self.config.ui.max_messages as usize {
             self.messages.pop_front();
         }

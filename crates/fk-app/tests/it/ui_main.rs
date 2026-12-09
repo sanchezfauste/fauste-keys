@@ -553,3 +553,32 @@ fn the_picker_adds_sound_libraries() {
     h.run_steps(2);
     assert_eq!(fake.requests(), vec![ServiceRequest::AddSources]);
 }
+
+#[test]
+fn the_screen_repaints_on_its_own() {
+    // Live values (held keys, bar, chord) change without any input event.
+    let (mut h, _) = harness();
+    h.run_steps(1);
+    let delay = h
+        .output()
+        .viewport_output
+        .get(&egui::ViewportId::ROOT)
+        .map(|v| v.repaint_delay);
+    assert!(
+        delay.is_some_and(|d| d <= std::time::Duration::from_millis(33)),
+        "{delay:?}"
+    );
+}
+
+#[test]
+fn soundfont_drum_kits_are_drums() {
+    use fk_app::ui::picker::{Entry, Family, group};
+    let kit = Entry {
+        source: "GM".into(),
+        bank: fk_model::soundmap::GM_KIT_BANK,
+        program: 0,
+        name: "Standard".into(),
+    };
+    let groups = group(std::slice::from_ref(&kit), &[120, 126, 127], "");
+    assert_eq!(groups[0].0, Family::Drums);
+}
