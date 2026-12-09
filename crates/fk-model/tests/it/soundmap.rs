@@ -338,3 +338,59 @@ fn closest_prefers_program_then_lsb_then_the_first() {
     assert_eq!(m.closest(8, 1, 6).map(|e| e.transpose), Some(1));
     assert!(m.closest(9, 0, 5).is_none());
 }
+
+/// Every General MIDI program and kit 0 in one source.
+fn full_gm() -> Catalog {
+    let mut presets: Vec<(u16, u8)> = (0..=127).map(|p| (0, p)).collect();
+    presets.push((16384, 0));
+    Catalog(vec![("gm.sf2", presets)])
+}
+
+/// The General MIDI program a request resolves to in `full_gm`.
+fn gm_program(m: &SoundMap, msb: u8, lsb: u8, program: u8) -> (Option<usize>, Fallback) {
+    let r = m.resolve(&req(msb, lsb, program), &DRUMS, &full_gm());
+    (r.sound.map(|s| s.preset), r.level)
+}
+
+#[test]
+fn default_map_names_the_articulation_bank_by_family() {
+    let m = SoundMap::default_map();
+    // The articulation bank numbers its sounds its own way: a bass at 17,
+    // a steel guitar at 1, a clean electric guitar at 3.
+    assert_eq!(
+        gm_program(&m, 8, 2, 17),
+        (Some(33), Fallback::SameMsbProgram)
+    );
+    assert_eq!(
+        gm_program(&m, 8, 16, 1),
+        (Some(25), Fallback::SameMsbProgram)
+    );
+    assert_eq!(
+        gm_program(&m, 8, 8, 3),
+        (Some(27), Fallback::SameMsbProgram)
+    );
+    assert_eq!(
+        gm_program(&m, 8, 0, 0),
+        (Some(24), Fallback::SameMsbProgram)
+    );
+    // Keyboards above LSB 31 are named exactly.
+    assert_eq!(gm_program(&m, 8, 32, 29), (Some(16), Fallback::Exact));
+    assert_eq!(gm_program(&m, 8, 33, 20), (Some(7), Fallback::Exact));
+    // A program the map does not name keeps the General MIDI fallback.
+    assert_eq!(gm_program(&m, 8, 0, 48), (Some(48), Fallback::GeneralMidi));
+    // The synth bank: basses and pads.
+    assert_eq!(
+        gm_program(&m, 49, 0, 20),
+        (Some(38), Fallback::SameMsbProgram)
+    );
+    // Every articulation entry keeps the bank's velocity zones.
+    for p in [0, 1, 3, 17, 82] {
+        let r = m.resolve(&req(8, 0, p), &DRUMS, &full_gm());
+        assert_eq!(apply_zones(&r.velocity_zones, 110), None, "program {p}");
+        assert_eq!(
+            apply_zones(&r.velocity_zones, 100),
+            Some(127),
+            "program {p}"
+        );
+    }
+}

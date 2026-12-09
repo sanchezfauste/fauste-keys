@@ -104,7 +104,8 @@ Loading never fails. A missing file gives its newest usable backup, as
 for `config.json` (so deleting `soundmap.json` alone does not reset it;
 delete its backups too), and with no backup the default map built into the
 binary (numbers only: MSB 8 remaps velocities 1–100 onto 1–127 and drops
-101–127). A damaged file (not JSON, not an object, or larger than 16 MiB,
+101–127; the programs of MSB 8 and MSB 49, which do not follow General
+MIDI, are mapped to General MIDI programs). A damaged file (not JSON, not an object, or larger than 16 MiB,
 a format bound like the configuration's 4 MiB) is renamed
 `soundmap.json.corrupt-<secs>` and the newest usable backup is used (the
 default map when there is none). Valid JSON
