@@ -24,7 +24,10 @@ first. Loading never fails: a missing file gives the defaults; a damaged
 one (not JSON, not a JSON object, or too large) is quarantined and the
 newest usable backup is used; a file whose
 `schema_version` is newer than this build is left untouched and the
-defaults are used. Each field is read on its own: a bad value falls back to
+defaults are used. A file written under schema 1 gains the default
+shortcuts added in schema 2 (library, registration, setlist and stage
+keys: `shortcut_schema`) whose action has no shortcut and whose key is
+free; from then on it is saved as schema 2 and nothing is added again. Each field is read on its own: a bad value falls back to
 its default with a warning, numbers are rounded and saturated into integer
 fields, unknown fields are ignored with a warning, and then
 `Config::validate` clamps every value into its range.
@@ -33,7 +36,7 @@ fields, unknown fields are ignored with a warning, and then
 
 | Field | Default | Range |
 |---|---|---|
-| `schema_version` | 1 | — |
+| `schema_version` | 2 | — |
 | `audio.host`, `audio.device` | none (system default) | — |
 | `audio.sample_rate` | 48000 | 22050..=192000 |
 | `audio.buffer_frames` | 128 | 16..=4096 |
@@ -76,8 +79,8 @@ fields, unknown fields are ignored with a warning, and then
 | `library.style_folders` | none | at most 64; the rest dropped with a warning |
 | `library.max_results` | 500 | 10..=5000 |
 | `registration.slots_per_bank` | 8 | 1..=16 |
-| `setlists.active` | empty | the name of the setlist in use; empty or unknown = the first |
 | `registration.freeze` | none | any of `Style`, `Sounds`, `Split`, `Transpose`, `Effects`; a group listed twice is kept once, with a warning |
+| `setlists.active` | empty | the name of the setlist in use; empty or unknown = the first |
 | `limits.max_style_file_bytes` | 8 MiB | 64 KiB..=64 MiB |
 | `limits.max_smf_bytes` | 16 MiB | 64 KiB..=256 MiB |
 | `limits.max_sample_memory_bytes` | 4 GiB | 64 MiB..=64 GiB |

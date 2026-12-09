@@ -167,3 +167,42 @@ fn library_section_loads_leniently() {
     assert_eq!(loaded.config.library.max_results, 500);
     assert_eq!(loaded.warnings.len(), 1, "{:?}", loaded.warnings);
 }
+
+#[test]
+fn old_configs_get_the_new_default_shortcuts() {
+    use fk_model::control::ControlAction as A;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    std::fs::write(
+        &path,
+        r#"{"schema_version": 1, "controls": {"shortcuts": [
+            {"key": "Space", "action": "StartStop"},
+            {"key": "1", "action": "Panic"}
+        ]}}"#,
+    )
+    .unwrap();
+    let loaded = fk_store::load_config(&path, 0);
+    let s = &loaded.config.controls.shortcuts;
+    let key = |a: A| s.iter().find(|x| x.action == a).map(|x| x.key.as_str());
+    assert_eq!(key(A::StageMode), Some("F11"));
+    assert_eq!(key(A::SetlistNext), Some("Period"));
+    assert_eq!(key(A::OpenLibrary), Some("L"));
+    // A key the user already uses is left alone.
+    assert_eq!(key(A::Panic), Some("1"));
+    assert_eq!(key(A::Registration(0)), None);
+    // Old actions the user unbound stay unbound.
+    assert_eq!(key(A::Fill), None);
+    assert_eq!(loaded.config.schema_version, 2);
+    // A current file is not changed.
+    let mut c = loaded.config.clone();
+    c.controls.shortcuts.retain(|x| x.action != A::StageMode);
+    fk_store::save_config(&path, &c, 0).unwrap();
+    let again = fk_store::load_config(&path, 0).config;
+    assert!(
+        !again
+            .controls
+            .shortcuts
+            .iter()
+            .any(|x| x.action == A::StageMode)
+    );
+}

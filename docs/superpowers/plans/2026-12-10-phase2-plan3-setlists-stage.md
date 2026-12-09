@@ -93,10 +93,11 @@
   - `set_setlists_picks_the_active_by_name`.
   - `stage_mode_action_toggles_the_setting`.
 - [ ] **Steps 2–5:** watch fail, implement, run, commit `feat(engine): setlist navigation and stage mode`.
+- *As built:* the gate found a pre-existing shutdown race (commands sent just before `Session::shutdown` could be left unapplied); the run loop now does one more round on the stop flag, in its own commit.
 
 ### Task 4: Setlist editor, stage screen, start-up and saving (`fk-app`)
 
-**Files:** create `crates/fk-app/src/ui/setlists.rs` (the setlist line and editor window) and `crates/fk-app/src/ui/stage.rs` (the stage screen). Modify `ui/app.rs`, `ui/registrations.rs`, `session.rs`, `services.rs`, `ui/settings/interface.rs` (a stage mode switch), the locales and the docs (`docs/user/setlists.md` new, user README, getting-started keys, settings, architecture, persistence, README status, spec as-built). Test: `crates/fk-app/tests/it/ui_setlists.rs` and `session.rs`.
+**Files:** create `crates/fk-app/src/ui/setlists.rs` (the setlist line and editor window) and `crates/fk-app/src/ui/stage.rs` (the stage screen). Modify `ui/app.rs`, `ui/registrations.rs` *(as built: untouched; `ui/app.rs` draws the setlist line under the bar)*, `session.rs`, `services.rs`, `ui/settings/interface.rs` (a stage mode switch), the locales and the docs (`docs/user/setlists.md` new, user README, getting-started keys, settings, architecture, persistence, README status, spec as-built). Test: `crates/fk-app/tests/it/ui_setlists.rs` and `session.rs`.
 
 **Produces:**
 - **Session and services:** the session loads `setlists/` and sends `SetSetlists`. The services thread saves each setlist whose revision moved.
@@ -105,8 +106,8 @@
   - a setlist chooser (`SelectSetlist`) and **New setlist** (`AddSetlist`);
   - the name field;
   - one row per entry: bank, slot and registration name (greyed when unusable), a note field, and ↑ ↓ ✕;
-  - **Add current registration** (from `recalled`; disabled without one).
-  - Every change sends `EditSetlist` with the edited copy. Notes and the name are sent when their field loses focus.
+  - **Add the current registration** (from `recalled`; disabled without one).
+  - Every change sends `EditSetlist` with the edited copy. Notes and the name are sent when their field loses focus. *(As built, after review: `EditSetlist` became edits by file — `RenameSetlist`, `SetSetlistNote`, `MoveSetlistEntry`, `RemoveSetlistEntry`, `AddSetlistEntry` — so a same-frame tap cannot edit the wrong setlist or drop typed text.)*
   - Shortcuts are off while it is open.
 - **Stage screen,** when `config.ui.stage_mode` is on:
   - the viewport is full screen, set once on entering and cleared on leaving;

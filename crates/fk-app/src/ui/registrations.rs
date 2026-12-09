@@ -49,6 +49,12 @@ impl RegistrationBar {
         self.naming.is_some()
     }
 
+    /// Closes the name window as its Cancel does.
+    pub fn cancel(&mut self, f: &Frame<'_>) {
+        f.send(Command::SetStoreMode(false));
+        self.naming = None;
+    }
+
     pub fn show(&mut self, ui: &mut Ui, f: &Frame<'_>) {
         let t = f.t;
         let snap = &f.snap;
@@ -194,10 +200,7 @@ impl RegistrationBar {
                 f.send(Command::StoreRegistration { slot: *slot, name });
                 self.naming = None;
             }
-            Some(false) => {
-                f.send(Command::SetStoreMode(false));
-                self.naming = None;
-            }
+            Some(false) => self.cancel(f),
             None => {}
         }
     }

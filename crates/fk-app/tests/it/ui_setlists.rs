@@ -48,12 +48,19 @@ fn with_setlist(fake: &FakeController) {
     });
 }
 
-fn edits(fake: &FakeController) -> Vec<Setlist> {
+/// The setlist edits sent, in order.
+fn edits(fake: &FakeController) -> Vec<Command> {
     fake.commands()
         .into_iter()
-        .filter_map(|c| match c {
-            Command::EditSetlist(s) => Some(s),
-            _ => None,
+        .filter(|c| {
+            matches!(
+                c,
+                Command::RenameSetlist { .. }
+                    | Command::SetSetlistNote { .. }
+                    | Command::MoveSetlistEntry { .. }
+                    | Command::RemoveSetlistEntry { .. }
+                    | Command::AddSetlistEntry { .. }
+            )
         })
         .collect()
 }
@@ -92,9 +99,11 @@ fn add_current_registration_sends_edit() {
     h.get_by_label("Add the current registration").click();
     h.run_steps(2);
     let e = edits(&fake);
-    assert_eq!(e.len(), 1);
-    assert_eq!(e[0].entries.len(), 4);
-    assert_eq!(e[0].entries[3], entry("Gig", 1, ""));
+    assert!(
+        matches!(&e[..], [Command::AddSetlistEntry { file, entry: x }]
+            if file == "Friday.json" && *x == entry("Gig", 1, "")),
+        "{e:?}"
+    );
 }
 
 #[test]
@@ -108,10 +117,68 @@ fn reorder_and_remove_send_edits() {
     h.get_by_label("Remove entry 3").click();
     h.run_steps(2);
     let e = edits(&fake);
-    assert_eq!(e.len(), 2);
-    assert_eq!(e[0].entries[0], entry("Gig", 1, ""));
-    assert_eq!(e[0].entries[1], entry("Gig", 0, "Opener"));
-    assert_eq!(e[1].entries.len(), 2);
+    assert!(
+        matches!(
+            &e[..],
+            [
+                Command::MoveSetlistEntry { from: 1, to: 0, .. },
+                Command::RemoveSetlistEntry { index: 2, .. }
+            ]
+        ),
+        "{e:?}"
+    );
+}
+
+#[test]
+fn a_typed_note_is_sent_before_a_button_in_the_same_frame() {
+    let (mut h, fake) = harness();
+    with_setlist(&fake);
+    h.run_steps(2);
+    open_editor(&mut h);
+    h.get_by_label("Note for entry 3").click();
+    h.run_steps(1);
+    h.get_by_label("Note for entry 3").type_text("Encore");
+    h.run_steps(1);
+    h.get_by_label("Remove entry 1").click();
+    h.run_steps(2);
+    let e = edits(&fake);
+    assert!(
+        matches!(&e[..], [
+            Command::SetSetlistNote { index: 2, note, .. },
+            Command::RemoveSetlistEntry { index: 0, .. }
+        ] if note == "Encore"),
+        "{e:?}"
+    );
+}
+
+#[test]
+fn entering_stage_closes_windows_and_keeps_escape_for_panic() {
+    let (mut h, fake) = harness();
+    with_setlist(&fake);
+    h.run_steps(2);
+    open_editor(&mut h);
+    fake.set(|s| {
+        let mut c = (*s.config).clone();
+        c.ui.stage_mode = true;
+        s.config = Arc::new(c);
+    });
+    h.run_steps(2);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(
+        fake.commands()
+            .iter()
+            .any(|c| matches!(c, Command::Control(ControlAction::Panic))),
+        "{:?}",
+        fake.commands()
+    );
+    fake.set(|s| {
+        let mut c = (*s.config).clone();
+        c.ui.stage_mode = false;
+        s.config = Arc::new(c);
+    });
+    h.run_steps(2);
+    assert!(h.query_by_label("Setlist name").is_none());
 }
 
 #[test]

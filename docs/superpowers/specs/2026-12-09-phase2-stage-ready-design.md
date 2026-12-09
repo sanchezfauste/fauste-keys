@@ -174,7 +174,15 @@ the index so a rebuild never loses it)*
   first (no wrap); default keys `.` and `,` *(call)*; the setlist in use
   is kept by name in `setlists.active`; setlist files follow the bank
   files' rules (own file, only changed ones saved, `Name (2)` for a
-  copied name); the stage buttons are 96 × 72 px.
+  copied name); the stage buttons are 96 × 72 px. The editor creates
+  (`Setlist N`), renames (the file keeps its name) and removes entries;
+  "Add the current registration" adds the one last recalled and is
+  disabled before any recall. Selecting an unusable entry does nothing,
+  and Previous with no current song does nothing. Edits name the setlist
+  by its file; a rename to a name in use gets ` (N)`. Turning stage mode
+  on closes the windows the stage view does not draw. The configuration
+  schema is 2: older files gain the new default shortcuts whose key is
+  free.
 
 ## 2.4 Bindings editor
 

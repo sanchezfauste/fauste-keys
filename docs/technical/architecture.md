@@ -10,7 +10,7 @@ Fauste Keys is a Cargo workspace (spec §2.1). Implemented so far:
 | `fk-store` | partial | `AppPaths` (`FAUSTE_KEYS_HOME`), `write_atomic` with backups, `load_config`/`save_config` (lenient, quarantine, newer-version protection), `load_sound_map`/`save_sound_map`, `load_favourites`/`save_favourites`, `load_banks`/`save_bank`/`bank_file_name`, `load_setlists`/`save_setlist` (both on `named_files`: listing, backups, set-aside, names kept apart), `AppPaths::favourites_file`, `library_file`, `registrations_dir` and `setlists_dir` |
 | `fk-style` | done for Phase 1; Phase 2: song titles | `parse_mdb` (total): the song records of the `FNRc` chunk (`SongEntry`: title, genre, keywords, tempo, meter, Latin-1 text). `parse_style` (total): the track split into sections, the setup events, tempo, time signature, generation, the `CASM` chord-table records (`RawChordTable`, `decode` into `ChannelRules`) and each section's routing per source channel (`SectionData::channels`, `default_channels`) |
 | `fk-synth` | partial | the instrument model (`Instrument`, `Region`, `Sample` in `f32` or `i16`), DSP units (`dsp`: envelope, low-pass filter, LFO), `Voice`, `ChannelState`, `Synth` (voice pool, channel groups, pedals, stealing, retire list), `sf2` (`read_sf2` raw records, total; `load_sf2` into a `SoundBank`, SF3 included), `decode` (WAV, FLAC, Ogg Vorbis), `sfz` (`parse_sfz`, `load_sfz` through a `FileSource`), `fx` (reverb, chorus, master EQ, compressor, limiter, the `Effects` rack), `LoadOptions`; `testing::{Sf2Writer, WavWriter, MemFiles}` behind the `testing` feature |
-| `fk-engine` | done for Phase 1; Phase 2: preview, registrations (banks, capture and recall, `SetBanks`, `StoreRegistration`, `AddBank`), setlists (`SetSetlists`, `AddSetlist`, `EditSetlist`, `SelectSetlist`, navigation), stage mode | the render (`Render`, `RenderSettings`, `RenderHandle`, `RenderLink`): the command, input, event and garbage queues (`RenderCommand`, `InputEvent`, `RenderEvent`, `Garbage`), sound-map adjustments per channel (`SoundAdjust`), the keyboard path, the style sequencer with the parts' sounding-note tables and the chord tables' routing, transposition and retrigger rules, Panic, `Telemetry`, the event log; `audio` (`AudioOut` with `restart`, `Device` with `configure`, `DeviceCallback`, `CpalDevice`, the virtual clock); `loader` (`Loader`, `LoadError`); `sounds` (`Sources`, `resolve_sound`); `conductor` (`Conductor`, `ConductorHandle`, `Command`); `snapshot` (`AppSnapshot`, `Notice`, `AudioHost`); the `testing` feature re-exports the telemetry setters (`telemetry_set`) for interface tests |
+| `fk-engine` | done for Phase 1; Phase 2: preview, registrations (banks, capture and recall, `SetBanks`, `StoreRegistration`, `AddBank`), setlists (`SetSetlists`, `AddSetlist`, `SelectSetlist`, the edits by file, navigation), stage mode | the render (`Render`, `RenderSettings`, `RenderHandle`, `RenderLink`): the command, input, event and garbage queues (`RenderCommand`, `InputEvent`, `RenderEvent`, `Garbage`), sound-map adjustments per channel (`SoundAdjust`), the keyboard path, the style sequencer with the parts' sounding-note tables and the chord tables' routing, transposition and retrigger rules, Panic, `Telemetry`, the event log; `audio` (`AudioOut` with `restart`, `Device` with `configure`, `DeviceCallback`, `CpalDevice`, the virtual clock); `loader` (`Loader`, `LoadError`); `sounds` (`Sources`, `resolve_sound`); `conductor` (`Conductor`, `ConductorHandle`, `Command`); `snapshot` (`AppSnapshot`, `Notice`, `AudioHost`); the `testing` feature re-exports the telemetry setters (`telemetry_set`) for interface tests |
 | `fk-backends` | done for Phase 1 | `AudioCallback`, `Offline` (renders into memory, for tests), `Null` (a thread that keeps time without a device), `CpalBackend` (`hosts`, `output_devices`, `plan`, `start`), `CpalStream` (errors, xruns, loss, real-time refusal), `classify` |
 | `fk-control` | done for Phase 1 | `InputHub` (bindings, switches, learn, held notes, pedals and pitch bend per port, released on port loss; `retry_pending`), `Ports` (open, rescan, reconnect) over a `MidiSystem`, `MidirSystem` |
 | `fk-app` | done for Phase 1 | `cli`, `session` (`Session`, `Devices`, `Dialogs`, `AudioList`, `ServiceRequest`, the services thread), `first_start`, `start_app`, `logging` (`RotatingFile`), `crash` (`Reports`, the panic hook), `i18n` (Fluent, `notice_text`), `dialogs` (`RfdDialogs`), `ui` (`Controller`, `Shell`, `AppUi`, the header, sections, parts, on-screen keyboard, status bar, sound picker, shortcuts, About, the library browser (`ui/library.rs`), the registration bar (`ui/registrations.rs`), the setlist line and editor (`ui/setlists.rs`), the stage screen (`ui/stage.rs`), `settings` with its six tabs); the session loads the registration banks and setlists and the services thread saves them |
@@ -778,9 +778,14 @@ and publishes an `AppSnapshot` through `ArcSwap` when something changed.
 - **Setlists**: the conductor owns the setlists (`SetSetlists` at start,
   the one in use found by `setlists.active`, else the first),
   `AddSetlist` (`Setlist N`, avoiding names and files in use),
-  `EditSetlist` (name and entries of the one in use; its file stays; the
-  position clamped) and `SelectSetlist` (kept by name in
-  `setlists.active`). An entry is usable when a bank of its name exists
+  `SelectSetlist` (kept by name in `setlists.active`, which `SetConfig`
+  never overwrites), and edits that name the setlist by its file, so an
+  edit cannot land on another setlist: `RenameSetlist` (its file stays;
+  a blank name is ignored, a name another setlist has, case ignored,
+  gets ` (N)`), `SetSetlistNote`, `MoveSetlistEntry`,
+  `RemoveSetlistEntry` and `AddSetlistEntry`; the current song follows
+  its entry when entries move or are removed (none when it is the one
+  removed). An entry is usable when a bank of its name exists
   and its slot, below `slots_per_bank`, holds a registration.
   `SetlistNext` goes to the next usable entry (the first with no
   position) and stays at the end; `SetlistPrevious` the other way, doing
@@ -891,8 +896,11 @@ whose Store sends `StoreRegistration` and whose Cancel leaves store
 mode), the setlist line (`ui/setlists.rs`: the setlist in use, ◀ the
 current song ▶, and **Setlists…**, a window to choose or add a setlist,
 rename it, edit entry notes, move or remove entries and add the
-registration last recalled; every change sends `EditSetlist` with an
-edited copy, a text field when it loses focus), the keyboard parts with sound, switch and volume,
+registration last recalled; each change sends one edit naming the
+setlist's file; a text field is sent when it loses focus, when the
+window closes, or before a button pressed in the same frame), the stage
+view closes the windows it does not draw when it opens, sending what was
+typed, the keyboard parts with sound, switch and volume,
 the style-part mutes and the group volumes, the 88-key on-screen
 keyboard (held keys from `Telemetry::keys`, the chord zone tinted, the
 split point dragged with one `SetZones` on release), and the status bar

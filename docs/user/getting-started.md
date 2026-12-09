@@ -100,7 +100,7 @@ binds any other pedal, key or controller with Learn.
 | F11 | Stage mode on or off |
 
 Shortcuts do nothing while you type in a text field, while the About
-window, the library or the registration name window is open (Escape closes it) or in the settings (Escape goes back). They are listed in
+window, the library or the registration name window is open (Escape closes it), while the Setlists window is open (close it with its ✕), or in the settings (Escape goes back). They are listed in
 `controls.shortcuts` in the configuration file.
 
 ## Where the app keeps its files

@@ -6,4 +6,4 @@
 | [The style library](library.md) | Adding style folders, searching by name, folder or song title, favourites, preview, the library's keys |
 | [Registrations](registrations.md) | Storing the panel set-up in a slot, recalling it, banks, freezing parts of it, the keys |
 | [Setlists and stage mode](setlists.md) | Ordering registrations for a gig, notes, walking through the songs with a pedal, the full-screen stage view |
-| [Settings](settings.md) | Audio device and restart, MIDI inputs, touch response, pedals and Learn, arranger options, sound libraries and the sound map, style library folders, language and scale |
+| [Settings](settings.md) | Audio device and restart, MIDI inputs, touch response, pedals and Learn, arranger options, sound libraries and the sound map, style library folders, language, scale and stage mode |

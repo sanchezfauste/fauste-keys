@@ -452,7 +452,8 @@ impl Default for Tuning {
 
 impl Config {
     /// The layout version this build writes.
-    pub const SCHEMA_VERSION: u32 = 1;
+    /// 2: default shortcuts added since 1 are merged into older files.
+    pub const SCHEMA_VERSION: u32 = 2;
 
     /// Clamps every value into its range and returns what changed.
     pub fn validate(&mut self) -> Vec<ConfigWarning> {

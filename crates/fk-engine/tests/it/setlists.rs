@@ -91,7 +91,7 @@ fn select_of_an_unusable_entry_does_nothing() {
 }
 
 #[test]
-fn add_edit_select_setlists() {
+fn add_and_select_setlists() {
     let mut rig = rig();
     act(&mut rig, ControlAction::SetlistSelect(4));
     let before = rig.snap().setlists_revision;
@@ -106,19 +106,105 @@ fn add_edit_select_setlists() {
     assert_eq!(snap.setlists_revision, before + 1);
     rig.send(Command::SelectSetlist(0));
     rig.tick(10);
-    act(&mut rig, ControlAction::SetlistSelect(4));
-    let mut edited = rig.snap().setlists[0].clone();
-    edited.entries.truncate(2);
-    edited.name = "Gig two".to_owned();
-    rig.send(Command::EditSetlist(edited));
+    assert_eq!(rig.snap().config.setlists.active, "Gig");
+}
+
+fn file() -> String {
+    "Gig.json".to_owned()
+}
+
+#[test]
+fn edits_go_to_their_file_not_the_active_setlist() {
+    let mut rig = rig();
+    rig.send(Command::AddSetlist);
+    rig.send(Command::SetSetlistNote {
+        file: file(),
+        index: 0,
+        note: "Opener".to_owned(),
+    });
+    rig.send(Command::RenameSetlist {
+        file: file(),
+        name: "Friday".to_owned(),
+    });
     rig.tick(10);
     let snap = rig.snap();
-    assert_eq!(snap.setlists[0].name, "Gig two");
-    assert_eq!(snap.setlists[0].file, "Gig.json");
-    assert_eq!(snap.setlists[0].revision, 1);
-    assert_eq!(snap.setlists[0].entries.len(), 2);
-    assert_eq!(snap.setlist_entry, Some(1));
-    assert_eq!(snap.config.setlists.active, "Gig two");
+    let gig = snap.setlists.iter().find(|l| l.file == "Gig.json").unwrap();
+    assert_eq!(gig.name, "Friday");
+    assert_eq!(gig.entries[0].note, "Opener");
+    assert_eq!(gig.revision, 2);
+    let new = snap.setlists.iter().find(|l| l.file != "Gig.json").unwrap();
+    assert!(new.entries.is_empty());
+    assert_eq!(new.name, "Setlist 1");
+    assert_eq!(snap.config.setlists.active, "Setlist 1");
+}
+
+#[test]
+fn removing_and_moving_keep_the_current_song() {
+    let mut rig = rig();
+    act(&mut rig, ControlAction::SetlistSelect(4));
+    rig.send(Command::RemoveSetlistEntry {
+        file: file(),
+        index: 1,
+    });
+    rig.tick(10);
+    assert_eq!(rig.snap().setlist_entry, Some(3));
+    rig.send(Command::MoveSetlistEntry {
+        file: file(),
+        from: 3,
+        to: 2,
+    });
+    rig.tick(10);
+    assert_eq!(rig.snap().setlist_entry, Some(2));
+    rig.send(Command::MoveSetlistEntry {
+        file: file(),
+        from: 1,
+        to: 2,
+    });
+    rig.tick(10);
+    assert_eq!(rig.snap().setlist_entry, Some(1));
+    rig.send(Command::RemoveSetlistEntry {
+        file: file(),
+        index: 1,
+    });
+    rig.tick(10);
+    assert_eq!(rig.snap().setlist_entry, None);
+    rig.send(Command::AddSetlistEntry {
+        file: file(),
+        entry: entry("B", 0),
+    });
+    rig.tick(10);
+    assert_eq!(rig.snap().setlists[0].entries.len(), 4);
+}
+
+#[test]
+fn renaming_to_a_taken_name_gets_a_name_of_its_own() {
+    let mut rig = rig();
+    rig.send(Command::AddSetlist);
+    rig.send(Command::RenameSetlist {
+        file: "Setlist 1.json".to_owned(),
+        name: "gig".to_owned(),
+    });
+    rig.send(Command::RenameSetlist {
+        file: file(),
+        name: "  ".to_owned(),
+    });
+    rig.tick(10);
+    let snap = rig.snap();
+    let names: Vec<&str> = snap.setlists.iter().map(|l| l.name.as_str()).collect();
+    assert_eq!(names, ["Gig", "gig (2)"]);
+    assert_eq!(snap.config.setlists.active, "gig (2)");
+}
+
+#[test]
+fn settings_keep_the_active_setlist() {
+    let mut rig = rig();
+    rig.send(Command::AddSetlist);
+    rig.tick(10);
+    let mut cfg = Config::default();
+    cfg.setlists.active = "Gig".to_owned();
+    rig.send(Command::SetConfig(Box::new(cfg)));
+    rig.tick(10);
+    assert_eq!(rig.snap().config.setlists.active, "Setlist 1");
 }
 
 #[test]

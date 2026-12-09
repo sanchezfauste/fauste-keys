@@ -277,6 +277,25 @@ pub fn default_bindings() -> Vec<Binding> {
 }
 
 /// The default computer-keyboard shortcuts.
+/// The configuration schema whose defaults first gave `action` a
+/// shortcut: 1 for the first ones, 2 for the library, registration,
+/// setlist and stage keys. A configuration written before that schema
+/// gains the shortcut when it loads (if its key is free).
+pub fn shortcut_schema(action: ControlAction) -> u32 {
+    use ControlAction as A;
+    match action {
+        A::OpenLibrary
+        | A::Registration(_)
+        | A::PreviousBank
+        | A::NextBank
+        | A::StoreMode
+        | A::SetlistNext
+        | A::SetlistPrevious
+        | A::StageMode => 2,
+        _ => 1,
+    }
+}
+
 pub fn default_shortcuts() -> Vec<Shortcut> {
     use ControlAction as A;
     let list = [

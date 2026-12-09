@@ -108,17 +108,61 @@ impl SetlistPanel {
         });
     }
 
+    /// The typed name and notes not sent yet, as edits of the setlist
+    /// they were typed into.
+    fn pending(&self, f: &Frame<'_>) -> Vec<Command> {
+        let Some(draft) = self.draft.as_ref() else {
+            return Vec::new();
+        };
+        let Some(saved) = f.snap.setlists.iter().find(|l| l.file == draft.file) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        let name = draft.name.trim();
+        if !name.is_empty() && name != saved.name {
+            out.push(Command::RenameSetlist {
+                file: draft.file.clone(),
+                name: name.to_owned(),
+            });
+        }
+        for (index, (d, s)) in draft.entries.iter().zip(&saved.entries).enumerate() {
+            if d.note != s.note {
+                out.push(Command::SetSetlistNote {
+                    file: draft.file.clone(),
+                    index,
+                    note: d.note.clone(),
+                });
+            }
+        }
+        out
+    }
+
+    /// Closes the editor, sending what was typed.
+    pub fn close(&mut self, f: &Frame<'_>) {
+        for c in self.pending(f) {
+            f.send(c);
+        }
+        self.open = false;
+        self.draft = None;
+        self.typing = false;
+    }
+
     /// The editor window, while open.
     pub fn window(&mut self, ctx: &egui::Context, f: &Frame<'_>) {
         if !self.open {
             return;
         }
+        // Follow the snapshot unless a field is being typed in; a draft
+        // keeps its file, so what is typed goes to the setlist it was
+        // typed into even if another is chosen meanwhile.
         if !self.typing || self.draft.is_none() {
             self.draft = active(f).cloned();
         }
         let t = f.t;
         let mut open = true;
-        let mut send: Option<Setlist> = None;
+        // Typed text first, then the buttons pressed in the same frame.
+        let mut commit = false;
+        let mut actions: Vec<Command> = Vec::new();
         let mut typing = false;
         egui::Window::new(t.tr("setlists-title"))
             .open(&mut open)
@@ -132,34 +176,25 @@ impl SetlistPanel {
                         .show_ui(ui, |ui| {
                             for (i, l) in f.snap.setlists.iter().enumerate() {
                                 if ui.selectable_label(i == f.snap.setlist, &l.name).clicked() {
-                                    f.send(Command::SelectSetlist(i));
+                                    actions.push(Command::SelectSetlist(i));
                                 }
                             }
                         });
                     if ui.button(t.tr("setlist-new")).clicked() {
-                        f.send(Command::AddSetlist);
+                        actions.push(Command::AddSetlist);
                     }
                 });
                 let Some(draft) = self.draft.as_mut() else {
                     return;
                 };
-                let Some(saved) = active(f) else {
-                    return;
-                };
+                let file = draft.file.clone();
                 ui.horizontal(|ui| {
                     let label = ui.label(t.tr("setlist-name"));
                     let r = ui
                         .text_edit_singleline(&mut draft.name)
                         .labelled_by(label.id);
                     typing |= r.has_focus();
-                    if r.lost_focus()
-                        && draft.name.trim() != saved.name
-                        && !draft.name.trim().is_empty()
-                    {
-                        let mut s = saved.clone();
-                        s.name = draft.name.trim().to_owned();
-                        send = Some(s);
-                    }
+                    commit |= r.lost_focus();
                 });
                 ui.separator();
                 let n = draft.entries.len();
@@ -212,15 +247,7 @@ impl SetlistPanel {
                                 egui::WidgetInfo::labeled(egui::Role::TextInput, true, &note_name)
                             });
                             typing |= r.has_focus();
-                            if r.lost_focus()
-                                && saved.entries.get(i).is_some_and(|s| s.note != e.note)
-                            {
-                                let mut s = saved.clone();
-                                if let Some(x) = s.entries.get_mut(i) {
-                                    x.note.clone_from(&e.note);
-                                }
-                                send = Some(s);
-                            }
+                            commit |= r.lost_focus();
                             let up = t.tr_args("setlist-move-up", &[("n", number.into())]);
                             if button(
                                 ui,
@@ -232,9 +259,11 @@ impl SetlistPanel {
                             )
                             .clicked()
                             {
-                                let mut s = saved.clone();
-                                s.entries.swap(i - 1, i);
-                                send = Some(s);
+                                actions.push(Command::MoveSetlistEntry {
+                                    file: file.clone(),
+                                    from: i,
+                                    to: i - 1,
+                                });
                             }
                             let down = t.tr_args("setlist-move-down", &[("n", number.into())]);
                             if button(
@@ -247,9 +276,11 @@ impl SetlistPanel {
                             )
                             .clicked()
                             {
-                                let mut s = saved.clone();
-                                s.entries.swap(i, i + 1);
-                                send = Some(s);
+                                actions.push(Command::MoveSetlistEntry {
+                                    file: file.clone(),
+                                    from: i,
+                                    to: i + 1,
+                                });
                             }
                             let remove = t.tr_args("setlist-remove", &[("n", number.into())]);
                             if button(
@@ -262,11 +293,10 @@ impl SetlistPanel {
                             )
                             .clicked()
                             {
-                                let mut s = saved.clone();
-                                if i < s.entries.len() {
-                                    s.entries.remove(i);
-                                }
-                                send = Some(s);
+                                actions.push(Command::RemoveSetlistEntry {
+                                    file: file.clone(),
+                                    index: i,
+                                });
                             }
                             ui.end_row();
                         }
@@ -279,24 +309,35 @@ impl SetlistPanel {
                     .clicked()
                     && let Some((bank, slot)) = recalled
                 {
-                    let mut s = saved.clone();
-                    s.entries.push(SetlistEntry {
-                        bank,
-                        slot,
-                        note: String::new(),
+                    actions.push(Command::AddSetlistEntry {
+                        file: file.clone(),
+                        entry: SetlistEntry {
+                            bank,
+                            slot,
+                            note: String::new(),
+                        },
                     });
-                    send = Some(s);
                 }
             });
-        self.typing = typing;
-        if let Some(s) = send {
-            f.send(Command::EditSetlist(s));
-            self.draft = None;
-        }
         if !open {
-            self.open = false;
-            self.draft = None;
-            self.typing = false;
+            self.close(f);
+            for c in actions {
+                f.send(c);
+            }
+            return;
         }
+        if commit || !actions.is_empty() {
+            for c in self.pending(f) {
+                f.send(c);
+            }
+        }
+        if !actions.is_empty() {
+            for c in actions {
+                f.send(c);
+            }
+            self.draft = None;
+            typing = false;
+        }
+        self.typing = typing;
     }
 }

@@ -96,8 +96,36 @@ pub enum Command {
     SetSetlists(Vec<Setlist>),
     /// Adds an empty setlist (`Setlist N`) and makes it the one in use.
     AddSetlist,
-    /// The setlist in use as edited (name and entries; its file stays).
-    EditSetlist(Setlist),
+    /// Renames the setlist kept in `file` (its file stays). A blank name
+    /// is ignored; a name another setlist has (case ignored) gets ` (N)`.
+    RenameSetlist {
+        file: String,
+        name: String,
+    },
+    /// Sets the note of entry `index` of the setlist kept in `file`.
+    SetSetlistNote {
+        file: String,
+        index: usize,
+        note: String,
+    },
+    /// Moves an entry of the setlist kept in `file` from one place to
+    /// another; the current song follows its entry.
+    MoveSetlistEntry {
+        file: String,
+        from: usize,
+        to: usize,
+    },
+    /// Removes an entry of the setlist kept in `file`; the current song
+    /// stays on its entry (none when it is the one removed).
+    RemoveSetlistEntry {
+        file: String,
+        index: usize,
+    },
+    /// Appends an entry to the setlist kept in `file`.
+    AddSetlistEntry {
+        file: String,
+        entry: SetlistEntry,
+    },
     /// Makes setlist `n` the one in use.
     SelectSetlist(usize),
     SetOctave {
@@ -517,16 +545,85 @@ impl Conductor {
                 self.setlist_entry = None;
                 self.setlists_changed();
             }
-            Command::EditSetlist(edited) => {
-                if let Some(l) = self.setlists.get_mut(self.setlist) {
-                    l.name = edited.name;
-                    l.entries = edited.entries;
-                    let len = l.entries.len();
-                    self.setlist_entry = self
-                        .setlist_entry
-                        .and_then(|e| len.checked_sub(1).map(|last| e.min(last)));
-                    self.select_setlist(self.setlist);
-                    self.setlists_changed();
+            Command::RenameSetlist { file, name } => {
+                let name = name.trim();
+                if let Some(at) = self.setlist_at(&file)
+                    && !name.is_empty()
+                {
+                    let taken = |n: &str| {
+                        self.setlists
+                            .iter()
+                            .enumerate()
+                            .any(|(k, l)| k != at && l.name.to_lowercase() == n.to_lowercase())
+                    };
+                    let name = std::iter::once(name.to_owned())
+                        .chain((2..).map(|k| format!("{name} ({k})")))
+                        .find(|n| !taken(n))
+                        .unwrap_or_default();
+                    if let Some(l) = self.setlists.get_mut(at) {
+                        l.name = name;
+                    }
+                    if at == self.setlist {
+                        self.select_setlist(at);
+                    }
+                    self.setlist_edited(at);
+                }
+            }
+            Command::SetSetlistNote { file, index, note } => {
+                if let Some(at) = self.setlist_at(&file)
+                    && let Some(e) = self
+                        .setlists
+                        .get_mut(at)
+                        .and_then(|l| l.entries.get_mut(index))
+                {
+                    e.note = note;
+                    self.setlist_edited(at);
+                }
+            }
+            Command::MoveSetlistEntry { file, from, to } => {
+                if let Some(at) = self.setlist_at(&file)
+                    && let Some(l) = self.setlists.get_mut(at)
+                    && from < l.entries.len()
+                    && to < l.entries.len()
+                    && from != to
+                {
+                    let e = l.entries.remove(from);
+                    l.entries.insert(to, e);
+                    if at == self.setlist {
+                        self.setlist_entry = self.setlist_entry.map(|c| {
+                            if c == from {
+                                to
+                            } else {
+                                let c = c - usize::from(c > from);
+                                c + usize::from(c >= to)
+                            }
+                        });
+                    }
+                    self.setlist_edited(at);
+                }
+            }
+            Command::RemoveSetlistEntry { file, index } => {
+                if let Some(at) = self.setlist_at(&file)
+                    && let Some(l) = self.setlists.get_mut(at)
+                    && index < l.entries.len()
+                {
+                    l.entries.remove(index);
+                    if at == self.setlist {
+                        self.setlist_entry = self.setlist_entry.and_then(|c| match c.cmp(&index) {
+                            std::cmp::Ordering::Less => Some(c),
+                            std::cmp::Ordering::Equal => None,
+                            std::cmp::Ordering::Greater => Some(c - 1),
+                        });
+                    }
+                    self.setlist_edited(at);
+                }
+            }
+            Command::AddSetlistEntry { file, entry } => {
+                if let Some(at) = self.setlist_at(&file)
+                    && let Some(l) = self.setlists.get_mut(at)
+                {
+                    l.entries.push(entry);
+                    self.setlist_edited(at);
                 }
             }
             Command::SelectSetlist(n) => {
@@ -716,6 +813,7 @@ impl Conductor {
         cfg.sound.sources.clone_from(&old.sound.sources);
         cfg.sound.keyboard.clone_from(&old.sound.keyboard);
         cfg.controls.bindings.clone_from(&old.controls.bindings);
+        cfg.setlists.active.clone_from(&old.setlists.active);
         cfg.arranger.split_point = old.arranger.split_point;
         cfg.library
             .style_folders
@@ -869,11 +967,21 @@ impl Conductor {
     }
 
     fn setlists_changed(&mut self) {
-        if let Some(l) = self.setlists.get_mut(self.setlist) {
+        self.setlist_edited(self.setlist);
+    }
+
+    /// Setlist `at` changed: bump its revision and publish.
+    fn setlist_edited(&mut self, at: usize) {
+        if let Some(l) = self.setlists.get_mut(at) {
             l.revision += 1;
         }
         self.setlists_revision += 1;
         self.shown_setlists = Arc::new(self.setlists.clone());
+    }
+
+    /// The setlist kept in `file`.
+    fn setlist_at(&self, file: &str) -> Option<usize> {
+        self.setlists.iter().position(|l| l.file == file)
     }
 
     /// Makes setlist `n` the one in use, remembered by name.

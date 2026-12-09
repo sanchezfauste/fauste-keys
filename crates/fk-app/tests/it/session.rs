@@ -362,13 +362,14 @@ fn setlists_are_loaded_and_saved() {
     let s = Session::start(p, devices(&w));
     let snap = || s.handle.snapshot.load_full();
     assert!(until(|| snap().setlists.len() == 2));
-    let mut edited = snap().setlists[0].clone();
-    edited.entries.push(SetlistEntry {
-        bank: "Gig".to_owned(),
-        slot: 1,
-        note: "Opener".to_owned(),
-    });
-    assert!(s.handle.send(Command::EditSetlist(edited)));
+    assert!(s.handle.send(Command::AddSetlistEntry {
+        file: "Friday.json".to_owned(),
+        entry: SetlistEntry {
+            bank: "Gig".to_owned(),
+            slot: 1,
+            note: "Opener".to_owned(),
+        },
+    }));
     let dir_path = s.paths.setlists_dir();
     assert!(until(|| {
         let (lists, _) = fk_store::load_setlists(&dir_path, 0);

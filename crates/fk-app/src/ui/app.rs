@@ -154,6 +154,7 @@ impl AppUi {
         }
         self.apply_interface(&ctx);
         let stage = self.view == View::Main && self.controller.snapshot().config.ui.stage_mode;
+        let entering = stage && !self.stage_shown;
         if stage != self.stage_shown {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(stage));
             self.stage_shown = stage;
@@ -166,6 +167,19 @@ impl AppUi {
             c: self.controller.as_ref(),
             snap: self.controller.snapshot(),
         };
+        if entering {
+            // The stage view draws none of these windows: close them, so
+            // the shortcuts (Escape for Panic, F11 to leave) keep working.
+            self.setlists.close(&f);
+            self.about_open = false;
+            if self.registrations.naming() {
+                self.registrations.cancel(&f);
+            }
+            if self.library.open {
+                self.library.open = false;
+                f.send(Command::Preview(None));
+            }
+        }
         self.library.follow_action(&f);
         // Shortcuts first: this frame's key presses, unless a field is
         // being typed in or a window is open (Escape closes the window).

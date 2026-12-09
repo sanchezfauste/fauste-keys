@@ -14,7 +14,8 @@ current song between two arrows, and **Setlists…**.
   so the style, sounds and settings change at once. If the style is
   playing it keeps playing, and the new style takes over at the next bar
   line.
-- Songs whose bank or slot no longer exists are skipped.
+- Songs whose bank is gone, or whose slot is empty or hidden (past the
+  slots per bank), are greyed and skipped; choosing one does nothing.
 - At the last song, Next stays where it is; at the first, so does
   Previous. The list does not go round.
 
@@ -35,7 +36,8 @@ The setlist in use is remembered when the app restarts.
 ## Stage mode
 
 **F11**, or **Settings › Interface › Stage mode**, switches to the stage
-view. The window goes full screen and shows:
+view (from the settings, it appears when you return to the main
+screen). The window goes full screen and shows:
 
 - the current song in large type (its note, or its registration's name),
   and the next one;
