@@ -3,6 +3,7 @@
 //! what sounds. Allocation-free after construction.
 
 use fk_midi::MidiMessage;
+use fk_model::transpose::Retrigger;
 
 use crate::ACCOMPANIMENT;
 use crate::output::Output;
@@ -12,11 +13,14 @@ pub(crate) const PARTS: usize = 8;
 /// The first accompaniment channel (0-based).
 pub(crate) const FIRST_CHANNEL: u8 = 8;
 
-/// A sounding note: the key the style wrote and the key that plays.
+/// A sounding note: the source channel and key the style wrote, the key
+/// that plays and its velocity.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Entry {
-    source: u8,
-    played: u8,
+pub(crate) struct Entry {
+    pub src: u8,
+    pub source: u8,
+    pub played: u8,
+    pub vel: u8,
 }
 
 pub(crate) struct Sounding {
@@ -42,11 +46,13 @@ impl Sounding {
         Some((slice, len))
     }
 
-    /// Plays `played` for the style's `source` key on `part`. A full table
-    /// releases its oldest note first.
+    /// Plays `played` for the style's `source` key of source channel `src`
+    /// on `part`. A full table releases its oldest note first.
+    #[allow(clippy::too_many_arguments)]
     pub fn note_on(
         &mut self,
         part: usize,
+        src: u8,
         source: u8,
         played: u8,
         vel: u8,
@@ -73,7 +79,12 @@ impl Sounding {
             *len -= 1;
         }
         if let Some(e) = slice.get_mut(*len) {
-            *e = Entry { source, played };
+            *e = Entry {
+                src,
+                source,
+                played,
+                vel,
+            };
             *len += 1;
         }
         out.emit(
@@ -87,14 +98,15 @@ impl Sounding {
         );
     }
 
-    /// Ends the oldest note started for `source` on `part`.
-    pub fn note_off(&mut self, part: usize, source: u8, frame: usize, out: &mut Output) {
+    /// Ends the oldest note started for `source` of source channel `src` on
+    /// `part`.
+    pub fn note_off(&mut self, part: usize, src: u8, source: u8, frame: usize, out: &mut Output) {
         let ch = FIRST_CHANNEL + part as u8;
         let Some((slice, len)) = self.part(part) else {
             return;
         };
         let used = slice.get_mut(..*len).unwrap_or(&mut []);
-        let Some(i) = used.iter().position(|e| e.source == source) else {
+        let Some(i) = used.iter().position(|e| e.src == src && e.source == source) else {
             return;
         };
         let played = used.get(i).map_or(source, |e| e.played);
@@ -131,6 +143,58 @@ impl Sounding {
         *len = 0;
     }
 
+    /// A chord change (R29, R31): `decide` says what each sounding note of
+    /// `part` does.
+    pub fn retune(
+        &mut self,
+        part: usize,
+        frame: usize,
+        out: &mut Output,
+        mut decide: impl FnMut(&Entry) -> Retrigger,
+    ) {
+        let ch = FIRST_CHANNEL + part as u8;
+        let Some((slice, len)) = self.part(part) else {
+            return;
+        };
+        let mut kept = 0;
+        for i in 0..*len {
+            let Some(mut e) = slice.get(i).copied() else {
+                break;
+            };
+            let off = MidiMessage::NoteOff {
+                ch,
+                key: e.played,
+                vel: 0,
+            };
+            match decide(&e) {
+                Retrigger::Keep => {}
+                Retrigger::Release => {
+                    out.emit(frame, ACCOMPANIMENT, off);
+                    continue;
+                }
+                Retrigger::Shift(k) => {
+                    out.shift(frame, ACCOMPANIMENT, ch, e.played, k);
+                    e.played = k;
+                }
+                Retrigger::Restrike(k) => {
+                    out.emit(frame, ACCOMPANIMENT, off);
+                    e.played = k;
+                    let on = MidiMessage::NoteOn {
+                        ch,
+                        key: k,
+                        vel: e.vel,
+                    };
+                    out.emit(frame, ACCOMPANIMENT, on);
+                }
+            }
+            if let Some(slot) = slice.get_mut(kept) {
+                *slot = e;
+            }
+            kept += 1;
+        }
+        *len = kept;
+    }
+
     pub fn release_all(&mut self, frame: usize, out: &mut Output) {
         for part in 0..PARTS {
             self.release_part(part, frame, out);
@@ -151,17 +215,4 @@ pub(crate) struct Feel {
     /// Muted parts, one bit each (R26).
     pub mutes: u8,
     pub accompaniment: bool,
-}
-
-/// The key a style note plays under `chord` — a stand-in until the chord
-/// tables' note transposition (Plan 2b) replaces it. Rhythm parts keep
-/// their keys; every other part moves by the chord's root, the nearer way
-/// (up to six semitones up, otherwise down).
-pub(crate) fn stand_in_transpose(part: usize, key: u8, chord: fk_model::chord::Chord) -> u8 {
-    if is_rhythm(part) {
-        return key;
-    }
-    let root = i16::from(chord.root.get());
-    let shift = if root <= 6 { root } else { root - 12 };
-    (i16::from(key) + shift).clamp(0, 127) as u8
 }

@@ -101,6 +101,10 @@ pub struct LoggedEvent {
     pub frame: u64,
     pub group: u8,
     pub msg: MidiMessage,
+    /// Set for a note moved to a new key without a new attack (R31): `msg`
+    /// is then a note-off of the key it left, and this is the key it plays
+    /// from now on (no message was sent to the synth).
+    pub shifted_to: Option<u8>,
 }
 
 /// How a channel plays what it is sent (spec §4.3): the sound map's

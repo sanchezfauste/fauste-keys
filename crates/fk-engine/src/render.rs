@@ -350,8 +350,7 @@ impl Render {
                 // The chord being followed moves with the transpose (R25).
                 let delta = self.transport.transpose() - transpose;
                 if delta != 0 && self.keyboard.shift_chord(delta) {
-                    self.out
-                        .event(RenderEvent::ChordChanged(self.keyboard.chord()));
+                    self.chord_news(0);
                 }
                 if r == Request::Panic {
                     self.panic();
@@ -380,6 +379,14 @@ impl Render {
         }
     }
 
+    /// The chord changed: the UI hears of it and the sounding
+    /// accompaniment follows (R29, R31).
+    fn chord_news(&mut self, frame: usize) {
+        let chord = self.keyboard.chord();
+        self.out.event(RenderEvent::ChordChanged(chord));
+        self.sequencer.chord_changed(chord, frame, &mut self.out);
+    }
+
     /// The zones follow the transport's accompaniment switch (R2).
     fn sync_zones(&mut self) {
         self.keyboard.zones.accompaniment = self.transport.accompaniment();
@@ -402,8 +409,7 @@ impl Render {
             self.held_keys.note(e.message);
             let n = self.keyboard.input(e.message, 0, &mut ctx);
             if n.chord_changed {
-                self.out
-                    .event(RenderEvent::ChordChanged(self.keyboard.chord()));
+                self.chord_news(0);
             }
             self.transport_news(n);
         }
