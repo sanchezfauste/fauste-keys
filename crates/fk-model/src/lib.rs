@@ -11,4 +11,5 @@ pub mod soundmap;
 pub mod tap;
 pub mod touch;
 pub mod transport;
+pub mod transpose;
 pub mod zones;
