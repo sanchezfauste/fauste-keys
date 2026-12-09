@@ -183,11 +183,12 @@ locale file.
 | `crates/fk-backends` | `AudioCallback` trait, cpal, Null, Offline |
 | `crates/fk-control` | MIDI input hub (bindings, pedals as switches, learn), the port service with hot-plug, midir |
 | `crates/fk-store` | Persistence, migrations, lenient config, the sound map file |
-| `crates/fk-app` | egui UI, services thread, session start-up, logging, locales |
+| `crates/fk-app` | egui UI, services thread, session start-up, logging, crash reports, locales, the `fauste-keys` binary |
 | `docs/superpowers/specs` | The binding design spec |
 | `docs/superpowers/plans` | Implementation plans |
 | `docs/user`, `docs/technical` | User and technical documentation |
 | `test-data/` | Local corpora for opt-in tests (git-ignored except its README) |
+| `vendor/` | Vendored crates patched through `[patch.crates-io]` and kept out of the workspace (each with a `VENDORED.md`) |
 | `fuzz/` | cargo-fuzz targets (`smf`, `style`, `sf2`, `sfz`), a workspace of their own built with nightly |
 | `.github/` | CI (`ci.yml`: fmt, clippy and tests on Linux, Windows and macOS, cargo-deny, the fuzz build), `commits.yml` (Conventional Commits for PR titles and commits), `release-please.yml`, nightly `fuzz.yml`, Dependabot, the PR and issue templates, `actions/apt-install` (cached Ubuntu packages) |
 | `scripts/` | `check-commits.sh` |

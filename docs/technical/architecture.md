@@ -9,7 +9,7 @@ Fauste Keys is a Cargo workspace (spec §2.1). Implemented so far:
 | `fk-store` | partial | `AppPaths` (`FAUSTE_KEYS_HOME`), `write_atomic` with backups, `load_config`/`save_config` (lenient, quarantine, newer-version protection), `load_sound_map`/`save_sound_map` |
 | `fk-style` | partial | `parse_style` (total): the track split into sections, the setup events, tempo, time signature, generation, and the `CASM` chord-table records kept raw (decoded in Plan 2b) |
 | `fk-synth` | partial | the instrument model (`Instrument`, `Region`, `Sample` in `f32` or `i16`), DSP units (`dsp`: envelope, low-pass filter, LFO), `Voice`, `ChannelState`, `Synth` (voice pool, channel groups, pedals, stealing, retire list), `sf2` (`read_sf2` raw records, total; `load_sf2` into a `SoundBank`, SF3 included), `decode` (WAV, FLAC, Ogg Vorbis), `sfz` (`parse_sfz`, `load_sfz` through a `FileSource`), `fx` (reverb, chorus, master EQ, compressor, limiter, the `Effects` rack), `LoadOptions`; `testing::{Sf2Writer, WavWriter, MemFiles}` behind the `testing` feature |
-| `fk-engine` | done for Phase 1 apart from plan 2b's transposition | the render (`Render`, `RenderSettings`, `RenderHandle`, `RenderLink`): the command, input, event and garbage queues (`RenderCommand`, `InputEvent`, `RenderEvent`, `Garbage`), sound-map adjustments per channel (`SoundAdjust`), the keyboard path, the style sequencer with the parts' sounding-note tables and a stand-in transposition, Panic, `Telemetry`, the event log; `audio` (`AudioOut`, `DeviceCallback`, `CpalDevice`, the virtual clock); `loader` (`Loader`); `sounds` (`Sources`, `resolve_sound`); `conductor` (`Conductor`, `ConductorHandle`, `Command`); `snapshot` (`AppSnapshot`) |
+| `fk-engine` | done for Phase 1 apart from plan 2b's transposition | the render (`Render`, `RenderSettings`, `RenderHandle`, `RenderLink`): the command, input, event and garbage queues (`RenderCommand`, `InputEvent`, `RenderEvent`, `Garbage`), sound-map adjustments per channel (`SoundAdjust`), the keyboard path, the style sequencer with the parts' sounding-note tables and a stand-in transposition, Panic, `Telemetry`, the event log; `audio` (`AudioOut`, `DeviceCallback`, `CpalDevice`, the virtual clock); `loader` (`Loader`, `LoadError`); `sounds` (`Sources`, `resolve_sound`); `conductor` (`Conductor`, `ConductorHandle`, `Command`); `snapshot` (`AppSnapshot`, `Notice`); the `testing` feature re-exports the telemetry setters (`telemetry_set`) for interface tests |
 | `fk-backends` | done for Phase 1 | `AudioCallback`, `Offline` (renders into memory, for tests), `Null` (a thread that keeps time without a device), `CpalBackend` (`hosts`, `output_devices`, `plan`, `start`), `CpalStream` (errors, xruns, loss, real-time refusal), `classify` |
 | `fk-control` | done for Phase 1 | `InputHub` (bindings, switches, learn, held notes per port), `Ports` (open, rescan, reconnect) over a `MidiSystem`, `MidirSystem` |
 | `fk-app` | main screen done; settings in plan 5b | `cli`, `session` (`Session`, `Devices`, `Dialogs`, `ServiceRequest`, the services thread), `start_app`, `logging` (`RotatingFile`), `crash` (`Reports`, the panic hook), `i18n` (Fluent, `notice_text`), `dialogs` (`RfdDialogs`), `ui` (`Controller`, `Shell`, `AppUi`, the header, sections, parts, on-screen keyboard, status bar, sound picker, shortcuts, About) |
@@ -390,11 +390,14 @@ the synth up to the message's frame, so style events are sample-accurate.
   release what sounds; the held keys and the chord are forgotten;
   settings stay.
 - **Telemetry.** Voices, blocks, load (‰ of the block's duration), tempo,
-  bar, beat, section (`Section::index`, `u32::MAX` when stopped), chord
-  (root · 64 + type + 1, 0 for none), and counters: commands deferred past
+  bar, beat, section (`Section::index`, `u32::MAX` when stopped), the
+  pending section (from `Transport::next`, `u32::MAX` for none), chord
+  (root · 64 + type + 1, 0 for none), the held input keys (`keys`, two
+  `u64` bit sets), and counters: commands deferred past
   a block, events dropped, garbage waiting, retire overflows, style SysEx
   ignored, style events on foreign channels. Queue drops are counted by
-  the producers (a full queue refuses the push).
+  the producers (a full queue refuses the push). A new `Telemetry` reads
+  as stopped (section and pending at `u32::MAX`) until the first block.
 - **Event log.** `RenderSettings::event_log` pre-allocates a log of the
   messages sent to the synth (`LoggedEvent`: frame since the first frame,
   group, message), kept while it has room. Tests read it with
@@ -471,6 +474,9 @@ restarted, and the status says why. A render that panicked (a poisoned
 lock) plays silence. `AudioOut` lets go of the stream before the render,
 so the render is never freed on the audio thread; only the device
 callback and the virtual clock ever lock it. `ClockMode::Manual` lets tests advance the clock themselves.
+The status is logged on change only: one line when a stream starts
+playing, one warning per distinct loss reason, and the refusal of
+real-time priority once per process.
 
 ## Sound-map adjustments
 
@@ -486,11 +492,14 @@ sound changes; a key sounding twice is ended at the current transpose.
 `fk_engine::loader::Loader` runs `tuning.loader_threads` threads for
 sound sources and one for styles, so a style never waits behind a
 library (or runs inline on `poll`, in tests). Dropping it skips the
-jobs still queued. A style is read up to
+jobs still queued and does not join its threads, so a load in progress is
+not waited for (quitting never waits for a large library). A style is read up to
 `limits.max_style_file_bytes` and parsed; a sound file is an SF2/SF3
 (read up to the sample budget plus the SFZ text limit) or an SFZ, loaded
 within the memory left of `limits.max_sample_memory_bytes`. Errors, files
-over their limit and parser panics come back as messages.
+over their limit and parser panics come back as a typed `LoadError`: too
+large, over the sample memory limit, not found, no permission, not a
+sound file, unreadable, invalid, or (for state files) damaged.
 `fk_engine::sounds::Sources` holds the loaded files in priority order and
 is the sound map's `SoundCatalog`; sources are named by file name, case
 ignored. The conductor loads sources one at a time, in the configured
@@ -529,11 +538,19 @@ and publishes an `AppSnapshot` through `ArcSwap` when something changed.
 - **A full render queue**: a command waits in a retry list (as long as
   the command channel); past it the command is dropped (its assets with
   it, on this thread) and counted.
-- **Messages**: a load that fails, or a file over its limit, adds a
-  message (the file name and the reason) to a list of at most
-  `ui.max_messages`, oldest dropped first, which the status bar shows.
-  The texts are English for the log; the app maps them to its own
-  strings.
+- **Messages**: a load that fails, a file over its limit, a source
+  loaded without the samples past the memory limit, or a
+  `Command::Notice` (a damaged state file at start) adds a `Notice` (the
+  file name and its `LoadError`) to a list of at most `ui.max_messages`,
+  oldest dropped first, which the status bar shows. The log gets English
+  text; the app words each `LoadError` variant in the interface language
+  (`notice_text`).
+- **Volumes and zones**: the snapshot keeps the zones (`SetZones`), the
+  CC7 volume per part (`SetPartVolume`, default 100) and the volume per
+  group (`SetGroupVolume`, default 1.0).
+- **Shutdown**: `ConductorHandle::shutdown` (a stop flag, plus
+  `Command::Shutdown` when the queue has room) ends the spawned conductor
+  after the round that publishes everything sent before it.
 - **Settings**: `Command::SetConfig` keeps the fields the conductor owns
   (the sources, the keyboard sounds, the bindings and the split point),
   since the screen's copy may be older; they change through their own

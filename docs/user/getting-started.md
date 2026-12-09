@@ -21,14 +21,17 @@ on Debian and Ubuntu, `alsa-lib-devel` on Fedora).
 ## The first start
 
 Nothing plays when the app starts, or after a restart or a crash. The
-first start has no sound library and no style:
+first start has no style. On Linux it adds a General MIDI SoundFont
+installed with the system, if there is one (in `/usr/share/sounds/sf2`
+or `/usr/share/soundfonts`); otherwise, and on Windows and macOS, it has
+no sound library either:
 
 1. **Connect the keyboard.** Every MIDI input port is opened, and
    plugging a keyboard in later works too: the ports are scanned every
    two seconds. The **MIDI** dot in the header turns green when a port
    is connected; the **Audio** dot turns green when the audio device is
    playing, and red when it was lost (the app retries on its own).
-2. **Add a sound library.** Click the sound of **Right 1** (it shows
+2. **Add a sound library** (if none was found). Click the sound of **Right 1** (it shows
    "none") and then **Add sound libraries…**, and choose one or more
    `.sf2`, `.sf3` or `.sfz` files. A General MIDI SoundFont is the best
    start: styles ask for General MIDI sounds, and the sound map finds the
