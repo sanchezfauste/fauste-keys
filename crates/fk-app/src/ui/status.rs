@@ -149,7 +149,7 @@ fn lists(ctx: &egui::Context, f: &Frame<'_>, list: &mut StatusList) {
     }
 }
 
-fn fallback_key(level: fk_model::soundmap::Fallback) -> &'static str {
+pub(crate) fn fallback_key(level: fk_model::soundmap::Fallback) -> &'static str {
     use fk_model::soundmap::Fallback::*;
     match level {
         Exact => "fallback-exact",

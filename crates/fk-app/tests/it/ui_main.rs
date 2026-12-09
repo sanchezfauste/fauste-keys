@@ -582,3 +582,17 @@ fn soundfont_drum_kits_are_drums() {
     let groups = group(std::slice::from_ref(&kit), &[120, 126, 127], "");
     assert_eq!(groups[0].0, Family::Drums);
 }
+
+#[test]
+fn the_picker_adds_libraries_only_when_there_are_none() {
+    let (mut h, fake) = harness();
+    library(&fake);
+    h.run_steps(2);
+    h.get_by_label("Right 1 sound: none").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("Add sound libraries…").is_none());
+    assert!(
+        h.query_by_label("Sound libraries are in Settings, under Sound.")
+            .is_some()
+    );
+}

@@ -83,6 +83,9 @@ pub trait Device: Send {
     /// Opens the device at `rate`; a device that would play at another
     /// rate is refused before it plays a block.
     fn open(&mut self, rate: u32, cb: Box<dyn AudioCallback>) -> Result<OpenedStream, OpenError>;
+
+    /// Takes a new host or device choice before an audio restart.
+    fn configure(&mut self, _config: &AudioConfig) {}
 }
 
 /// The configured cpal device, planned afresh at every open.
@@ -109,6 +112,10 @@ impl LiveStream for CpalStream {
 }
 
 impl Device for CpalDevice {
+    fn configure(&mut self, config: &AudioConfig) {
+        self.config = config.clone();
+    }
+
     fn open(&mut self, rate: u32, cb: Box<dyn AudioCallback>) -> Result<OpenedStream, OpenError> {
         let plan =
             CpalBackend::plan(&self.config).map_err(|e| OpenError::Unavailable(e.to_string()))?;
@@ -261,6 +268,27 @@ impl AudioOut {
             self.try_open(now);
         }
         self.status != before
+    }
+
+    /// Restarts audio on `config`'s host and device: the stream stops (the
+    /// virtual clock keeps the style's place), a refused rate is forgotten,
+    /// and the device opens again at the next `step`.
+    pub fn restart(&mut self, config: &AudioConfig, now: Instant) {
+        tracing::info!(host = ?config.host, device = ?config.device, "restarting audio");
+        self.stream = None;
+        // The render keeps the rate it started with; a new rate in the
+        // configuration applies at the next start.
+        let mut config = config.clone();
+        config.sample_rate = self.rate;
+        self.device.configure(&config);
+        self.last_lost = None;
+        self.next_retry = Some(now);
+        if !matches!(self.status, AudioStatus::Lost { .. }) {
+            self.status = AudioStatus::Lost {
+                reason: "restarting audio".into(),
+            };
+        }
+        self.start_clock();
     }
 
     /// Renders `frames` on the caller's clock while the device is lost

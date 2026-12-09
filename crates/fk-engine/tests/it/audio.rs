@@ -9,6 +9,7 @@ use fk_engine::audio::{
     AudioOut, AudioStatus, AudioTiming, ClockMode, Device, DeviceCallback, LiveStream, OpenError,
     OpenedStream, SharedRender,
 };
+use fk_model::config::AudioConfig;
 use fk_model::section::{Section, Variation};
 use fk_model::transport::Request;
 
@@ -28,6 +29,8 @@ struct FakeState {
     moved_while_opening: Option<bool>,
     lost: Arc<AtomicBool>,
     callback: Option<Box<dyn AudioCallback>>,
+    /// The configurations passed to `configure`.
+    configured: Vec<AudioConfig>,
 }
 
 struct FakeDevice(Arc<Mutex<FakeState>>);
@@ -47,6 +50,13 @@ impl LiveStream for FakeStream {
 }
 
 impl Device for FakeDevice {
+    fn configure(&mut self, config: &AudioConfig) {
+        let mut s = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        s.configured.push(config.clone());
+        // The device is planned at the configured rate, as cpal's is.
+        s.rate = Some(config.sample_rate);
+    }
+
     fn open(&mut self, rate: u32, cb: Box<dyn AudioCallback>) -> Result<OpenedStream, OpenError> {
         let mut s = self
             .0
@@ -260,4 +270,82 @@ fn a_poisoned_render_plays_silence() {
     cb.process(&mut buf, BLOCK, 2);
     assert!(buf.iter().all(|x| *x == 0.0));
     assert_eq!(cb.contention(), 1);
+}
+
+#[test]
+fn restart_reconfigures_and_reopens() {
+    let state = Arc::new(Mutex::new(FakeState::default()));
+    let t0 = Instant::now();
+    let mut out = AudioOut::new(
+        playing(),
+        Box::new(FakeDevice(Arc::clone(&state))),
+        SR,
+        BLOCK,
+        timing(),
+        ClockMode::Manual,
+        t0,
+    );
+    let cfg = AudioConfig {
+        device: Some("USB".into()),
+        ..AudioConfig::default()
+    };
+    out.restart(&cfg, t0);
+    out.step(t0);
+    let s = state.lock().unwrap_or_else(|e| e.into_inner());
+    assert_eq!(s.configured, vec![cfg]);
+    assert_eq!(s.opened, 2);
+    assert!(matches!(out.report().status, AudioStatus::Running { .. }));
+}
+
+#[test]
+fn restart_clears_a_refused_rate() {
+    let state = Arc::new(Mutex::new(FakeState {
+        rate: Some(44_100),
+        ..FakeState::default()
+    }));
+    let t0 = Instant::now();
+    let mut out = AudioOut::new(
+        playing(),
+        Box::new(FakeDevice(Arc::clone(&state))),
+        SR,
+        BLOCK,
+        timing(),
+        ClockMode::Manual,
+        t0,
+    );
+    assert!(matches!(out.report().status, AudioStatus::Lost { .. }));
+    out.restart(&AudioConfig::default(), t0);
+    out.step(t0);
+    assert!(matches!(out.report().status, AudioStatus::Running { .. }));
+}
+
+#[test]
+fn restart_keeps_the_running_rate() {
+    // The sample rate changed in the settings applies at the next start:
+    // a restart before that still opens at the render's rate.
+    let state = Arc::new(Mutex::new(FakeState::default()));
+    let t0 = Instant::now();
+    let mut out = AudioOut::new(
+        playing(),
+        Box::new(FakeDevice(Arc::clone(&state))),
+        SR,
+        BLOCK,
+        timing(),
+        ClockMode::Manual,
+        t0,
+    );
+    let cfg = AudioConfig {
+        sample_rate: 44_100,
+        device: Some("USB".into()),
+        ..AudioConfig::default()
+    };
+    out.restart(&cfg, t0);
+    out.step(t0);
+    assert!(
+        matches!(out.report().status, AudioStatus::Running { .. }),
+        "{:?}",
+        out.report().status
+    );
+    let s = state.lock().unwrap_or_else(|e| e.into_inner());
+    assert_eq!(s.configured.last().map(|c| c.sample_rate), Some(SR));
 }

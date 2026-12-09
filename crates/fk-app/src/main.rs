@@ -67,6 +67,7 @@ fn run() -> Result<(), String> {
         audio: Box::new(CpalDevice::new(cfg.audio.clone())),
         midi: Box::new(MidirSystem),
         dialogs: Box::new(dialogs),
+        audio_list: Box::new(CpalAudioList),
         clock: ClockMode::Thread,
     });
     let controller = Arc::new(session.controller());
@@ -92,4 +93,23 @@ fn run() -> Result<(), String> {
     session.shutdown();
     tracing::info!("stopped");
     result.map_err(|e| e.to_string())
+}
+
+/// The cpal hosts and their output devices.
+struct CpalAudioList;
+
+impl fk_app::session::AudioList for CpalAudioList {
+    fn list(&self) -> Vec<fk_engine::snapshot::AudioHost> {
+        fk_backends::CpalBackend::hosts()
+            .into_iter()
+            .map(|name| {
+                let devices =
+                    fk_backends::CpalBackend::output_devices(Some(&name)).unwrap_or_else(|e| {
+                        tracing::warn!("cannot list the devices of {name}: {e}");
+                        Vec::new()
+                    });
+                fk_engine::snapshot::AudioHost { name, devices }
+            })
+            .collect()
+    }
 }

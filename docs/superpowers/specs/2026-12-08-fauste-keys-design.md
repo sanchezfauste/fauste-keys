@@ -130,7 +130,7 @@ Examples per group (the full list of fields with defaults and ranges is `docs/te
 | Group | Examples (default) | Edited in |
 |---|---|---|
 | `audio` | device, sample rate (48 000), buffer frames (128), output channels | Settings |
-| `midi` | input ports (all), velocity curve (`Normal`), fixed velocity, transpose of the input, local echo to a MIDI out | Settings |
+| `midi` | input ports (all), velocity curve (`Normal`), fixed velocity, transpose of the input (local echo to a MIDI out: Phase 6) | Settings |
 | `arranger` | chord mode (`Fingered`), split point (key 54, F#3), sync start/stop, fill-on-variation-change (on), late-fill threshold (0.75 of a bar), tap-tempo taps (4), tempo hold (off), left hold (on), bass inversion (off) | Settings and the main screen |
 | `sound` | sound sources, sound map file, max voices (256), master volume, reverb/chorus defaults | Settings |
 | `ui` | language, stage mode, scale, status messages kept (20) | Settings |
@@ -274,7 +274,7 @@ Each group has its own volume (UI faders: Keyboard, Style, Song) and every chann
 - **Bindings**: any incoming CC, note, or program change from any port can be bound to a `ControlAction` (start/stop, sync start, variation A–D, fill, break, intro 1–3, ending 1–3, tap tempo, tempo ±, transpose ±, accompaniment, part mutes, next/previous registration, registration 1–8, panic, …). A CC used as a switch triggers on crossing a threshold (default 64) with hysteresis; this is how the sostenuto and soft pedals of a plain digital piano become switches. **Learn**: select an action, press the control, done (Fauste Player's learn pattern).
 - Default bindings for the reference user (editable): soft pedal (CC67) → `NextVariation` (A→B→C→D→A, with the fill of R16), sostenuto pedal (CC66) → `StartStop`. Phase 1 ships these two bindings, both stored in config and changeable through Learn.
 - **Computer keyboard shortcuts** for every `ControlAction`, with defaults (space = start/stop, F1–F4 = Main A–D, …), remappable (Phase 2; Phase 1 ships the defaults).
-- Local echo: optionally the keyboard input can be forwarded to a MIDI output port (off by default; Phase 6 expands MIDI output).
+- Local echo (Phase 6, with MIDI output): optionally the keyboard input can be forwarded to a MIDI output port, off by default.
 
 ### 4.7 Device loss and errors
 
@@ -333,13 +333,13 @@ egui/eframe like Fauste Player, with its dark theme as the starting point (the s
 
 - Section buttons show availability (greyed when the style lacks it), the current section (lit), the pending one (blinking) and the fill in progress.
 - The style button opens a file dialog in Phase 1 (on the services thread); Phase 2 replaces it with the library browser.
-- A sound button opens a sound picker listing the sound sources' sounds by category (GM program families) with search. Until the settings screen exists, the picker also adds sound libraries (a file dialog on the services thread).
+- A sound button opens a sound picker listing the sound sources' sounds by category (GM program families) with search. With no sound library loaded the picker also adds one (a file dialog on the services thread); otherwise libraries are added in the settings.
 - Chord names and tempo are written in plain characters the interface font has (`Bb`, `F#m7b5`, `120 BPM`).
 - The status bar shows sound substitutions ("3 sounds substituted ▸") with a list.
 
 ### 6.3 Settings (Phase 1)
 
-Audio (backend/host, device, sample rate, buffer size, measured output latency, real-time priority state), MIDI (input ports, touch response with a curve preview, bindings list with Learn, local echo), Arranger (chord mode, split point, sync stop, fill on change, late-fill threshold, tempo hold, left hold, bass inversion, tap tempo), Sound (sound sources: add/remove SF2/SF3/SFZ files, memory used; sound map: view substitutions, edit an entry by picking a sound; max voices; reverb and chorus type), Interface (language, scale).
+Audio (backend/host, device, sample rate, buffer size, measured output latency, real-time priority state), MIDI (input ports, touch response with a curve preview, bindings list with Learn; local echo comes with MIDI output in Phase 6), Arranger (chord mode, split point, sync stop, fill on change, late-fill threshold, tempo hold, left hold, bass inversion, tap tempo), Sound (sound sources: add/remove SF2/SF3/SFZ files, memory used; sound map: view substitutions, edit an entry by picking a sound; max voices; reverb and chorus type), Interface (language, scale).
 
 ### 6.4 Panic isolation
 
@@ -402,7 +402,7 @@ Priorities run from Phase 1 (highest) to Phase 7. Each phase has its own spec (t
 | **3. MIDI song player** | Play along with MIDI files | Song player with tempo, transpose, per-channel mute/solo, play-along (31); karaoke lyrics (32); songs in setlists | `~/MIDIS`-style collections play; lyrics follow in time. |
 | **4. Better sound** | Close to the high end | CLAP plugins for keyboard parts (and optionally for accompaniment parts) through `fk-plugins` (21); insert effects: rotary speaker, amp simulation, delay, distortion, phaser (20); articulations: release samples, key switches, legato and slide handling from SFZ (15); guided download of recommended free libraries (23); SFZ disk streaming for large libraries | A grand-piano SFZ of several GB plays without loading fully; a CLAP instrument on Right 1 with no added latency; a crashed plugin does not stop the audio (out-of-process hosting decided in the Phase 4 spec). |
 | **5. Musicality** | The luxury functions | Full-keyboard chord mode (5); style presets from `OTSc` (8); Right 3 (11); harmony and echo for the right hand (14); phrase pads (29); per-song text in stage mode (30) | |
-| **6. Record and connect** | Record, microphone, external modules | Audio (WAV) and MIDI recording of the performance (34); microphone input with effects, **without vocal harmony** (35); MIDI output of any channel group to external modules (38) | |
+| **6. Record and connect** | Record, microphone, external modules | Audio (WAV) and MIDI recording of the performance (34); microphone input with effects, **without vocal harmony** (35); MIDI output of any channel group to external modules, and local echo of the keyboard (38) | |
 | **7. Advanced** | When everything else is solid | VST3 hosting (22); score display (33); arpeggiator and drawbar organ (16); style editor/creator (9) | |
 
 ---

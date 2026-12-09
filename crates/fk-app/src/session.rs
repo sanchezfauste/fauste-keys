@@ -32,6 +32,15 @@ pub trait Dialogs: Send {
 pub enum ServiceRequest {
     OpenStyle,
     AddSources,
+    /// Lists the audio hosts and devices into the snapshot.
+    ListAudioDevices,
+}
+
+/// Lists the audio hosts and their output devices. It may take a while
+/// (a sound server can be slow to answer), so only the services thread
+/// calls it.
+pub trait AudioList: Send {
+    fn list(&self) -> Vec<fk_engine::snapshot::AudioHost>;
 }
 
 /// The outside world the session runs on: the real one in the app, fakes
@@ -40,6 +49,7 @@ pub struct Devices {
     pub audio: Box<dyn Device>,
     pub midi: Box<dyn MidiSystem>,
     pub dialogs: Box<dyn Dialogs>,
+    pub audio_list: Box<dyn AudioList>,
     pub clock: ClockMode,
 }
 
@@ -151,7 +161,7 @@ impl Session {
             handle.clone(),
             Arc::clone(&hub),
             ports,
-            devices.dialogs,
+            (devices.dialogs, devices.audio_list),
             mailbox,
             tick,
         )

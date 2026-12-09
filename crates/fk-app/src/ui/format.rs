@@ -90,3 +90,141 @@ pub fn tempo(bpm_x100: u32) -> String {
         format!("{}.{} BPM", tenths / 10, tenths % 10)
     }
 }
+
+/// The name of a MIDI note, middle C (60) being C4.
+pub fn midi_note_name(note: u8) -> String {
+    let octave = i32::from(note / 12) - 1;
+    let pc = NOTES.get(usize::from(note % 12)).copied().unwrap_or("?");
+    format!("{pc}{octave}")
+}
+
+/// The Fluent keys of the accompaniment parts, by index.
+const STYLE_PART_KEYS: [&str; 8] = [
+    "acc-rhythm1",
+    "acc-rhythm2",
+    "acc-bass",
+    "acc-chord1",
+    "acc-chord2",
+    "acc-pad",
+    "acc-phrase1",
+    "acc-phrase2",
+];
+
+fn variation_letter(v: fk_model::section::Variation) -> &'static str {
+    use fk_model::section::Variation as V;
+    match v {
+        V::A => "A",
+        V::B => "B",
+        V::C => "C",
+        V::D => "D",
+    }
+}
+
+fn variation_number(v: fk_model::section::Variation) -> u32 {
+    use fk_model::section::Variation as V;
+    match v {
+        V::A => 1,
+        V::B => 2,
+        V::C => 3,
+        V::D => 4,
+    }
+}
+
+/// What a control does, in the interface language.
+pub fn action_name(t: &crate::i18n::I18n, a: fk_model::control::ControlAction) -> String {
+    use crate::i18n::Arg;
+    use fk_model::control::ControlAction as A;
+    let key = match a {
+        A::StartStop => "action-start-stop",
+        A::SyncStart => "action-sync-start",
+        A::SyncStop => "action-sync-stop",
+        A::NextVariation => "action-next-variation",
+        A::Fill => "action-fill",
+        A::Break => "action-break",
+        A::TapTempo => "action-tap-tempo",
+        A::TempoUp => "action-tempo-up",
+        A::TempoDown => "action-tempo-down",
+        A::TransposeUp => "action-transpose-up",
+        A::TransposeDown => "action-transpose-down",
+        A::Accompaniment => "action-accompaniment",
+        A::Panic => "action-panic",
+        A::Variation(v) => {
+            return t.tr_args("action-variation", &[("v", Arg::from(variation_letter(v)))]);
+        }
+        A::Intro(v) => {
+            return t.tr_args("action-intro", &[("n", Arg::from(variation_number(v)))]);
+        }
+        A::Ending(v) => {
+            return t.tr_args("action-ending", &[("n", Arg::from(variation_number(v)))]);
+        }
+        A::ToggleMute(p) => {
+            let part = STYLE_PART_KEYS
+                .get(usize::from(p))
+                .map_or_else(|| p.to_string(), |k| t.tr(k));
+            return t.tr_args("action-mute", &[("part", Arg::from(part.as_str()))]);
+        }
+    };
+    t.tr(key)
+}
+
+/// Every action a control can be bound to, in the order the settings list
+/// them (intros and endings 1–3, spec §4.6).
+pub fn bindable_actions() -> Vec<fk_model::control::ControlAction> {
+    use fk_model::control::ControlAction as A;
+    use fk_model::section::Variation as V;
+    let mut all = vec![A::StartStop, A::SyncStart, A::SyncStop];
+    all.extend([V::A, V::B, V::C, V::D].map(A::Variation));
+    all.extend([A::NextVariation, A::Fill, A::Break]);
+    all.extend([V::A, V::B, V::C].map(A::Intro));
+    all.extend([V::A, V::B, V::C].map(A::Ending));
+    all.extend([
+        A::TapTempo,
+        A::TempoUp,
+        A::TempoDown,
+        A::TransposeUp,
+        A::TransposeDown,
+        A::Accompaniment,
+    ]);
+    all.extend((0..8).map(A::ToggleMute));
+    all.push(A::Panic);
+    all
+}
+
+/// A control as the bindings list names it ("CC 67, any channel").
+pub fn source_name(t: &crate::i18n::I18n, s: &fk_model::control::ControlSource) -> String {
+    use crate::i18n::Arg;
+    use fk_model::control::ControlSource as S;
+    let channel = |c: Option<u8>| match c {
+        None => t.tr("source-any-channel"),
+        Some(c) => t.tr_args("source-channel", &[("n", Arg::from(u32::from(c) + 1))]),
+    };
+    match *s {
+        S::Cc {
+            channel: c,
+            controller,
+        } => t.tr_args(
+            "source-cc",
+            &[
+                ("n", Arg::from(u32::from(controller))),
+                ("channel", Arg::from(channel(c).as_str())),
+            ],
+        ),
+        S::Note { channel: c, key } => t.tr_args(
+            "source-note",
+            &[
+                ("note", Arg::from(midi_note_name(key).as_str())),
+                ("channel", Arg::from(channel(c).as_str())),
+            ],
+        ),
+        S::Program {
+            channel: c,
+            program,
+        } => t.tr_args(
+            "source-program",
+            &[
+                ("n", Arg::from(u32::from(program) + 1)),
+                ("channel", Arg::from(channel(c).as_str())),
+            ],
+        ),
+    }
+}

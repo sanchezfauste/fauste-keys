@@ -575,3 +575,173 @@ fn a_notice_command_is_shown() {
         [n] if n.file == "config.json" && n.error == LoadError::Damaged
     ));
 }
+
+/// Plays unless configured with the device "bad".
+struct NamedDevice {
+    bad: bool,
+    xruns: std::sync::Arc<std::sync::atomic::AtomicU64>,
+}
+
+impl fk_engine::audio::Device for NamedDevice {
+    fn configure(&mut self, config: &fk_model::config::AudioConfig) {
+        self.bad = config.device.as_deref() == Some("bad");
+    }
+    fn open(
+        &mut self,
+        rate: u32,
+        _cb: Box<dyn fk_backends::AudioCallback>,
+    ) -> Result<fk_engine::audio::OpenedStream, fk_engine::audio::OpenError> {
+        if self.bad {
+            return Err(fk_engine::audio::OpenError::Unavailable(
+                "no such device".into(),
+            ));
+        }
+        Ok(fk_engine::audio::OpenedStream {
+            rate,
+            block: BLOCK,
+            stream: Box::new(XrunStream(std::sync::Arc::clone(&self.xruns))),
+        })
+    }
+}
+
+#[test]
+fn restart_to_a_failing_device_and_back() {
+    use fk_engine::audio::{AudioOut, AudioStatus, AudioTiming, ClockMode};
+    let mut rig = Rig::new(Config::default());
+    let (r, h) = crate::support::render();
+    std::mem::forget(h);
+    let out = AudioOut::new(
+        std::sync::Arc::new(std::sync::Mutex::new(r)),
+        Box::new(NamedDevice {
+            bad: false,
+            xruns: std::sync::Arc::default(),
+        }),
+        SR,
+        BLOCK,
+        AudioTiming {
+            watchdog: Duration::from_secs(3600),
+            reconnect: Duration::from_secs(3600),
+        },
+        ClockMode::Manual,
+        rig.now,
+    );
+    rig.c.attach_audio(out);
+    let status = |rig: &Rig| rig.snap().audio.as_ref().map(|a| a.status.clone());
+    let mut cfg = Config::default();
+    cfg.audio.device = Some("bad".into());
+    rig.send(Command::SetConfig(Box::new(cfg.clone())));
+    rig.send(Command::RestartAudio);
+    rig.tick(10);
+    assert!(
+        matches!(status(&rig), Some(AudioStatus::Lost { .. })),
+        "{:?}",
+        status(&rig)
+    );
+    // A working device again, long before the retry interval.
+    cfg.audio.device = Some("good".into());
+    rig.send(Command::SetConfig(Box::new(cfg)));
+    rig.send(Command::RestartAudio);
+    rig.tick(10);
+    assert!(
+        matches!(status(&rig), Some(AudioStatus::Running { .. })),
+        "{:?}",
+        status(&rig)
+    );
+}
+
+#[test]
+fn audio_devices_reach_the_snapshot() {
+    use fk_engine::snapshot::AudioHost;
+    let mut rig = Rig::new(Config::default());
+    let hosts = vec![AudioHost {
+        name: "ALSA".into(),
+        devices: vec!["default".into()],
+    }];
+    rig.send(Command::SetAudioDevices(hosts.clone()));
+    rig.tick(10);
+    assert_eq!(rig.snap().audio_devices, hosts);
+}
+
+fn map_to_bright(program: u8) -> fk_model::soundmap::MapEntry {
+    use fk_model::soundmap::{MapEntry, Target};
+    MapEntry {
+        msb: 0,
+        lsb: Some(0),
+        program: Some(program),
+        target: Some(Target::Bank {
+            source: "gm.sf2".into(),
+            bank: 0,
+            program: 1,
+        }),
+        ..MapEntry::default()
+    }
+}
+
+#[test]
+fn a_map_entry_changes_the_resolution() {
+    let mut rig = Rig::new(Config::default());
+    let gm_path = rig.file("gm.sf2", &sf2_file(&[(0, 0, "Piano"), (0, 1, "Bright")]));
+    rig.send(gm(&gm_path));
+    rig.tick(10);
+    let style = rig.file("a.sty", &style_file());
+    rig.send(Command::OpenStyle(style));
+    for _ in 0..3 {
+        rig.tick(10);
+    }
+    let before = rig.snap().sound_map_revision;
+    assert_eq!(rig.snap().substitutions.len(), 1);
+    rig.send(Command::SetMapEntry(map_to_bright(33)));
+    rig.tick(10);
+    let snap = rig.snap();
+    let part = snap.style_sounds.iter().find(|p| p.channel == 8).unwrap();
+    assert_eq!(part.sound.as_deref(), Some("Bright"));
+    assert!(snap.substitutions.is_empty(), "{:?}", snap.substitutions);
+    assert_eq!(snap.sound_map_revision, before + 1);
+    assert!(snap.sound_map.entries.contains(&map_to_bright(33)));
+}
+
+#[test]
+fn a_map_entry_replaces_the_same_key() {
+    let mut rig = Rig::new(Config::default());
+    let mut second = map_to_bright(33);
+    second.transpose = 12;
+    rig.send(Command::SetMapEntry(map_to_bright(33)));
+    rig.send(Command::SetMapEntry(second.clone()));
+    rig.tick(10);
+    let snap = rig.snap();
+    let same: Vec<_> = snap
+        .sound_map
+        .entries
+        .iter()
+        .filter(|e| e.msb == 0 && e.lsb == Some(0) && e.program == Some(33))
+        .collect();
+    assert_eq!(same, vec![&second]);
+}
+
+#[test]
+fn removing_a_source_in_use_falls_back() {
+    let mut rig = Rig::new(Config::default());
+    let a = rig.file("gm.sf2", &sf2_file(&[(0, 0, "Piano")]));
+    let b = rig.file("extra.sf2", &sf2_file(&[(0, 5, "Electric")]));
+    rig.send(gm(&a));
+    rig.tick(10);
+    rig.send(gm(&b));
+    for _ in 0..3 {
+        rig.tick(10);
+    }
+    rig.send(Command::SetKeyboardSound {
+        part: KeyboardPart::Right1,
+        sound: SoundChoice {
+            source: "extra.sf2".into(),
+            bank: 0,
+            program: 5,
+        },
+    });
+    rig.tick(10);
+    assert_eq!(rig.snap().keyboard[0].as_deref(), Some("Electric"));
+    rig.send(Command::RemoveSource(1));
+    rig.tick(10);
+    let snap = rig.snap();
+    assert_eq!(snap.sources.len(), 1);
+    assert_eq!(snap.keyboard[0].as_deref(), Some("Piano"));
+}

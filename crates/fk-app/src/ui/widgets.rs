@@ -65,3 +65,66 @@ pub fn caption(ui: &mut Ui, text: String) {
         .selectable(false),
     );
 }
+
+/// Sends the snapshot's configuration with `change` applied, if that
+/// changed anything.
+pub(crate) fn edit_config(
+    f: &super::app::Frame<'_>,
+    change: impl FnOnce(&mut fk_model::config::Config),
+) {
+    let mut cfg = (*f.snap.config).clone();
+    change(&mut cfg);
+    if cfg != *f.snap.config {
+        f.send(fk_engine::conductor::Command::SetConfig(Box::new(cfg)));
+    }
+}
+
+/// A slider that reports its value once per gesture: on release, or on a
+/// click or keyboard change. `held` keeps the value while it is dragged;
+/// `saved` is the value in the configuration.
+pub(crate) fn gesture_slider(
+    ui: &mut Ui,
+    held: &mut Option<f32>,
+    saved: f32,
+    range: std::ops::RangeInclusive<f32>,
+    step: f64,
+    name: &str,
+) -> Option<f32> {
+    if held.is_some_and(|v| (v - saved).abs() < 1e-4) {
+        *held = None;
+    }
+    let mut value = held.unwrap_or(saved);
+    let r = ui.add(egui::Slider::new(&mut value, range).step_by(step));
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, name));
+    if r.changed() {
+        *held = Some(value);
+    }
+    if r.drag_stopped() || (r.changed() && !r.dragged()) {
+        return held.take();
+    }
+    None
+}
+
+/// A number field that reports its value once per gesture, as
+/// [`gesture_slider`] does.
+pub(crate) fn gesture_number(
+    ui: &mut Ui,
+    held: &mut Option<u8>,
+    saved: u8,
+    range: std::ops::RangeInclusive<u8>,
+    name: &str,
+) -> Option<u8> {
+    if *held == Some(saved) {
+        *held = None;
+    }
+    let mut value = held.unwrap_or(saved);
+    let r = ui.add(egui::DragValue::new(&mut value).range(range));
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::SpinButton, true, name));
+    if r.changed() {
+        *held = Some(value);
+    }
+    if r.drag_stopped() || (r.changed() && !r.dragged()) {
+        return held.take();
+    }
+    None
+}

@@ -1,0 +1,182 @@
+//! The settings (spec §6.3): one tab per area, each reading the snapshot
+//! and sending commands; nothing here blocks.
+
+mod arranger;
+mod audio;
+mod interface;
+mod midi;
+mod sound;
+
+use egui::{RichText, Ui};
+
+use super::app::Frame;
+use super::theme;
+use super::widgets::{self, Look};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Tab {
+    #[default]
+    Audio,
+    Midi,
+    Arranger,
+    Sound,
+    Interface,
+}
+
+impl Tab {
+    const ALL: [Tab; 5] = [
+        Tab::Audio,
+        Tab::Midi,
+        Tab::Arranger,
+        Tab::Sound,
+        Tab::Interface,
+    ];
+
+    fn key(self) -> &'static str {
+        match self {
+            Tab::Audio => "settings-audio",
+            Tab::Midi => "settings-midi",
+            Tab::Arranger => "settings-arranger",
+            Tab::Sound => "settings-sound",
+            Tab::Interface => "settings-interface",
+        }
+    }
+}
+
+pub(crate) struct SettingsState {
+    pub tab: Tab,
+    /// The interface scale while its slider is held.
+    pub scale: Option<f32>,
+    pub audio: audio::AudioDraft,
+    /// The action Learn binds next.
+    pub learn: fk_model::control::ControlAction,
+    /// The late-fill point, split point and voice count while dragged.
+    pub late_fill: Option<f32>,
+    pub split: Option<u8>,
+    pub voices: Option<u32>,
+    /// The tap count and fixed velocity while dragged.
+    pub taps: Option<u8>,
+    pub fixed: Option<u8>,
+    /// The sound picker, choosing for a sound-map entry.
+    pub picker: Option<crate::ui::picker::Picker>,
+}
+
+impl Default for SettingsState {
+    fn default() -> Self {
+        SettingsState {
+            tab: Tab::default(),
+            scale: None,
+            audio: audio::AudioDraft::default(),
+            learn: fk_model::control::ControlAction::StartStop,
+            late_fill: None,
+            split: None,
+            voices: None,
+            taps: None,
+            fixed: None,
+            picker: None,
+        }
+    }
+}
+
+/// What the settings ask of the app after a frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Outcome {
+    Stay,
+    Leave,
+}
+
+pub(crate) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) -> Outcome {
+    let mut outcome = Outcome::Stay;
+    ui.horizontal(|ui| {
+        let back = f.t.tr("settings-back");
+        if widgets::button(ui, &back, &back, true, Look::Plain, egui::vec2(0.0, 0.0)).clicked() {
+            outcome = Outcome::Leave;
+        }
+        ui.add_space(12.0);
+        for tab in Tab::ALL {
+            let name = f.t.tr(tab.key());
+            let look = if state.tab == tab {
+                Look::On
+            } else {
+                Look::Plain
+            };
+            if widgets::button(ui, &name, &name, true, look, egui::vec2(0.0, 0.0)).clicked()
+                && state.tab != tab
+            {
+                state.tab = tab;
+                state.audio = audio::AudioDraft::default();
+                cancel_learn(f);
+            }
+        }
+    });
+    ui.separator();
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .show(ui, |ui| match state.tab {
+            Tab::Interface => interface::show(ui, f, state),
+            Tab::Audio => audio::show(ui, f, state),
+            Tab::Midi => midi::show(ui, f, state),
+            Tab::Arranger => arranger::show(ui, f, state),
+            Tab::Sound => sound::show(ui, f, state),
+        });
+    let ctx = ui.ctx().clone();
+    if let Some(p) = &mut state.picker {
+        if !p.show(&ctx, f) {
+            state.picker = None;
+        }
+        // Escape closes the picker, not the settings.
+        return outcome;
+    }
+    let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
+    if escape && !ui.ctx().text_edit_focused() {
+        outcome = Outcome::Leave;
+    }
+    if outcome == Outcome::Leave {
+        leave(f, state);
+    }
+    outcome
+}
+
+/// A row: a caption on the left, the control on the right.
+pub(crate) fn row(ui: &mut Ui, caption: &str, add: impl FnOnce(&mut Ui)) {
+    ui.horizontal(|ui| {
+        ui.add_sized(
+            egui::vec2(220.0, 20.0),
+            egui::Label::new(RichText::new(caption).color(theme::NEUTRAL_400)).selectable(false),
+        );
+        add(ui);
+    });
+}
+
+/// A combo box named `name` for accessibility, showing `selected`.
+pub(crate) fn combo(
+    ui: &mut Ui,
+    id: &str,
+    name: &str,
+    selected: impl Into<egui::WidgetText>,
+    items: impl FnOnce(&mut Ui),
+) {
+    let r = egui::ComboBox::from_id_salt(id)
+        .selected_text(selected)
+        // Long lists (the actions) show whole, not in a short scroll.
+        .height(600.0)
+        .show_ui(ui, items);
+    r.response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, name));
+}
+
+/// What leaving the settings does, however they are left (Back, Escape,
+/// the gear): drafts are dropped and a waiting Learn is cancelled.
+pub(crate) fn leave(f: &Frame<'_>, state: &mut SettingsState) {
+    state.audio = audio::AudioDraft::default();
+    state.picker = None;
+    cancel_learn(f);
+}
+
+/// A Learn waiting for a control ends when its tab or the settings close,
+/// so the next pedal press acts as usual.
+fn cancel_learn(f: &Frame<'_>) {
+    if f.snap.learn.is_some() {
+        f.send(fk_engine::conductor::Command::Learn(None));
+    }
+}

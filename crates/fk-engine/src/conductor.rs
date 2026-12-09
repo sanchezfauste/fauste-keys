@@ -16,7 +16,7 @@ use crossbeam_channel::{Receiver, Sender, TrySendError};
 use fk_midi::MidiMessage;
 use fk_model::config::Config;
 use fk_model::control::{ActionState, Binding, ControlAction, ControlEvent, SoundChoice};
-use fk_model::soundmap::{Fallback, SoundMap, SoundRequest};
+use fk_model::soundmap::{Fallback, MapEntry, SoundMap, SoundRequest};
 use fk_model::tap::TapTempo;
 use fk_model::transport::Request;
 use fk_model::zones::{KeyboardPart, ZoneSettings};
@@ -29,8 +29,8 @@ use crate::command::{RenderCommand, RenderEvent, SoundAdjust};
 use crate::loader::{Job, LoadError, Loaded, Loader};
 use crate::render::RenderLink;
 use crate::snapshot::{
-    AppSnapshot, DEFAULT_PART_VOLUME, Notice, PartSound, SourceInfo, StyleInfo, Substitution,
-    TransportView,
+    AppSnapshot, AudioHost, DEFAULT_PART_VOLUME, Notice, PartSound, SourceInfo, StyleInfo,
+    Substitution, TransportView,
 };
 use crate::sounds::{Resolution, Sources, resolve_sound};
 use crate::telemetry::Telemetry;
@@ -80,6 +80,13 @@ pub enum Command {
     SetPorts(Vec<(String, bool)>),
     /// Ends a spawned conductor (other handles may still exist).
     Shutdown,
+    /// Restarts audio on the configured host and device.
+    RestartAudio,
+    /// Replaces the sound-map entry with the same MSB, LSB and program (or
+    /// adds it); every part is resolved again.
+    SetMapEntry(MapEntry),
+    /// The audio hosts and devices, listed by the services thread.
+    SetAudioDevices(Vec<AudioHost>),
     /// A notice from outside the conductor (a damaged state file at
     /// start), shown with the load notices.
     Notice(Notice),
@@ -132,6 +139,9 @@ pub struct Conductor {
     config: Config,
     revision: u64,
     sound_map: SoundMap,
+    /// The map as the snapshot shows it; replaced on every edit.
+    shown_map: Arc<SoundMap>,
+    sound_map_revision: u64,
     link: RenderLink,
     loader: Loader,
     commands: Receiver<Command>,
@@ -156,6 +166,7 @@ pub struct Conductor {
     zones: ZoneSettings,
     part_volumes: [u8; 4],
     group_volumes: [f32; 3],
+    audio_devices: Vec<AudioHost>,
     ports: Vec<(String, bool)>,
     learn: Option<ControlAction>,
     /// The transport as last published, to notice the render's changes.
@@ -204,6 +215,8 @@ impl Conductor {
         let mut c = Conductor {
             config,
             revision: 0,
+            shown_map: Arc::new(sound_map.clone()),
+            sound_map_revision: 0,
             sound_map,
             link,
             loader,
@@ -228,6 +241,7 @@ impl Conductor {
             zones: ZoneSettings::new(split),
             part_volumes: [DEFAULT_PART_VOLUME; 4],
             group_volumes: [1.0; 3],
+            audio_devices: Vec::new(),
             ports: Vec::new(),
             learn: None,
             shown: TransportView::default(),
@@ -382,6 +396,16 @@ impl Conductor {
             Command::SetPorts(p) => self.ports = p,
             // `spawn` ends after this round; a stepped conductor goes on.
             Command::Shutdown => self.shutdown = true,
+            Command::SetMapEntry(entry) => self.set_map_entry(entry),
+            Command::RestartAudio => {
+                if let Some(audio) = &mut self.audio {
+                    audio.restart(&self.config.audio, now);
+                }
+            }
+            Command::SetAudioDevices(hosts) => {
+                self.audio_devices = hosts;
+                self.changed = true;
+            }
             Command::Notice(n) => {
                 tracing::warn!("{}: {}", n.file, n.error);
                 self.push_notice(n);
@@ -679,6 +703,25 @@ impl Conductor {
         });
     }
 
+    fn set_map_entry(&mut self, entry: MapEntry) {
+        let key = (entry.msb, entry.lsb, entry.program);
+        let entries = &mut self.sound_map.entries;
+        match entries
+            .iter_mut()
+            .find(|e| (e.msb, e.lsb, e.program) == key)
+        {
+            Some(e) => *e = entry,
+            None => entries.push(entry),
+        }
+        for w in self.sound_map.validate() {
+            tracing::warn!("sound map: {w}");
+        }
+        self.shown_map = Arc::new(self.sound_map.clone());
+        self.sound_map_revision += 1;
+        self.changed = true;
+        self.resolve_all();
+    }
+
     /// After the sources change: every keyboard part and style part again.
     fn resolve_all(&mut self) {
         for part in KeyboardPart::ALL {
@@ -762,6 +805,9 @@ impl Conductor {
             zones: self.zones,
             part_volumes: self.part_volumes,
             group_volumes: self.group_volumes,
+            audio_devices: self.audio_devices.clone(),
+            sound_map: Arc::clone(&self.shown_map),
+            sound_map_revision: self.sound_map_revision,
             audio: self.shown_audio.clone(),
             ports: self.ports.clone(),
             learn: self.learn,

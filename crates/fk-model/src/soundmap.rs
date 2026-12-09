@@ -20,7 +20,7 @@ pub struct SoundMap {
 }
 
 /// One rule: requests with this MSB (and, when given, LSB and program).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct MapEntry {
     pub msb: u8,
     #[serde(default)]
