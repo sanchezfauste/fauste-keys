@@ -71,6 +71,7 @@ cargo test --release -p fk-midi --test it corpus:: -- --ignored --nocapture    #
 cargo test --release -p fk-synth --test it sf2_corpus -- --ignored --nocapture # load SoundFonts (FK_TEST_SF2=<dir>)
 cargo test --release -p fk-synth --test it sfz_corpus -- --ignored --nocapture # load SFZ instruments (FK_TEST_SFZ=<dir>)
 cargo test --release -p fk-engine --test it stress:: -- --ignored               # three hours of simulated random play
+cargo run --release -p fk-engine --example render_style -- STYLE SF2 OUT.wav     # render a style over a fixed progression to listen to
 cargo +nightly fuzz run --fuzz-dir fuzz smf                                    # fuzz the SMF reader (cargo-fuzz)
 cargo +nightly fuzz run --fuzz-dir fuzz style                                  # fuzz the style parser
 cargo +nightly fuzz run --fuzz-dir fuzz sf2                                    # fuzz the SoundFont reader and loader

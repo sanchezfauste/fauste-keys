@@ -74,6 +74,16 @@
   ignored and meant for `--release`, where the allocation check is
   compiled out: it checks for panics, finite output and no retire
   overflow (`cargo test --release -p fk-engine --test it stress:: -- --ignored`).
+- **Listening renders** (by hand, never in CI): the `render_style`
+  example plays a style through the conductor and the render on the
+  `Offline` backend, with no device or keyboard, and writes a WAV
+  (`cargo run --release -p fk-engine --example render_style -- STYLE SOUNDFONT OUT.wav`).
+  It holds a fixed progression in the chord zone (major, minor,
+  sevenths, a diminished chord, two bars each), changes to Main B with
+  its fill halfway, and ends with the ending. It prints the peak and tail
+  level, the notes still held at the end, and the share of accompaniment
+  notes that belong to the chord held (`FK_FIT_DEBUG=1` lists the
+  others).
 - **Conductor, loader and audio tests** drive time explicitly too: the
   conductor with `step(now)` and an inline loader over files written by
   the `fk-midi` and `fk-synth` test writers, the device with a fake
