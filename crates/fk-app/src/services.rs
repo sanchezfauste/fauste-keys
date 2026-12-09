@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use fk_control::{InputHub, Ports};
 use fk_engine::conductor::{Command, ConductorHandle};
-use fk_store::{AppPaths, save_config};
+use fk_store::{AppPaths, save_config, save_sound_map};
 
 use crate::session::{Dialogs, Request, ServiceRequest};
 
@@ -26,6 +26,7 @@ pub(crate) struct Services {
     mailbox: Receiver<Request>,
     tick: Duration,
     saved_revision: u64,
+    saved_map_revision: u64,
     switch: (u8, u8, u16),
     inputs: Option<Vec<String>>,
 }
@@ -51,6 +52,7 @@ impl Services {
             ),
             inputs: c.midi.inputs.clone(),
             saved_revision: snap.config_revision,
+            saved_map_revision: snap.sound_map_revision,
             dialogs: spawn_dialogs(dialogs, handle.clone(), Arc::clone(&dialog_open)),
             dialog_open,
             paths,
@@ -75,6 +77,7 @@ impl Services {
                     self.round(Instant::now());
                 }
                 self.save();
+                self.save_map();
             })
     }
 
@@ -109,6 +112,8 @@ impl Services {
             self.ports.set_inputs(self.inputs.clone());
         }
         self.save();
+        self.save_map();
+        self.save_map();
     }
 
     /// Saves the configuration if the conductor changed it since.
@@ -121,6 +126,19 @@ impl Services {
         match save_config(&self.paths.config_file(), &snap.config, backups) {
             Ok(()) => self.saved_revision = snap.config_revision,
             Err(e) => tracing::warn!("cannot save the configuration: {e}"),
+        }
+    }
+
+    /// Saves the sound map if it was edited since.
+    fn save_map(&mut self) {
+        let snap = self.handle.snapshot.load_full();
+        if snap.sound_map_revision == self.saved_map_revision {
+            return;
+        }
+        let backups = snap.config.limits.backup_count as usize;
+        match save_sound_map(&self.paths.sound_map_file(), &snap.sound_map, backups) {
+            Ok(()) => self.saved_map_revision = snap.sound_map_revision,
+            Err(e) => tracing::warn!("cannot save the sound map: {e}"),
         }
     }
 }

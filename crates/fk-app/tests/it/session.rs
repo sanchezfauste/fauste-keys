@@ -220,3 +220,31 @@ fn a_corrupt_sound_map_is_kept_and_shown() {
     )));
     s.shutdown();
 }
+
+#[test]
+fn a_map_edit_is_saved_and_reloaded() {
+    use fk_model::soundmap::{MapEntry, Target};
+    let dir = tempfile::tempdir().unwrap();
+    fast_config(dir.path(), |_| {});
+    let entry = MapEntry {
+        msb: 0,
+        lsb: Some(0),
+        program: Some(33),
+        target: Some(Target::Gm { program: 0 }),
+        ..MapEntry::default()
+    };
+    let w = world();
+    let s = Session::start(paths(&dir), devices(&w));
+    assert!(s.handle.send(Command::SetMapEntry(entry.clone())));
+    assert!(wait_for(&s.handle.snapshot, |x| x.sound_map_revision > 0));
+    s.shutdown();
+    let saved = std::fs::read_to_string(dir.path().join("soundmap.json")).unwrap();
+    assert!(saved.contains("\"program\": 33"), "{saved}");
+    let w = world();
+    let s = Session::start(paths(&dir), devices(&w));
+    assert!(wait_for(&s.handle.snapshot, |x| x
+        .sound_map
+        .entries
+        .contains(&entry)));
+    s.shutdown();
+}

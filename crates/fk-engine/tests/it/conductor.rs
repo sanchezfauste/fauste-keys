@@ -661,3 +661,59 @@ fn audio_devices_reach_the_snapshot() {
     rig.tick(10);
     assert_eq!(rig.snap().audio_devices, hosts);
 }
+
+fn map_to_bright(program: u8) -> fk_model::soundmap::MapEntry {
+    use fk_model::soundmap::{MapEntry, Target};
+    MapEntry {
+        msb: 0,
+        lsb: Some(0),
+        program: Some(program),
+        target: Some(Target::Bank {
+            source: "gm.sf2".into(),
+            bank: 0,
+            program: 1,
+        }),
+        ..MapEntry::default()
+    }
+}
+
+#[test]
+fn a_map_entry_changes_the_resolution() {
+    let mut rig = Rig::new(Config::default());
+    let gm_path = rig.file("gm.sf2", &sf2_file(&[(0, 0, "Piano"), (0, 1, "Bright")]));
+    rig.send(gm(&gm_path));
+    rig.tick(10);
+    let style = rig.file("a.sty", &style_file());
+    rig.send(Command::OpenStyle(style));
+    for _ in 0..3 {
+        rig.tick(10);
+    }
+    let before = rig.snap().sound_map_revision;
+    assert_eq!(rig.snap().substitutions.len(), 1);
+    rig.send(Command::SetMapEntry(map_to_bright(33)));
+    rig.tick(10);
+    let snap = rig.snap();
+    let part = snap.style_sounds.iter().find(|p| p.channel == 8).unwrap();
+    assert_eq!(part.sound.as_deref(), Some("Bright"));
+    assert!(snap.substitutions.is_empty(), "{:?}", snap.substitutions);
+    assert_eq!(snap.sound_map_revision, before + 1);
+    assert!(snap.sound_map.entries.contains(&map_to_bright(33)));
+}
+
+#[test]
+fn a_map_entry_replaces_the_same_key() {
+    let mut rig = Rig::new(Config::default());
+    let mut second = map_to_bright(33);
+    second.transpose = 12;
+    rig.send(Command::SetMapEntry(map_to_bright(33)));
+    rig.send(Command::SetMapEntry(second.clone()));
+    rig.tick(10);
+    let snap = rig.snap();
+    let same: Vec<_> = snap
+        .sound_map
+        .entries
+        .iter()
+        .filter(|e| e.msb == 0 && e.lsb == Some(0) && e.program == Some(33))
+        .collect();
+    assert_eq!(same, vec![&second]);
+}
