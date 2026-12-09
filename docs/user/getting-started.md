@@ -1,0 +1,107 @@
+# Getting started
+
+Fauste Keys turns a computer and a MIDI keyboard into an arranger: the
+left hand plays chords, a style plays the accompaniment, and the right
+hand plays sounds from SF2, SF3 and SFZ libraries.
+
+## Build and run
+
+Fauste Keys is in early development and has no packages yet. With a
+Rust toolchain (1.98 or newer):
+
+```sh
+cargo run --release -p fk-app
+```
+
+On Linux the build needs the ALSA development package (`libasound2-dev`
+on Debian and Ubuntu, `alsa-lib-devel` on Fedora).
+
+`fauste-keys --help` lists the options; `--version` prints the version.
+
+## The first start
+
+Nothing plays when the app starts, or after a restart or a crash. The
+first start has no sound library and no style:
+
+1. **Connect the keyboard.** Every MIDI input port is opened, and
+   plugging a keyboard in later works too: the ports are scanned every
+   two seconds. The **MIDI** dot in the header turns green when a port
+   is connected; the **Audio** dot turns green when the audio device is
+   playing, and red when it was lost (the app retries on its own).
+2. **Add a sound library.** Click the sound of **Right 1** (it shows
+   "none") and then **Add sound libraries…**, and choose one or more
+   `.sf2`, `.sf3` or `.sfz` files. A General MIDI SoundFont is the best
+   start: styles ask for General MIDI sounds, and the sound map finds the
+   closest sound for anything else. Libraries load in the background;
+   the status bar says when a file could not be loaded, and why.
+3. **Choose a sound** for each part in the same window: sounds are
+   grouped by family (Piano, Organ, Strings…), drum kits apart, and the
+   search field filters them.
+4. **Open a style** with the **Style** button: style files (`.sty`,
+   `.prs`, `.sst`, `.bcs`, `.pst`, `.pcs`) are read and the sections
+   the style has light up.
+
+## Playing
+
+- The **left** of the split point plays chords for the accompaniment
+  (and the **Left** sound when it is on); the **right** plays **Right 1**,
+  and **Right 2** when it is on. Drag the marker under the on-screen
+  keyboard to move the split point.
+- **START/STOP** starts or stops the style. With **SYNC START** on, the
+  style starts with the first chord you play; with **SYNC STOP** on, it
+  stops when the left hand lets go.
+- **INTRO 1–3**, **MAIN A–D**, **FILL**, **BREAK** and **ENDING 1–3**
+  choose sections. The playing section is lit, the next one blinks; a
+  section the style does not have is greyed out.
+- **ACMP** turns chord following on and off. The **style parts**
+  (rhythm, bass, chords, pad, phrases) can be muted one by one.
+- **Tempo** `−`/`+` change it by one BPM; **Tap** sets it from your taps.
+  **Transpose** `−`/`+` move everything by a semitone.
+- The volumes of the keyboard parts, the style and the whole output are
+  in the middle band.
+- **PANIC** silences everything at once.
+
+The status bar shows the voices playing, the processing load, the
+latency and the audio dropouts (xruns), the sounds the sound map had to
+substitute, and the files that did not load.
+
+## Pedals
+
+The sustain pedal (controller 64) works as on any keyboard. The default
+pedal bindings and every other binding are in the configuration file,
+`controls.bindings`, until the settings screen arrives.
+
+## Computer-keyboard shortcuts
+
+| Key | Action |
+|---|---|
+| Space | Start/Stop |
+| F1–F4 | Main A–D |
+| F5 | Fill |
+| F6 | Break |
+| F7 | Intro 1 |
+| F8 | Ending 1 |
+| F9 | Tap tempo |
+| ↑ / ↓ | Tempo up / down |
+| → / ← | Transpose up / down |
+| Escape | Panic |
+
+Shortcuts do nothing while you type in a text field. They are listed in
+`controls.shortcuts` in the configuration file.
+
+## Where the app keeps its files
+
+| System | Folder |
+|---|---|
+| Linux | `~/.local/share/fauste-keys` |
+| Windows | `%APPDATA%\fauste-keys\data` |
+| macOS | `~/Library/Application Support/fauste-keys` |
+
+The folder holds `config.json` (every setting, with a few backups),
+`soundmap.json`, `window.ron` (the window's size and place) and `logs/`
+(the log, and a crash report if the interface ever fails). Setting the
+environment variable `FAUSTE_KEYS_HOME` to another folder starts the app
+with a separate state there.
+
+If the interface ever hits an error, the music keeps playing and a
+banner offers **Restart interface**.

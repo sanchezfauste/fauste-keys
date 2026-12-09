@@ -12,9 +12,9 @@ Fauste Keys is a Cargo workspace (spec §2.1). Implemented so far:
 | `fk-engine` | done for Phase 1 apart from plan 2b's transposition | the render (`Render`, `RenderSettings`, `RenderHandle`, `RenderLink`): the command, input, event and garbage queues (`RenderCommand`, `InputEvent`, `RenderEvent`, `Garbage`), sound-map adjustments per channel (`SoundAdjust`), the keyboard path, the style sequencer with the parts' sounding-note tables and a stand-in transposition, Panic, `Telemetry`, the event log; `audio` (`AudioOut`, `DeviceCallback`, `CpalDevice`, the virtual clock); `loader` (`Loader`); `sounds` (`Sources`, `resolve_sound`); `conductor` (`Conductor`, `ConductorHandle`, `Command`); `snapshot` (`AppSnapshot`) |
 | `fk-backends` | done for Phase 1 | `AudioCallback`, `Offline` (renders into memory, for tests), `Null` (a thread that keeps time without a device), `CpalBackend` (`hosts`, `output_devices`, `plan`, `start`), `CpalStream` (errors, xruns, loss, real-time refusal), `classify` |
 | `fk-control` | done for Phase 1 | `InputHub` (bindings, switches, learn, held notes per port), `Ports` (open, rescan, reconnect) over a `MidiSystem`, `MidirSystem` |
-| `fk-app` | planned | Phase 1, plan 5 |
+| `fk-app` | main screen done; settings in plan 5b | `cli`, `session` (`Session`, `Devices`, `Dialogs`, `ServiceRequest`, the services thread), `start_app`, `logging` (`RotatingFile`), `crash` (`Reports`, the panic hook), `i18n` (Fluent, `notice_text`), `dialogs` (`RfdDialogs`), `ui` (`Controller`, `Shell`, `AppUi`, the header, sections, parts, on-screen keyboard, status bar, sound picker, shortcuts, About) |
 
-Dependency direction: `fk-engine → fk-synth, fk-style, fk-midi, fk-model,
+Dependency direction: `fk-app → every other crate`; `fk-engine → fk-synth, fk-style, fk-midi, fk-model,
 fk-backends`; `fk-backends → fk-model`; `fk-control → fk-midi, fk-model`; `fk-store → fk-model`;
 `fk-style → fk-midi, fk-model`;
 `fk-synth → fk-midi, fk-model`;
@@ -571,3 +571,55 @@ in again between rescans, and is closed and reopened. The system's ports sit beh
 shortcuts are in `controls.shortcuts` (Space start/stop, F1–F4 Main
 A–D, F5 fill, F6 break, F7 intro, F8 ending, F9 tap tempo, arrows for
 tempo and transpose, Escape Panic).
+
+## The app
+
+`fk-app` builds the `fauste-keys` binary. `main` parses the command
+line, resolves the data folder (`FAUSTE_KEYS_HOME` or the platform's),
+loads the configuration (its log limits come first), starts the rotating
+log (`limits.log_file_mb`, `limits.log_files`) and the panic hook (a
+crash report per panic in `logs/`, at most `limits.max_crash_reports` a
+run), then calls `start_app`, which logs the configuration's warnings
+and starts the session with the real devices: `CpalDevice`,
+`MidirSystem` and `RfdDialogs`. Closing the window calls
+`Session::shutdown`.
+
+**The session** (`Session::start_loaded`) builds the render, puts it on
+the audio device through `AudioOut` (the virtual clock keeps time while
+there is no device), spawns the loader and the conductor, wires the
+`InputHub` to the render's input queue and the conductor's control
+channel, and starts the **services thread**. That thread does what may
+block, so neither the interface nor the conductor waits: every round it
+rescans the MIDI ports (`Ports`), applies changed switch settings and
+input-port choices, and saves the configuration when the snapshot's
+`config_revision` moved; between rounds it runs the file dialogs
+(`ServiceRequest::{OpenStyle, AddSources}`) and sends their answers to
+the conductor. `Session::shutdown` sends `Command::Shutdown` (the
+conductor ends after the round that publishes everything sent before
+it), then the services thread saves once more and ends. The loader's
+threads are not waited for: a library still loading cannot hold up
+quitting.
+
+**The interface** talks to a `Controller` (`SessionController` in the
+app, a recording fake in tests): the snapshot, the telemetry, `send`
+for conductor commands and `request` for the services thread. It never
+blocks. `Shell` draws each frame of `AppUi` inside `catch_unwind`; a
+panic shows a recovery banner and leaves the audio alone. Each frame
+reads the snapshot once (`Frame`) and draws, top to bottom: the header
+(style button, tempo and tap, bar and beat, the chord from telemetry,
+transpose, MIDI and audio dots), the section buttons and transport
+switches (the playing section from `Telemetry::section`, the next from
+`Telemetry::pending`), the keyboard parts with sound, switch and volume,
+the style-part mutes and the group volumes, the 88-key on-screen
+keyboard (held keys from `Telemetry::keys`, the chord zone tinted, the
+split point dragged with one `SetZones` on release), and the status bar
+(voices, load, latency, xruns, substitutions, notices, Panic). The sound
+picker groups every source's presets by General MIDI family, drum kits
+(`sound.drum_bank_msbs`) apart. Computer-keyboard shortcuts come from
+`controls.shortcuts` and are ignored while a text field has the
+keyboard. Buttons carry accessible names with their state ("Main B,
+next"), which the tests query.
+
+Every string is a Fluent message (`locales/<tag>/main.ftl`, en-US the
+source and the fallback); load failures arrive typed (`LoadError`) and
+are worded by `notice_text` in the interface language.
