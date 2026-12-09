@@ -1,7 +1,8 @@
 # Settings
 
-The gear button at the top right opens the settings; **Back** or Escape
-returns to the main screen. While the settings are open the
+The gear button at the top right opens the settings; **Back**, the gear
+or Escape returns to the main screen (with a list open, Escape closes the
+list first). While the settings are open the
 computer-keyboard shortcuts are off, but the MIDI keyboard and the pedals
 keep playing. Every change is saved on its own.
 
@@ -20,7 +21,8 @@ the maximum number of voices.
   if the device cannot be opened, the status says so and the app keeps
   trying, and choosing another device brings the sound back. Restarting
   also retries a device that was refused because it changed its sample
-  rate.
+  rate; if it only plays at the new rate, restart the app. A device that
+  takes a few seconds to wake up is given time before it is called lost.
 - **Sample rate** and **Buffer size** (next start). A smaller buffer
   lowers the delay between a key and its sound and asks more of the
   computer; 128 frames is a good start.

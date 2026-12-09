@@ -464,13 +464,17 @@ on a `Device` (`CpalDevice` in the app). The device's `DeviceCallback`
 only `try_lock`s the render: on contention, a hand-over in progress, it
 writes silence and counts it, so the audio thread never waits. The
 conductor steps `AudioOut`: a stream that reports a loss, or that asks
-for no block for `tuning.watchdog_ms`, is dropped, and a virtual-clock
+for no block for `tuning.watchdog_ms` (`tuning.audio_start_grace_ms`
+before its first block, as a device may take a while to wake), is
+dropped, and a virtual-clock
 thread (at the highest priority the system allows) renders the same
 render at real-time pace, so the style keeps its place; the device is
 retried every `tuning.reconnect_interval_ms`; the clock keeps playing
 while the device opens. A device that would play at another rate is
 refused before it plays a block and not retried until audio is
-restarted, and the status says why. A render that panicked (a poisoned
+restarted, and the status says why; a restart reopens at the render's
+rate, so a device that only plays at the new rate needs the app
+restarted. A render that panicked (a poisoned
 lock) plays silence. `AudioOut` lets go of the stream before the render,
 so the render is never freed on the audio thread; only the device
 callback and the virtual clock ever lock it. `ClockMode::Manual` lets tests advance the clock themselves.
@@ -584,7 +588,10 @@ learning, the next press is reported as `ControlEvent::Learned`.
 Everything else goes to the render through a sink the app wires to the
 render's input queue; refused messages are counted (`input_dropped`), as
 are control events the conductor's channel refuses. Each port's held
-keys and damper pedals are tracked, and `port_lost` releases them.
+keys, damper, sostenuto and soft pedals and pitch bend are tracked, and
+`port_lost` releases them; releases the render's queue refuses are kept
+and sent again by `retry_pending`, at the next message, port loss or
+rescan.
 
 `fk_control::Ports` runs on the services thread: every `midi.rescan_ms`
 it opens the ports in `midi.inputs` (every port but pass-through ports
