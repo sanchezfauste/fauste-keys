@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use fk_engine::loader::{Job, Loaded, Loader, load_source_file, load_style_file};
+use fk_engine::loader::{Job, LoadError, Loaded, Loader, load_source_file, load_style_file};
 use fk_model::config::SampleStorage;
 use fk_model::section::{Section, Variation};
 use fk_synth::LoadOptions;
@@ -25,7 +25,12 @@ fn style_over_the_size_limit_is_refused() {
     let style = load_style_file(&path, 1 << 20).unwrap();
     assert!(style.available.contains(Section::Main(Variation::A)));
     let err = load_style_file(&path, bytes.len() as u64 - 1).unwrap_err();
-    assert!(err.contains("limit"), "{err}");
+    assert_eq!(
+        err,
+        LoadError::TooLarge {
+            limit: bytes.len() as u64 - 1
+        }
+    );
     assert!(load_style_file(&dir.path().join("missing.sty"), 1 << 20).is_err());
 }
 
@@ -164,4 +169,32 @@ fn dropping_the_loader_skips_the_jobs_still_queued() {
         release(&second);
     }
     assert!(done.is_ok(), "the loader ran the queued job before ending");
+}
+
+#[test]
+fn load_errors_are_typed() {
+    let dir = tempfile::tempdir().unwrap();
+    let txt = dir.path().join("notes.txt");
+    std::fs::write(&txt, b"hello").unwrap();
+    assert!(matches!(
+        load_source_file(&txt, &opts(1 << 20)),
+        Err(LoadError::NotASoundFile)
+    ));
+    let sty = dir.path().join("a.sty");
+    std::fs::write(&sty, style_file()).unwrap();
+    assert!(matches!(
+        load_style_file(&sty, 16),
+        Err(LoadError::TooLarge { limit: 16 })
+    ));
+    let gone = dir.path().join("gone.sf2");
+    assert!(matches!(
+        load_source_file(&gone, &opts(1 << 20)),
+        Err(LoadError::Unreadable(_))
+    ));
+    let bad = dir.path().join("bad.sf2");
+    std::fs::write(&bad, b"RIFF\x04\x00\x00\x00sfbk").unwrap();
+    assert!(matches!(
+        load_source_file(&bad, &opts(1 << 20)),
+        Err(LoadError::Invalid(_))
+    ));
 }

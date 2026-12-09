@@ -373,3 +373,38 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn telemetry_publishes_pending_and_held_keys() {
+    let (mut r, mut h, mut done) = start_two_mains();
+    run_to(&mut r, &mut done, BAR_FRAMES / 4);
+    assert_eq!(h.telemetry.pending(), u32::MAX);
+    req(&mut h, Request::Variation(B));
+    run_to(&mut r, &mut done, BAR_FRAMES / 4 + 256);
+    assert_eq!(
+        h.telemetry.pending(),
+        u32::from(fk_model::section::Section::Main(B).index())
+    );
+    let key = |on: bool| fk_engine::InputEvent {
+        message: if on {
+            fk_midi::MidiMessage::NoteOn {
+                ch: 0,
+                key: 72,
+                vel: 90,
+            }
+        } else {
+            fk_midi::MidiMessage::NoteOff {
+                ch: 0,
+                key: 72,
+                vel: 0,
+            }
+        },
+        arrival_us: 0,
+    };
+    assert!(h.input.push(key(true)).is_ok());
+    run_to(&mut r, &mut done, BAR_FRAMES / 4 + 512);
+    assert_eq!(h.telemetry.keys(), [0, 1 << (72 - 64)]);
+    assert!(h.input.push(key(false)).is_ok());
+    run_to(&mut r, &mut done, BAR_FRAMES / 4 + 768);
+    assert_eq!(h.telemetry.keys(), [0, 0]);
+}

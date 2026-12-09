@@ -7,7 +7,7 @@ use fk_model::config::ArrangerConfig;
 use fk_model::note::KeySet;
 use fk_model::recognize::{Recognition, recognize};
 use fk_model::touch::VelocityCurve;
-use fk_model::zones::{KeyboardPart, KeyboardRouter, PartsMask, ZoneSettings};
+use fk_model::zones::{KeyboardPart, KeyboardRouter, ZoneSettings};
 
 use crate::KEYBOARD;
 use crate::output::Output;
@@ -58,15 +58,9 @@ pub(crate) struct Keyboard {
 
 impl Keyboard {
     pub fn new(arranger: &ArrangerConfig, input_transpose: i8) -> Keyboard {
-        let mut enabled = PartsMask::default();
-        enabled.insert(KeyboardPart::Right1);
         Keyboard {
             router: KeyboardRouter::default(),
-            zones: ZoneSettings {
-                split_point: arranger.split_point,
-                accompaniment: true,
-                enabled,
-            },
+            zones: ZoneSettings::new(arranger.split_point),
             octave: [0; 4],
             input_transpose,
             sounding: [[NONE; 128]; 4],

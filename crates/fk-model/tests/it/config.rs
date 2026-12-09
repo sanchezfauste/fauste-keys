@@ -124,3 +124,35 @@ fn render_queue_capacity_defaults_and_clamps() {
     c.validate();
     assert_eq!(c.tuning.render_queue_capacity, 8192);
 }
+
+#[test]
+fn log_limits_have_defaults_and_ranges() {
+    let mut c = Config::default();
+    assert_eq!(
+        (
+            c.limits.log_file_mb,
+            c.limits.log_files,
+            c.limits.max_crash_reports
+        ),
+        (10, 5, 20)
+    );
+    c.limits.log_file_mb = 0;
+    c.limits.log_files = 1000;
+    c.limits.max_crash_reports = 0;
+    let w = c.validate();
+    for f in [
+        "limits.log_file_mb",
+        "limits.log_files",
+        "limits.max_crash_reports",
+    ] {
+        assert!(w.iter().any(|x| x.field == f), "{f}");
+    }
+    assert_eq!(
+        (
+            c.limits.log_file_mb,
+            c.limits.log_files,
+            c.limits.max_crash_reports
+        ),
+        (1, 50, 1)
+    );
+}

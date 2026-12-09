@@ -123,10 +123,34 @@ pub struct Render {
     sequencer: Sequencer,
     /// A command waiting for room in the garbage queue.
     held: Option<RenderCommand>,
+    /// The keys held on the input, for the screen's keyboard.
+    held_keys: HeldKeys,
     touch: Box<VelocityCurve>,
     arranger: ArrangerConfig,
     keyboard: Keyboard,
     transport: Transport,
+}
+
+/// One bit per key held on the input.
+#[derive(Clone, Copy, Debug, Default)]
+struct HeldKeys([u64; 2]);
+
+impl HeldKeys {
+    fn note(&mut self, msg: MidiMessage) {
+        let (key, on) = match msg {
+            MidiMessage::NoteOn { key, vel, .. } => (key, vel > 0),
+            MidiMessage::NoteOff { key, .. } => (key, false),
+            _ => return,
+        };
+        let bit = 1u64 << (key % 64);
+        if let Some(w) = self.0.get_mut(usize::from(key / 64)) {
+            if on {
+                *w |= bit;
+            } else {
+                *w &= !bit;
+            }
+        }
+    }
 }
 
 impl Render {
@@ -139,6 +163,7 @@ impl Render {
         let (gb_tx, gb_rx) = RingBuffer::new(q);
         let telemetry = Arc::new(Telemetry::default());
         set::section(&telemetry, u32::MAX);
+        set::pending(&telemetry, u32::MAX);
         let mut synth_settings = s.synth.clone();
         synth_settings.max_block = max_block;
         let out = Output::new(
@@ -163,6 +188,7 @@ impl Render {
             blocks: 0,
             sequencer: Sequencer::new(s.sample_rate, s.sounding_notes_per_part),
             held: None,
+            held_keys: HeldKeys::default(),
             touch: Box::new(s.touch.clone()),
             arranger: s.arranger.clone(),
             keyboard: Keyboard::new(&s.arranger, s.input_transpose),
@@ -372,6 +398,7 @@ impl Render {
                 arranger: &self.arranger,
                 transpose: self.transport.transpose(),
             };
+            self.held_keys.note(e.message);
             let n = self.keyboard.input(e.message, 0, &mut ctx);
             if n.chord_changed {
                 self.out
@@ -419,6 +446,14 @@ impl Render {
                 (u32::from(s.index()), bar, beat)
             });
         set::section(t, section);
+        set::pending(
+            t,
+            self.transport
+                .next()
+                .map_or(u32::MAX, |s| u32::from(s.index())),
+        );
+        set::keys_low(t, self.held_keys.0[0]);
+        set::keys_high(t, self.held_keys.0[1]);
         set::bar(t, bar);
         set::beat(t, beat);
         let budget = frames as f64 / f64::from(self.rate);

@@ -51,6 +51,13 @@ telemetry! {
     /// The transport's switches as the render holds them
     /// (`TransportView::bits`).
     transport: AtomicU32 => u32,
+    /// The section that comes next (`Transport::next`, `Section::index`),
+    /// `u32::MAX` when none.
+    pending: AtomicU32 => u32,
+    /// Keys held on the input, 0–63.
+    keys_low: AtomicU64 => u64,
+    /// Keys held on the input, 64–127.
+    keys_high: AtomicU64 => u64,
     /// The chord: root · 64 + type index + 1, or 0 for none.
     chord: AtomicU32 => u32,
     /// Commands left in the queue past the per-block budget, summed.
@@ -65,4 +72,11 @@ telemetry! {
     sysex_ignored: AtomicU64 => u64,
     /// Style events on channels outside 9–16, dropped.
     foreign_channel_events: AtomicU64 => u64,
+}
+
+impl Telemetry {
+    /// The keys held on the input: key k is bit `k % 64` of `keys()[k / 64]`.
+    pub fn keys(&self) -> [u64; 2] {
+        [self.keys_low(), self.keys_high()]
+    }
 }

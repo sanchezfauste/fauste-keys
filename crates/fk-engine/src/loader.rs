@@ -23,41 +23,70 @@ pub enum Job {
     Source { path: PathBuf, options: LoadOptions },
 }
 
+/// Why a file did not load. The detail of `Unreadable` and `Invalid` is
+/// the system's or the parser's own text (English, for the log); the app
+/// words the rest in the interface language.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LoadError {
+    /// Over its size or memory limit, in bytes.
+    TooLarge { limit: u64 },
+    /// Not an SF2, SF3 or SFZ file.
+    NotASoundFile,
+    /// The file could not be read.
+    Unreadable(String),
+    /// The file was read but is not what it claims to be.
+    Invalid(String),
+}
+
+impl std::fmt::Display for LoadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            LoadError::TooLarge { limit } => {
+                write!(f, "the file is larger than the limit of {limit} bytes")
+            }
+            LoadError::NotASoundFile => f.write_str("not a sound file (SF2, SF3 or SFZ)"),
+            LoadError::Unreadable(e) => write!(f, "cannot read the file: {e}"),
+            LoadError::Invalid(e) => write!(f, "{e}"),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub enum Loaded {
     Style {
         path: PathBuf,
-        result: Result<Arc<Style>, String>,
+        result: Result<Arc<Style>, LoadError>,
     },
     Source {
         path: PathBuf,
-        result: Result<SoundBank, String>,
+        result: Result<SoundBank, LoadError>,
     },
 }
 
 /// Reads at most `max` bytes of `path`; a longer file is refused.
-fn read_limited(path: &Path, max: u64) -> Result<Vec<u8>, String> {
-    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+fn read_limited(path: &Path, max: u64) -> Result<Vec<u8>, LoadError> {
+    let unreadable = |e: std::io::Error| LoadError::Unreadable(e.to_string());
+    let file = std::fs::File::open(path).map_err(unreadable)?;
     let mut bytes = Vec::new();
     file.take(max.saturating_add(1))
         .read_to_end(&mut bytes)
-        .map_err(|e| e.to_string())?;
+        .map_err(unreadable)?;
     if bytes.len() as u64 > max {
-        return Err(format!("the file is larger than the limit of {max} bytes"));
+        return Err(LoadError::TooLarge { limit: max });
     }
     Ok(bytes)
 }
 
-pub fn load_style_file(path: &Path, max_bytes: u64) -> Result<Arc<Style>, String> {
+pub fn load_style_file(path: &Path, max_bytes: u64) -> Result<Arc<Style>, LoadError> {
     let bytes = read_limited(path, max_bytes)?;
     let max = usize::try_from(max_bytes).unwrap_or(usize::MAX);
     parse_style(&bytes, max)
         .map(Arc::new)
-        .map_err(|e| e.to_string())
+        .map_err(|e| LoadError::Invalid(e.to_string()))
 }
 
 /// A SoundFont (`.sf2`, `.sf3`) or an SFZ instrument (`.sfz`).
-pub fn load_source_file(path: &Path, options: &LoadOptions) -> Result<SoundBank, String> {
+pub fn load_source_file(path: &Path, options: &LoadOptions) -> Result<SoundBank, LoadError> {
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
@@ -70,10 +99,13 @@ pub fn load_source_file(path: &Path, options: &LoadOptions) -> Result<SoundBank,
                 .max_sample_bytes
                 .saturating_add(options.max_sfz_text_bytes);
             let bytes = read_limited(path, max)?;
-            fk_synth::sf2::load_sf2(&bytes, options).map_err(|e| e.to_string())
+            fk_synth::sf2::load_sf2(&bytes, options).map_err(|e| LoadError::Invalid(e.to_string()))
         }
-        Some("sfz") => load_sfz(path, &DiskFiles, options).map_err(|e| e.to_string()),
-        _ => Err("not a sound file (SF2, SF3 or SFZ)".into()),
+        Some("sfz") => {
+            std::fs::metadata(path).map_err(|e| LoadError::Unreadable(e.to_string()))?;
+            load_sfz(path, &DiskFiles, options).map_err(|e| LoadError::Invalid(e.to_string()))
+        }
+        _ => Err(LoadError::NotASoundFile),
     }
 }
 
@@ -87,7 +119,7 @@ fn run(job: Job) -> Loaded {
         })
         .unwrap_or_else(|| Loaded::Style {
             path: path.clone(),
-            result: Err("the file could not be read".into()),
+            result: Err(LoadError::Invalid("the parser failed on this file".into())),
         }),
         Job::Source { path, options } => caught(&|| Loaded::Source {
             path: path.clone(),
@@ -95,7 +127,7 @@ fn run(job: Job) -> Loaded {
         })
         .unwrap_or_else(|| Loaded::Source {
             path: path.clone(),
-            result: Err("the file could not be read".into()),
+            result: Err(LoadError::Invalid("the parser failed on this file".into())),
         }),
     }
 }

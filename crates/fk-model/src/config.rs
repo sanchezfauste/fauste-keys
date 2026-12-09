@@ -311,6 +311,12 @@ pub struct Limits {
     pub max_sfz_text_bytes: u64,
     /// Default 3; 0..=20.
     pub backup_count: u32,
+    /// Size of one log file in MiB before it rotates. Default 10; 1..=100.
+    pub log_file_mb: u32,
+    /// Log files kept. Default 5; 1..=50.
+    pub log_files: u32,
+    /// Crash reports kept. Default 20; 1..=200.
+    pub max_crash_reports: u32,
 }
 
 impl Default for Limits {
@@ -322,6 +328,9 @@ impl Default for Limits {
             max_sfz_regions: 100_000,
             max_sfz_text_bytes: 16 * MIB,
             backup_count: 3,
+            log_file_mb: 10,
+            log_files: 5,
+            max_crash_reports: 20,
         }
     }
 }
@@ -495,6 +504,15 @@ impl Config {
             &mut w,
         );
         clamp_to(&mut l.backup_count, 0, 20, "limits.backup_count", &mut w);
+        clamp_to(&mut l.log_file_mb, 1, 100, "limits.log_file_mb", &mut w);
+        clamp_to(&mut l.log_files, 1, 50, "limits.log_files", &mut w);
+        clamp_to(
+            &mut l.max_crash_reports,
+            1,
+            200,
+            "limits.max_crash_reports",
+            &mut w,
+        );
 
         let t = &mut self.tuning;
         clamp_to(

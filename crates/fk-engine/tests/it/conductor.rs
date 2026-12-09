@@ -282,10 +282,11 @@ fn a_failed_load_becomes_a_message() {
     rig.tick(10);
     let snap = rig.snap();
     assert_eq!(snap.messages.len(), 1);
+    let notice = &snap.messages[0];
+    assert_eq!(notice.file, "missing.sty");
     assert!(
-        snap.messages[0].contains("missing.sty"),
-        "{}",
-        snap.messages[0]
+        matches!(notice.error, fk_engine::loader::LoadError::Unreadable(_)),
+        "{notice:?}"
     );
     assert!(snap.style.is_none());
 }
@@ -460,4 +461,32 @@ fn the_snapshot_follows_the_audio_counters() {
     xruns.store(3, Ordering::Relaxed);
     rig.tick(10);
     assert_eq!(rig.snap().audio.as_ref().map(|a| a.xruns), Some(3));
+}
+
+#[test]
+fn the_snapshot_shows_zones_and_volumes() {
+    use fk_model::zones::{PartsMask, ZoneSettings};
+    let mut rig = Rig::new(Config::default());
+    let mut enabled = PartsMask::default();
+    enabled.insert(KeyboardPart::Right1);
+    enabled.insert(KeyboardPart::Right2);
+    let zones = ZoneSettings {
+        split_point: 60,
+        accompaniment: true,
+        enabled,
+    };
+    rig.send(Command::SetZones(zones));
+    rig.send(Command::SetPartVolume {
+        part: KeyboardPart::Right2,
+        value: 80,
+    });
+    rig.send(Command::SetGroupVolume {
+        group: 1,
+        gain: 0.5,
+    });
+    rig.tick(10);
+    let snap = rig.snap();
+    assert_eq!(snap.zones, zones);
+    assert_eq!(snap.part_volumes, [100, 80, 100, 100]);
+    assert_eq!(snap.group_volumes, [1.0, 0.5, 1.0]);
 }

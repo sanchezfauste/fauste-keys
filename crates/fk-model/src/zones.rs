@@ -72,6 +72,17 @@ pub struct ZoneSettings {
 }
 
 impl ZoneSettings {
+    /// Split at `split_point`, accompaniment on, Right 1 alone.
+    pub fn new(split_point: u8) -> ZoneSettings {
+        let mut enabled = PartsMask::default();
+        enabled.insert(KeyboardPart::Right1);
+        ZoneSettings {
+            split_point,
+            accompaniment: true,
+            enabled,
+        }
+    }
+
     /// R1, R2: the parts a key sounds, and whether it feeds chords.
     fn route(&self, key: u8) -> (PartsMask, bool) {
         if key >= self.split_point {

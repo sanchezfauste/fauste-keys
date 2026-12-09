@@ -70,6 +70,9 @@ fields, unknown fields are ignored with a warning, and then
 | `limits.max_sfz_regions` | 100000 | 1000..=1000000 |
 | `limits.max_sfz_text_bytes` | 16 MiB | 64 KiB..=256 MiB |
 | `limits.backup_count` | 3 | 0..=20 |
+| `limits.log_file_mb` | 10 | 1..=100 |
+| `limits.log_files` | 5 | 1..=50 |
+| `limits.max_crash_reports` | 20 | 1..=200 |
 | `tuning.max_commands_per_block` | 64 | 1..=1024 |
 | `tuning.midi_queue_capacity` | 1024 | 64..=65536 |
 | `tuning.voice_steal_fade_ms` | 2.0 | 0.5..=50.0 |

@@ -25,9 +25,12 @@ use fk_synth::fx::EffectSettings;
 
 use crate::audio::{AudioOut, AudioReport};
 use crate::command::{RenderCommand, RenderEvent, SoundAdjust};
-use crate::loader::{Job, Loaded, Loader};
+use crate::loader::{Job, LoadError, Loaded, Loader};
 use crate::render::RenderLink;
-use crate::snapshot::{AppSnapshot, PartSound, SourceInfo, StyleInfo, Substitution, TransportView};
+use crate::snapshot::{
+    AppSnapshot, DEFAULT_PART_VOLUME, Notice, PartSound, SourceInfo, StyleInfo, Substitution,
+    TransportView,
+};
 use crate::sounds::{Resolution, Sources, resolve_sound};
 use crate::telemetry::Telemetry;
 use crate::{ACCOMPANIMENT, KEYBOARD, SONG};
@@ -131,7 +134,10 @@ pub struct Conductor {
     /// the ones before it left, in the configured order.
     source_queue: VecDeque<PathBuf>,
     source_busy: bool,
-    messages: VecDeque<String>,
+    messages: VecDeque<Notice>,
+    zones: ZoneSettings,
+    part_volumes: [u8; 4],
+    group_volumes: [f32; 3],
     ports: Vec<(String, bool)>,
     learn: Option<ControlAction>,
     /// The transport as last published, to notice the render's changes.
@@ -171,6 +177,7 @@ impl Conductor {
             telemetry: Arc::clone(&link.telemetry),
             commands_dropped: Arc::new(AtomicU64::new(0)),
         };
+        let split = config.arranger.split_point;
         let mut c = Conductor {
             config,
             revision: 0,
@@ -194,6 +201,9 @@ impl Conductor {
             source_queue: VecDeque::new(),
             source_busy: false,
             messages: VecDeque::new(),
+            zones: ZoneSettings::new(split),
+            part_volumes: [DEFAULT_PART_VOLUME; 4],
+            group_volumes: [1.0; 3],
             ports: Vec::new(),
             learn: None,
             shown: TransportView::default(),
@@ -308,6 +318,7 @@ impl Conductor {
                 self.install_keyboard(part);
             }
             Command::SetZones(z) => {
+                self.zones = z;
                 self.config.arranger.split_point = z.split_point;
                 self.revision += 1;
                 self.send(RenderCommand::SetZones(z));
@@ -315,15 +326,23 @@ impl Conductor {
             Command::SetOctave { part, octave } => {
                 self.send(RenderCommand::SetOctave { part, octave });
             }
-            Command::SetPartVolume { part, value } => self.send(RenderCommand::Channel {
-                group: KEYBOARD as u8,
-                msg: MidiMessage::ControlChange {
-                    ch: part_index(part) as u8,
-                    cc: 7,
-                    value: value.min(127),
-                },
-            }),
+            Command::SetPartVolume { part, value } => {
+                if let Some(v) = self.part_volumes.get_mut(part_index(part)) {
+                    *v = value.min(127);
+                }
+                self.send(RenderCommand::Channel {
+                    group: KEYBOARD as u8,
+                    msg: MidiMessage::ControlChange {
+                        ch: part_index(part) as u8,
+                        cc: 7,
+                        value: value.min(127),
+                    },
+                });
+            }
             Command::SetGroupVolume { group, gain } => {
+                if let Some(g) = self.group_volumes.get_mut(usize::from(group)) {
+                    *g = gain;
+                }
                 self.send(RenderCommand::SetGroupVolume { group, gain });
             }
             Command::SetConfig(cfg) => self.set_config(*cfg),
@@ -491,14 +510,16 @@ impl Conductor {
         }
     }
 
-    fn message(&mut self, path: &Path, e: &str) {
+    fn message(&mut self, path: &Path, e: &LoadError) {
         let name = path.file_name().map_or_else(
             || path.display().to_string(),
             |n| n.to_string_lossy().into_owned(),
         );
-        let m = format!("{name}: {e}");
-        tracing::warn!("{m}");
-        self.messages.push_back(m);
+        tracing::warn!("{name}: {e}");
+        self.messages.push_back(Notice {
+            file: name,
+            error: e.clone(),
+        });
         while self.messages.len() > self.config.ui.max_messages as usize {
             self.messages.pop_front();
         }
@@ -682,6 +703,9 @@ impl Conductor {
             substitutions: self.substitutions.clone(),
             loading: self.loading.clone(),
             messages: self.messages.iter().cloned().collect(),
+            zones: self.zones,
+            part_volumes: self.part_volumes,
+            group_volumes: self.group_volumes,
             audio: self.shown_audio.clone(),
             ports: self.ports.clone(),
             learn: self.learn,
