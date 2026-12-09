@@ -23,8 +23,8 @@ fk-backends`; `fk-backends → fk-model`; `fk-control → fk-midi, fk-model`; `f
 ## Real-time functions
 
 The [render](#the-render) runs on the audio thread, and with it
-`recognize`, `VelocityCurve::apply`, `KeyboardRouter`, `KeySet`, `Transport`
-and `TapTempo` (`TapTempo` runs on the conductor), and `fk-synth`'s `Synth::handle`,
+`recognize`, `VelocityCurve::apply`, `KeyboardRouter`, `KeySet` and
+`Transport` (`TapTempo` runs on the conductor), and `fk-synth`'s `Synth::handle`,
 `set_instrument`, `render`, `retire_into` and `keep`, `Voice`, `ChannelState` and the `dsp` units
 (see [Synth](#synth)). They use fixed-size data (`KeySet` is two `u64`s, the
 router a 128-entry array) and never allocate; tests check this with
@@ -441,7 +441,7 @@ releases the key the note-on played.
 interleaved buffer. `Offline` calls it block by block into memory, with
 time advanced by the caller (every engine test runs on it); `Null` calls
 it from a thread at the device's pace and discards the sound (the
-virtual clock of spec §4.7). `CpalBackend` plays on a device in two
+virtual clock of spec §4.7 is `fk_engine::audio`'s own thread instead). `CpalBackend` plays on a device in two
 steps: `plan` settles the rate (the configured one when the device has
 it, else its default), the buffer (`audio.buffer_frames` when the device
 allows it, else its default), the channels and the sample format, so the
@@ -464,9 +464,13 @@ conductor steps `AudioOut`: a stream that reports a loss, or that asks
 for no block for `tuning.watchdog_ms`, is dropped, and a virtual-clock
 thread (at the highest priority the system allows) renders the same
 render at real-time pace, so the style keeps its place; the device is
-retried every `tuning.reconnect_interval_ms`. A device that comes back at
-another rate stays lost until audio is restarted, and the status says
-why. `ClockMode::Manual` lets tests advance the clock themselves.
+retried every `tuning.reconnect_interval_ms`; the clock keeps playing
+while the device opens. A device that would play at another rate is
+refused before it plays a block and not retried until audio is
+restarted, and the status says why. A render that panicked (a poisoned
+lock) plays silence. `AudioOut` lets go of the stream before the render,
+so the render is never freed on the audio thread; only the device
+callback and the virtual clock ever lock it. `ClockMode::Manual` lets tests advance the clock themselves.
 
 ## Sound-map adjustments
 
@@ -479,15 +483,19 @@ sound changes; a key sounding twice is ended at the current transpose.
 
 ## The loader and the sound sources
 
-`fk_engine::loader::Loader` runs `tuning.loader_threads` threads (or
-inline on `poll`, in tests). A style is read up to
+`fk_engine::loader::Loader` runs `tuning.loader_threads` threads for
+sound sources and one for styles, so a style never waits behind a
+library (or runs inline on `poll`, in tests). Dropping it skips the
+jobs still queued. A style is read up to
 `limits.max_style_file_bytes` and parsed; a sound file is an SF2/SF3
 (read up to the sample budget plus the SFZ text limit) or an SFZ, loaded
 within the memory left of `limits.max_sample_memory_bytes`. Errors, files
 over their limit and parser panics come back as messages.
 `fk_engine::sounds::Sources` holds the loaded files in priority order and
 is the sound map's `SoundCatalog`; sources are named by file name, case
-ignored. `resolve_sound` turns a request into an instrument, its
+ignored. The conductor loads sources one at a time, in the configured
+order, each within the memory the ones before it left.
+`resolve_sound` turns a request into an instrument, its
 `SoundAdjust` and the fallback level.
 
 ## The conductor
@@ -510,15 +518,27 @@ and publishes an `AppSnapshot` through `ArcSwap` when something changed.
   program per part) or, with none chosen, the General MIDI programs 0,
   48, 0 and 89 (piano, strings, piano, pad) through the sound map.
   Program changes from the keyboard itself are ignored.
-- **Control actions** become transport requests from the state the
-  conductor asked for (accompaniment, sync start and stop, mutes) and the
-  render's tempo; tap tempo is timed here.
+- **Control actions** become transport requests from the transport the
+  render publishes in its telemetry (accompaniment, sync start and stop,
+  mutes, transpose: a start clears sync start, an ending restores it),
+  and the snapshot shows that same state; tap tempo is timed here, and
+  the spawned conductor wakes for control events as for commands.
 - **Learn**: `Command::Learn(Some(action))` raises the learning flag the
   input hub reads; the next control pressed becomes the action's only
   binding and the control's only action, saved in `controls.bindings`.
 - **A full render queue**: a command waits in a retry list (as long as
   the command channel); past it the command is dropped (its assets with
   it, on this thread) and counted.
+- **Messages**: a load that fails, or a file over its limit, adds a
+  message (the file name and the reason) to a list of at most
+  `ui.max_messages`, oldest dropped first, which the status bar shows.
+  The texts are English for the log; the app maps them to its own
+  strings.
+- **Settings**: `Command::SetConfig` keeps the fields the conductor owns
+  (the sources, the keyboard sounds, the bindings and the split point),
+  since the screen's copy may be older; they change through their own
+  commands (`AddSource`, `RemoveSource`, `SetKeyboardSound`,
+  `SetBindings`, `SetZones`, Learn).
 - `config_revision` grows with every change to the config, so the
   services thread knows when to save it.
 
@@ -531,7 +551,9 @@ configured sources and installs sounds, and never sends Start.
 bound in `controls.bindings` becomes a `ControlEvent::Action` for the
 conductor and does not reach the render; a controller is read as a
 switch (on at `controls.switch_threshold`, off below it minus
-`controls.switch_hysteresis`), so a pedal triggers once per press. While
+`controls.switch_hysteresis`), and a press within
+`controls.switch_debounce_ms` of the last release is a bouncing contact,
+so a pedal triggers once per press. While
 learning, the next press is reported as `ControlEvent::Learned`.
 Everything else goes to the render through a sink the app wires to the
 render's input queue; refused messages are counted (`input_dropped`), as
@@ -542,7 +564,9 @@ keys and damper pedals are tracked, and `port_lost` releases them.
 it opens the ports in `midi.inputs` (every port but pass-through ports
 when unset), closes a vanished port (releasing what it held,
 `ControlEvent::PortLost`) and reopens a returning one
-(`ControlEvent::PortFound`). The system's ports sit behind `MidiSystem`:
+(`ControlEvent::PortFound`). A port is known by its name and the
+system's id (`PortId`): the same name with a new id is a device plugged
+in again between rescans, and is closed and reopened. The system's ports sit behind `MidiSystem`:
 `MidirSystem` in the app, a fake in tests. The default computer-keyboard
 shortcuts are in `controls.shortcuts` (Space start/stop, F1–F4 Main
 A–D, F5 fill, F6 break, F7 intro, F8 ending, F9 tap tempo, arrows for

@@ -7,7 +7,7 @@
 - a loader thread for styles and sound sources;
 - sound-map resolution off the audio thread, with substitutions reported;
 - the audio device with a virtual clock when it is lost;
-- `fk-control`: MIDI input ports, the input thread, bindings with learn, pedals as switches, and the default computer-keyboard shortcuts.
+- `fk-control`: MIDI input ports, the input hub every port callback feeds, bindings with learn, pedals as switches, and the default computer-keyboard shortcuts.
 
 **Architecture:**
 - `fk-model` gains the control vocabulary: `ControlAction`, bindings, the switch with hysteresis, default shortcuts, and the mapping of an action to a transport request. It stays pure.
@@ -381,5 +381,7 @@ Tests that pin them:
 - The virtual clock is a thread of its own (spec §4.7 amended): the conductor tick is too coarse to pace blocks.
 - `Loaded::Style` carries the `Arc<Style>` alone; the style keeps its warnings.
 - A note-off with no recorded key (the same key sounded twice) goes out at the current transpose; one whose note-on a velocity zone dropped is swallowed.
+- There is no input thread of its own: every port's callback feeds the shared `InputHub` (spec §2.2 updated).
 - Learning reports only a press; a pass-through port is any whose name holds "through", any case.
 - Test fixtures reuse the `fk-midi` and `fk-synth` testing writers through dev-dependency features.
+- After the final review: the conductor reads the transport from the render's telemetry instead of a mirror; `SetConfig` keeps the conductor-owned fields and bindings get `SetBindings`; sources load one at a time; styles have their own loader thread and a dropped loader skips its queue; switches debounce (`controls.switch_debounce_ms`); the virtual clock plays while the device opens and a device at another rate is refused before it plays and not retried; ports are known by the system's id too.

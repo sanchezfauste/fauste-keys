@@ -6,9 +6,9 @@ These pages describe what is **implemented** and how.
 
 | Document | Content |
 |---|---|
-| [Architecture](architecture.md) | Crates, what exists today, dependency direction, real-time functions, section transport, style file parsing, synth, SoundFont loading, sample decoding, SFZ loading, effects, sound map, the render, the style sequencer, backends |
+| [Architecture](architecture.md) | Crates, what exists today, dependency direction, real-time functions, section transport, style file parsing, synth, SoundFont loading, sample decoding, SFZ loading, effects, sound map, the render, the style sequencer, backends, the audio device and the virtual clock, sound-map adjustments, the loader and sound sources, the conductor, control input |
 | [Persistence and configuration](persistence.md) | Files, atomic writes, lenient loading, every configuration field, the sound map file |
-| [Testing](testing.md) | Test layout, allocation checks, audio tests, total parsers and fuzzing, corpus tests, engine and stress tests |
+| [Testing](testing.md) | Test layout, allocation checks, audio tests, total parsers and fuzzing, corpus tests, engine and stress tests, conductor, loader and audio tests, control tests |
 
 The implementation plans in [`docs/superpowers/plans`](../superpowers/plans)
 record how each part was built.
