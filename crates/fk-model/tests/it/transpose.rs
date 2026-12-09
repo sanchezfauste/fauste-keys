@@ -3,7 +3,9 @@
 
 use fk_model::chord::{Chord, ChordType};
 use fk_model::note::PitchClass;
-use fk_model::transpose::{NoteRules, Ntr, Ntt, Rtr, transpose_note};
+use fk_model::transpose::{
+    ChannelRules, NoteRules, Ntr, Ntt, Retrigger, Rtr, retrigger, transpose_note,
+};
 use proptest::prelude::*;
 
 fn chord(root: u8, kind: ChordType) -> Chord {
@@ -314,4 +316,121 @@ fn r30_golden_table_cm7() {
         assert_eq!(got, want, "golden line {}", i + 1);
     }
     assert_eq!(text.lines().count(), want.lines().count());
+}
+
+fn channel(note_mute: u16, chord_mute: u64) -> ChannelRules {
+    ChannelRules {
+        note_mute,
+        chord_mute,
+        ..ChannelRules::default_for_part(3)
+    }
+}
+
+#[test]
+fn r29_note_mute_silences_a_root() {
+    let c = channel(0x0FFE, u64::MAX);
+    assert!(!c.plays(Some(chord(0, ChordType::Major))));
+    assert!(c.plays(Some(chord(2, ChordType::Major))));
+}
+
+#[test]
+fn r29_chord_mute_silences_a_type() {
+    let c = channel(0x0FFF, !(1 << 8));
+    assert!(!c.plays(Some(chord(0, ChordType::Minor))));
+    assert!(c.plays(Some(chord(0, ChordType::Major))));
+}
+
+#[test]
+fn r29_no_chord_plays() {
+    assert!(channel(0, 0).plays(None));
+}
+
+#[test]
+fn ctb2_ranges_pick_rules_by_source_note() {
+    let mut c = ChannelRules::default_for_part(3);
+    c.middle = (50, 70);
+    c.rules[0].low = 1;
+    c.rules[1].low = 2;
+    c.rules[2].low = 3;
+    let lows: Vec<u8> = [49, 50, 70, 71]
+        .iter()
+        .map(|&n| c.rules_for(n).low)
+        .collect();
+    assert_eq!(lows, [1, 2, 2, 3]);
+}
+
+#[test]
+fn r31_each_retrigger_rule() {
+    let src = chord(0, ChordType::Maj7);
+    let to = chord(F, ChordType::Major);
+    let with = |rtr| NoteRules {
+        rtr,
+        ..rules(Ntr::RootTransposition, Ntt::Chord)
+    };
+    // E (64) under C plays 64; under F it becomes A (69); F's root nearest
+    // to 64 is 65.
+    assert_eq!(
+        retrigger(64, 64, src, to, &with(Rtr::Stop)),
+        Retrigger::Release
+    );
+    assert_eq!(
+        retrigger(64, 64, src, to, &with(Rtr::PitchShift)),
+        Retrigger::Shift(69)
+    );
+    assert_eq!(
+        retrigger(64, 64, src, to, &with(Rtr::PitchShiftToRoot)),
+        Retrigger::Shift(65)
+    );
+    assert_eq!(
+        retrigger(64, 64, src, to, &with(Rtr::Retrigger)),
+        Retrigger::Restrike(69)
+    );
+    assert_eq!(
+        retrigger(64, 64, src, to, &with(Rtr::RetriggerToRoot)),
+        Retrigger::Restrike(65)
+    );
+    assert_eq!(
+        retrigger(64, 64, src, to, &with(Rtr::NoteGenerator)),
+        Retrigger::Restrike(69)
+    );
+    // Same pitch: kept; no octave left: released.
+    let same = chord(0, ChordType::Major);
+    assert_eq!(
+        retrigger(64, 64, src, same, &with(Rtr::PitchShift)),
+        Retrigger::Keep
+    );
+    assert_eq!(
+        retrigger(65, 64, src, to, &with(Rtr::PitchShiftToRoot)),
+        Retrigger::Keep
+    );
+    let mut narrow = with(Rtr::PitchShift);
+    (narrow.low, narrow.high) = (60, 64);
+    assert_eq!(retrigger(64, 64, src, to, &narrow), Retrigger::Release);
+}
+
+#[test]
+fn default_rules_follow_the_part_roles() {
+    let ntr_ntt = |p: u8| {
+        let r = ChannelRules::default_for_part(p).rules[1];
+        (r.ntr, r.ntt, r.bass_on)
+    };
+    assert_eq!(ntr_ntt(0), (Ntr::RootFixed, Ntt::Bypass, false));
+    assert_eq!(ntr_ntt(1), (Ntr::RootFixed, Ntt::Bypass, false));
+    assert_eq!(ntr_ntt(2), (Ntr::RootTransposition, Ntt::Melody, true));
+    for p in 3..=5 {
+        assert_eq!(ntr_ntt(p), (Ntr::RootFixed, Ntt::Chord, false));
+    }
+    for p in 6..=7 {
+        assert_eq!(ntr_ntt(p), (Ntr::RootTransposition, Ntt::Melody, false));
+    }
+    let c = ChannelRules::default_for_part(4);
+    assert_eq!(c.part, 4);
+    assert_eq!(c.source_chord, chord(0, ChordType::Maj7));
+    assert_eq!(
+        (c.note_mute, c.chord_mute & 0x3_FFFF_FFFF),
+        (0x0FFF, 0x3_FFFF_FFFF)
+    );
+    assert_eq!(c.rules[1].high_key, PitchClass::new(6));
+    assert_eq!(c.rules[1].rtr, Rtr::PitchShift);
+    assert_eq!((c.rules[1].low, c.rules[1].high), (0, 127));
 }

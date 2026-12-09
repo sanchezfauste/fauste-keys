@@ -461,3 +461,134 @@ pub fn transpose_note(
     };
     fold(x, rules)
 }
+
+/// One source channel's chord table, decoded (spec §3.5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ChannelRules {
+    /// The destination part, 0..=7 (channels 9..=16).
+    pub part: u8,
+    /// The chord the pattern is written in (`bass` is `None`).
+    pub source_chord: Chord,
+    /// Bit *i* set: a chord whose root is pitch class *i* lets the channel
+    /// play (R29).
+    pub note_mute: u16,
+    /// Bit *i* set: a chord of type `ChordType::ALL[i]` lets the channel
+    /// play (R29). Bit 34 is the format's "autostart", unused here.
+    pub chord_mute: u64,
+    /// The lowest and the highest source note of the middle range.
+    pub middle: (u8, u8),
+    /// The rules for source notes below, inside and above the middle
+    /// range. A generation-1 table repeats one set.
+    pub rules: [NoteRules; 3],
+}
+
+/// Every chord root plays.
+const ALL_ROOTS: u16 = 0x0FFF;
+/// Every chord type plays.
+const ALL_TYPES: u64 = (1 << 34) - 1;
+
+impl ChannelRules {
+    /// The rules of a style without chord tables (format guide §5.2.1):
+    /// channels 9–16 are the parts, written in CM7. The roles' usual
+    /// settings: the rhythm parts untransposed, the bass a melodic line
+    /// that plays the chord's bass note, chord 1, chord 2 and the pad as
+    /// chords that stay in their range, the phrases as melodic lines.
+    pub fn default_for_part(part: u8) -> ChannelRules {
+        let (ntr, ntt, bass_on) = match part {
+            0 | 1 => (Ntr::RootFixed, Ntt::Bypass, false),
+            2 => (Ntr::RootTransposition, Ntt::Melody, true),
+            3..=5 => (Ntr::RootFixed, Ntt::Chord, false),
+            _ => (Ntr::RootTransposition, Ntt::Melody, false),
+        };
+        let rules = NoteRules {
+            ntr,
+            ntt,
+            bass_on,
+            // The values most chord tables in the reference collection use.
+            high_key: PitchClass::new(6),
+            low: 0,
+            high: 127,
+            rtr: Rtr::PitchShift,
+        };
+        ChannelRules {
+            part,
+            source_chord: Chord {
+                root: PitchClass::new(0),
+                kind: ChordType::Maj7,
+                bass: None,
+            },
+            note_mute: ALL_ROOTS,
+            chord_mute: ALL_TYPES,
+            middle: (0, 127),
+            rules: [rules; 3],
+        }
+    }
+
+    /// The rules for `source_note`: the low range below the middle one,
+    /// the high range above it.
+    pub fn rules_for(&self, source_note: u8) -> &NoteRules {
+        let [low, middle, high] = &self.rules;
+        if source_note < self.middle.0 {
+            low
+        } else if source_note > self.middle.1 {
+            high
+        } else {
+            middle
+        }
+    }
+
+    /// Whether the channel plays under `chord` (R29); with no chord yet it
+    /// plays.
+    pub fn plays(&self, chord: Option<Chord>) -> bool {
+        let Some(c) = chord else {
+            return true;
+        };
+        self.note_mute & (1 << c.root.get()) != 0 && self.chord_mute & (1 << c.kind as u64) != 0
+    }
+}
+
+/// What a sounding note does on a chord change (R31).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Retrigger {
+    /// It keeps sounding as it is.
+    Keep,
+    /// It stops.
+    Release,
+    /// It moves to this key without a new attack.
+    Shift(u8),
+    /// It stops and plays this key again.
+    Restrike(u8),
+}
+
+/// What the note `played` (from `source_note`) does when the chord becomes
+/// `chord` (R31). "To root" means the pitch of the chord's root (its bass
+/// note with `bass_on`) nearest to `played`, a tie down.
+pub fn retrigger(
+    played: u8,
+    source_note: u8,
+    source_chord: Chord,
+    chord: Chord,
+    rules: &NoteRules,
+) -> Retrigger {
+    let to_root = || {
+        let class = chord
+            .bass
+            .filter(|_| rules.bass_on)
+            .unwrap_or(chord.root)
+            .get();
+        fold(nearest(i16::from(played), class), rules)
+    };
+    let target = match rules.rtr {
+        Rtr::Stop => return Retrigger::Release,
+        Rtr::PitchShiftToRoot | Rtr::RetriggerToRoot => to_root(),
+        Rtr::PitchShift | Rtr::Retrigger | Rtr::NoteGenerator => {
+            transpose_note(source_note, source_chord, chord, rules)
+        }
+    };
+    match (target, rules.rtr) {
+        (None, _) => Retrigger::Release,
+        (Some(k), _) if k == played => Retrigger::Keep,
+        (Some(k), Rtr::PitchShift | Rtr::PitchShiftToRoot) => Retrigger::Shift(k),
+        (Some(k), _) => Retrigger::Restrike(k),
+    }
+}
