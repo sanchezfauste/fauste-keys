@@ -68,6 +68,14 @@
   ignored and meant for `--release`, where the allocation check is
   compiled out: it checks for panics, finite output and no retire
   overflow (`cargo test --release -p fk-engine --test it stress:: -- --ignored`).
+- **Conductor, loader and audio tests** drive time explicitly too: the
+  conductor with `step(now)` and an inline loader over files written by
+  the `fk-midi` and `fk-synth` test writers, the device with a fake
+  `Device` and `ClockMode::Manual`. The loader's thread test waits on
+  its result channel with a timeout, never a sleep.
+- **Control tests** (`fk-control`) feed bytes to the `InputHub` with a
+  recording sink, and run `Ports` over a fake `MidiSystem`: no MIDI port
+  is needed.
 - **Audio devices** are never needed: `fk-backends`' cpal tests only list
   hosts and devices and check errors; playing a tone on the default
   device is an ignored test

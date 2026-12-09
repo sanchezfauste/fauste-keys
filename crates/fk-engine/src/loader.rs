@@ -1,0 +1,237 @@
+//! The loader (spec §2.2): styles and sound sources are read and parsed on
+//! their own threads, so a load that takes seconds never holds up the
+//! conductor or the audio. A failure, a file over its limit, even a parser
+//! panic, comes back as an `Err` with a message.
+
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use crossbeam_channel::{Receiver, Sender};
+use fk_style::{Style, parse_style};
+use fk_synth::sfz::{DiskFiles, load_sfz};
+use fk_synth::{LoadOptions, SoundBank};
+
+#[derive(Clone, Debug)]
+pub enum Job {
+    Style { path: PathBuf, max_bytes: u64 },
+    Source { path: PathBuf, options: LoadOptions },
+}
+
+#[derive(Debug)]
+pub enum Loaded {
+    Style {
+        path: PathBuf,
+        result: Result<Arc<Style>, String>,
+    },
+    Source {
+        path: PathBuf,
+        result: Result<SoundBank, String>,
+    },
+}
+
+/// Reads at most `max` bytes of `path`; a longer file is refused.
+fn read_limited(path: &Path, max: u64) -> Result<Vec<u8>, String> {
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut bytes = Vec::new();
+    file.take(max.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > max {
+        return Err(format!("the file is larger than the limit of {max} bytes"));
+    }
+    Ok(bytes)
+}
+
+pub fn load_style_file(path: &Path, max_bytes: u64) -> Result<Arc<Style>, String> {
+    let bytes = read_limited(path, max_bytes)?;
+    let max = usize::try_from(max_bytes).unwrap_or(usize::MAX);
+    parse_style(&bytes, max)
+        .map(Arc::new)
+        .map_err(|e| e.to_string())
+}
+
+/// A SoundFont (`.sf2`, `.sf3`) or an SFZ instrument (`.sfz`).
+pub fn load_source_file(path: &Path, options: &LoadOptions) -> Result<SoundBank, String> {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase);
+    match ext.as_deref() {
+        Some("sf2" | "sf3") => {
+            // Sample data counts against the memory budget; the file
+            // itself may hold a little more (names, headers).
+            let max = options
+                .max_sample_bytes
+                .saturating_add(options.max_sfz_text_bytes);
+            let bytes = read_limited(path, max)?;
+            fk_synth::sf2::load_sf2(&bytes, options).map_err(|e| e.to_string())
+        }
+        Some("sfz") => load_sfz(path, &DiskFiles, options).map_err(|e| e.to_string()),
+        _ => Err("not a sound file (SF2, SF3 or SFZ)".into()),
+    }
+}
+
+fn run(job: Job) -> Loaded {
+    let caught =
+        |f: &dyn Fn() -> Loaded| std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).ok();
+    match &job {
+        Job::Style { path, max_bytes } => caught(&|| Loaded::Style {
+            path: path.clone(),
+            result: load_style_file(path, *max_bytes),
+        })
+        .unwrap_or_else(|| Loaded::Style {
+            path: path.clone(),
+            result: Err("the file could not be read".into()),
+        }),
+        Job::Source { path, options } => caught(&|| Loaded::Source {
+            path: path.clone(),
+            result: load_source_file(path, options),
+        })
+        .unwrap_or_else(|| Loaded::Source {
+            path: path.clone(),
+            result: Err("the file could not be read".into()),
+        }),
+    }
+}
+
+enum Mode {
+    Threads {
+        /// Styles have a thread of their own: they load in milliseconds
+        /// and must not wait behind a library that takes a minute.
+        styles: Option<Sender<Job>>,
+        sources: Option<Sender<Job>>,
+        threads: Vec<JoinHandle<()>>,
+        cancel: Arc<AtomicBool>,
+    },
+    /// Jobs run on `poll` (tests).
+    Inline(RefCell<VecDeque<Job>>),
+}
+
+pub struct Loader {
+    mode: Mode,
+    results: Receiver<Loaded>,
+    done: Sender<Loaded>,
+}
+
+impl Loader {
+    /// `threads` threads for sound sources (at least one), and one for
+    /// styles.
+    pub fn spawn(threads: usize) -> Loader {
+        let (styles, style_queue) = crossbeam_channel::unbounded::<Job>();
+        let (sources, source_queue) = crossbeam_channel::unbounded::<Job>();
+        let (done, results) = crossbeam_channel::unbounded();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let lanes = std::iter::once(("fk-loader-styles".to_owned(), style_queue.clone()))
+            .chain((0..threads.max(1)).map(|i| (format!("fk-loader-{i}"), source_queue.clone())));
+        let handles = lanes
+            .filter_map(|(name, queue)| {
+                let done = done.clone();
+                let cancel = Arc::clone(&cancel);
+                std::thread::Builder::new()
+                    .name(name)
+                    .spawn(move || worker(&queue, &done, &cancel))
+                    .map_err(|e| tracing::error!("cannot start a loader thread: {e}"))
+                    .ok()
+            })
+            .collect();
+        Loader {
+            mode: Mode::Threads {
+                styles: Some(styles),
+                sources: Some(sources),
+                threads: handles,
+                cancel,
+            },
+            results,
+            done,
+        }
+    }
+
+    pub fn inline() -> Loader {
+        let (done, results) = crossbeam_channel::unbounded();
+        Loader {
+            mode: Mode::Inline(RefCell::new(VecDeque::new())),
+            results,
+            done,
+        }
+    }
+
+    pub fn submit(&self, job: Job) {
+        match &self.mode {
+            Mode::Threads {
+                styles, sources, ..
+            } => {
+                let lane = match job {
+                    Job::Style { .. } => styles,
+                    Job::Source { .. } => sources,
+                };
+                if let Some(lane) = lane
+                    && let Err(e) = lane.send(job)
+                {
+                    let _ = self.done.send(run(e.into_inner()));
+                }
+            }
+            Mode::Inline(q) => q.borrow_mut().push_back(job),
+        }
+    }
+
+    /// Jobs not started yet will not run.
+    pub fn cancel(&self) {
+        if let Mode::Threads { cancel, .. } = &self.mode {
+            cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// What finished, without waiting.
+    pub fn poll(&self) -> Vec<Loaded> {
+        if let Mode::Inline(q) = &self.mode {
+            let jobs: Vec<Job> = q.borrow_mut().drain(..).collect();
+            for job in jobs {
+                let _ = self.done.send(run(job));
+            }
+        }
+        self.results.try_iter().collect()
+    }
+
+    /// The next result, waiting at most `timeout`.
+    pub fn next(&self, timeout: Duration) -> Option<Loaded> {
+        if let Mode::Inline(_) = &self.mode {
+            return self.poll().into_iter().next();
+        }
+        self.results.recv_timeout(timeout).ok()
+    }
+}
+
+impl Drop for Loader {
+    fn drop(&mut self) {
+        self.cancel();
+        if let Mode::Threads {
+            styles,
+            sources,
+            threads,
+            ..
+        } = &mut self.mode
+        {
+            // The threads end after their current job; queued jobs are
+            // skipped, so quitting never waits for a queue of libraries.
+            styles.take();
+            sources.take();
+            for t in threads.drain(..) {
+                let _ = t.join();
+            }
+        }
+    }
+}
+
+fn worker(queue: &Receiver<Job>, done: &Sender<Loaded>, cancel: &AtomicBool) {
+    while let Ok(job) = queue.recv() {
+        if cancel.load(Ordering::Relaxed) || done.send(run(job)).is_err() {
+            break;
+        }
+    }
+}

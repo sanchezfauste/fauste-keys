@@ -1,0 +1,236 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use arc_swap::ArcSwap;
+use crossbeam_channel::Receiver;
+use fk_control::{InputHub, Sink};
+use fk_midi::MidiMessage;
+use fk_model::control::{Binding, ControlAction, ControlEvent, ControlSource, default_bindings};
+
+struct Rig {
+    hub: InputHub,
+    got: Arc<Mutex<Vec<MidiMessage>>>,
+    events: Receiver<ControlEvent>,
+    learning: Arc<AtomicBool>,
+}
+
+/// A hub whose render side takes at most `room` messages.
+fn rig_with(bindings: Vec<Binding>, room: usize) -> Rig {
+    let got = Arc::new(Mutex::new(Vec::new()));
+    let g = Arc::clone(&got);
+    let sink: Sink = Box::new(move |m, _| {
+        let mut v = g.lock().unwrap_or_else(|e| e.into_inner());
+        if v.len() >= room {
+            return false;
+        }
+        v.push(m);
+        true
+    });
+    let (tx, events) = crossbeam_channel::bounded(4);
+    let learning = Arc::new(AtomicBool::new(false));
+    let hub = InputHub::new(
+        sink,
+        tx,
+        Arc::new(ArcSwap::from_pointee(bindings)),
+        Arc::clone(&learning),
+        64,
+        8,
+        40,
+    );
+    Rig {
+        hub,
+        got,
+        events,
+        learning,
+    }
+}
+
+fn rig() -> Rig {
+    rig_with(default_bindings(), usize::MAX)
+}
+
+impl Rig {
+    fn got(&self) -> Vec<MidiMessage> {
+        self.got.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+    fn events(&self) -> Vec<ControlEvent> {
+        self.events.try_iter().collect()
+    }
+}
+
+#[test]
+fn unbound_messages_reach_the_render() {
+    let r = rig();
+    r.hub.receive(0, &[0x90, 60, 100], 1);
+    r.hub.receive(0, &[0xB0, 64, 127], 2);
+    r.hub.receive(0, &[0xF8], 3);
+    assert_eq!(
+        r.got(),
+        vec![
+            MidiMessage::NoteOn {
+                ch: 0,
+                key: 60,
+                vel: 100
+            },
+            MidiMessage::ControlChange {
+                ch: 0,
+                cc: 64,
+                value: 127
+            },
+        ]
+    );
+    assert!(r.events().is_empty());
+}
+
+#[test]
+fn a_bound_pedal_becomes_an_action_and_is_consumed() {
+    let r = rig();
+    r.hub.receive(0, &[0xB3, 67, 127], 1);
+    r.hub.receive(0, &[0xB3, 67, 0], 2);
+    r.hub.receive(0, &[0xB0, 66, 100], 3);
+    assert!(r.got().is_empty());
+    assert_eq!(
+        r.events(),
+        vec![
+            ControlEvent::Action(ControlAction::NextVariation),
+            ControlEvent::Action(ControlAction::StartStop),
+        ]
+    );
+}
+
+#[test]
+fn a_switch_burst_triggers_once() {
+    let r = rig();
+    // A cheap pedal sweeps its value on every press.
+    for v in [0, 20, 64, 90, 127, 100, 60, 127, 80] {
+        r.hub.receive(0, &[0xB0, 67, v], 1);
+    }
+    assert_eq!(
+        r.events(),
+        vec![ControlEvent::Action(ControlAction::NextVariation)]
+    );
+    for v in [40, 10, 0] {
+        r.hub.receive(0, &[0xB0, 67, v], 1);
+    }
+    r.hub.receive(0, &[0xB0, 67, 70], 1_000_000);
+    assert_eq!(
+        r.events(),
+        vec![ControlEvent::Action(ControlAction::NextVariation)]
+    );
+}
+
+#[test]
+fn learning_reports_the_next_control_and_consumes_it() {
+    let r = rig_with(Vec::new(), usize::MAX);
+    r.learning.store(true, Ordering::Relaxed);
+    // A note-off and a pedal release are not presses.
+    r.hub.receive(0, &[0x80, 40, 0], 1);
+    r.hub.receive(0, &[0xB0, 4, 10], 1);
+    r.hub.receive(0, &[0xB0, 4, 127], 2);
+    r.hub.receive(0, &[0x90, 60, 100], 3);
+    assert_eq!(
+        r.events(),
+        vec![ControlEvent::Learned(ControlSource::Cc {
+            channel: None,
+            controller: 4
+        })]
+    );
+    assert!(!r.learning.load(Ordering::Relaxed));
+    assert_eq!(
+        r.got(),
+        vec![
+            MidiMessage::NoteOff {
+                ch: 0,
+                key: 40,
+                vel: 0
+            },
+            MidiMessage::ControlChange {
+                ch: 0,
+                cc: 4,
+                value: 10
+            },
+            MidiMessage::NoteOn {
+                ch: 0,
+                key: 60,
+                vel: 100
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_full_queue_counts_drops() {
+    let r = rig_with(Vec::new(), 2);
+    for k in 0..5 {
+        r.hub.receive(0, &[0x90, 60 + k, 100], 1);
+    }
+    assert_eq!(r.got().len(), 2);
+    assert_eq!(r.hub.input_dropped(), 3);
+    // The control channel holds 4: the rest are counted.
+    let r = rig();
+    for _ in 0..6 {
+        r.hub.receive(0, &[0xC0, 1], 1);
+    }
+    let r2 = rig_with(
+        vec![Binding {
+            source: ControlSource::Program {
+                channel: None,
+                program: 1,
+            },
+            action: ControlAction::Fill,
+        }],
+        usize::MAX,
+    );
+    for _ in 0..6 {
+        r2.hub.receive(0, &[0xC0, 1], 1);
+    }
+    assert_eq!(r2.hub.control_dropped(), 2);
+    assert!(r.hub.control_dropped() == 0);
+}
+
+#[test]
+fn a_lost_port_releases_held_keys_and_pedal() {
+    let r = rig();
+    for k in [60, 64, 67] {
+        r.hub.receive(1, &[0x92, k, 100], 1);
+    }
+    r.hub.receive(1, &[0x80 | 2, 64, 0], 1);
+    r.hub.receive(1, &[0x90 | 2, 72, 100], 1);
+    r.hub.receive(1, &[0xB2, 64, 127], 1);
+    // Another port's keys are not touched.
+    r.hub.receive(0, &[0x90, 50, 100], 1);
+    let before = r.got().len();
+    r.hub.port_lost(1);
+    let after: Vec<MidiMessage> = r.got().split_off(before);
+    let mut offs: Vec<u8> = after
+        .iter()
+        .filter_map(|m| match m {
+            MidiMessage::NoteOff { ch: 2, key, .. } => Some(*key),
+            _ => None,
+        })
+        .collect();
+    offs.sort_unstable();
+    assert_eq!(offs, vec![60, 67, 72]);
+    assert!(after.contains(&MidiMessage::ControlChange {
+        ch: 2,
+        cc: 64,
+        value: 0
+    }));
+    assert_eq!(after.len(), 4);
+    // Lost twice: nothing more.
+    r.hub.port_lost(1);
+    assert_eq!(r.got().len(), before + 4);
+}
+
+#[test]
+fn a_bouncing_switch_triggers_once() {
+    let r = rig();
+    // 127, 0, 127 within a few milliseconds of the press.
+    for (v, t) in [(127, 1_000), (0, 3_000), (127, 5_000)] {
+        r.hub.receive(0, &[0xB0, 67, v], t);
+    }
+    assert_eq!(
+        r.events(),
+        vec![ControlEvent::Action(ControlAction::NextVariation)]
+    );
+}

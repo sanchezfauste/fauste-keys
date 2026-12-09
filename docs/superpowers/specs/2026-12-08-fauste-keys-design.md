@@ -103,8 +103,8 @@ Dependency direction: `fk-app → fk-engine → {fk-synth, fk-style, fk-midi, fk
 
 ### 2.2 Threads
 
-1. **Audio callback (real time).** Created by the backend with real-time priority. It runs the whole **render** (§4.1): drains the input-event queue and the command queue, runs the arranger and song sequencers, renders the synth and the effects, writes the output, updates telemetry atomics. Never allocates, frees, locks, logs, does I/O or panics.
-2. **MIDI input thread(s)** (`midir` callbacks). Parse each incoming message, stamp it with the arrival time, and push it into a lock-free SPSC queue (`rtrb`) to the audio callback. Controller messages that are bound to app commands (learn bindings, §4.6) are also forwarded to the conductor. Never block; a full queue drops the event and counts it.
+1. **Audio callback (real time).** Created by the backend with real-time priority. It runs the whole **render** (§4.1): drains the input-event queue and the command queue, runs the arranger and song sequencers, renders the synth and the effects, writes the output, updates telemetry atomics. Never allocates, frees, locks, logs, does I/O or panics. The render is shared with the virtual clock (§4.7) as `Arc<Mutex<Render>>`: the callback only `try_lock`s it, never waits, and writes silence (counted) during a hand-over.
+2. **MIDI input thread(s)** (`midir` callbacks). Every port's callback feeds one input hub (`fk-control`): it parses each message, and a message bound to an action (learn bindings, §4.6) goes to the conductor only; everything else is stamped with its arrival time and pushed into the lock-free SPSC queue (`rtrb`) to the audio callback. The hub serialises the ports with a short lock that only MIDI threads take, never the audio thread. A full queue drops the event and counts it.
 3. **Conductor thread.** Owns the authoritative application state (`fk-model` state + engine bookkeeping). Consumes UI commands and control-surface commands, asks the loader for files, hands immutable assets to the render, publishes snapshots, requests persistence.
 4. **Loader thread(s)** (normal priority, configurable count, default 1). Parse styles and MIDI songs, load sound libraries (decode samples), build instruments. A load that takes seconds never touches the audio: the previous asset keeps sounding until the new one is swapped in atomically at a block boundary.
 5. **Services thread** (normal priority). Persistence writes, device enumeration, file dialogs, later the library scanner.
@@ -133,9 +133,10 @@ Examples per group (the full list of fields with defaults and ranges is `docs/te
 | `midi` | input ports (all), velocity curve (`Normal`), fixed velocity, transpose of the input, local echo to a MIDI out | Settings |
 | `arranger` | chord mode (`Fingered`), split point (key 54, F#3), sync start/stop, fill-on-variation-change (on), late-fill threshold (0.75 of a bar), tap-tempo taps (4), tempo hold (off), left hold (on), bass inversion (off) | Settings and the main screen |
 | `sound` | sound sources, sound map file, max voices (256), master volume, reverb/chorus defaults | Settings |
-| `ui` | language, stage mode, scale, shortcuts | Settings |
+| `ui` | language, stage mode, scale, status messages kept (20) | Settings |
+| `controls` | bindings (soft pedal → next variation, sostenuto → start/stop), computer-keyboard shortcuts, switch threshold (64), hysteresis (8) and debounce (40 ms) | Settings (bindings through Learn) and the config file |
 | `limits` | max style file bytes (8 MiB), max SMF bytes (16 MiB), max sample memory (4 GiB), max SFZ regions (100 000), backup count | config file only |
-| `tuning` | render command batch, conductor tick, release tail limit, voice-steal fade ms, MIDI queue capacity | config file only (advanced) |
+| `tuning` | render command batch, conductor tick, release tail limit, voice-steal fade ms, MIDI queue capacity, audio watchdog (500 ms), reconnect interval (2000 ms), loader threads (1), conductor queue capacity | config file only (advanced) |
 
 Enums (`Command`, `RenderCommand`, `RenderEvent`) live in one place each so a feature adds variants and the compiler shows every place to update. Persisted formats carry `schema_version` and migrate forward.
 
@@ -277,7 +278,7 @@ Each group has its own volume (UI faders: Keyboard, Style, Song) and every chann
 
 ### 4.7 Device loss and errors
 
-- If the audio device disappears, the render keeps advancing on a virtual clock driven by the conductor (Fauste Player's pattern), so the style position stays coherent, and the backend retries every `reconnect_interval_ms`. The UI shows the state.
+- If the audio device disappears (it reports a loss, or asks for no block for `tuning.watchdog_ms`), the render keeps advancing on a virtual clock, a thread the conductor starts and stops (Fauste Player's pattern), so the style position stays coherent, and the device is retried every `tuning.reconnect_interval_ms`. A device that comes back at another sample rate is refused before it plays and stays lost until audio is restarted. The UI shows the state.
 - MIDI port loss is shown in the status bar and reconnects on replug; held notes from that port are released.
 - Xruns are counted and shown.
 

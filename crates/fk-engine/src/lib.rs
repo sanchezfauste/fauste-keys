@@ -4,16 +4,21 @@
 //! telemetry atomics (spec §2.3).
 #![deny(clippy::indexing_slicing)]
 
+pub mod audio;
 mod command;
+pub mod conductor;
 mod keyboard;
+pub mod loader;
 mod output;
 mod parts;
 mod render;
 mod sequencer;
+pub mod snapshot;
+pub mod sounds;
 mod telemetry;
 
-pub use command::{Garbage, InputEvent, LoggedEvent, RenderCommand, RenderEvent};
-pub use render::{Render, RenderHandle, RenderSettings};
+pub use command::{Garbage, InputEvent, LoggedEvent, RenderCommand, RenderEvent, SoundAdjust};
+pub use render::{Render, RenderHandle, RenderLink, RenderSettings};
 pub use telemetry::Telemetry;
 
 /// The synth's channel group for live input.

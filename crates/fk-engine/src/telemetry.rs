@@ -48,6 +48,9 @@ telemetry! {
     /// The playing section's index (`Section::index`), `u32::MAX` when
     /// stopped.
     section: AtomicU32 => u32,
+    /// The transport's switches as the render holds them
+    /// (`TransportView::bits`).
+    transport: AtomicU32 => u32,
     /// The chord: root · 64 + type index + 1, or 0 for none.
     chord: AtomicU32 => u32,
     /// Commands left in the queue past the per-block budget, summed.

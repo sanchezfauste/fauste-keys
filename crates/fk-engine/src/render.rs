@@ -20,6 +20,7 @@ use crate::keyboard::{Context, KeyNews, Keyboard};
 use crate::output::Output;
 use crate::parts::Feel;
 use crate::sequencer::Sequencer;
+use crate::snapshot::TransportView;
 use crate::telemetry::{Telemetry, set};
 
 const ALL_SOUND_OFF: u8 = 120;
@@ -79,6 +80,30 @@ pub struct RenderHandle {
     pub events: Consumer<RenderEvent>,
     pub garbage: Consumer<Garbage>,
     pub telemetry: Arc<Telemetry>,
+}
+
+/// The render's queues the conductor keeps: everything but MIDI input,
+/// which goes to the input thread.
+pub struct RenderLink {
+    pub commands: Producer<RenderCommand>,
+    pub events: Consumer<RenderEvent>,
+    pub garbage: Consumer<Garbage>,
+    pub telemetry: Arc<Telemetry>,
+}
+
+impl RenderHandle {
+    /// The conductor's part and the input thread's part.
+    pub fn split(self) -> (RenderLink, Producer<InputEvent>) {
+        (
+            RenderLink {
+                commands: self.commands,
+                events: self.events,
+                garbage: self.garbage,
+                telemetry: self.telemetry,
+            },
+            self.input,
+        )
+    }
 }
 
 pub struct Render {
@@ -143,6 +168,7 @@ impl Render {
             keyboard: Keyboard::new(&s.arranger, s.input_transpose),
             transport: Transport::new(SectionSet::default(), DEFAULT_TEMPO, &s.arranger),
         };
+        set::transport(&telemetry, TransportView::of(&render.transport).bits());
         let handle = RenderHandle {
             commands: cmd_tx,
             input: in_tx,
@@ -254,9 +280,10 @@ impl Render {
                 group,
                 channel,
                 instrument,
+                adjust,
             } => self
                 .out
-                .set_instrument(usize::from(group), channel, instrument),
+                .set_instrument(usize::from(group), channel, instrument, &adjust),
             RenderCommand::Channel { group, msg } => self.out.emit(0, usize::from(group), msg),
             RenderCommand::SetEffects(e) => self.effects.set(&e),
             RenderCommand::SetGroupVolume { group, gain } => {
@@ -384,6 +411,7 @@ impl Render {
         set::retire_overflows(t, self.out.synth.retire_overflows());
         set::chord(t, chord_code(self.keyboard.chord()));
         set::tempo(t, self.transport.tempo());
+        set::transport(t, TransportView::of(&self.transport).bits());
         let (section, bar, beat) = self
             .sequencer
             .position()

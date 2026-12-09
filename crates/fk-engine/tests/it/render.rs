@@ -2,7 +2,9 @@ use std::sync::{Arc, Weak};
 
 use assert_no_alloc::assert_no_alloc;
 use fk_backends::{AudioCallback, Offline};
-use fk_engine::{ACCOMPANIMENT, Garbage, KEYBOARD, Render, RenderCommand, RenderEvent};
+use fk_engine::{
+    ACCOMPANIMENT, Garbage, KEYBOARD, Render, RenderCommand, RenderEvent, SoundAdjust,
+};
 use fk_midi::MidiMessage;
 
 use crate::support::{BLOCK, SR, peak, render, run, send, settings, sine};
@@ -12,6 +14,7 @@ fn set(group: usize, channel: u8, inst: &Arc<fk_synth::Instrument>) -> RenderCom
         group: group as u8,
         channel,
         instrument: Some(Arc::clone(inst)),
+        adjust: SoundAdjust::NEUTRAL,
     }
 }
 
@@ -230,6 +233,7 @@ fn out_of_range_instrument_leaves_through_the_garbage_queue() {
             group: 7,
             channel: 0,
             instrument: Some(inst),
+            adjust: SoundAdjust::NEUTRAL,
         },
     );
     assert_no_alloc(|| {
@@ -305,4 +309,103 @@ fn panic_is_not_held_behind_a_waiting_sound_change() {
     );
     run(&mut r, BLOCK);
     assert_eq!(r.position(), None, "Panic waited behind the sound change");
+}
+
+fn set_adjusted(inst: &Arc<fk_synth::Instrument>, adjust: SoundAdjust) -> RenderCommand {
+    RenderCommand::SetInstrument {
+        group: KEYBOARD as u8,
+        channel: 0,
+        instrument: Some(Arc::clone(inst)),
+        adjust,
+    }
+}
+
+fn key(on: bool, key: u8, vel: u8) -> RenderCommand {
+    RenderCommand::Channel {
+        group: KEYBOARD as u8,
+        msg: if on {
+            MidiMessage::NoteOn { ch: 0, key, vel }
+        } else {
+            MidiMessage::NoteOff { ch: 0, key, vel }
+        },
+    }
+}
+
+#[test]
+fn adjust_transposes_and_maps_velocity() {
+    use fk_model::soundmap::{VelocityZone, ZoneAction};
+    let (mut r, mut h) = render();
+    let zones = [VelocityZone {
+        lo: 101,
+        hi: 127,
+        action: ZoneAction::Drop,
+    }];
+    send(
+        &mut h,
+        set_adjusted(&sine(), SoundAdjust::from_resolved(12, 0.0, &zones)),
+    );
+    send(&mut h, key(true, 60, 90));
+    send(&mut h, key(true, 62, 110));
+    send(&mut h, key(false, 60, 0));
+    send(&mut h, key(false, 62, 0));
+    run(&mut r, BLOCK);
+    let sent: Vec<MidiMessage> = r.event_log().iter().map(|e| e.msg).collect();
+    assert_eq!(
+        sent,
+        vec![
+            MidiMessage::NoteOn {
+                ch: 0,
+                key: 72,
+                vel: 90
+            },
+            MidiMessage::NoteOff {
+                ch: 0,
+                key: 72,
+                vel: 0
+            },
+        ],
+        "a dropped note-on leaves its note-off unsent too"
+    );
+}
+
+#[test]
+fn adjust_change_with_held_keys_leaves_no_stuck_note() {
+    let (mut r, mut h) = render();
+    let inst = sine();
+    send(
+        &mut h,
+        set_adjusted(&inst, SoundAdjust::from_resolved(5, 0.0, &[])),
+    );
+    send(&mut h, key(true, 60, 100));
+    run(&mut r, BLOCK);
+    send(
+        &mut h,
+        set_adjusted(&inst, SoundAdjust::from_resolved(-7, -6.0, &[])),
+    );
+    send(&mut h, key(false, 60, 0));
+    // Long enough for the release to finish.
+    for _ in 0..200 {
+        run(&mut r, BLOCK);
+        let _ = h.garbage.pop();
+    }
+    let offs: Vec<u8> = r
+        .event_log()
+        .iter()
+        .filter_map(|e| match e.msg {
+            MidiMessage::NoteOff { key, .. } => Some(key),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(offs, vec![65], "the note-off ends the key that sounded");
+    assert_eq!(h.telemetry.voices(), 0);
+}
+
+#[test]
+fn neutral_adjust_and_gain() {
+    let n = SoundAdjust::NEUTRAL;
+    assert_eq!(n.transpose, 0);
+    assert_eq!(n.gain, 1.0);
+    assert!((0..128u8).all(|v| n.velocity[usize::from(v)] == v));
+    let a = SoundAdjust::from_resolved(0, -6.0, &[]);
+    assert!((a.gain - 0.501).abs() < 1e-3);
 }

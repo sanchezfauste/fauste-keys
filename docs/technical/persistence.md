@@ -55,8 +55,15 @@ fields, unknown fields are ignored with a warning, and then
 | `sound.chorus_type` | `Chorus` | `Chorus`, `Flanger` |
 | `sound.eq_low_db`, `sound.eq_mid_db`, `sound.eq_high_db` | 0.0 | −12.0..=12.0 (dB at 200 Hz, 1 kHz, 5 kHz) |
 | `sound.limiter_ceiling_db` | −0.3 | −6.0..=0.0 (dBFS) |
+| `sound.keyboard` | `[null, null, null, null]` | per part (Right 1, Right 2, Right 3, Left): `null` (the General MIDI default) or `{ source, bank, program }` |
 | `ui.language` | none (follow the system) | — |
 | `ui.scale` | 1.0 | 0.5..=3.0 |
+| `ui.max_messages` | 20 | 1..=200 |
+| `controls.bindings` | CC67 → `NextVariation`, CC66 → `StartStop` (any channel) | a list of `{ source, action }` |
+| `controls.shortcuts` | Space, F1–F9, arrows, Escape (see the technical architecture) | a list of `{ key, action }` |
+| `controls.switch_threshold` | 64 | 1..=127 |
+| `controls.switch_hysteresis` | 8 | 0..=32 |
+| `controls.switch_debounce_ms` | 40 | 0..=500 |
 | `limits.max_style_file_bytes` | 8 MiB | 64 KiB..=64 MiB |
 | `limits.max_smf_bytes` | 16 MiB | 64 KiB..=256 MiB |
 | `limits.max_sample_memory_bytes` | 4 GiB | 64 MiB..=64 GiB |
@@ -70,6 +77,10 @@ fields, unknown fields are ignored with a warning, and then
 | `tuning.conductor_tick_ms` | 10 | 1..=100 |
 | `tuning.sounding_notes_per_part` | 64 | 8..=512 |
 | `tuning.render_queue_capacity` | 256 | 16..=8192 |
+| `tuning.watchdog_ms` | 500 | 50..=10 000 |
+| `tuning.reconnect_interval_ms` | 2000 | 250..=60 000 |
+| `tuning.loader_threads` | 1 | 1..=8 |
+| `tuning.conductor_queue_capacity` | 256 | 16..=8192 |
 
 ## The sound map file
 

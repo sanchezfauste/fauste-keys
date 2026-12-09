@@ -1,0 +1,279 @@
+//! Control input (spec §4.6): the actions a pedal, a controller or a
+//! computer key can trigger, what binds them, and the switch that turns a
+//! continuous controller into presses. Pure: the input thread and the
+//! conductor execute it.
+
+use serde::{Deserialize, Serialize};
+
+use crate::section::Variation;
+use crate::transport::{Request, TEMPO_MAX, TEMPO_MIN};
+
+/// Something a control can do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ControlAction {
+    StartStop,
+    SyncStart,
+    SyncStop,
+    Variation(Variation),
+    NextVariation,
+    Fill,
+    Break,
+    Intro(Variation),
+    Ending(Variation),
+    TapTempo,
+    TempoUp,
+    TempoDown,
+    TransposeUp,
+    TransposeDown,
+    Accompaniment,
+    /// Accompaniment part 0–7.
+    ToggleMute(u8),
+    Panic,
+}
+
+/// The state the toggles and steps start from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ActionState {
+    /// BPM × 100.
+    pub tempo: u32,
+    pub accompaniment: bool,
+    pub sync_start: bool,
+    pub sync_stop: bool,
+}
+
+/// One tempo step: 1 BPM.
+const TEMPO_STEP: u32 = 100;
+
+impl ControlAction {
+    /// The transport request this action makes from `s`; `None` for
+    /// `TapTempo`, which the conductor times.
+    pub fn request(&self, s: &ActionState) -> Option<Request> {
+        Some(match *self {
+            Self::StartStop => Request::StartStop,
+            Self::SyncStart => Request::SetSyncStart(!s.sync_start),
+            Self::SyncStop => Request::SetSyncStop(!s.sync_stop),
+            Self::Variation(v) => Request::Variation(v),
+            Self::NextVariation => Request::NextVariation,
+            Self::Fill => Request::Fill,
+            Self::Break => Request::Break,
+            Self::Intro(v) => Request::Intro(v),
+            Self::Ending(v) => Request::Ending(v),
+            Self::TapTempo => return None,
+            Self::TempoUp => Request::SetTempo(
+                s.tempo
+                    .saturating_add(TEMPO_STEP)
+                    .min(TEMPO_MAX.max(s.tempo)),
+            ),
+            Self::TempoDown => Request::SetTempo(
+                s.tempo
+                    .saturating_sub(TEMPO_STEP)
+                    .max(TEMPO_MIN.min(s.tempo)),
+            ),
+            Self::TransposeUp => Request::Transpose(1),
+            Self::TransposeDown => Request::Transpose(-1),
+            Self::Accompaniment => Request::Accompaniment(!s.accompaniment),
+            Self::ToggleMute(p) => Request::ToggleMute(p),
+            Self::Panic => Request::Panic,
+        })
+    }
+}
+
+/// A control message as the input thread reads it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ControlInput {
+    Cc {
+        channel: u8,
+        controller: u8,
+        value: u8,
+    },
+    Note {
+        channel: u8,
+        key: u8,
+        on: bool,
+    },
+    Program {
+        channel: u8,
+        program: u8,
+    },
+}
+
+/// What a binding listens to; `channel: None` is any channel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ControlSource {
+    Cc { channel: Option<u8>, controller: u8 },
+    Note { channel: Option<u8>, key: u8 },
+    Program { channel: Option<u8>, program: u8 },
+}
+
+impl ControlSource {
+    pub fn matches(&self, input: &ControlInput) -> bool {
+        let ch = |want: Option<u8>, got: u8| want.is_none_or(|w| w == got);
+        match (*self, *input) {
+            (
+                Self::Cc {
+                    channel,
+                    controller,
+                },
+                ControlInput::Cc {
+                    channel: c,
+                    controller: n,
+                    ..
+                },
+            ) => ch(channel, c) && controller == n,
+            (
+                Self::Note { channel, key },
+                ControlInput::Note {
+                    channel: c, key: k, ..
+                },
+            ) => ch(channel, c) && key == k,
+            (
+                Self::Program { channel, program },
+                ControlInput::Program {
+                    channel: c,
+                    program: p,
+                },
+            ) => ch(channel, c) && program == p,
+            _ => false,
+        }
+    }
+
+    /// The source that listens to exactly `input` on any channel (what
+    /// Learn records).
+    pub fn from_input(input: &ControlInput) -> ControlSource {
+        match *input {
+            ControlInput::Cc { controller, .. } => Self::Cc {
+                channel: None,
+                controller,
+            },
+            ControlInput::Note { key, .. } => Self::Note { channel: None, key },
+            ControlInput::Program { program, .. } => Self::Program {
+                channel: None,
+                program,
+            },
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Binding {
+    pub source: ControlSource,
+    pub action: ControlAction,
+}
+
+/// A computer key (named as the UI toolkit names it) and its action.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Shortcut {
+    pub key: String,
+    pub action: ControlAction,
+}
+
+/// What the input thread tells the conductor.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ControlEvent {
+    Action(ControlAction),
+    /// The control pressed while learning.
+    Learned(ControlSource),
+    PortLost(String),
+    PortFound(String),
+}
+
+/// A sound picked for a keyboard part: a preset of a loaded source.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SoundChoice {
+    /// The source's file name.
+    pub source: String,
+    /// Bank MSB · 128 + LSB.
+    pub bank: u16,
+    pub program: u8,
+}
+
+/// A continuous controller read as a switch: on at `threshold` or above,
+/// off again only below `threshold − hysteresis`. A press within
+/// `debounce` of the last release is a bouncing contact and is ignored.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Switch {
+    on: bool,
+    /// When it last turned off, µs.
+    released: Option<u64>,
+}
+
+impl Switch {
+    pub fn new() -> Switch {
+        Switch::default()
+    }
+
+    /// Whether `value` is a press (the off → on edge).
+    /// `now` and `debounce` in µs.
+    pub fn update(
+        &mut self,
+        value: u8,
+        threshold: u8,
+        hysteresis: u8,
+        now: u64,
+        debounce: u64,
+    ) -> bool {
+        if self.on {
+            if value < threshold.saturating_sub(hysteresis) {
+                self.on = false;
+                self.released = Some(now);
+            }
+            false
+        } else if value >= threshold {
+            self.on = true;
+            // A bounce is on again, held, but not a press: the release
+            // that follows must not look like one either.
+            self.released
+                .is_none_or(|t| now.saturating_sub(t) >= debounce)
+        } else {
+            false
+        }
+    }
+}
+
+/// The two pedal bindings Phase 1 ships (spec §4.6).
+pub fn default_bindings() -> Vec<Binding> {
+    vec![
+        Binding {
+            source: ControlSource::Cc {
+                channel: None,
+                controller: 67,
+            },
+            action: ControlAction::NextVariation,
+        },
+        Binding {
+            source: ControlSource::Cc {
+                channel: None,
+                controller: 66,
+            },
+            action: ControlAction::StartStop,
+        },
+    ]
+}
+
+/// The default computer-keyboard shortcuts.
+pub fn default_shortcuts() -> Vec<Shortcut> {
+    use ControlAction as A;
+    let list = [
+        ("Space", A::StartStop),
+        ("F1", A::Variation(Variation::A)),
+        ("F2", A::Variation(Variation::B)),
+        ("F3", A::Variation(Variation::C)),
+        ("F4", A::Variation(Variation::D)),
+        ("F5", A::Fill),
+        ("F6", A::Break),
+        ("F7", A::Intro(Variation::A)),
+        ("F8", A::Ending(Variation::A)),
+        ("F9", A::TapTempo),
+        ("ArrowUp", A::TempoUp),
+        ("ArrowDown", A::TempoDown),
+        ("ArrowRight", A::TransposeUp),
+        ("ArrowLeft", A::TransposeDown),
+        ("Escape", A::Panic),
+    ];
+    list.into_iter()
+        .map(|(key, action)| Shortcut {
+            key: key.to_owned(),
+            action,
+        })
+        .collect()
+}

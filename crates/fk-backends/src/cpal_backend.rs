@@ -7,7 +7,7 @@
 
 use std::fmt;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{
@@ -58,17 +58,63 @@ pub struct StreamPlan {
     device: Device,
 }
 
+/// What a stream error means for the player.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ErrorClass {
+    /// The device is gone: reopen it.
+    Lost,
+    /// The callback thread runs at normal priority.
+    RealtimeDenied,
+    /// A buffer the device played before it was ready.
+    Xrun,
+    Other,
+}
+
+pub fn classify(kind: cpal::ErrorKind) -> ErrorClass {
+    use cpal::ErrorKind as K;
+    match kind {
+        K::DeviceNotAvailable | K::StreamInvalidated | K::HostUnavailable => ErrorClass::Lost,
+        K::RealtimeDenied => ErrorClass::RealtimeDenied,
+        K::Xrun => ErrorClass::Xrun,
+        _ => ErrorClass::Other,
+    }
+}
+
+/// What the error callback has seen; atomics, so the error callback
+/// never locks or logs.
+#[derive(Debug, Default)]
+struct Health {
+    errors: AtomicU64,
+    xruns: AtomicU64,
+    lost: AtomicBool,
+    realtime_denied: AtomicBool,
+}
+
 /// A playing stream; dropping it stops the sound.
 pub struct CpalStream {
     stream: cpal::Stream,
-    errors: Arc<AtomicU64>,
+    health: Arc<Health>,
 }
 
 impl CpalStream {
     /// Errors the system reported while playing (counted, never logged
     /// from the audio thread).
     pub fn errors(&self) -> u64 {
-        self.errors.load(Ordering::Relaxed)
+        self.health.errors.load(Ordering::Relaxed)
+    }
+
+    pub fn xruns(&self) -> u64 {
+        self.health.xruns.load(Ordering::Relaxed)
+    }
+
+    /// The device went away.
+    pub fn lost(&self) -> bool {
+        self.health.lost.load(Ordering::Relaxed)
+    }
+
+    /// The system refused real-time priority for the callback thread.
+    pub fn realtime_denied(&self) -> bool {
+        self.health.realtime_denied.load(Ordering::Relaxed)
     }
 
     pub fn stop(self) {
@@ -162,18 +208,18 @@ impl CpalBackend {
                 .buffer_frames
                 .map_or(BufferSize::Default, BufferSize::Fixed),
         };
-        let errors = Arc::new(AtomicU64::new(0));
+        let health = Arc::new(Health::default());
         let stream = match plan.sample_format {
-            SampleFormat::F32 => build_f32(&plan.device, &config, cb, &errors),
-            SampleFormat::I16 => build::<i16>(&plan.device, &config, cb, &errors),
-            SampleFormat::I32 => build::<i32>(&plan.device, &config, cb, &errors),
-            SampleFormat::U16 => build::<u16>(&plan.device, &config, cb, &errors),
+            SampleFormat::F32 => build_f32(&plan.device, &config, cb, &health),
+            SampleFormat::I16 => build::<i16>(&plan.device, &config, cb, &health),
+            SampleFormat::I32 => build::<i32>(&plan.device, &config, cb, &health),
+            SampleFormat::U16 => build::<u16>(&plan.device, &config, cb, &health),
             other => return Err(BackendError::Unsupported(format!("{other:?}"))),
         }?;
         stream
             .play()
             .map_err(|e| BackendError::Stream(e.to_string()))?;
-        Ok(CpalStream { stream, errors })
+        Ok(CpalStream { stream, health })
     }
 }
 
@@ -188,10 +234,18 @@ fn find_host(name: Option<&str>) -> Result<Host, BackendError> {
     cpal::host_from_id(id).map_err(|e| BackendError::NoHost(format!("{name}: {e}")))
 }
 
-fn counter(errors: &Arc<AtomicU64>) -> impl FnMut(cpal::Error) + Send + 'static {
-    let errors = Arc::clone(errors);
-    move |_| {
-        errors.fetch_add(1, Ordering::Relaxed);
+fn counter(health: &Arc<Health>) -> impl FnMut(cpal::Error) + Send + 'static {
+    let health = Arc::clone(health);
+    move |e| {
+        health.errors.fetch_add(1, Ordering::Relaxed);
+        match classify(e.kind()) {
+            ErrorClass::Lost => health.lost.store(true, Ordering::Relaxed),
+            ErrorClass::RealtimeDenied => health.realtime_denied.store(true, Ordering::Relaxed),
+            ErrorClass::Xrun => {
+                health.xruns.fetch_add(1, Ordering::Relaxed);
+            }
+            ErrorClass::Other => {}
+        }
     }
 }
 
@@ -199,14 +253,14 @@ fn build_f32(
     device: &Device,
     config: &StreamConfig,
     mut cb: Box<dyn AudioCallback>,
-    errors: &Arc<AtomicU64>,
+    health: &Arc<Health>,
 ) -> Result<cpal::Stream, BackendError> {
     let channels = usize::from(config.channels).max(1);
     device
         .build_output_stream::<f32, _, _>(
             *config,
             move |data, _| cb.process(data, data.len() / channels, channels),
-            counter(errors),
+            counter(health),
             None,
         )
         .map_err(|e| BackendError::Stream(e.to_string()))
@@ -218,7 +272,7 @@ fn build<T>(
     device: &Device,
     config: &StreamConfig,
     mut cb: Box<dyn AudioCallback>,
-    errors: &Arc<AtomicU64>,
+    health: &Arc<Health>,
 ) -> Result<cpal::Stream, BackendError>
 where
     T: SizedSample + FromSample<f32> + Send + 'static,
@@ -240,7 +294,7 @@ where
                     }
                 }
             },
-            counter(errors),
+            counter(health),
             None,
         )
         .map_err(|e| BackendError::Stream(e.to_string()))

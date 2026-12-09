@@ -1,0 +1,144 @@
+//! What the UI reads (spec §2.3): an immutable snapshot the conductor
+//! publishes after every change. Live values (bar, beat, chord, voices,
+//! load) come from the render's telemetry atomics instead.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use fk_model::config::Config;
+use fk_model::control::ControlAction;
+use fk_model::section::Section;
+use fk_model::soundmap::Fallback;
+
+use crate::audio::AudioReport;
+
+#[derive(Clone, Debug, Default)]
+pub struct AppSnapshot {
+    pub config: Arc<Config>,
+    /// Grows with every change the conductor makes to `config`, so the
+    /// services thread knows when to save it.
+    pub config_revision: u64,
+    pub style: Option<StyleInfo>,
+    /// The sound each style part plays, by accompaniment channel.
+    pub style_sounds: Vec<PartSound>,
+    pub sources: Vec<SourceInfo>,
+    /// Preset name per keyboard part (Right 1, Right 2, Right 3, Left).
+    pub keyboard: [Option<String>; 4],
+    /// Requests the sound map could not answer exactly.
+    pub substitutions: Vec<Substitution>,
+    pub loading: Vec<PathBuf>,
+    /// Failures to show, oldest first.
+    pub messages: Vec<String>,
+    pub audio: Option<AudioReport>,
+    /// MIDI input ports and whether each is connected.
+    pub ports: Vec<(String, bool)>,
+    /// The action waiting for a control to bind (Learn).
+    pub learn: Option<ControlAction>,
+    pub transport: TransportView,
+    pub counters: Counters,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StyleInfo {
+    pub path: PathBuf,
+    /// The file name without its extension.
+    pub name: String,
+    pub sections: Vec<Section>,
+    /// BPM × 100, as written in the file.
+    pub tempo: u32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PartSound {
+    /// 0-based accompaniment channel (8..=15).
+    pub channel: u8,
+    pub bank: u16,
+    pub program: u8,
+    /// The preset playing it.
+    pub sound: Option<String>,
+    pub level: Fallback,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SourceInfo {
+    pub path: PathBuf,
+    pub name: String,
+    /// (bank, program, name) of every preset.
+    pub presets: Vec<(u16, u8, String)>,
+    pub memory: u64,
+    pub warnings: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Substitution {
+    pub bank: u16,
+    pub program: u8,
+    pub level: Fallback,
+}
+
+/// The transport state the conductor asked for (the render's live
+/// position is in telemetry).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TransportView {
+    pub accompaniment: bool,
+    pub sync_start: bool,
+    pub sync_stop: bool,
+    /// Bit p: accompaniment part p muted.
+    pub mutes: u8,
+    /// Semitones.
+    pub transpose: i8,
+}
+
+impl TransportView {
+    /// The view of a transport, as the render holds it.
+    pub fn of(t: &fk_model::transport::Transport) -> TransportView {
+        TransportView {
+            accompaniment: t.accompaniment(),
+            sync_start: t.sync_start(),
+            sync_stop: t.sync_stop(),
+            mutes: t.mutes(),
+            transpose: t.transpose(),
+        }
+    }
+
+    /// Packed for the render's telemetry: bits 0–2 the switches, 8–15 the
+    /// mutes, 16–23 the transpose.
+    pub fn bits(self) -> u32 {
+        u32::from(self.accompaniment)
+            | u32::from(self.sync_start) << 1
+            | u32::from(self.sync_stop) << 2
+            | u32::from(self.mutes) << 8
+            | u32::from(self.transpose as u8) << 16
+    }
+
+    pub fn from_bits(b: u32) -> TransportView {
+        TransportView {
+            accompaniment: b & 1 != 0,
+            sync_start: b & 2 != 0,
+            sync_stop: b & 4 != 0,
+            mutes: (b >> 8) as u8,
+            transpose: (b >> 16) as u8 as i8,
+        }
+    }
+}
+
+impl Default for TransportView {
+    fn default() -> Self {
+        TransportView {
+            accompaniment: true,
+            sync_start: false,
+            sync_stop: false,
+            mutes: 0,
+            transpose: 0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Counters {
+    /// Render commands dropped because the queue and the retry list were
+    /// full.
+    pub render_commands_dropped: u64,
+    /// Render commands waiting for room in the render's queue.
+    pub render_commands_waiting: usize,
+}

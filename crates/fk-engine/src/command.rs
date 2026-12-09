@@ -8,6 +8,7 @@ use fk_midi::MidiMessage;
 use fk_model::chord::Chord;
 use fk_model::config::ArrangerConfig;
 use fk_model::section::Section;
+use fk_model::soundmap::{VelocityZone, apply_zones};
 use fk_model::touch::VelocityCurve;
 use fk_model::transport::Request;
 use fk_model::zones::{KeyboardPart, ZoneSettings};
@@ -39,6 +40,8 @@ pub enum RenderCommand {
         group: u8,
         channel: u8,
         instrument: Option<Arc<Instrument>>,
+        /// The sound map's transpose, volume offset and velocity zones.
+        adjust: SoundAdjust,
     },
     /// A channel message for the synth (part volume, pan, sends, bank and
     /// program).
@@ -98,4 +101,58 @@ pub struct LoggedEvent {
     pub frame: u64,
     pub group: u8,
     pub msg: MidiMessage,
+}
+
+/// How a channel plays what it is sent (spec §4.3): the sound map's
+/// transpose, volume offset and velocity zones, ready for the render.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SoundAdjust {
+    /// Semitones added to every note.
+    pub transpose: i8,
+    /// Linear gain of the channel.
+    pub gain: f32,
+    /// Velocity in → velocity out; 0 drops the note.
+    pub velocity: [u8; 128],
+}
+
+impl SoundAdjust {
+    /// Plays everything as sent.
+    pub const NEUTRAL: SoundAdjust = SoundAdjust {
+        transpose: 0,
+        gain: 1.0,
+        velocity: identity(),
+    };
+
+    pub fn from_resolved(
+        transpose: i8,
+        volume_offset_db: f32,
+        zones: &[VelocityZone],
+    ) -> SoundAdjust {
+        let mut velocity = [0u8; 128];
+        for (v, out) in (0u8..).zip(velocity.iter_mut()) {
+            *out = if v == 0 {
+                0
+            } else {
+                apply_zones(zones, v).unwrap_or(0)
+            };
+        }
+        let gain = 10f32.powf(volume_offset_db / 20.0);
+        SoundAdjust {
+            transpose,
+            gain: if gain.is_finite() { gain } else { 1.0 },
+            velocity,
+        }
+    }
+}
+
+// A const fn cannot call `get_mut`; the loop keeps `i` below 128.
+#[allow(clippy::indexing_slicing)]
+const fn identity() -> [u8; 128] {
+    let mut t = [0u8; 128];
+    let mut i = 0;
+    while i < 128 {
+        t[i] = i as u8;
+        i += 1;
+    }
+    t
 }

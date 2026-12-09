@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 397d5959c74c912d528fc34c5ddc526871100d19835465eaf62992c1e541a99b # shrinks to ops = [(1, Down(24))]
+cc aede233cf4d2d3e12295778e94bbf015467373de85dc48caf3f6c58811342902 # shrinks to ops = [(1, Down(85)), (1, Transpose(-3)), (1, Transpose(2)), (1, Down(86))]

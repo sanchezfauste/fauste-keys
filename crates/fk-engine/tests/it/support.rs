@@ -149,3 +149,52 @@ pub fn near(got: &[u64], want: &[u64]) {
         assert!(g.abs_diff(*w) <= 1, "{got:?} vs {want:?}");
     }
 }
+
+/// The bytes of a small valid style file: a one-bar `Main A` with one
+/// note.
+pub fn style_file() -> Vec<u8> {
+    use fk_midi::testing::{SmfWriter, meta};
+    let tpq: u16 = 480;
+    let bar = u32::from(tpq) * 4;
+    let events: Vec<(u32, Vec<u8>)> = vec![
+        (0, meta(0x51, &[0x07, 0xA1, 0x20])),
+        (0, meta(0x58, &[4, 2, 24, 8])),
+        (0, meta(0x06, b"SFF1")),
+        (0, meta(0x06, b"SInt")),
+        // Setup: the bass part asks for program 33.
+        (0, vec![0xC8, 33]),
+        (bar, meta(0x06, b"Main A")),
+        (0, vec![0x99, 36, 100]),
+        (240, vec![0x89, 36, 0]),
+        (bar - 240, meta(0x01, b"")),
+    ];
+    SmfWriter::new(0, tpq).track(&events).build()
+}
+
+/// A SoundFont with one sine preset at each (bank, program) given.
+pub fn sf2_file(presets: &[(u16, u16, &str)]) -> Vec<u8> {
+    use fk_synth::testing::Sf2Writer;
+    let values: Vec<i16> = (0..2000)
+        .map(|i| ((i as f32 / 50.0 * std::f32::consts::TAU).sin() * 16000.0) as i16)
+        .collect();
+    let mut w = Sf2Writer::new()
+        .sample("sine", &values, 44_100, 60, Some((100, 1900)))
+        .instrument("i", &[&[(53, 0i16.to_le_bytes())]]);
+    for (bank, program, name) in presets {
+        w = w.preset(name, *bank, *program, &[&[(41, 0i16.to_le_bytes())]]);
+    }
+    w.build()
+}
+
+/// A SoundFont with one preset whose sample is `frames` long, to fill a
+/// memory budget.
+pub fn sf2_file_long(frames: usize) -> Vec<u8> {
+    use fk_synth::testing::Sf2Writer;
+    let values: Vec<i16> = (0..frames).map(|i| ((i % 64) as i16 - 32) * 400).collect();
+    let end = frames.saturating_sub(100) as u32;
+    Sf2Writer::new()
+        .sample("long", &values, 44_100, 60, Some((100, end)))
+        .instrument("i", &[&[(53, 0i16.to_le_bytes())]])
+        .preset("Long", 0, 0, &[&[(41, 0i16.to_le_bytes())]])
+        .build()
+}
