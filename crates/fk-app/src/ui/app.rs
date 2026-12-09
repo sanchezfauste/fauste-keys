@@ -8,7 +8,9 @@ use fk_engine::conductor::Command;
 use fk_engine::snapshot::AppSnapshot;
 
 use super::controller::Controller;
-use super::{about, fonts, header, sections, theme};
+use super::keyboard::KeyboardView;
+use super::parts::PartsState;
+use super::{about, fonts, header, parts, sections, theme};
 use crate::i18n::I18n;
 use crate::session::ServiceRequest;
 
@@ -39,6 +41,8 @@ pub struct AppUi {
     i18n: I18n,
     themed: bool,
     about_open: bool,
+    parts: PartsState,
+    keyboard: KeyboardView,
     #[cfg(feature = "test-hooks")]
     fail_next_frame: bool,
 }
@@ -50,6 +54,8 @@ impl AppUi {
             i18n,
             themed: false,
             about_open: false,
+            parts: PartsState::default(),
+            keyboard: KeyboardView::default(),
             #[cfg(feature = "test-hooks")]
             fail_next_frame: false,
         }
@@ -72,6 +78,13 @@ impl AppUi {
     /// Closes windows and popups: what "Restart interface" starts from.
     pub fn reset_view(&mut self) {
         self.about_open = false;
+        self.parts = PartsState::default();
+        self.keyboard = KeyboardView::default();
+    }
+
+    /// The keys the on-screen keyboard drew lit in the last frame.
+    pub fn lit_keys(&self) -> Vec<u8> {
+        self.keyboard.lit_keys()
     }
 
     pub fn ui(&mut self, ui: &mut Ui) {
@@ -98,6 +111,27 @@ impl AppUi {
         header::show(ui, &f);
         ui.separator();
         sections::show(ui, &f);
+        ui.separator();
+        parts::show(ui, &f, &mut self.parts);
+        ui.separator();
+        let names = (
+            self.i18n.tr("keyboard-name"),
+            self.i18n.tr("keyboard-split"),
+        );
+        let zones = f.snap.zones;
+        let chord_zone = zones.accompaniment && f.snap.transport.accompaniment;
+        if let Some(split) = self.keyboard.show(
+            ui,
+            f.c.telemetry().keys(),
+            zones.split_point,
+            chord_zone,
+            (&names.0, &names.1),
+        ) {
+            f.send(Command::SetZones(fk_model::zones::ZoneSettings {
+                split_point: split,
+                ..zones
+            }));
+        }
         if self.about_open && !about::show(&ctx, &self.i18n) {
             self.about_open = false;
         }

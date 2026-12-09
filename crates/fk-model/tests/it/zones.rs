@@ -143,3 +143,13 @@ fn router_does_not_allocate() {
         }
     });
 }
+
+#[test]
+fn a_part_can_be_switched_off() {
+    let mut m = PartsMask::default();
+    m.insert(KeyboardPart::Right2);
+    m.insert(KeyboardPart::Left);
+    m.remove(KeyboardPart::Left);
+    assert!(m.contains(KeyboardPart::Right2));
+    assert!(!m.contains(KeyboardPart::Left));
+}

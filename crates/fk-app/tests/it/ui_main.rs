@@ -239,3 +239,136 @@ fn the_style_button_asks_the_services_thread() {
     h.run_steps(2);
     assert!(h.query_by_label("Style: Waltz").is_some());
 }
+
+fn zones_sent(fake: &FakeController) -> Vec<fk_model::zones::ZoneSettings> {
+    fake.commands()
+        .into_iter()
+        .filter_map(|c| match c {
+            Command::SetZones(z) => Some(z),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn part_switches_send_zones() {
+    use fk_model::zones::{KeyboardPart, ZoneSettings};
+    let (mut h, fake) = harness();
+    fake.set(|s| s.zones = ZoneSettings::new(54));
+    h.run_steps(2);
+    h.get_by_label("Right 2").click();
+    h.run_steps(1);
+    let sent = zones_sent(&fake);
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0].enabled.contains(KeyboardPart::Right2));
+    assert!(sent[0].enabled.contains(KeyboardPart::Right1));
+    assert!(!sent[0].enabled.contains(KeyboardPart::Left));
+    assert_eq!(sent[0].split_point, 54);
+    // From a snapshot with Right 2 and Left on, Left goes off.
+    fake.set(|s| {
+        s.zones.enabled.insert(KeyboardPart::Right2);
+        s.zones.enabled.insert(KeyboardPart::Left);
+    });
+    h.run_steps(2);
+    h.get_by_label("Left").click();
+    h.run_steps(1);
+    let sent = zones_sent(&fake);
+    assert!(sent[1].enabled.contains(KeyboardPart::Right2));
+    assert!(!sent[1].enabled.contains(KeyboardPart::Left));
+}
+
+#[test]
+fn part_sounds_and_volumes_are_shown() {
+    let (mut h, fake) = harness();
+    fake.set(|s| {
+        s.keyboard[0] = Some("Grand Piano".into());
+        s.keyboard[3] = Some("Warm Pad".into());
+    });
+    h.run_steps(2);
+    assert!(h.query_by_label_contains("Grand Piano").is_some());
+    assert!(h.query_by_label_contains("Warm Pad").is_some());
+    assert!(h.query_by_label("Right 1 volume").is_some());
+    assert!(h.query_by_label("Master volume").is_some());
+}
+
+#[test]
+fn style_part_mutes_toggle() {
+    let (mut h, fake) = harness();
+    fake.set(|s| s.transport.mutes = 0b0000_0100);
+    h.run_steps(2);
+    // Bass is muted: shown off; Rhythm 1 is on.
+    assert!(h.query_by_label("Bass, muted").is_some());
+    assert!(h.query_by_label("Rhythm 1").is_some());
+    h.get_by_label("Bass, muted").click();
+    h.run_steps(1);
+    h.get_by_label("Phrase 2").click();
+    h.run_steps(1);
+    let sent = fake.commands();
+    assert!(matches!(
+        sent[0],
+        Command::Transport(Request::ToggleMute(2))
+    ));
+    assert!(matches!(
+        sent[1],
+        Command::Transport(Request::ToggleMute(7))
+    ));
+}
+
+#[test]
+fn held_keys_are_lit() {
+    let (mut h, fake) = harness();
+    set::keys_low(&fake.telemetry, 0);
+    set::keys_high(&fake.telemetry, (1 << (64 - 64)) | (1 << (100 - 64)));
+    h.run_steps(2);
+    assert_eq!(h.state().lit_keys(), vec![64, 100]);
+    set::keys_low(&fake.telemetry, 1 << 60);
+    set::keys_high(&fake.telemetry, 0);
+    h.run_steps(2);
+    assert_eq!(h.state().lit_keys(), vec![60]);
+    // Keys outside the 88 drawn are not lit.
+    set::keys_low(&fake.telemetry, 1 << 5);
+    h.run_steps(2);
+    assert!(h.state().lit_keys().is_empty());
+}
+
+#[test]
+fn dragging_the_split_point_sends_zones_once() {
+    use fk_app::ui::keyboard;
+    use fk_model::zones::ZoneSettings;
+    let (mut h, fake) = harness();
+    fake.set(|s| s.zones = ZoneSettings::new(54));
+    h.run_steps(2);
+    let board = h.get_by_label("On-screen keyboard").rect();
+    let handle = h.get_by_label("Split point").rect();
+    let target = keyboard::key_center_x(board, 60);
+    h.drag_at(handle.center());
+    h.run_steps(1);
+    for i in 1..=5 {
+        let x = handle.center().x + (target - handle.center().x) * i as f32 / 5.0;
+        h.hover_at(egui::pos2(x, handle.center().y));
+        h.run_steps(1);
+    }
+    assert!(
+        zones_sent(&fake).is_empty(),
+        "nothing is sent while dragging"
+    );
+    h.drop_at(egui::pos2(target, handle.center().y));
+    h.run_steps(2);
+    let sent = zones_sent(&fake);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].split_point, 60);
+}
+
+#[test]
+fn key_positions_cover_the_88_keys() {
+    use fk_app::ui::keyboard;
+    let board = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1040.0, 100.0));
+    let mut last = f32::MIN;
+    for note in 21..=108u8 {
+        let x = keyboard::key_center_x(board, note);
+        assert!(x > last, "{note}");
+        assert_eq!(keyboard::key_at_x(board, x), Some(note), "{note}");
+        last = x;
+    }
+    assert_eq!(keyboard::key_at_x(board, -5.0), None);
+}

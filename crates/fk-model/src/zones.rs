@@ -34,6 +34,10 @@ impl PartsMask {
         self.0 |= part.bit();
     }
 
+    pub fn remove(&mut self, part: KeyboardPart) {
+        self.0 &= !part.bit();
+    }
+
     pub fn contains(self, part: KeyboardPart) -> bool {
         self.0 & part.bit() != 0
     }

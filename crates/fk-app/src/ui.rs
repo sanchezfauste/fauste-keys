@@ -7,6 +7,8 @@ pub mod controller;
 pub mod fonts;
 pub mod format;
 mod header;
+pub mod keyboard;
+mod parts;
 mod sections;
 pub mod shell;
 pub mod theme;
