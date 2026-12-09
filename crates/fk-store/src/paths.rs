@@ -45,6 +45,11 @@ impl AppPaths {
         self.data.join("favourites.json")
     }
 
+    /// The setlists, one file each.
+    pub fn setlists_dir(&self) -> PathBuf {
+        self.data.join("setlists")
+    }
+
     /// The registration banks, one file each.
     pub fn registrations_dir(&self) -> PathBuf {
         self.data.join("registrations")
