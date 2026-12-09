@@ -11,7 +11,7 @@ Fauste Keys is a Cargo workspace (spec §2.1). Implemented so far:
 | `fk-synth` | partial | the instrument model (`Instrument`, `Region`, `Sample` in `f32` or `i16`), DSP units (`dsp`: envelope, low-pass filter, LFO), `Voice`, `ChannelState`, `Synth` (voice pool, channel groups, pedals, stealing, retire list), `sf2` (`read_sf2` raw records, total; `load_sf2` into a `SoundBank`, SF3 included), `decode` (WAV, FLAC, Ogg Vorbis), `sfz` (`parse_sfz`, `load_sfz` through a `FileSource`), `fx` (reverb, chorus, master EQ, compressor, limiter, the `Effects` rack), `LoadOptions`; `testing::{Sf2Writer, WavWriter, MemFiles}` behind the `testing` feature |
 | `fk-engine` | done for Phase 1 apart from plan 2b's transposition | the render (`Render`, `RenderSettings`, `RenderHandle`, `RenderLink`): the command, input, event and garbage queues (`RenderCommand`, `InputEvent`, `RenderEvent`, `Garbage`), sound-map adjustments per channel (`SoundAdjust`), the keyboard path, the style sequencer with the parts' sounding-note tables and a stand-in transposition, Panic, `Telemetry`, the event log; `audio` (`AudioOut` with `restart`, `Device` with `configure`, `DeviceCallback`, `CpalDevice`, the virtual clock); `loader` (`Loader`, `LoadError`); `sounds` (`Sources`, `resolve_sound`); `conductor` (`Conductor`, `ConductorHandle`, `Command`); `snapshot` (`AppSnapshot`, `Notice`, `AudioHost`); the `testing` feature re-exports the telemetry setters (`telemetry_set`) for interface tests |
 | `fk-backends` | done for Phase 1 | `AudioCallback`, `Offline` (renders into memory, for tests), `Null` (a thread that keeps time without a device), `CpalBackend` (`hosts`, `output_devices`, `plan`, `start`), `CpalStream` (errors, xruns, loss, real-time refusal), `classify` |
-| `fk-control` | done for Phase 1 | `InputHub` (bindings, switches, learn, held notes per port), `Ports` (open, rescan, reconnect) over a `MidiSystem`, `MidirSystem` |
+| `fk-control` | done for Phase 1 | `InputHub` (bindings, switches, learn, held notes, pedals and pitch bend per port, released on port loss; `retry_pending`), `Ports` (open, rescan, reconnect) over a `MidiSystem`, `MidirSystem` |
 | `fk-app` | done for Phase 1 | `cli`, `session` (`Session`, `Devices`, `Dialogs`, `AudioList`, `ServiceRequest`, the services thread), `first_start`, `start_app`, `logging` (`RotatingFile`), `crash` (`Reports`, the panic hook), `i18n` (Fluent, `notice_text`), `dialogs` (`RfdDialogs`), `ui` (`Controller`, `Shell`, `AppUi`, the header, sections, parts, on-screen keyboard, status bar, sound picker, shortcuts, About, `settings` with its five tabs) |
 
 Dependency direction: `fk-app → every other crate`; `fk-engine → fk-synth, fk-style, fk-midi, fk-model,
@@ -470,11 +470,11 @@ dropped, and a virtual-clock
 thread (at the highest priority the system allows) renders the same
 render at real-time pace, so the style keeps its place; the device is
 retried every `tuning.reconnect_interval_ms`; the clock keeps playing
-while the device opens. A device that would play at another rate is
+while the device opens and until it asks for its first block. A device that would play at another rate is
 refused before it plays a block and not retried until audio is
 restarted, and the status says why; a restart reopens at the render's
-rate, so a device that only plays at the new rate needs the app
-restarted. A render that panicked (a poisoned
+rate, so a device that only plays at another rate needs that rate chosen
+in Settings › Audio and the app restarted. A render that panicked (a poisoned
 lock) plays silence. `AudioOut` lets go of the stream before the render,
 so the render is never freed on the audio thread; only the device
 callback and the virtual clock ever lock it. `ClockMode::Manual` lets tests advance the clock themselves.
@@ -630,7 +630,8 @@ input-port choices, and saves the configuration when the snapshot's
 own) and sends their answers to the conductor, lists the audio hosts and
 devices (`ServiceRequest::ListAudioDevices` → `Command::SetAudioDevices`,
 through the `AudioList` the session was given), and saves `soundmap.json`
-when the snapshot's `sound_map_revision` moved. `Session::shutdown` sends `Command::Shutdown` (the
+when the snapshot's `sound_map_revision` moved. A failing save is
+retried each round and logged once per revision. `Session::shutdown` sends `Command::Shutdown` (the
 conductor ends after the round that publishes everything sent before
 it), then the services thread saves once more and ends. The loader's
 threads are not waited for: a library still loading cannot hold up
@@ -667,7 +668,8 @@ forgets a refused rate and reopens), `SetBindings` and `Learn` (a Learn
 still waiting is cancelled when the tab or the settings close),
 `SetZones`, `AddSource`/`RemoveSource`, and `SetMapEntry`, which the
 sound picker sends for a substituted style sound (the entry with that
-MSB, LSB and program is replaced, keeping its adjustments, and every part
+MSB, LSB and program is replaced, keeping the adjustments of the most
+specific rule that matched it, `SoundMap::closest`, even a broader one, and every part
 is resolved again). The language and scale apply at once: `AppUi`
 rebuilds its strings and sets the zoom when the configuration changes.
 

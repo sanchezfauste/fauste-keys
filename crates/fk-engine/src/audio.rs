@@ -270,6 +270,7 @@ impl AudioOut {
                 // Logged once the device really plays, so a device that
                 // opens and never asks for sound does not log every retry.
                 if !self.announced {
+                    self.clock = None;
                     self.announced = true;
                     self.last_lost = None;
                     log_status(&self.status);
@@ -304,10 +305,10 @@ impl AudioOut {
         self.start_clock();
     }
 
-    /// Renders `frames` on the caller's clock while the device is lost
-    /// ([`ClockMode::Manual`]).
+    /// Renders `frames` on the caller's clock while the device is lost or
+    /// has not asked for its first block ([`ClockMode::Manual`]).
     pub fn advance(&mut self, frames: usize) {
-        if self.stream.is_some() || self.mode != ClockMode::Manual {
+        if (self.stream.is_some() && self.announced) || self.mode != ClockMode::Manual {
             return;
         }
         let mut r = self.render.lock().unwrap_or_else(PoisonError::into_inner);
@@ -359,7 +360,8 @@ impl AudioOut {
         };
         match self.device.open(self.rate, Box::new(cb)) {
             Ok(opened) => {
-                self.clock = None;
+                // The clock plays on until the device's first block, so a
+                // device slow to start does not stop the style.
                 self.status = AudioStatus::Running {
                     rate: opened.rate,
                     block: opened.block,
@@ -372,7 +374,7 @@ impl AudioOut {
             Err(OpenError::Rate(rate)) => {
                 self.lose(
                     format!(
-                        "the audio device now plays at {rate} Hz instead of {} Hz; restart the app to use it",
+                        "the audio device now plays at {rate} Hz instead of {} Hz; choose {rate} Hz in Settings › Audio and restart the app to use it",
                         self.rate
                     ),
                     now,

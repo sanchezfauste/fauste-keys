@@ -214,7 +214,7 @@ fn reopen_at_another_rate_stays_lost() {
     );
     match out.report().status {
         AudioStatus::Lost { reason } => assert!(
-            reason.contains("44100") && reason.contains("restart the app"),
+            reason.contains("44100") && reason.contains("choose 44100 Hz in Settings"),
             "{reason}"
         ),
         other => panic!("{other:?}"),
@@ -372,4 +372,30 @@ fn a_slow_first_block_is_not_lost() {
     assert!(matches!(out.report().status, AudioStatus::Running { .. }));
     out.step(t0 + Duration::from_millis(3100));
     assert!(matches!(out.report().status, AudioStatus::Lost { .. }));
+}
+
+#[test]
+fn the_clock_plays_until_the_first_block() {
+    let state = Arc::new(Mutex::new(FakeState::default()));
+    let r = playing();
+    let t0 = Instant::now();
+    let mut out = AudioOut::new(
+        Arc::clone(&r),
+        Box::new(FakeDevice(Arc::clone(&state))),
+        SR,
+        BLOCK,
+        timing(),
+        ClockMode::Manual,
+        t0,
+    );
+    // Opened, no block yet: the style keeps moving on the clock.
+    let before = beats(&r);
+    out.advance(SR as usize);
+    assert_ne!(beats(&r), before, "the clock plays while the device starts");
+    // The device plays: the clock stops.
+    pump(&state, 1);
+    out.step(t0 + Duration::from_millis(10));
+    let before = beats(&r);
+    out.advance(SR as usize);
+    assert_eq!(beats(&r), before);
 }

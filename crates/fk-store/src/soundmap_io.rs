@@ -1,6 +1,7 @@
 //! Loading and saving `soundmap.json` (spec §4.3), as leniently as the
-//! configuration: a missing file is the default map, a damaged one is
-//! renamed aside, a bad entry is dropped and the rest kept.
+//! configuration: a missing or damaged file gives its newest usable backup
+//! (else the default map), a damaged one is renamed aside, a bad entry is
+//! dropped and the rest kept.
 
 use std::fs;
 use std::io;

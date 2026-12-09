@@ -21,7 +21,8 @@ the maximum number of voices.
   if the device cannot be opened, the status says so and the app keeps
   trying, and choosing another device brings the sound back. Restarting
   also retries a device that was refused because it changed its sample
-  rate; if it only plays at the new rate, restart the app. A device that
+  rate; if it only plays at another rate, the status names it: choose
+  that rate under **Sample rate** and restart the app. A device that
   takes a few seconds to wake up is given time before it is called lost.
 - **Sample rate** and **Buffer size** (next start). A smaller buffer
   lowers the delay between a key and its sound and asks more of the
