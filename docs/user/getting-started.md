@@ -41,9 +41,11 @@ no sound library either:
 3. **Choose a sound** for each part in the same window: sounds are
    grouped by family (Piano, Organ, Strings…), drum kits apart, and the
    search field filters them.
-4. **Open a style** with the **Style** button: style files (`.sty`,
-   `.prs`, `.sst`, `.bcs`, `.pst`, `.pcs`) are read and the sections
-   the style has light up.
+4. **Open a style** with the **Style** button (or the **L** key), which
+   opens the [style library](library.md): add the folders that hold your
+   styles once, then search and load. **Open file…** there opens a single
+   style file (`.sty`, `.prs`, `.sst`, `.bcs`, `.pst`, `.pcs`). The
+   sections the style has light up.
 
 ## Playing
 
@@ -90,9 +92,10 @@ binds any other pedal, key or controller with Learn.
 | ↑ / ↓ | Tempo up / down |
 | → / ← | Transpose up / down |
 | Escape | Panic |
+| L | Open the style library |
 
 Shortcuts do nothing while you type in a text field, while the About
-window is open (Escape closes it) or in the settings (Escape goes back). They are listed in
+window or the library is open (Escape closes it) or in the settings (Escape goes back). They are listed in
 `controls.shortcuts` in the configuration file.
 
 ## Where the app keeps its files
@@ -103,8 +106,10 @@ window is open (Escape closes it) or in the settings (Escape goes back). They ar
 | Windows | `%APPDATA%\fauste-keys\data` |
 | macOS | `~/Library/Application Support/fauste-keys` |
 
-The folder holds `config.json` (every setting) and `soundmap.json` (the
-sound substitutions), each with a few backups, `window.ron` (the window's size and place) and `logs/`
+The folder holds `config.json` (every setting), `soundmap.json` (the
+sound substitutions) and `favourites.json` (the favourite styles), each
+with a few backups, `library.sqlite` (the style library's index, rebuilt
+if deleted), `window.ron` (the window's size and place) and `logs/`
 (the log, and a crash report if the interface ever fails). Setting the
 environment variable `FAUSTE_KEYS_HOME` to another folder starts the app
 with a separate state there.

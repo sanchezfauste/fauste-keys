@@ -42,8 +42,8 @@ controls. The binding design is
      (Phase 4): each use with `#[allow(unsafe_code)]` and a `// SAFETY:`
      comment, and only `fk-engine` may depend on it.
    - `unwrap`, `expect` and `panic` are denied outside tests.
-   - `fk-model`, `fk-style`, `fk-synth`, `fk-engine`, `fk-backends` and
-     `fk-control` deny `clippy::indexing_slicing` (use `get`); prefer `get` everywhere.
+   - `fk-model`, `fk-style`, `fk-synth`, `fk-engine`, `fk-backends`,
+     `fk-control` and `fk-library` deny `clippy::indexing_slicing` (use `get`); prefer `get` everywhere.
 7. **Behaviour lives in `fk-model`.** Arranger rules are pure,
    allocation-free functions, one test per rule in spec §3 (named
    `rN_…`). The engine and the UI only execute and display.
@@ -67,6 +67,7 @@ cargo test -p <crate> --test it <file>::<name>  # focused run (one integration b
 cargo deny check                                # after dependency changes
 cargo run -p fk-app                             # run the app (FAUSTE_KEYS_HOME=<dir> for a scratch state)
 cargo test --release -p fk-style --test it corpus:: -- --ignored --nocapture   # parse a style collection (FK_TEST_STYLES=<dir>)
+cargo test --release -p fk-library --test it corpus:: -- --ignored --nocapture # index and search a style collection (FK_TEST_STYLES=<dir>)
 cargo test --release -p fk-midi --test it corpus:: -- --ignored --nocapture    # parse a MIDI collection (FK_TEST_MIDI=<dir>)
 cargo test --release -p fk-synth --test it sf2_corpus -- --ignored --nocapture # load SoundFonts (FK_TEST_SF2=<dir>)
 cargo test --release -p fk-synth --test it sfz_corpus -- --ignored --nocapture # load SFZ instruments (FK_TEST_SFZ=<dir>)
@@ -183,6 +184,7 @@ locale file.
 | `crates/fk-engine` | The render (sequencers + synth), the audio device and virtual clock, conductor, loader, sound sources, snapshots, telemetry |
 | `crates/fk-backends` | `AudioCallback` trait, cpal, Null, Offline |
 | `crates/fk-control` | MIDI input hub (bindings, pedals as switches, learn), the port service with hot-plug, midir |
+| `crates/fk-library` | The style library: the SQLite index (a rebuildable cache), the incremental scan, the search |
 | `crates/fk-store` | Persistence, migrations, lenient config, the sound map file |
 | `crates/fk-app` | egui UI, services thread, session start-up, logging, crash reports, locales, the `fauste-keys` binary |
 | `docs/superpowers/specs` | The binding design spec |

@@ -152,3 +152,18 @@ fn a_config_that_is_not_an_object_is_quarantined() {
     assert!((loaded.config.ui.scale - 1.5).abs() < 1e-6);
     assert!(loaded.quarantined.is_some());
 }
+
+#[test]
+fn library_section_loads_leniently() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    std::fs::write(
+        &path,
+        r#"{"schema_version": 1, "library": {"max_results": "x", "style_folders": ["/a"]}}"#,
+    )
+    .unwrap();
+    let loaded = load_config(&path, 3);
+    assert_eq!(loaded.config.library.style_folders, vec!["/a".to_owned()]);
+    assert_eq!(loaded.config.library.max_results, 500);
+    assert_eq!(loaded.warnings.len(), 1, "{:?}", loaded.warnings);
+}

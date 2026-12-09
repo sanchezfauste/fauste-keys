@@ -527,3 +527,31 @@ fn escape_closes_a_popup_not_the_settings() {
             .is_some()
     );
 }
+
+#[test]
+fn library_page_removes_a_folder() {
+    let (mut h, fake) = harness();
+    fake.set(|s| {
+        let mut c = (*s.config).clone();
+        c.library.style_folders = vec!["/a".to_owned(), "/b".to_owned()];
+        s.config = Arc::new(c);
+    });
+    open(&mut h, "Library");
+    h.get_by_label("Remove /a").click();
+    h.run_steps(2);
+    assert!(
+        matches!(fake.commands().last(), Some(Command::RemoveLibraryFolder(p)) if p == &std::path::PathBuf::from("/a")),
+        "{:?}",
+        fake.commands()
+    );
+    h.get_by_label("Rescan").click();
+    h.run_steps(2);
+    let rescans = fake
+        .library_requests
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|r| matches!(r, fk_library::LibraryRequest::Rescan { .. }))
+        .count();
+    assert_eq!(rescans, 1);
+}

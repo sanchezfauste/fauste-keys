@@ -6,6 +6,7 @@ use crossbeam_channel::Sender;
 use fk_engine::Telemetry;
 use fk_engine::conductor::{Command, ConductorHandle};
 use fk_engine::snapshot::AppSnapshot;
+use fk_library::{LibraryHandle, LibraryRequest, LibraryView};
 
 use crate::session::{Request, ServiceRequest};
 
@@ -18,12 +19,20 @@ pub trait Controller: Send + Sync {
     fn send(&self, cmd: Command) -> bool;
     /// A request for the services thread (dialogs); false when refused.
     fn request(&self, r: ServiceRequest) -> bool;
+    /// What the style library last published.
+    fn library_view(&self) -> Arc<LibraryView>;
+    /// A request for the library thread; false when refused.
+    fn library(&self, r: LibraryRequest) -> bool;
+    /// The favourite style paths.
+    fn favourites(&self) -> Arc<Vec<String>>;
 }
 
 /// The session's side of the interface.
 pub struct SessionController {
     pub(crate) handle: ConductorHandle,
     pub(crate) requests: Sender<Request>,
+    pub(crate) library: LibraryHandle,
+    pub(crate) favourites: Arc<arc_swap::ArcSwap<Vec<String>>>,
 }
 
 impl Controller for SessionController {
@@ -38,5 +47,14 @@ impl Controller for SessionController {
     }
     fn request(&self, r: ServiceRequest) -> bool {
         self.requests.send(Request::Service(r)).is_ok()
+    }
+    fn library_view(&self) -> Arc<LibraryView> {
+        self.library.view.load_full()
+    }
+    fn library(&self, r: LibraryRequest) -> bool {
+        self.library.requests.send(r).is_ok()
+    }
+    fn favourites(&self) -> Arc<Vec<String>> {
+        self.favourites.load_full()
     }
 }

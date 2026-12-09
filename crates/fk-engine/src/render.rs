@@ -330,6 +330,11 @@ impl Render {
                 self.out.discard(Garbage::Touch(old));
             }
             RenderCommand::SetArranger(a) => self.arranger = a,
+            RenderCommand::SetChord(c) => {
+                if self.keyboard.set_chord(c) {
+                    self.chord_news(0);
+                }
+            }
             RenderCommand::SetZones(z) => {
                 self.keyboard.zones = z;
                 self.sync_zones();

@@ -601,3 +601,31 @@ fn r30_two_notes_on_one_key_end_with_the_last() {
         .collect();
     assert!(held.contains(&72), "the long note still sounds: {held:?}");
 }
+
+#[test]
+fn set_chord_is_followed_without_keys() {
+    let major = |root| Chord {
+        root: PitchClass::new(root),
+        kind: ChordType::Major,
+        bass: None,
+    };
+    // No chord: the bass waits.
+    let (mut r, mut h) = play(note(BASS, 48, 0, 100).to_vec(), &[]);
+    run(&mut r, BAR_FRAMES as usize / 2);
+    assert_eq!(ons(&r, BASS), Vec::<u8>::new());
+    // C major from the conductor: the bass plays as written.
+    let (mut r, mut h2) = play(note(BASS, 48, 0, 100).to_vec(), &[]);
+    send(&mut h2, RenderCommand::SetChord(Some(major(0))));
+    run(&mut r, BAR_FRAMES as usize / 2);
+    assert_eq!(ons(&r, BASS), vec![48]);
+    // G major: down to 43, as if the keys had played it.
+    let (mut r, mut h3) = play(note(BASS, 48, 0, 100).to_vec(), &[]);
+    send(&mut h3, RenderCommand::SetChord(Some(major(7))));
+    run(&mut r, BAR_FRAMES as usize / 2);
+    assert_eq!(ons(&r, BASS), vec![43]);
+    // None forgets it.
+    send(&mut h3, RenderCommand::SetChord(None));
+    run(&mut r, BLOCK);
+    assert_eq!(r.chord(), None);
+    let _ = &mut h;
+}

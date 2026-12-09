@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use fk_style::{StyleWarning, TableKind, parse_style};
+use fk_style::{StyleWarning, TableKind, parse_mdb, parse_style};
 
 const EXTENSIONS: [&str; 6] = ["sty", "prs", "bcs", "sst", "pst", "pcs"];
 
@@ -56,12 +56,14 @@ fn corpus_parses_without_panic() {
     let mut warnings: BTreeMap<String, usize> = BTreeMap::new();
     let mut lengths: BTreeMap<(String, usize), usize> = BTreeMap::new();
     let (mut decoded, mut clean) = (0usize, 0usize);
+    let mut songs = 0usize;
     let mut panics = Vec::new();
     let mut errors = Vec::new();
     for path in &files {
         let Ok(bytes) = std::fs::read(path) else {
             continue;
         };
+        songs += std::panic::catch_unwind(|| parse_mdb(&bytes).len()).unwrap_or(0);
         let outcome = std::panic::catch_unwind(|| parse_style(&bytes, 8 << 20));
         let outcome = match outcome {
             Err(_) => {
@@ -108,6 +110,7 @@ fn corpus_parses_without_panic() {
         println!("{n:9}  {k} {len}");
     }
     println!("chord tables decoded: {decoded}, without a fallback: {clean}");
+    println!("song titles: {songs}");
     for e in errors.iter().take(15) {
         println!("ERROR {e}");
     }

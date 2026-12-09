@@ -39,4 +39,14 @@ impl AppPaths {
     pub fn sound_map_file(&self) -> PathBuf {
         self.data.join("soundmap.json")
     }
+
+    /// The styles marked as favourites.
+    pub fn favourites_file(&self) -> PathBuf {
+        self.data.join("favourites.json")
+    }
+
+    /// The style library's index: a cache, rebuilt when lost.
+    pub fn library_file(&self) -> PathBuf {
+        self.data.join("library.sqlite")
+    }
 }

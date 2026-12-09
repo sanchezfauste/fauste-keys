@@ -9,6 +9,7 @@ use fk_engine::snapshot::AppSnapshot;
 
 use super::controller::Controller;
 use super::keyboard::KeyboardView;
+use super::library::LibraryBrowser;
 use super::parts::PartsState;
 use super::picker::Picker;
 use super::settings::{self, Outcome, SettingsState};
@@ -62,6 +63,7 @@ pub struct AppUi {
     parts: PartsState,
     keyboard: KeyboardView,
     picker: Option<Picker>,
+    library: LibraryBrowser,
     status: StatusList,
     #[cfg(feature = "test-hooks")]
     fail_next_frame: bool,
@@ -81,6 +83,7 @@ impl AppUi {
             parts: PartsState::default(),
             keyboard: KeyboardView::default(),
             picker: None,
+            library: LibraryBrowser::default(),
             status: StatusList::None,
             #[cfg(feature = "test-hooks")]
             fail_next_frame: false,
@@ -114,6 +117,12 @@ impl AppUi {
         self.parts = PartsState::default();
         self.keyboard = KeyboardView::default();
         self.picker = None;
+        if self.library.open {
+            self.library.open = false;
+            if !self.controller.send(Command::Preview(None)) {
+                tracing::warn!("the conductor refused to stop a preview");
+            }
+        }
         self.status = StatusList::None;
     }
 
@@ -143,9 +152,10 @@ impl AppUi {
             c: self.controller.as_ref(),
             snap: self.controller.snapshot(),
         };
+        self.library.follow_action(&f);
         // Shortcuts first: this frame's key presses, unless a field is
         // being typed in or a window is open (Escape closes the window).
-        if !self.about_open && self.view == View::Main {
+        if !self.about_open && !self.library.open && self.view == View::Main {
             for action in shortcuts::pressed(&ctx, &f.snap.config.controls.shortcuts) {
                 f.send(Command::Control(action));
             }
@@ -170,7 +180,9 @@ impl AppUi {
             return;
         }
         ui.separator();
-        header::show(ui, &f);
+        if header::show(ui, &f) {
+            self.library.open_now();
+        }
         ui.separator();
         sections::show(ui, &f);
         ui.separator();
@@ -202,6 +214,7 @@ impl AppUi {
         {
             self.picker = None;
         }
+        self.library.show(&ctx, &f);
         // Held keys, bar, chord and the snapshot change with no input
         // event: redraw on a timer.
         ctx.request_repaint_after(std::time::Duration::from_millis(u64::from(

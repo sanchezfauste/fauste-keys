@@ -278,10 +278,11 @@ fn unmatched(r: &Render) -> Vec<(u8, u8, u8)> {
             MidiMessage::NoteOn { ch, key, vel } if vel > 0 => {
                 *open.entry((e.group, ch, key)).or_default() += 1
             }
+            // A note-off ends every voice of its key on the channel (the
+            // synth's rule): a note shifted onto a key that then plays
+            // again ends with that key's one note-off.
             MidiMessage::NoteOn { ch, key, .. } | MidiMessage::NoteOff { ch, key, .. } => {
-                if let Some(n) = open.get_mut(&(e.group, ch, key)) {
-                    *n = n.saturating_sub(1);
-                }
+                open.remove(&(e.group, ch, key));
             }
             MidiMessage::ControlChange {
                 ch, cc: 120 | 123, ..

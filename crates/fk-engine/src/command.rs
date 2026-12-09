@@ -64,6 +64,9 @@ pub enum RenderCommand {
     /// The touch curve; the one it replaces leaves through the garbage
     /// queue (a table owns memory).
     SetTouch(Box<VelocityCurve>),
+    /// The chord the accompaniment follows, as if the chord zone had
+    /// played it (a style preview); `None` forgets it.
+    SetChord(Option<Chord>),
 }
 
 /// What the render tells the conductor.

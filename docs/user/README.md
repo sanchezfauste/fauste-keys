@@ -3,4 +3,5 @@
 | Page | Content |
 |---|---|
 | [Getting started](getting-started.md) | Building and running, the first start, adding a sound library, opening a style, playing, pedals, shortcuts, where the app keeps its files |
-| [Settings](settings.md) | Audio device and restart, MIDI inputs, touch response, pedals and Learn, arranger options, sound libraries and the sound map, language and scale |
+| [The style library](library.md) | Adding style folders, searching by name, folder or song title, favourites, preview, the library's keys |
+| [Settings](settings.md) | Audio device and restart, MIDI inputs, touch response, pedals and Learn, arranger options, sound libraries and the sound map, style library folders, language and scale |

@@ -179,3 +179,18 @@ fn hysteresis_stays_below_the_threshold() {
         "{w:?}"
     );
 }
+
+#[test]
+fn library_defaults_and_ranges() {
+    let d = fk_model::config::Config::default();
+    assert!(d.library.style_folders.is_empty());
+    assert_eq!(d.library.max_results, 500);
+    let mut c = d.clone();
+    c.library.max_results = 3;
+    c.library.style_folders = (0..70).map(|i| format!("/f{i}")).collect();
+    let w = c.validate();
+    assert_eq!(c.library.max_results, 10);
+    assert_eq!(c.library.style_folders.len(), 64);
+    assert!(w.iter().any(|w| w.field == "library.max_results"));
+    assert!(w.iter().any(|w| w.field == "library.style_folders"));
+}

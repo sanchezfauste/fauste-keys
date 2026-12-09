@@ -148,6 +148,7 @@ pub fn action_name(t: &crate::i18n::I18n, a: fk_model::control::ControlAction) -
         A::TransposeDown => "action-transpose-down",
         A::Accompaniment => "action-accompaniment",
         A::Panic => "action-panic",
+        A::OpenLibrary => "action-open-library",
         A::Variation(v) => {
             return t.tr_args("action-variation", &[("v", Arg::from(variation_letter(v)))]);
         }
@@ -187,6 +188,7 @@ pub fn bindable_actions() -> Vec<fk_model::control::ControlAction> {
     ]);
     all.extend((0..8).map(A::ToggleMute));
     all.push(A::Panic);
+    all.push(A::OpenLibrary);
     all
 }
 

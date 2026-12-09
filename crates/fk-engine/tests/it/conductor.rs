@@ -747,3 +747,199 @@ fn removing_a_source_in_use_falls_back() {
     assert_eq!(snap.sources.len(), 1);
     assert_eq!(snap.keyboard[0].as_deref(), Some("Piano"));
 }
+
+/// Telemetry's chord value of C major (root 0, type 0, + 1).
+const C_MAJOR: u32 = 1;
+
+fn running(rig: &Rig) -> bool {
+    rig.h.telemetry.section() != u32::MAX
+}
+
+#[test]
+fn preview_plays_and_restores() {
+    let mut rig = Rig::new(Config::default());
+    let a = rig.file("A.sty", &style_file());
+    let b = rig.file("B.sty", &style_file());
+    rig.send(Command::OpenStyle(a.clone()));
+    rig.tick(10);
+    rig.send(Command::Preview(Some(b.clone())));
+    rig.tick(10);
+    rig.tick(10);
+    let snap = rig.snap();
+    assert_eq!(snap.preview.as_deref(), Some(b.as_path()));
+    assert_eq!(snap.style.as_ref().map(|s| s.path.clone()), Some(b));
+    assert!(running(&rig));
+    assert_eq!(rig.h.telemetry.chord(), C_MAJOR);
+    rig.send(Command::Preview(None));
+    rig.tick(10);
+    rig.tick(10);
+    let snap = rig.snap();
+    assert!(!running(&rig));
+    assert_eq!(rig.h.telemetry.chord(), 0);
+    assert_eq!(snap.preview, None);
+    assert_eq!(snap.style.as_ref().map(|s| s.path.clone()), Some(a));
+}
+
+#[test]
+fn preview_is_refused_while_running() {
+    let mut rig = Rig::new(Config::default());
+    let a = rig.file("A.sty", &style_file());
+    let b = rig.file("B.sty", &style_file());
+    rig.send(Command::OpenStyle(a.clone()));
+    rig.tick(10);
+    rig.send(Command::Transport(Request::StartStop));
+    rig.tick(10);
+    assert!(running(&rig));
+    rig.send(Command::Preview(Some(b)));
+    rig.tick(10);
+    rig.tick(10);
+    let snap = rig.snap();
+    assert_eq!(snap.preview, None);
+    assert_eq!(snap.style.as_ref().map(|s| s.path.clone()), Some(a));
+}
+
+#[test]
+fn loading_during_preview_keeps_the_new_style() {
+    let mut rig = Rig::new(Config::default());
+    let a = rig.file("A.sty", &style_file());
+    let b = rig.file("B.sty", &style_file());
+    let c = rig.file("C.sty", &style_file());
+    rig.send(Command::OpenStyle(a));
+    rig.tick(10);
+    rig.send(Command::Preview(Some(b)));
+    rig.tick(10);
+    rig.tick(10);
+    assert!(running(&rig));
+    rig.send(Command::OpenStyle(c.clone()));
+    rig.tick(10);
+    rig.tick(10);
+    let snap = rig.snap();
+    assert_eq!(snap.style.as_ref().map(|s| s.path.clone()), Some(c));
+    assert_eq!(snap.preview, None);
+    assert_eq!(rig.h.telemetry.chord(), 0);
+    assert!(!running(&rig));
+}
+
+#[test]
+fn open_style_at_sets_the_song_tempo() {
+    let mut rig = Rig::new(Config::default());
+    let a = rig.file("A.sty", &style_file());
+    rig.send(Command::OpenStyleAt {
+        path: a,
+        tempo: 9000,
+    });
+    rig.tick(10);
+    rig.tick(10);
+    assert_eq!(rig.h.telemetry.tempo(), 9000);
+}
+
+#[test]
+fn open_library_action_counts() {
+    let mut rig = Rig::new(Config::default());
+    assert_eq!(rig.snap().open_library, 0);
+    rig.send(Command::Control(ControlAction::OpenLibrary));
+    rig.tick(10);
+    rig.send(Command::Control(ControlAction::OpenLibrary));
+    rig.tick(10);
+    assert_eq!(rig.snap().open_library, 2);
+}
+
+#[test]
+fn add_library_folder_once() {
+    let mut rig = Rig::new(Config::default());
+    rig.tick(10);
+    let before = rig.snap().config_revision;
+    let folder = PathBuf::from("/music/styles");
+    rig.send(Command::AddLibraryFolder(folder.clone()));
+    rig.tick(10);
+    rig.send(Command::AddLibraryFolder(folder));
+    rig.tick(10);
+    let snap = rig.snap();
+    assert_eq!(snap.config.library.style_folders, ["/music/styles"]);
+    assert_eq!(snap.config_revision, before + 1);
+}
+
+#[test]
+fn library_folders_survive_a_stale_config_and_remove_by_command() {
+    let mut rig = Rig::new(Config::default());
+    let stale = Config::default();
+    rig.send(Command::AddLibraryFolder(PathBuf::from("/a")));
+    rig.send(Command::AddLibraryFolder(PathBuf::from("/b")));
+    rig.tick(10);
+    rig.send(Command::SetConfig(Box::new(stale)));
+    rig.tick(10);
+    assert_eq!(rig.snap().config.library.style_folders, ["/a", "/b"]);
+    let before = rig.snap().config_revision;
+    rig.send(Command::RemoveLibraryFolder(PathBuf::from("/a")));
+    rig.send(Command::RemoveLibraryFolder(PathBuf::from("/missing")));
+    rig.tick(10);
+    let snap = rig.snap();
+    assert_eq!(snap.config.library.style_folders, ["/b"]);
+    assert_eq!(snap.config_revision, before + 1);
+}
+
+/// A style with Main A and Main B.
+fn two_mains_file() -> Vec<u8> {
+    use fk_midi::testing::{SmfWriter, meta};
+    let bar: u32 = 480 * 4;
+    let events: Vec<(u32, Vec<u8>)> = vec![
+        (0, meta(0x51, &[0x07, 0xA1, 0x20])),
+        (0, meta(0x58, &[4, 2, 24, 8])),
+        (0, meta(0x06, b"SFF1")),
+        (0, meta(0x06, b"SInt")),
+        (bar, meta(0x06, b"Main A")),
+        (0, vec![0x99, 36, 100]),
+        (240, vec![0x89, 36, 0]),
+        (bar - 240, meta(0x06, b"Main B")),
+        (0, vec![0x99, 38, 100]),
+        (240, vec![0x89, 38, 0]),
+        (bar - 240, meta(0x01, b"")),
+    ];
+    SmfWriter::new(0, 480).track(&events).build()
+}
+
+#[test]
+fn a_failed_second_preview_restores_the_first_style() {
+    let mut rig = Rig::new(Config::default());
+    let r = rig.file("R.sty", &style_file());
+    let a = rig.file("A.sty", &style_file());
+    let b = rig.file("B.sty", b"not a style at all");
+    rig.send(Command::OpenStyle(r.clone()));
+    rig.tick(10);
+    rig.send(Command::Preview(Some(a)));
+    rig.tick(10);
+    rig.tick(10);
+    assert!(running(&rig));
+    rig.send(Command::Preview(Some(b)));
+    rig.tick(10);
+    rig.tick(10);
+    rig.tick(10);
+    let snap = rig.snap();
+    assert_eq!(snap.preview, None);
+    assert_eq!(snap.style.as_ref().map(|s| s.path.clone()), Some(r));
+    assert!(!running(&rig));
+    assert_eq!(rig.h.telemetry.chord(), 0);
+}
+
+#[test]
+fn ending_a_preview_restores_tempo_and_variation() {
+    let mut rig = Rig::new(Config::default());
+    let r = rig.file("R.sty", &two_mains_file());
+    let a = rig.file("A.sty", &style_file());
+    rig.send(Command::OpenStyle(r.clone()));
+    rig.tick(10);
+    rig.send(Command::Transport(Request::SetTempo(14_000)));
+    rig.send(Command::Transport(Request::Variation(Variation::B)));
+    rig.tick(10);
+    assert_eq!(rig.snap().transport.variation, Variation::B.index());
+    rig.send(Command::Preview(Some(a)));
+    rig.tick(10);
+    rig.tick(10);
+    rig.send(Command::Preview(None));
+    rig.tick(10);
+    rig.tick(10);
+    let snap = rig.snap();
+    assert_eq!(snap.style.as_ref().map(|s| s.path.clone()), Some(r));
+    assert_eq!(rig.h.telemetry.tempo(), 14_000);
+    assert_eq!(snap.transport.variation, Variation::B.index());
+}

@@ -7,7 +7,9 @@ follows them, the right hand plays layered sounds from SF2/SFZ libraries
 (and, later, plugins), and MIDI songs can be played along with. It is
 designed for live performance first, and runs on Linux, Windows and macOS.
 
-**Status:** early development (Phase 1). See the
+**Status:** early development: Phase 1 is done, and Phase 2 has begun
+with the style library (index your style folders, search by name, folder
+or song title, favourites, preview). See the
 [design spec](docs/superpowers/specs/2026-12-08-fauste-keys-design.md).
 
 ## Roadmap

@@ -94,12 +94,12 @@ Fauste Keys follows the architecture of Fauste Player: a Cargo workspace of smal
 | `fk-engine` | The audio graph and the conductor: the **render** (sequencers + synth + effects) that the backend calls, the command/event queues, the loader thread, telemetry. | `forbid` | 1 |
 | `fk-backends` | `AudioCallback` trait (what a backend drives); cpal backend (ALSA/PulseAudio/PipeWire through cpal, WASAPI, Core Audio), `Null` and `Offline` (test) backends; real-time priority. | `forbid` (as long as no backend needs FFI; a backend that does gets an isolated module with an explicit exception, like Fauste Player's) | 1 |
 | `fk-control` | MIDI input and output ports (`midir`), the MIDI input thread, timestamping, controller bindings ("learn"), pedal-as-switch handling, computer-keyboard shortcut map. | `forbid` | 1 |
-| `fk-store` | Persistence: lenient config, registrations, setlists, sound maps, atomic writes, backups, schema migrations; the library index database (Phase 2). | `forbid` | 1 |
+| `fk-store` | Persistence: lenient config, registrations, setlists, sound maps, atomic writes, backups, schema migrations; the favourite styles (Phase 2). | `forbid` | 1 |
 | `fk-library` | Scanning and indexing styles, MIDI songs and sound libraries on helper threads (Phase 2). | `forbid` | 2 |
 | `fk-plugins` | CLAP plugin hosting (Phase 4), VST3 (Phase 7). The **only crate allowed `unsafe`**, each use with `#[allow(unsafe_code)]` and a `// SAFETY:` comment; a script checks no other crate uses `unsafe` and that only `fk-engine` depends on it. | isolated exception | 4 |
 | `fk-app` | egui UI, services thread, session start-up, logging, crash reports, locales; produces the `fauste-keys` binary. | `forbid` | 1 |
 
-Dependency direction: `fk-app → fk-engine → {fk-synth, fk-style, fk-midi, fk-backends, fk-model}`; `fk-app → {fk-store, fk-control, fk-library} → fk-model`; `fk-style → {fk-midi, fk-model}`; `fk-synth → {fk-midi, fk-model}`. `fk-model` depends on nothing internal. Rust stable, edition 2024, the same toolchain pin and lint set as Fauste Player.
+Dependency direction: `fk-app → fk-engine → {fk-synth, fk-style, fk-midi, fk-backends, fk-model}`; `fk-app → {fk-store, fk-control, fk-library} → fk-model`; `fk-library → fk-style`; `fk-style → {fk-midi, fk-model}`; `fk-synth → {fk-midi, fk-model}`. `fk-model` depends on nothing internal. Rust stable, edition 2024, the same toolchain pin and lint set as Fauste Player.
 
 ### 2.2 Threads
 
@@ -292,7 +292,7 @@ Each group has its own volume (UI faders: Keyboard, Style, Song) and every chann
 - The parser is **total**: any byte sequence returns either a `Style` or a typed error; it never panics and never allocates more than `limits.max_style_file_bytes` worth of data. A fuzz target covers it.
 - Real files do not always declare the track's length exactly (in the reference collection about 4 % put the following chunks one byte later than declared, a few others up to 6 bytes away): when the bytes at the declared end are not a known chunk tag, the parser looks for `CASM` in a small window around that point and records a warning. Chord-table records measured in the reference collection are 27 bytes (`Ctab`, some 29–37) and 47 bytes (`Ctb2`, some 51–57); `Cntt` is 2 bytes and follows the record it extends.
 - Unknown chunks are skipped. A section listed in `Sdec` but missing in the track, or a track section without a `Ctab`, gets the default chord table (NTR root transposition, NTT bypass for drums / melody otherwise) and a parse warning.
-- `OTSc` and `MDB ` are parsed in Phase 5 (style presets) and Phase 2 (search by song title), respectively; Phase 1 only skips them.
+- `OTSc` is parsed in Phase 5 (style presets). The song titles (search by song title, Phase 2) are in the `FNRc` chunk of `FNRP` records (`parse_mdb`); Phase 1 only skips both.
 
 ### 5.2 MIDI songs (`fk-midi`)
 
@@ -300,7 +300,7 @@ SMF formats 0 and 1, `.mid`/`.midi`/`.kar`, running status, all meta events (tem
 
 ### 5.3 App data (`fk-store`)
 
-In the platform data dir (`directories`), overridable with `FAUSTE_KEYS_HOME`: `config.json`, `soundmap.json`, `registrations/*.json` (Phase 2), `setlists/*.json` (Phase 2), `library.sqlite` (Phase 2), `logs/`. Atomic writes (temp + rename), rotating backups, lenient loading, `schema_version` migrations — the Fauste Player store patterns.
+In the platform data dir (`directories`), overridable with `FAUSTE_KEYS_HOME`: `config.json`, `soundmap.json`, `registrations/*.json` (Phase 2), `setlists/*.json` (Phase 2), `library.sqlite` (Phase 2, the style library's index in `fk-library`, a rebuildable cache), `favourites.json` (Phase 2), `logs/`. Atomic writes (temp + rename), rotating backups, lenient loading, `schema_version` migrations — the Fauste Player store patterns.
 
 ---
 
@@ -332,7 +332,7 @@ egui/eframe like Fauste Player, with its dark theme as the starting point (the s
 ```
 
 - Section buttons show availability (greyed when the style lacks it), the current section (lit), the pending one (blinking) and the fill in progress.
-- The style button opens a file dialog in Phase 1 (on the services thread); Phase 2 replaces it with the library browser.
+- The style button opened a file dialog in Phase 1 (on the services thread); since Phase 2 it opens the library browser, whose **Open file…** keeps the dialog.
 - A sound button opens a sound picker listing the sound sources' sounds by category (GM program families) with search. With no sound library loaded the picker also adds one (a file dialog on the services thread); otherwise libraries are added in the settings.
 - Chord names and tempo are written in plain characters the interface font has (`Bb`, `F#m7b5`, `120 BPM`).
 - The status bar shows sound substitutions ("3 sounds substituted ▸") with a list.
@@ -398,7 +398,7 @@ Priorities run from Phase 1 (highest) to Phase 7. Each phase has its own spec (t
 | Phase | Goal | Content (feature list numbers from the brainstorming, in priority order) | Exit criteria |
 |---|---|---|---|
 | **1. Play with accompaniment** | Press a chord and the style plays | Platforms and audio setup (36, 37); sampler SF2/SF3/SFZ (17); sound map (18); reverb, chorus, master EQ and limiter (19); Right 1/2 and Left parts with split, octave, volume (10); touch response (12); pedals (13); every style file generation and extension (1); sections (2); sync start/stop, tap tempo, auto fill (3); single-finger and fingered chords with bass inversion (4); part mutes, tempo, transpose (6); panic and audio surviving UI failures (28); style opened from a file dialog | On Linux (Windows and macOS build and are checked once a remote with CI exists): a style from each top-level folder of the reference collection plays and follows chords from a MIDI keyboard; every rule of §3 (Phase 1 subset) has its test; key-to-sound latency below 10 ms at 128 frames on Linux (measured with a loopback cable when available, else the device's reported latency plus the buffer); the two default pedal bindings work on the reference piano; the corpus test over the whole reference collection parses with no panic; the maintainer's listening session (§8) finds no blocking fault; all tests green. |
-| **2. Stage ready** | A full gig without touching the mouse | Library browser with index, search, favourites, preview, search by song title from `MDB` (7); registrations and banks (24); setlists (25); full bindings editor and remappable shortcuts (26); stage mode: full screen, large touch targets, setlist view (27) | A 10-song setlist played start to end using pedals and a cheap MIDI controller only. |
+| **2. Stage ready** | A full gig without touching the mouse | Library browser with index, search, favourites, preview, search by song title from `MDB` (7); registrations and banks (24); setlists (25); full bindings editor and remappable shortcuts (26); stage mode: full screen, large touch targets, setlist view (27); designed in [`2026-12-09-phase2-stage-ready-design.md`](2026-12-09-phase2-stage-ready-design.md) | A 10-song setlist played start to end using pedals and a cheap MIDI controller only. |
 | **3. MIDI song player** | Play along with MIDI files | Song player with tempo, transpose, per-channel mute/solo, play-along (31); karaoke lyrics (32); songs in setlists | `~/MIDIS`-style collections play; lyrics follow in time. |
 | **4. Better sound** | Close to the high end | CLAP plugins for keyboard parts (and optionally for accompaniment parts) through `fk-plugins` (21); insert effects: rotary speaker, amp simulation, delay, distortion, phaser (20); articulations: release samples, key switches, legato and slide handling from SFZ (15); guided download of recommended free libraries (23); SFZ disk streaming for large libraries | A grand-piano SFZ of several GB plays without loading fully; a CLAP instrument on Right 1 with no added latency; a crashed plugin does not stop the audio (out-of-process hosting decided in the Phase 4 spec). |
 | **5. Musicality** | The luxury functions | Full-keyboard chord mode (5); style presets from `OTSc` (8); Right 3 (11); harmony and echo for the right hand (14); phrase pads (29); per-song text in stage mode (30) | |

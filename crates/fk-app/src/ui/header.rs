@@ -9,7 +9,6 @@ use fk_model::control::ControlAction;
 use super::app::Frame;
 use super::widgets::{Look, button, caption};
 use super::{fonts, format, theme};
-use crate::session::ServiceRequest;
 
 const STEP: egui::Vec2 = egui::Vec2::new(26.0, 24.0);
 
@@ -38,7 +37,9 @@ fn dot(ui: &mut Ui, name: String, color: egui::Color32) {
     ui.painter().circle_filled(rect.center(), 4.5, color);
 }
 
-pub fn show(ui: &mut Ui, f: &Frame<'_>) {
+/// Draws the header; whether the style button asked for the library.
+pub fn show(ui: &mut Ui, f: &Frame<'_>) -> bool {
+    let mut library = false;
     let t = f.t;
     let tel = f.c.telemetry();
     ui.horizontal(|ui| {
@@ -54,7 +55,7 @@ pub fn show(ui: &mut Ui, f: &Frame<'_>) {
         let r = ui.add(open);
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &style));
         if r.clicked() {
-            f.request(ServiceRequest::OpenStyle);
+            library = true;
         }
         ui.add_space(16.0);
         value(ui, format::tempo(tel.tempo()));
@@ -128,4 +129,5 @@ pub fn show(ui: &mut Ui, f: &Frame<'_>) {
             dot(ui, t.tr("header-midi"), midi);
         });
     });
+    library
 }

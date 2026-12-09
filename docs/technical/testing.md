@@ -16,9 +16,17 @@
 - **Total parsers.** `fk-midi`, `fk-style` and `fk-synth` (`read_sf2`,
   `parse_sfz`, `decode_audio`) have proptest cases over random bytes and
   mutated valid files; a parser must never panic. The `smf`, `style`,
-  `sf2` and `sfz` cargo-fuzz targets run nightly in CI (`sf2` runs both
+  `sf2` and `sfz` cargo-fuzz targets run nightly in CI (`style` runs
+  `parse_style` and `parse_mdb`; `sf2` runs both
   `read_sf2` and `load_sf2`; `sfz` answers every include with the input
   itself, so includes nest to their limit).
+- **Library.** `fk-library`'s tests build style folders in temporary
+  directories: folding, the index rebuilt when damaged or of another
+  layout, the incremental scan (changed, removed, unreadable roots,
+  cancel, progress), the search (words, songs, order, literal wildcards,
+  filters, limit) and the thread (only the newest search answered, a
+  rescan cancelling the running one). `fk-store` round-trips
+  `favourites.json` and sets a damaged one aside.
 - **Fixtures are written, not committed.** `fk_midi::testing::SmfWriter`
   (feature `testing`) builds MIDI files, including lying chunk lengths;
   `fk-style`'s `tests/it/support.rs` builds style files (sections,
@@ -45,6 +53,14 @@
   on a panic. On the reference collection (28,212 files): 27,931 parse,
   101 are not MIDI files, 180 have no section marker; 1,608,021 of
   1,612,543 chord tables decode, 1,606,805 without a fallback; no panic.
+  It also counts the song titles of the `FNRc` chunks (62,825).
+- **Library corpus** (ignored, never in CI): with the same `FK_TEST_STYLES`,
+  `cargo test --release -p fk-library --test it corpus:: -- --ignored --nocapture`
+  indexes the collection into a scratch database, scans it again, and
+  times a few searches. Targets: first scan under 60 s, a rescan with
+  nothing changed under 5 s, a search under 200 ms. On the reference
+  collection: 4.2 s, 0.06 s, and about 20 ms per search (281 files indexed
+  as failed).
 - **Golden table.** `fk-model`'s `r30_golden_table_cm7` compares note
   transposition with `tests/it/golden/transpose_cm7.txt`. After a deliberate
   change to the transposition tables, rewrite it with
@@ -68,7 +84,10 @@
   frames of style events, section changes on bar lines, routing, chords,
   Panic. A property test (`stress::no_note_on_without_its_note_off`)
   plays random input, zone, transpose, transport and style changes and
-  checks every note-on gets its note-off and every voice ends;
+  checks every note-on is ended by a note-off of its key (one note-off
+  ends every note of its key on the channel, as in the synth: a note
+  shifted onto a key that then plays again) and every voice ends; a
+  found case is kept in `tests/proptest-regressions/stress.txt`;
   `stress::rt_safety_under_assert_no_alloc` plays a minute of random
   input under `assert_no_alloc` (debug builds). The three-hour version is
   ignored and meant for `--release`, where the allocation check is
