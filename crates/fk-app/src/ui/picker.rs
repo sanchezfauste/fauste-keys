@@ -10,6 +10,7 @@ use fk_model::zones::KeyboardPart;
 use super::app::Frame;
 use super::fonts;
 use super::parts::part_key;
+use crate::session::ServiceRequest;
 
 /// A preset of a source.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -148,6 +149,10 @@ impl Picker {
                 if !self.focused {
                     r.request_focus();
                     self.focused = true;
+                }
+                // Until the settings screen exists, libraries are added here.
+                if ui.button(t.tr("picker-add-sources")).clicked() {
+                    f.request(ServiceRequest::AddSources);
                 }
                 let groups = group(&all, &f.snap.config.sound.drum_bank_msbs, &self.query);
                 if all.is_empty() {

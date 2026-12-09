@@ -13,7 +13,7 @@ use fk_engine::audio::{AudioOut, AudioTiming, ClockMode, Device};
 use fk_engine::conductor::{Command, Conductor, ConductorHandle};
 use fk_engine::loader::Loader;
 use fk_engine::{InputEvent, Render, RenderSettings};
-use fk_model::config::Limits;
+use fk_model::config::{Config, Limits};
 use fk_store::{AppPaths, load_config, load_sound_map};
 
 use crate::services::Services;
@@ -69,7 +69,11 @@ impl Session {
         for w in &loaded.warnings {
             tracing::warn!("{w}");
         }
-        let config = loaded.config;
+        Session::start_loaded(paths, loaded.config, devices)
+    }
+
+    /// As [`Session::start`], with the configuration already loaded.
+    pub fn start_loaded(paths: AppPaths, config: Config, devices: Devices) -> Session {
         let map = load_sound_map(&paths.sound_map_file());
         for w in &map.warnings {
             tracing::warn!("{w}");

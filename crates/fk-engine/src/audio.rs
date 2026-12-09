@@ -185,6 +185,11 @@ pub struct AudioOut {
     blocks: Arc<AtomicU64>,
     contention: Arc<AtomicU64>,
     seen_blocks: u64,
+    /// Whether this stream's playing was logged.
+    announced: bool,
+    /// The last loss logged, so a device that keeps failing the same
+    /// way logs it once.
+    last_lost: Option<String>,
     last_block_at: Instant,
     /// `None`: not retried (the device plays at another rate).
     next_retry: Option<Instant>,
@@ -216,6 +221,8 @@ impl AudioOut {
             blocks: Arc::new(AtomicU64::new(0)),
             contention: Arc::new(AtomicU64::new(0)),
             seen_blocks: 0,
+            announced: false,
+            last_lost: None,
             last_block_at: now,
             clock: None,
             next_retry: Some(now),
@@ -240,6 +247,13 @@ impl AudioOut {
             } else if blocks != self.seen_blocks {
                 self.seen_blocks = blocks;
                 self.last_block_at = now;
+                // Logged once the device really plays, so a device that
+                // opens and never asks for sound does not log every retry.
+                if !self.announced {
+                    self.announced = true;
+                    self.last_lost = None;
+                    log_status(&self.status);
+                }
             } else if now.duration_since(self.last_block_at) >= self.timing.watchdog {
                 self.lose("the audio device stopped asking for sound".into(), now);
             }
@@ -282,6 +296,12 @@ impl AudioOut {
     fn lose(&mut self, reason: String, now: Instant) {
         // Dropping the stream stops it and its callback.
         self.stream = None;
+        if self.last_lost.as_deref() != Some(reason.as_str()) {
+            log_status(&AudioStatus::Lost {
+                reason: reason.clone(),
+            });
+            self.last_lost = Some(reason.clone());
+        }
         self.status = AudioStatus::Lost { reason };
         self.next_retry = Some(now + self.timing.reconnect);
         self.start_clock();
@@ -303,6 +323,7 @@ impl AudioOut {
                     rate: opened.rate,
                     block: opened.block,
                 };
+                self.announced = false;
                 self.stream = Some(opened.stream);
                 self.seen_blocks = self.blocks.load(Ordering::Relaxed);
                 self.last_block_at = now;
@@ -329,6 +350,20 @@ impl AudioOut {
     }
 }
 
+static PRIORITY_WARNED: AtomicBool = AtomicBool::new(false);
+
+/// The log line of a status change (spec §7: one line per failure).
+fn log_status(status: &AudioStatus) {
+    match status {
+        AudioStatus::Running { rate, block } => {
+            tracing::info!(rate, block, "audio device playing");
+        }
+        AudioStatus::Lost { reason } => {
+            tracing::warn!("audio device not available: {reason}; using the virtual clock");
+        }
+    }
+}
+
 /// A thread that renders into nowhere at real-time pace.
 struct VirtualClock {
     stop: Arc<AtomicBool>,
@@ -350,7 +385,8 @@ impl VirtualClock {
                     thread_priority::ThreadPriority::Max,
                 )
                 .is_ok();
-                if !granted {
+                // Once per run: the clock restarts at every device loss.
+                if !granted && !PRIORITY_WARNED.swap(true, Ordering::Relaxed) {
                     tracing::warn!("the virtual clock runs at normal priority");
                 }
                 rt.store(if granted { 1 } else { 2 }, Ordering::Relaxed);

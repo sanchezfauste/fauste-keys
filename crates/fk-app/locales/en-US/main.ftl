@@ -113,8 +113,9 @@ fallback-general-midi = General MIDI sound
 fallback-first-sound = first sound of a library
 fallback-nothing = silent: no sound found
 picker-title = Sound for { $part }
+picker-add-sources = Add sound libraries…
 picker-search = Search sounds
-picker-no-sources = No sound library loaded. Add one in Settings → Sound.
+picker-no-sources = No sound library loaded yet.
 picker-no-match = No sound matches the search.
 family-piano = Piano
 family-chromatic = Chromatic percussion
@@ -133,3 +134,8 @@ family-ethnic = Ethnic
 family-percussive = Percussive
 family-sound-effects = Sound effects
 family-drums = Drum kits
+
+## File dialogs.
+
+dialog-style-filter = Styles
+dialog-sound-filter = Sound libraries

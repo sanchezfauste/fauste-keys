@@ -144,6 +144,33 @@ fn quitting_saves_and_does_not_wait_for_loads() {
     assert!(t0.elapsed() < Duration::from_secs(5));
     let saved = std::fs::read_to_string(&file).unwrap();
     assert!(saved.contains("\"split_point\": 60"), "{saved}");
-    // Let the blocked loader thread end.
-    let _ = std::fs::OpenOptions::new().write(true).open(&slow);
+    // Let a loader thread blocked on the pipe end. If the loader quit
+    // before taking the job nobody reads the pipe, and this open would
+    // wait for ever: it runs on a thread of its own.
+    std::thread::spawn(move || {
+        let _ = std::fs::OpenOptions::new().write(true).open(&slow);
+    });
+}
+
+#[test]
+fn the_binary_wiring_starts_on_the_null_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    fast_config(dir.path(), |c| c.audio.buffer_frames = 512);
+    let paths = paths(&dir);
+    let loaded = fk_store::load_config(&paths.config_file(), 3);
+    let w = world();
+    let mut seen = None;
+    let s = fk_app::start_app(paths, loaded, |cfg| {
+        seen = Some(cfg.audio.buffer_frames);
+        devices(&w)
+    });
+    // The devices are made from the loaded configuration.
+    assert_eq!(seen, Some(512));
+    assert_eq!(s.handle.snapshot.load().config.audio.buffer_frames, 512);
+    let controller = s.controller();
+    use fk_app::ui::controller::Controller;
+    assert!(controller.request(ServiceRequest::AddSources));
+    let t0 = Instant::now();
+    s.shutdown();
+    assert!(t0.elapsed() < Duration::from_secs(5));
 }

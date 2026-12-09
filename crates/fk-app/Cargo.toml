@@ -29,6 +29,7 @@ egui.workspace = true
 egui_extras.workspace = true
 egui-phosphor.workspace = true
 rfd.workspace = true
+pollster.workspace = true
 fluent-bundle.workspace = true
 unic-langid.workspace = true
 sys-locale.workspace = true

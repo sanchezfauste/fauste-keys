@@ -543,3 +543,13 @@ fn shortcuts_wait_while_typing() {
         fake.commands()
     );
 }
+
+#[test]
+fn the_picker_adds_sound_libraries() {
+    let (mut h, fake) = harness();
+    h.get_by_label("Right 1 sound: none").click();
+    h.run_steps(2);
+    h.get_by_label("Add sound libraries…").click();
+    h.run_steps(2);
+    assert_eq!(fake.requests(), vec![ServiceRequest::AddSources]);
+}

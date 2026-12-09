@@ -113,8 +113,9 @@ fallback-general-midi = sonido General MIDI
 fallback-first-sound = primer sonido de una biblioteca
 fallback-nothing = en silencio: sin sonido
 picker-title = Sonido para { $part }
+picker-add-sources = Añadir bibliotecas de sonidos…
 picker-search = Buscar sonidos
-picker-no-sources = No hay ninguna biblioteca de sonidos cargada. Añade una en Ajustes → Sonido.
+picker-no-sources = Todavía no hay ninguna biblioteca de sonidos cargada.
 picker-no-match = Ningún sonido coincide con la búsqueda.
 family-piano = Piano
 family-chromatic = Percusión cromática
@@ -133,3 +134,8 @@ family-ethnic = Étnicos
 family-percussive = Percusivos
 family-sound-effects = Efectos de sonido
 family-drums = Baterías
+
+## Diálogos de archivos.
+
+dialog-style-filter = Estilos
+dialog-sound-filter = Bibliotecas de sonidos
