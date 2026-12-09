@@ -191,7 +191,11 @@ impl Output {
         match msg {
             MidiMessage::NoteOn { ch, key, vel } if vel > 0 => {
                 let a = self.adjusts.get(i)?;
-                let vel = a.velocity.get(usize::from(vel)).copied().unwrap_or(0);
+                let vel = if a.plays_key(key) {
+                    a.velocity.get(usize::from(vel)).copied().unwrap_or(0)
+                } else {
+                    0
+                };
                 let played = (i16::from(key) + i16::from(a.transpose)).clamp(0, 127) as u8;
                 let slot = self.played.get_mut(i)?.get_mut(usize::from(key))?;
                 if vel == 0 {
