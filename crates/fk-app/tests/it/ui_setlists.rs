@@ -1,0 +1,165 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+
+use std::sync::Arc;
+
+use egui_kittest::kittest::Queryable;
+use fk_engine::conductor::Command;
+use fk_model::control::ControlAction;
+use fk_model::registration::{Bank, Registration};
+use fk_model::setlist::{Setlist, SetlistEntry};
+
+use crate::fake::{FakeController, harness};
+
+fn entry(bank: &str, slot: u8, note: &str) -> SetlistEntry {
+    SetlistEntry {
+        bank: bank.to_owned(),
+        slot,
+        note: note.to_owned(),
+    }
+}
+
+/// Bank Gig (slots 0 "Ballad", 1 "Rock"); setlist Friday: Gig 1 "Opener",
+/// Gig 2, a missing bank; at the first entry.
+fn with_setlist(fake: &FakeController) {
+    let mut b = Bank::new("Gig");
+    let reg = |n: &str| {
+        Some(Registration {
+            name: n.to_owned(),
+            ..Registration::default()
+        })
+    };
+    b.slots = vec![reg("Ballad"), reg("Rock")];
+    let mut s = Setlist::new("Friday");
+    s.entries = vec![
+        entry("Gig", 0, "Opener"),
+        entry("Gig", 1, ""),
+        entry("Gone", 0, ""),
+    ];
+    fake.set(|snap| {
+        snap.banks = Arc::new(vec![b]);
+        snap.setlists = Arc::new(vec![s]);
+        snap.setlist_entry = Some(0);
+        snap.recalled = Some(("Gig".to_owned(), 1));
+    });
+}
+
+fn edits(fake: &FakeController) -> Vec<Setlist> {
+    fake.commands()
+        .into_iter()
+        .filter_map(|c| match c {
+            Command::EditSetlist(s) => Some(s),
+            _ => None,
+        })
+        .collect()
+}
+
+fn open_editor(h: &mut egui_kittest::Harness<'static, fk_app::ui::app::AppUi>) {
+    h.get_by_label("Setlists…").click();
+    h.run_steps(2);
+}
+
+#[test]
+fn setlist_arrows_send_actions() {
+    let (mut h, fake) = harness();
+    with_setlist(&fake);
+    h.run_steps(2);
+    assert!(h.query_by_label_contains("Opener").is_some());
+    h.get_by_label("Next setlist song").click();
+    h.get_by_label("Previous setlist song").click();
+    h.run_steps(2);
+    let cmds = fake.commands();
+    assert!(
+        cmds.iter()
+            .any(|c| matches!(c, Command::Control(ControlAction::SetlistNext)))
+    );
+    assert!(
+        cmds.iter()
+            .any(|c| matches!(c, Command::Control(ControlAction::SetlistPrevious)))
+    );
+}
+
+#[test]
+fn add_current_registration_sends_edit() {
+    let (mut h, fake) = harness();
+    with_setlist(&fake);
+    h.run_steps(2);
+    open_editor(&mut h);
+    h.get_by_label("Add the current registration").click();
+    h.run_steps(2);
+    let e = edits(&fake);
+    assert_eq!(e.len(), 1);
+    assert_eq!(e[0].entries.len(), 4);
+    assert_eq!(e[0].entries[3], entry("Gig", 1, ""));
+}
+
+#[test]
+fn reorder_and_remove_send_edits() {
+    let (mut h, fake) = harness();
+    with_setlist(&fake);
+    h.run_steps(2);
+    open_editor(&mut h);
+    h.get_by_label("Move entry 2 up").click();
+    h.run_steps(2);
+    h.get_by_label("Remove entry 3").click();
+    h.run_steps(2);
+    let e = edits(&fake);
+    assert_eq!(e.len(), 2);
+    assert_eq!(e[0].entries[0], entry("Gig", 1, ""));
+    assert_eq!(e[0].entries[1], entry("Gig", 0, "Opener"));
+    assert_eq!(e[1].entries.len(), 2);
+}
+
+#[test]
+fn new_setlist_and_choose() {
+    let (mut h, fake) = harness();
+    with_setlist(&fake);
+    h.run_steps(2);
+    open_editor(&mut h);
+    h.get_by_label("New setlist").click();
+    h.run_steps(2);
+    assert!(
+        fake.commands()
+            .iter()
+            .any(|c| matches!(c, Command::AddSetlist))
+    );
+}
+
+#[test]
+fn stage_screen_shows_song_next_and_large_buttons() {
+    let (mut h, fake) = harness();
+    with_setlist(&fake);
+    fake.set(|s| {
+        let mut c = (*s.config).clone();
+        c.ui.stage_mode = true;
+        s.config = Arc::new(c);
+    });
+    h.run_steps(3);
+    assert!(h.query_by_label("Opener").is_some());
+    assert!(h.query_by_label_contains("Next: Rock").is_some());
+    let main_a = h.get_by_label_contains("Main A").rect();
+    assert!(main_a.height() >= 64.0, "{main_a:?}");
+    assert!(h.query_by_label_contains("Style:").is_none());
+}
+
+#[test]
+fn leave_stage_mode_button() {
+    let (mut h, fake) = harness();
+    fake.set(|s| {
+        let mut c = (*s.config).clone();
+        c.ui.stage_mode = true;
+        s.config = Arc::new(c);
+    });
+    h.run_steps(3);
+    h.get_by_label("Leave stage mode").click();
+    h.run_steps(2);
+    assert!(
+        fake.commands()
+            .iter()
+            .any(|c| matches!(c, Command::Control(ControlAction::StageMode)))
+    );
+}

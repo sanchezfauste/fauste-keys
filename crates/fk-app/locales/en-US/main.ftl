@@ -303,3 +303,23 @@ registration-name = Registration name
 registration-store = Store
 registration-cancel = Cancel
 settings-slots-per-bank = Registration slots per bank
+
+## Setlists and stage mode
+setlist-group = SETLIST
+setlist-none = No setlist
+setlist-open = Setlists…
+setlists-title = Setlists
+setlist-new = New setlist
+setlist-name = Setlist name
+setlist-add-current = Add the current registration
+setlist-entry = { $n }. { $bank } · { $slot }: { $name }
+setlist-entry-missing = { $n }. { $bank } · { $slot } (not found)
+setlist-note = Note for entry { $n }
+setlist-note-hint = Note
+setlist-move-up = Move entry { $n } up
+setlist-move-down = Move entry { $n } down
+setlist-remove = Remove entry { $n }
+stage-next = Next: { $song }
+stage-leave = Leave stage mode
+stage-no-song = No song chosen
+settings-stage-mode = Stage mode (full screen)

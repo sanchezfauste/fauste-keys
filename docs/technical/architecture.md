@@ -4,16 +4,16 @@ Fauste Keys is a Cargo workspace (spec §2.1). Implemented so far:
 
 | Crate | Status | Content |
 |---|---|---|
-| `fk-model` | partial | `config` (every user value with default and range), `control` (`ControlAction`, bindings, `Switch`, default shortcuts), `note` (`KeySet`, `PitchClass`), `chord` (the 34-type chord dictionary, `Chord`), `recognize` (fingered and single-finger chord recognition, R6–R8, R10), `touch` (`VelocityCurve`, R5), `zones` (`KeyboardRouter`, R1–R3), `section` (`Section`, `SectionSet` with the R20/R22 fallbacks), `transport` (the section state machine, R13–R28), `tap` (`TapTempo`, R24), `transpose` (`transpose_note`, `ChannelRules`, `retrigger`, R29–R31), `soundmap` (`SoundMap`, request resolution, velocity zones), `registration` (`Registration`, `PartSettings`, `Bank`, `FreezeGroup`) |
+| `fk-model` | partial | `config` (every user value with default and range), `control` (`ControlAction`, bindings, `Switch`, default shortcuts), `note` (`KeySet`, `PitchClass`), `chord` (the 34-type chord dictionary, `Chord`), `recognize` (fingered and single-finger chord recognition, R6–R8, R10), `touch` (`VelocityCurve`, R5), `zones` (`KeyboardRouter`, R1–R3), `section` (`Section`, `SectionSet` with the R20/R22 fallbacks), `transport` (the section state machine, R13–R28), `tap` (`TapTempo`, R24), `transpose` (`transpose_note`, `ChannelRules`, `retrigger`, R29–R31), `soundmap` (`SoundMap`, request resolution, velocity zones), `registration` (`Registration`, `PartSettings`, `Bank`, `FreezeGroup`), `setlist` (`Setlist`, `SetlistEntry`) |
 | `fk-midi` | done for Phase 1 | `MidiMessage` (live input parsing, wire bytes), `parse_smf` (format 0 and 1, total, with warnings for damaged tracks), `trailing_chunks` (the chunks after the tracks, used for style files); `testing::SmfWriter` behind the `testing` feature |
 | `fk-library` | Phase 2 | `Index` (SQLite, never fails to open: rebuilt when damaged or of another layout, in memory as the last resort), `scan` (incremental, cancellable, with progress), `search` and `folders`, `fold`; the `fk-library` thread (`spawn_library`, `LibraryRequest`, `LibraryView`) |
-| `fk-store` | partial | `AppPaths` (`FAUSTE_KEYS_HOME`), `write_atomic` with backups, `load_config`/`save_config` (lenient, quarantine, newer-version protection), `load_sound_map`/`save_sound_map`, `load_favourites`/`save_favourites`, `load_banks`/`save_bank`/`bank_file_name`, `AppPaths::favourites_file`, `library_file` and `registrations_dir` |
+| `fk-store` | partial | `AppPaths` (`FAUSTE_KEYS_HOME`), `write_atomic` with backups, `load_config`/`save_config` (lenient, quarantine, newer-version protection), `load_sound_map`/`save_sound_map`, `load_favourites`/`save_favourites`, `load_banks`/`save_bank`/`bank_file_name`, `load_setlists`/`save_setlist` (both on `named_files`: listing, backups, set-aside, names kept apart), `AppPaths::favourites_file`, `library_file`, `registrations_dir` and `setlists_dir` |
 | `fk-style` | done for Phase 1; Phase 2: song titles | `parse_mdb` (total): the song records of the `FNRc` chunk (`SongEntry`: title, genre, keywords, tempo, meter, Latin-1 text). `parse_style` (total): the track split into sections, the setup events, tempo, time signature, generation, the `CASM` chord-table records (`RawChordTable`, `decode` into `ChannelRules`) and each section's routing per source channel (`SectionData::channels`, `default_channels`) |
 | `fk-synth` | partial | the instrument model (`Instrument`, `Region`, `Sample` in `f32` or `i16`), DSP units (`dsp`: envelope, low-pass filter, LFO), `Voice`, `ChannelState`, `Synth` (voice pool, channel groups, pedals, stealing, retire list), `sf2` (`read_sf2` raw records, total; `load_sf2` into a `SoundBank`, SF3 included), `decode` (WAV, FLAC, Ogg Vorbis), `sfz` (`parse_sfz`, `load_sfz` through a `FileSource`), `fx` (reverb, chorus, master EQ, compressor, limiter, the `Effects` rack), `LoadOptions`; `testing::{Sf2Writer, WavWriter, MemFiles}` behind the `testing` feature |
-| `fk-engine` | done for Phase 1; Phase 2: preview, registrations (banks, capture and recall, `SetBanks`, `StoreRegistration`, `AddBank`) | the render (`Render`, `RenderSettings`, `RenderHandle`, `RenderLink`): the command, input, event and garbage queues (`RenderCommand`, `InputEvent`, `RenderEvent`, `Garbage`), sound-map adjustments per channel (`SoundAdjust`), the keyboard path, the style sequencer with the parts' sounding-note tables and the chord tables' routing, transposition and retrigger rules, Panic, `Telemetry`, the event log; `audio` (`AudioOut` with `restart`, `Device` with `configure`, `DeviceCallback`, `CpalDevice`, the virtual clock); `loader` (`Loader`, `LoadError`); `sounds` (`Sources`, `resolve_sound`); `conductor` (`Conductor`, `ConductorHandle`, `Command`); `snapshot` (`AppSnapshot`, `Notice`, `AudioHost`); the `testing` feature re-exports the telemetry setters (`telemetry_set`) for interface tests |
+| `fk-engine` | done for Phase 1; Phase 2: preview, registrations (banks, capture and recall, `SetBanks`, `StoreRegistration`, `AddBank`), setlists (`SetSetlists`, `AddSetlist`, `EditSetlist`, `SelectSetlist`, navigation), stage mode | the render (`Render`, `RenderSettings`, `RenderHandle`, `RenderLink`): the command, input, event and garbage queues (`RenderCommand`, `InputEvent`, `RenderEvent`, `Garbage`), sound-map adjustments per channel (`SoundAdjust`), the keyboard path, the style sequencer with the parts' sounding-note tables and the chord tables' routing, transposition and retrigger rules, Panic, `Telemetry`, the event log; `audio` (`AudioOut` with `restart`, `Device` with `configure`, `DeviceCallback`, `CpalDevice`, the virtual clock); `loader` (`Loader`, `LoadError`); `sounds` (`Sources`, `resolve_sound`); `conductor` (`Conductor`, `ConductorHandle`, `Command`); `snapshot` (`AppSnapshot`, `Notice`, `AudioHost`); the `testing` feature re-exports the telemetry setters (`telemetry_set`) for interface tests |
 | `fk-backends` | done for Phase 1 | `AudioCallback`, `Offline` (renders into memory, for tests), `Null` (a thread that keeps time without a device), `CpalBackend` (`hosts`, `output_devices`, `plan`, `start`), `CpalStream` (errors, xruns, loss, real-time refusal), `classify` |
 | `fk-control` | done for Phase 1 | `InputHub` (bindings, switches, learn, held notes, pedals and pitch bend per port, released on port loss; `retry_pending`), `Ports` (open, rescan, reconnect) over a `MidiSystem`, `MidirSystem` |
-| `fk-app` | done for Phase 1 | `cli`, `session` (`Session`, `Devices`, `Dialogs`, `AudioList`, `ServiceRequest`, the services thread), `first_start`, `start_app`, `logging` (`RotatingFile`), `crash` (`Reports`, the panic hook), `i18n` (Fluent, `notice_text`), `dialogs` (`RfdDialogs`), `ui` (`Controller`, `Shell`, `AppUi`, the header, sections, parts, on-screen keyboard, status bar, sound picker, shortcuts, About, the library browser (`ui/library.rs`), the registration bar (`ui/registrations.rs`), `settings` with its six tabs); the session loads the registration banks and the services thread saves them |
+| `fk-app` | done for Phase 1 | `cli`, `session` (`Session`, `Devices`, `Dialogs`, `AudioList`, `ServiceRequest`, the services thread), `first_start`, `start_app`, `logging` (`RotatingFile`), `crash` (`Reports`, the panic hook), `i18n` (Fluent, `notice_text`), `dialogs` (`RfdDialogs`), `ui` (`Controller`, `Shell`, `AppUi`, the header, sections, parts, on-screen keyboard, status bar, sound picker, shortcuts, About, the library browser (`ui/library.rs`), the registration bar (`ui/registrations.rs`), the setlist line and editor (`ui/setlists.rs`), the stage screen (`ui/stage.rs`), `settings` with its six tabs); the session loads the registration banks and setlists and the services thread saves them |
 
 Dependency direction: `fk-app → every other crate`; `fk-engine → fk-synth, fk-style, fk-midi, fk-model,
 fk-backends`; `fk-backends → fk-model`; `fk-control → fk-midi, fk-model`; `fk-store → fk-model`;
@@ -775,6 +775,22 @@ and publishes an `AppSnapshot` through `ArcSwap` when something changed.
   style (Style frozen, or none stored). Each `Bank` carries its file (its
   identity on disk) and a `revision` the conductor bumps on change; the
   services thread saves only the banks whose revision moved.
+- **Setlists**: the conductor owns the setlists (`SetSetlists` at start,
+  the one in use found by `setlists.active`, else the first),
+  `AddSetlist` (`Setlist N`, avoiding names and files in use),
+  `EditSetlist` (name and entries of the one in use; its file stays; the
+  position clamped) and `SelectSetlist` (kept by name in
+  `setlists.active`). An entry is usable when a bank of its name exists
+  and its slot, below `slots_per_bank`, holds a registration.
+  `SetlistNext` goes to the next usable entry (the first with no
+  position) and stays at the end; `SetlistPrevious` the other way, doing
+  nothing with no position; `SetlistSelect(n)` goes to entry n if
+  usable. Going to an entry selects its bank and recalls its slot. The
+  snapshot shows `setlists`, `setlist`, `setlist_entry`,
+  `setlists_revision` and `recalled` (the bank name and slot last
+  recalled, by any means). Each `Setlist` carries its file and a
+  `revision`, like a bank.
+- **Stage mode**: the `StageMode` action toggles `ui.stage_mode`.
 - `config_revision` grows with every change to the config, so the
   services thread knows when to save it.
 
@@ -810,7 +826,8 @@ in again between rescans, and is closed and reopened. The system's ports sit beh
 shortcuts are in `controls.shortcuts` (Space start/stop, F1–F4 Main
 A–D, F5 fill, F6 break, F7 intro, F8 ending, F9 tap tempo, arrows for
 tempo and transpose, Escape Panic, L open the library, 1–8 registration
-slots, Page Up / Page Down previous / next bank, S store mode).
+slots, Page Up / Page Down previous / next bank, S store mode, `.` / `,`
+next / previous setlist song, F11 stage mode).
 
 ## The app
 
@@ -842,15 +859,17 @@ favourite (`ServiceRequest::ToggleFavourite`: published in the session's
 devices (`ServiceRequest::ListAudioDevices` → `Command::SetAudioDevices`,
 through the `AudioList` the session was given), saves `soundmap.json`
 when the snapshot's `sound_map_revision` moved, and saves to
-`registrations/` each bank whose `revision` moved (each failure logged
-once per revision, the others still saved). A failing save is
+`registrations/` each bank, and to `setlists/` each setlist, whose
+`revision` moved (each failure logged once per revision, the others
+still saved). A failing save is
 retried each round and logged once per revision. `Session::shutdown` sends `Command::Shutdown` (the
 conductor ends after the round that publishes everything sent before
 it), then the services thread saves once more and ends, then the
 `fk-library` thread is told to stop (a scan ends at its next step) and
 joined. The session starts the library thread on `library.sqlite`
 (`library`, a `LibraryHandle`), loads the favourites, and sends the
-banks from `registrations/` (`load_banks`) as `SetBanks`. The loader's
+banks from `registrations/` (`load_banks`) as `SetBanks` and the
+setlists from `setlists/` (`load_setlists`) as `SetSetlists`. The loader's
 threads are not waited for: a library still loading cannot hold up
 quitting.
 
@@ -869,7 +888,11 @@ bank arrows and name, `+` for `AddBank`, one button per slot, Store lit
 in store mode, a Freeze menu that edits `registration.freeze`; in
 store mode a slot opens a name window, prefilled with the style's name,
 whose Store sends `StoreRegistration` and whose Cancel leaves store
-mode), the keyboard parts with sound, switch and volume,
+mode), the setlist line (`ui/setlists.rs`: the setlist in use, ◀ the
+current song ▶, and **Setlists…**, a window to choose or add a setlist,
+rename it, edit entry notes, move or remove entries and add the
+registration last recalled; every change sends `EditSetlist` with an
+edited copy, a text field when it loses focus), the keyboard parts with sound, switch and volume,
 the style-part mutes and the group volumes, the 88-key on-screen
 keyboard (held keys from `Telemetry::keys`, the chord zone tinted, the
 split point dragged with one `SetZones` on release), and the status bar
@@ -877,7 +900,15 @@ split point dragged with one `SetZones` on release), and the status bar
 picker groups every source's presets by General MIDI family, drum kits
 (`sound.drum_bank_msbs`) apart. Computer-keyboard shortcuts come from
 `controls.shortcuts` and are ignored while a text field has the
-keyboard, the library browser or the registration name window is open. The **library browser**
+keyboard, the library browser, the registration name window or the
+setlist window is open. While `ui.stage_mode` is on, the main view is
+the **stage screen** (`ui/stage.rs`) instead: the window goes full screen
+(`ViewportCommand::Fullscreen`, sent when the setting changes), the
+current song large (the entry's note, else its registration's name), the
+next usable entry, Start/Stop, Main A–D, Fill and Break at 96 × 72 px,
+chord, tempo and bar, the setlist with the current entry marked, and
+Leave stage mode; the header, parts, keyboard and status bar are hidden.
+Shortcuts keep working (F11 leaves, Escape stays Panic). The **library browser**
 (`ui/library.rs`, a modal window) opens from the style button or when
 the snapshot's `open_library` grows. It sends a `Search` with a new
 `seq` whenever the text, the folder, the favourites filter or the

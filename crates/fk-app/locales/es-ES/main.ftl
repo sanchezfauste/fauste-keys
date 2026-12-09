@@ -303,3 +303,23 @@ registration-name = Nombre del registro
 registration-store = Guardar
 registration-cancel = Cancelar
 settings-slots-per-bank = Registros por banco
+
+## Setlists and stage mode
+setlist-group = REPERTORIO
+setlist-none = Sin repertorio
+setlist-open = Repertorios…
+setlists-title = Repertorios
+setlist-new = Nuevo repertorio
+setlist-name = Nombre del repertorio
+setlist-add-current = Añadir el registro actual
+setlist-entry = { $n }. { $bank } · { $slot }: { $name }
+setlist-entry-missing = { $n }. { $bank } · { $slot } (no encontrado)
+setlist-note = Nota de la entrada { $n }
+setlist-note-hint = Nota
+setlist-move-up = Subir la entrada { $n }
+setlist-move-down = Bajar la entrada { $n }
+setlist-remove = Quitar la entrada { $n }
+stage-next = Siguiente: { $song }
+stage-leave = Salir del modo escenario
+stage-no-song = Ninguna canción elegida
+settings-stage-mode = Modo escenario (pantalla completa)

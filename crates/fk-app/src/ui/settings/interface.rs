@@ -40,4 +40,11 @@ pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
             edit_config(f, |c| c.ui.scale = v);
         }
     });
+    let mut stage = f.snap.config.ui.stage_mode;
+    if ui
+        .checkbox(&mut stage, f.t.tr("settings-stage-mode"))
+        .changed()
+    {
+        edit_config(f, |c| c.ui.stage_mode = stage);
+    }
 }

@@ -169,6 +169,12 @@ the index so a rebuild never loses it)*
   note or registration name) large, the next one, the section buttons, the
   chord, tempo and bar, and the setlist with the current entry marked.
   Everything else is hidden; the action (F11) leaves it (Esc stays Panic).
+- *As built:* entries name their bank, so a bank renamed or removed
+  greys them; Next stops at the last usable entry and Previous at the
+  first (no wrap); default keys `.` and `,` *(call)*; the setlist in use
+  is kept by name in `setlists.active`; setlist files follow the bank
+  files' rules (own file, only changed ones saved, `Name (2)` for a
+  copied name); the stage buttons are 96 × 72 px.
 
 ## 2.4 Bindings editor
 
