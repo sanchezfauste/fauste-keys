@@ -32,7 +32,8 @@ no sound library either:
    is connected; the **Audio** dot turns green when the audio device is
    playing, and red when it was lost (the app retries on its own).
 2. **Add a sound library** (if none was found). Click the sound of **Right 1** (it shows
-   "none") and then **Add sound libraries…**, and choose one or more
+   "none") and then **Add sound libraries…** (later ones are added in
+   [Settings › Sound](settings.md#sound)), and choose one or more
    `.sf2`, `.sf3` or `.sfz` files. A General MIDI SoundFont is the best
    start: styles ask for General MIDI sounds, and the sound map finds the
    closest sound for anything else. Libraries load in the background;
@@ -70,9 +71,10 @@ substitute, and the files that did not load.
 
 ## Pedals
 
-The sustain pedal (controller 64) works as on any keyboard. The default
-pedal bindings and every other binding are in the configuration file,
-`controls.bindings`, until the settings screen arrives.
+The sustain pedal (controller 64) works as on any keyboard. The soft
+pedal steps to the next variation and the sostenuto pedal starts and
+stops the style; [Settings › MIDI](settings.md#midi) changes these and
+binds any other pedal, key or controller with Learn.
 
 ## Computer-keyboard shortcuts
 

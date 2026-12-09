@@ -12,7 +12,7 @@ Fauste Keys is a Cargo workspace (spec §2.1). Implemented so far:
 | `fk-engine` | done for Phase 1 apart from plan 2b's transposition | the render (`Render`, `RenderSettings`, `RenderHandle`, `RenderLink`): the command, input, event and garbage queues (`RenderCommand`, `InputEvent`, `RenderEvent`, `Garbage`), sound-map adjustments per channel (`SoundAdjust`), the keyboard path, the style sequencer with the parts' sounding-note tables and a stand-in transposition, Panic, `Telemetry`, the event log; `audio` (`AudioOut`, `DeviceCallback`, `CpalDevice`, the virtual clock); `loader` (`Loader`, `LoadError`); `sounds` (`Sources`, `resolve_sound`); `conductor` (`Conductor`, `ConductorHandle`, `Command`); `snapshot` (`AppSnapshot`, `Notice`); the `testing` feature re-exports the telemetry setters (`telemetry_set`) for interface tests |
 | `fk-backends` | done for Phase 1 | `AudioCallback`, `Offline` (renders into memory, for tests), `Null` (a thread that keeps time without a device), `CpalBackend` (`hosts`, `output_devices`, `plan`, `start`), `CpalStream` (errors, xruns, loss, real-time refusal), `classify` |
 | `fk-control` | done for Phase 1 | `InputHub` (bindings, switches, learn, held notes per port), `Ports` (open, rescan, reconnect) over a `MidiSystem`, `MidirSystem` |
-| `fk-app` | main screen done; settings in plan 5b | `cli`, `session` (`Session`, `Devices`, `Dialogs`, `ServiceRequest`, the services thread), `start_app`, `logging` (`RotatingFile`), `crash` (`Reports`, the panic hook), `i18n` (Fluent, `notice_text`), `dialogs` (`RfdDialogs`), `ui` (`Controller`, `Shell`, `AppUi`, the header, sections, parts, on-screen keyboard, status bar, sound picker, shortcuts, About) |
+| `fk-app` | done for Phase 1 | `cli`, `session` (`Session`, `Devices`, `Dialogs`, `AudioList`, `ServiceRequest`, the services thread), `first_start`, `start_app`, `logging` (`RotatingFile`), `crash` (`Reports`, the panic hook), `i18n` (Fluent, `notice_text`), `dialogs` (`RfdDialogs`), `ui` (`Controller`, `Shell`, `AppUi`, the header, sections, parts, on-screen keyboard, status bar, sound picker, shortcuts, About, `settings` with its five tabs) |
 
 Dependency direction: `fk-app → every other crate`; `fk-engine → fk-synth, fk-style, fk-midi, fk-model,
 fk-backends`; `fk-backends → fk-model`; `fk-control → fk-midi, fk-model`; `fk-store → fk-model`;
@@ -548,6 +548,15 @@ and publishes an `AppSnapshot` through `ArcSwap` when something changed.
 - **Volumes and zones**: the snapshot keeps the zones (`SetZones`), the
   CC7 volume per part (`SetPartVolume`, default 100) and the volume per
   group (`SetGroupVolume`, default 1.0).
+- **Audio restart**: `Command::RestartAudio` restarts the `AudioOut` on
+  the configured host and device (`AudioOut::restart`); the virtual clock
+  keeps the style's place meanwhile. `Command::SetAudioDevices` puts the
+  hosts and devices the services thread listed in the snapshot
+  (`audio_devices`).
+- **Sound-map edits**: `Command::SetMapEntry` replaces (or adds) the entry
+  with the same MSB, LSB and program, validates the map and resolves
+  every part again; the snapshot holds the map (`sound_map`) and
+  `sound_map_revision`, which the services thread watches to save it.
 - **Shutdown**: `ConductorHandle::shutdown` (a stop flag, plus
   `Command::Shutdown` when the queue has room) ends the spawned conductor
   after the round that publishes everything sent before it.
@@ -610,8 +619,11 @@ block, so neither the interface nor the conductor waits: every round it
 rescans the MIDI ports (`Ports`), applies changed switch settings and
 input-port choices, and saves the configuration when the snapshot's
 `config_revision` moved; between rounds it runs the file dialogs
-(`ServiceRequest::{OpenStyle, AddSources}`) and sends their answers to
-the conductor. `Session::shutdown` sends `Command::Shutdown` (the
+(`ServiceRequest::{OpenStyle, AddSources}`, on a dialog thread of its
+own) and sends their answers to the conductor, lists the audio hosts and
+devices (`ServiceRequest::ListAudioDevices` → `Command::SetAudioDevices`,
+through the `AudioList` the session was given), and saves `soundmap.json`
+when the snapshot's `sound_map_revision` moved. `Session::shutdown` sends `Command::Shutdown` (the
 conductor ends after the round that publishes everything sent before
 it), then the services thread saves once more and ends. The loader's
 threads are not waited for: a library still loading cannot hold up
@@ -636,6 +648,21 @@ picker groups every source's presets by General MIDI family, drum kits
 `controls.shortcuts` and are ignored while a text field has the
 keyboard. Buttons carry accessible names with their state ("Main B,
 next"), which the tests query.
+
+**The settings** (`ui/settings/`, spec §6.3) replace the main screen's
+central area when the gear button is pressed: one module per tab (Audio,
+MIDI, Arranger, Sound, Interface), each a function of the frame and a
+`SettingsState`. A change is a `SetConfig` built by `edit_config` from the
+snapshot's copy (sliders and drag values send once per gesture), or the
+tab's own command: `RestartAudio` after a host or device change (the
+`AudioOut` drops its stream, hands the choice to `Device::configure`,
+forgets a refused rate and reopens), `SetBindings` and `Learn` (a Learn
+still waiting is cancelled when the tab or the settings close),
+`SetZones`, `AddSource`/`RemoveSource`, and `SetMapEntry`, which the
+sound picker sends for a substituted style sound (the entry with that
+MSB, LSB and program is replaced, keeping its adjustments, and every part
+is resolved again). The language and scale apply at once: `AppUi`
+rebuilds its strings and sets the zoom when the configuration changes.
 
 Every string is a Fluent message (`locales/<tag>/main.ftl`, en-US the
 source and the fallback); load failures arrive typed (`LoadError`) and
