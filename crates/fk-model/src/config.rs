@@ -35,6 +35,7 @@ pub struct Config {
     pub controls: ControlsConfig,
     pub library: LibraryConfig,
     pub registration: RegistrationConfig,
+    pub setlists: SetlistConfig,
     pub limits: Limits,
     pub tuning: Tuning,
 }
@@ -51,6 +52,7 @@ impl Default for Config {
             controls: ControlsConfig::default(),
             library: LibraryConfig::default(),
             registration: RegistrationConfig::default(),
+            setlists: SetlistConfig::default(),
             limits: Limits::default(),
             tuning: Tuning::default(),
         }
@@ -259,6 +261,8 @@ pub struct UiConfig {
     pub refresh_ms: u32,
     /// Messages kept for the status bar. Default 20; 1..=200.
     pub max_messages: u32,
+    /// The full-screen stage view. Default off.
+    pub stage_mode: bool,
 }
 
 impl Default for UiConfig {
@@ -268,6 +272,7 @@ impl Default for UiConfig {
             scale: 1.0,
             refresh_ms: 33,
             max_messages: 20,
+            stage_mode: false,
         }
     }
 }
@@ -308,6 +313,14 @@ impl Default for RegistrationConfig {
             freeze: Vec::new(),
         }
     }
+}
+
+/// Setlists (Phase 2 design §2.3).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SetlistConfig {
+    /// The name of the setlist in use; empty or unknown = the first.
+    pub active: String,
 }
 
 /// Folders a library may scan.

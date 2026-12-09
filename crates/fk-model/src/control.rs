@@ -38,6 +38,13 @@ pub enum ControlAction {
     PreviousBank,
     /// The next registration slot pressed stores instead of recalling.
     StoreMode,
+    /// The next usable entry of the active setlist.
+    SetlistNext,
+    SetlistPrevious,
+    /// Entry 0–15 of the active setlist.
+    SetlistSelect(u8),
+    /// The full-screen stage view on or off.
+    StageMode,
 }
 
 /// The state the toggles and steps start from.
@@ -73,7 +80,11 @@ impl ControlAction {
             | Self::Registration(_)
             | Self::NextBank
             | Self::PreviousBank
-            | Self::StoreMode => return None,
+            | Self::StoreMode
+            | Self::SetlistNext
+            | Self::SetlistPrevious
+            | Self::SetlistSelect(_)
+            | Self::StageMode => return None,
             Self::TempoUp => Request::SetTempo(
                 s.tempo
                     .saturating_add(TEMPO_STEP)
@@ -296,6 +307,9 @@ pub fn default_shortcuts() -> Vec<Shortcut> {
         ("PageUp", A::PreviousBank),
         ("PageDown", A::NextBank),
         ("S", A::StoreMode),
+        ("Period", A::SetlistNext),
+        ("Comma", A::SetlistPrevious),
+        ("F11", A::StageMode),
     ];
     list.into_iter()
         .map(|(key, action)| Shortcut {

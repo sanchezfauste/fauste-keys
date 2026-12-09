@@ -166,6 +166,12 @@ impl Bank {
 /// The file a bank called `name` is saved in: letters, digits, spaces,
 /// `-` and `_` kept, anything else `_`.
 pub fn bank_file_name(name: &str) -> String {
+    safe_file_name(name, "bank")
+}
+
+/// `name` made safe as a file name (`fallback` when nothing is left),
+/// with `.json`.
+pub(crate) fn safe_file_name(name: &str, fallback: &str) -> String {
     let safe: String = name
         .trim()
         .chars()
@@ -178,7 +184,7 @@ pub fn bank_file_name(name: &str) -> String {
         })
         .collect();
     if safe.is_empty() {
-        "bank.json".to_owned()
+        format!("{fallback}.json")
     } else {
         format!("{safe}.json")
     }
