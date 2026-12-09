@@ -141,7 +141,8 @@ pub fn resolve_sound(
     Resolution {
         sound: r.sound,
         instrument: r.sound.and_then(|s| sources.instrument(s)),
-        adjust: SoundAdjust::from_resolved(r.transpose, r.volume_offset_db, &r.velocity_zones),
+        adjust: SoundAdjust::from_resolved(r.transpose, r.volume_offset_db, &r.velocity_zones)
+            .with_key_range(r.key_range),
         level: r.level,
     }
 }

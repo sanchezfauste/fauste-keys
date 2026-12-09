@@ -10,6 +10,7 @@ fn entry(msb: u8, program: u8) -> MapEntry {
         transpose: -12,
         volume_offset_db: -2.5,
         velocity_zones: Vec::new(),
+        key_range: None,
     }
 }
 
