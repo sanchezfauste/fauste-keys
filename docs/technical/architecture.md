@@ -6,6 +6,7 @@ Fauste Keys is a Cargo workspace (spec §2.1). Implemented so far:
 |---|---|---|
 | `fk-model` | partial | `config` (every user value with default and range), `control` (`ControlAction`, bindings, `Switch`, default shortcuts), `note` (`KeySet`, `PitchClass`), `chord` (the 34-type chord dictionary, `Chord`), `recognize` (fingered and single-finger chord recognition, R6–R8, R10), `touch` (`VelocityCurve`, R5), `zones` (`KeyboardRouter`, R1–R3), `section` (`Section`, `SectionSet` with the R20/R22 fallbacks), `transport` (the section state machine, R13–R28), `tap` (`TapTempo`, R24), `transpose` (`transpose_note`, `ChannelRules`, `retrigger`, R29–R31), `soundmap` (`SoundMap`, request resolution, velocity zones) |
 | `fk-midi` | done for Phase 1 | `MidiMessage` (live input parsing, wire bytes), `parse_smf` (format 0 and 1, total, with warnings for damaged tracks), `trailing_chunks` (the chunks after the tracks, used for style files); `testing::SmfWriter` behind the `testing` feature |
+| `fk-library` | Phase 2 | `Index` (SQLite, never fails to open: rebuilt when damaged or of another layout, in memory as the last resort), `scan` (incremental, cancellable, with progress), `search` and `folders`, `fold` |
 | `fk-store` | partial | `AppPaths` (`FAUSTE_KEYS_HOME`), `write_atomic` with backups, `load_config`/`save_config` (lenient, quarantine, newer-version protection), `load_sound_map`/`save_sound_map` |
 | `fk-style` | done for Phase 1; Phase 2: song titles | `parse_mdb` (total): the song records of the `FNRc` chunk (`SongEntry`: title, genre, keywords, tempo, meter, Latin-1 text). `parse_style` (total): the track split into sections, the setup events, tempo, time signature, generation, the `CASM` chord-table records (`RawChordTable`, `decode` into `ChannelRules`) and each section's routing per source channel (`SectionData::channels`, `default_channels`) |
 | `fk-synth` | partial | the instrument model (`Instrument`, `Region`, `Sample` in `f32` or `i16`), DSP units (`dsp`: envelope, low-pass filter, LFO), `Voice`, `ChannelState`, `Synth` (voice pool, channel groups, pedals, stealing, retire list), `sf2` (`read_sf2` raw records, total; `load_sf2` into a `SoundBank`, SF3 included), `decode` (WAV, FLAC, Ogg Vorbis), `sfz` (`parse_sfz`, `load_sfz` through a `FileSource`), `fx` (reverb, chorus, master EQ, compressor, limiter, the `Effects` rack), `LoadOptions`; `testing::{Sf2Writer, WavWriter, MemFiles}` behind the `testing` feature |
@@ -19,6 +20,32 @@ fk-backends`; `fk-backends → fk-model`; `fk-control → fk-midi, fk-model`; `f
 `fk-style → fk-midi, fk-model`;
 `fk-synth → fk-midi, fk-model`;
 `fk-midi` depends on nothing internal; `fk-model` depends on nothing internal.
+
+## Library
+
+`fk-library` keeps a cache of every style file under
+`library.style_folders` in `library.sqlite` (`PRAGMA user_version` 1).
+Losing it loses nothing: it is deleted and rebuilt when it does not open,
+is not a database, or has another layout.
+
+- **Tables.** `styles` (path, root, first-level folder, name, size,
+  modified time, parsed or not with the error, tempo, meter, and the
+  folded name and folder) and `songs` (the `FNRc` records of each style:
+  title, genre, tempo, and the folded title, genre and keywords).
+- **Scan.** Walks the roots (symbolic links not followed) for the style
+  extensions (`STYLE_EXTENSIONS`, case-insensitive) and parses only files
+  whose size or modified time changed, 500 per transaction, reporting
+  progress every 100. Rows under a root no longer listed go; rows under a
+  root that cannot be read stay (an unplugged disk keeps its styles). A
+  cancelled scan removes nothing.
+- **Search.** The query is folded (`fold`: lowercase, Latin accents to
+  ASCII, other characters to one space) and split into words; every word
+  must appear (`instr`, so `%`, `_` and quotes are plain text) in the
+  name or the folder, or else in one song. Order: names starting with
+  the first word, then the other style matches, then song matches (with
+  the song shown), by name within each; at most `library.max_results`.
+  An empty query lists by name. Filters: one first-level folder, or a
+  list of favourite paths.
 
 ## Real-time functions
 
