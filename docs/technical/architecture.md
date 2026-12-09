@@ -76,7 +76,7 @@ end are not a known chunk tag, `CASM` is searched for 8 bytes before to
 16 bytes after that point. Inside `CASM`, every `CSEG` holds an `Sdec`
 (the comma-separated sections it applies to) and the `Ctab` (generation 1)
 or `Ctb2` (generation 2) records, each optionally followed by a 2-byte
-`Cntt`. Records keep their source channel (byte 0) and part name
+`Cntt` (all of a group's `Cntt` records follow its last table; each belongs to the table of its source channel). Records keep their source channel (byte 0) and part name
 (bytes 1–8) and their whole body.
 
 `RawChordTable::decode` turns a record into `ChannelRules` (byte layout
@@ -105,7 +105,7 @@ from the community style-format guide, §4.6.3):
   `CASM`, uses `default_channels()`: channels 9–16 on their own parts,
   written in CM7, with each part role's usual rules.
 
-On the reference collection, 1,606,804 of 1,612,543 records decode
+On the reference collection, 1,606,805 of 1,612,543 records decode
 without a fallback.
 
 ## Note transposition
@@ -131,8 +131,9 @@ the tables here are this program's reading of those words:
 - **NTR.**
   - Root transposition moves the whole voicing by the root interval. Roots
     above the high key sit an octave down.
-  - Root fixed puts each note at the nearest pitch of its target class. With
-    the chord table, the source's three most important tones map onto the
+  - Root fixed with the chord table puts each note at the nearest pitch of
+    its target class; with any other table the root makes one nearest move
+    and the line keeps its shape. With the chord table, the source's three most important tones map onto the
     played chord's in the rotation that moves them least (the guide's C → F
     example: C3 E3 G3 → C3 F3 A3).
   - The guitar rule maps source notes to strings. B, A, G, F, E and D pick
@@ -152,6 +153,9 @@ the tables here are this program's reading of those words:
   - `Restrike` for the retrigger rules, and for the note generator, which
     is not implemented.
   - The "to root" variants aim at the new root nearest to the sounding key.
+  - `Sounding::retune` applies a part's decisions together: every note-off
+    first (releases and the keys restrikes leave), then all shifts in one
+    `Output::shift`, then the restrikes' note-ons.
 
 The guide's worked examples are tests (`r30_…`), and
 `tests/it/golden/transpose_cm7.txt` pins every (NTR, NTT) pair × chord type
@@ -195,8 +199,11 @@ instrument. After that, `handle`, `shift_note`, `set_instrument` and
 - **Per-key state.** Each channel keeps, from `Synth::new`, every key's
   note-on velocity and time, a round-robin counter and its last key
   switch.
-- **Shift (R31).** `shift_note(group, ch, from, to)` moves every voice of
-  the channel playing `from` to `to` without a new attack. The sample,
+- **Shift (R31).** `shift_notes(group, ch, pairs)` (and `shift_note` for
+  one pair) moves every voice of
+  the channel playing a `from` to its `to` without a new attack, all
+  pairs at once by each voice's key before the move (so chains and swaps
+  keep their notes apart). The sample,
   envelopes and position go on, and the pitch moves by the region's key
   tracking. The key's record moves too, so a note-off of `to` releases
   the voice and one of `from` does nothing.

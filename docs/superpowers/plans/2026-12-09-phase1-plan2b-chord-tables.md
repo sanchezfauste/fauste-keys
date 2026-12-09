@@ -106,8 +106,8 @@ The guide states each value's meaning in words and gives four worked examples, b
      - The important tones are: all of them for a triad or smaller; all but the root for a four-note type; all but the root and the fifth for a five-note type.
      - Sort the source's and the target's important tones as absolute pitch classes. Pick the cyclic rotation *k* that minimises the summed |`wrap`| movement; ties go to the smallest *k*. Source tone *i* maps to target tone (*i* + *k*) mod *m*.
      - Source tones that are not important (the root, the fifth) map to the target's root and fifth. Non-chord tones use Melody.
-   - **Other NTTs:** the target pitch class from step 3.
-   - Either way, the note is the pitch with that class nearest to `source_note`; a tie goes down.
+   - **Other NTTs:** one nearest move of the root (`wrap(rt − rs)`, a tie down) plus `wrap(e − d)`, so a line keeps its shape (changed in the final review's fix pass; first written as "nearest pitch per note").
+   - For the Chord NTT, the note is the pitch with that class nearest to `source_note`; a tie goes down.
 6. **Fold:**
    - While the note is below `low`, add 12. While it is above `high`, subtract 12. Clamp to 0..=127.
    - If the result is still outside [`low`, `high`] (a range narrower than an octave that misses the class), the answer is `None`.

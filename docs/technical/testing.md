@@ -44,7 +44,7 @@
   how many records decode (and how many without a fallback). It fails only
   on a panic. On the reference collection (28,212 files): 27,931 parse,
   101 are not MIDI files, 180 have no section marker; 1,608,021 of
-  1,612,543 chord tables decode, 1,606,804 without a fallback; no panic.
+  1,612,543 chord tables decode, 1,606,805 without a fallback; no panic.
 - **Golden table.** `fk-model`'s `r30_golden_table_cm7` compares note
   transposition with `tests/it/golden/transpose_cm7.txt`. After a deliberate
   change to the transposition tables, rewrite it with
