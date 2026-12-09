@@ -69,7 +69,10 @@ impl Sounding {
             return;
         };
         if *len == slice.len() {
-            if let Some(oldest) = slice.first().copied() {
+            let shared = |key: u8| slice.iter().skip(1).any(|e| e.played == key);
+            if let Some(oldest) = slice.first().copied()
+                && !shared(oldest.played)
+            {
                 out.emit(
                     frame,
                     ACCOMPANIMENT,
@@ -117,6 +120,15 @@ impl Sounding {
         let played = used.get(i).map_or(source, |e| e.played);
         used.copy_within(i + 1.., i);
         *len -= 1;
+        // Two source notes can land on one key: the key ends with the last.
+        if used
+            .get(..*len)
+            .unwrap_or(&[])
+            .iter()
+            .any(|e| e.played == played)
+        {
+            return;
+        }
         out.emit(
             frame,
             ACCOMPANIMENT,
@@ -175,8 +187,12 @@ impl Sounding {
             *d = decide(e);
         }
         let decisions = self.decisions.get(..used.len()).unwrap_or(&[]);
-        for (e, d) in used.iter().zip(decisions) {
-            if matches!(d, Retrigger::Release | Retrigger::Restrike(_)) {
+        for (i, (e, d)) in used.iter().zip(decisions).enumerate() {
+            // A key another note keeps sounding stays down.
+            let kept = used.iter().zip(decisions).enumerate().any(|(j, (o, od))| {
+                j != i && o.played == e.played && matches!(od, Retrigger::Keep)
+            });
+            if !kept && matches!(d, Retrigger::Release | Retrigger::Restrike(_)) {
                 let off = MidiMessage::NoteOff {
                     ch,
                     key: e.played,

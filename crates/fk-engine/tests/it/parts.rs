@@ -567,3 +567,37 @@ fn r31_shifts_move_held_notes_together() {
 fn r31_restrikes_do_not_cut_each_other() {
     assert_eq!(two_held_through_a_change(Rtr::Retrigger), vec![64, 68]);
 }
+
+#[test]
+fn r30_two_notes_on_one_key_end_with_the_last() {
+    // Root fixed over CM7 puts B4 and C5 both on C5 under C major: the
+    // short note ending must not cut the long one.
+    const PHRASE: u8 = 14;
+    let events = [note(PHRASE, 71, 0, BAR / 4), note(PHRASE, 72, 0, BAR - 10)].concat();
+    let s = routed(Vec::new(), one_main(events), |c| {
+        let mut p = ChannelRules::default_for_part(6);
+        p.rules = p.rules.map(|mut n| {
+            n.ntr = fk_model::transpose::Ntr::RootFixed;
+            n.ntt = fk_model::transpose::Ntt::Chord;
+            n
+        });
+        c[usize::from(PHRASE)] = Some(p);
+    });
+    let (mut r, mut h) = play_style(s, &C_MAJOR);
+    send(
+        &mut h,
+        RenderCommand::SetInstrument {
+            group: ACCOMPANIMENT as u8,
+            channel: PHRASE,
+            instrument: Some(sine()),
+            adjust: fk_engine::SoundAdjust::NEUTRAL,
+        },
+    );
+    run(&mut r, BAR_FRAMES as usize / 2);
+    let held: Vec<u8> = r
+        .voices_held()
+        .filter(|&(g, ch, _)| g == ACCOMPANIMENT && ch == PHRASE)
+        .map(|(_, _, k)| k)
+        .collect();
+    assert!(held.contains(&72), "the long note still sounds: {held:?}");
+}
