@@ -424,3 +424,50 @@ fn reverb_choice_is_live() {
     let last = configs(&fake).pop().unwrap();
     assert_eq!(last.sound.reverb_type, fk_model::config::ReverbType::Plate);
 }
+
+#[test]
+fn leaving_with_the_gear_cancels_learn() {
+    let (mut h, fake) = harness();
+    open(&mut h, "MIDI");
+    fake.set(|s| s.learn = Some(ControlAction::Fill));
+    h.run_steps(2);
+    h.get_by_label("Settings").click();
+    h.run_steps(2);
+    assert!(h.query_by_label_contains("Main A").is_some());
+    assert!(matches!(fake.commands().last(), Some(Command::Learn(None))));
+}
+
+/// Drags a spin button to the right over a few frames.
+fn drag_spin(h: &mut H, name: &str) {
+    let c = h
+        .get_by_role_and_label(egui::accesskit::Role::SpinButton, name)
+        .rect()
+        .center();
+    h.drag_at(c);
+    h.run_steps(1);
+    for dx in [10.0, 20.0, 30.0, 40.0] {
+        h.hover_at(c + egui::vec2(dx, 0.0));
+        h.run_steps(1);
+    }
+    h.drop_at(c + egui::vec2(40.0, 0.0));
+    h.run_steps(2);
+}
+
+#[test]
+fn number_fields_send_once_per_gesture() {
+    use fk_model::touch::VelocityCurve;
+    let (mut h, fake) = harness();
+    open(&mut h, "Arranger");
+    drag_spin(&mut h, "Taps for tap tempo");
+    assert_eq!(configs(&fake).len(), 1);
+    fake.set(|s| {
+        let mut c = (*s.config).clone();
+        c.midi.touch = VelocityCurve::Fixed(64);
+        s.config = Arc::new(c);
+    });
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "MIDI")
+        .click();
+    h.run_steps(2);
+    drag_spin(&mut h, "Fixed velocity");
+    assert_eq!(configs(&fake).len(), 2);
+}

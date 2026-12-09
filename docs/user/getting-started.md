@@ -91,7 +91,8 @@ binds any other pedal, key or controller with Learn.
 | → / ← | Transpose up / down |
 | Escape | Panic |
 
-Shortcuts do nothing while you type in a text field. They are listed in
+Shortcuts do nothing while you type in a text field, while the About
+window is open (Escape closes it) or in the settings (Escape goes back). They are listed in
 `controls.shortcuts` in the configuration file.
 
 ## Where the app keeps its files

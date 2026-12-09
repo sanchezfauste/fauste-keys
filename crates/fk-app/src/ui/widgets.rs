@@ -104,3 +104,27 @@ pub(crate) fn gesture_slider(
     }
     None
 }
+
+/// A number field that reports its value once per gesture, as
+/// [`gesture_slider`] does.
+pub(crate) fn gesture_number(
+    ui: &mut Ui,
+    held: &mut Option<u8>,
+    saved: u8,
+    range: std::ops::RangeInclusive<u8>,
+    name: &str,
+) -> Option<u8> {
+    if *held == Some(saved) {
+        *held = None;
+    }
+    let mut value = held.unwrap_or(saved);
+    let r = ui.add(egui::DragValue::new(&mut value).range(range));
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::SpinButton, true, name));
+    if r.changed() {
+        *held = Some(value);
+    }
+    if r.drag_stopped() || (r.changed() && !r.dragged()) {
+        return held.take();
+    }
+    None
+}

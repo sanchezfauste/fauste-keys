@@ -276,7 +276,11 @@ impl AudioOut {
     pub fn restart(&mut self, config: &AudioConfig, now: Instant) {
         tracing::info!(host = ?config.host, device = ?config.device, "restarting audio");
         self.stream = None;
-        self.device.configure(config);
+        // The render keeps the rate it started with; a new rate in the
+        // configuration applies at the next start.
+        let mut config = config.clone();
+        config.sample_rate = self.rate;
+        self.device.configure(&config);
         self.last_lost = None;
         self.next_retry = Some(now);
         if !matches!(self.status, AudioStatus::Lost { .. }) {

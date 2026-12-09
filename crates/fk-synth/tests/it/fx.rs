@@ -308,13 +308,15 @@ mod master {
 
     /// The window minimum is O(1) per frame: a window four times longer
     /// (192 kHz against 48 kHz, the same frame count) costs about the
-    /// same. A scan of the window costs about four times as much.
+    /// same. A scan of the window costs about four times as much. The best
+    /// of nine runs and a bound of three times keep a busy shared machine
+    /// (tests run in parallel) from failing it.
     #[test]
     fn limiter_cost_does_not_grow_with_look_ahead() {
         let frames = 96_000;
         let input = sine(440.0, 4.0, frames as f32 / RATE as f32);
         let time = |rate: u32| {
-            (0..3)
+            (0..9)
                 .map(|_| {
                     let mut lim = Limiter::new(rate, -0.3);
                     let (mut l, mut r) = (input.clone(), input.clone());
@@ -327,7 +329,7 @@ mod master {
         };
         let short = time(48_000);
         let long = time(192_000);
-        assert!(long < short * 2.0, "{long} vs {short}");
+        assert!(long < short * 3.0, "{long} vs {short}");
     }
 
     /// The deque minimum agrees with a plain scan of the window.

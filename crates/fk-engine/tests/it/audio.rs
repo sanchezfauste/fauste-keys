@@ -53,8 +53,8 @@ impl Device for FakeDevice {
     fn configure(&mut self, config: &AudioConfig) {
         let mut s = self.0.lock().unwrap_or_else(|e| e.into_inner());
         s.configured.push(config.clone());
-        // A device chosen anew may play at the render's rate.
-        s.rate = None;
+        // The device is planned at the configured rate, as cpal's is.
+        s.rate = Some(config.sample_rate);
     }
 
     fn open(&mut self, rate: u32, cb: Box<dyn AudioCallback>) -> Result<OpenedStream, OpenError> {
@@ -317,4 +317,35 @@ fn restart_clears_a_refused_rate() {
     out.restart(&AudioConfig::default(), t0);
     out.step(t0);
     assert!(matches!(out.report().status, AudioStatus::Running { .. }));
+}
+
+#[test]
+fn restart_keeps_the_running_rate() {
+    // The sample rate changed in the settings applies at the next start:
+    // a restart before that still opens at the render's rate.
+    let state = Arc::new(Mutex::new(FakeState::default()));
+    let t0 = Instant::now();
+    let mut out = AudioOut::new(
+        playing(),
+        Box::new(FakeDevice(Arc::clone(&state))),
+        SR,
+        BLOCK,
+        timing(),
+        ClockMode::Manual,
+        t0,
+    );
+    let cfg = AudioConfig {
+        sample_rate: 44_100,
+        device: Some("USB".into()),
+        ..AudioConfig::default()
+    };
+    out.restart(&cfg, t0);
+    out.step(t0);
+    assert!(
+        matches!(out.report().status, AudioStatus::Running { .. }),
+        "{:?}",
+        out.report().status
+    );
+    let s = state.lock().unwrap_or_else(|e| e.into_inner());
+    assert_eq!(s.configured.last().map(|c| c.sample_rate), Some(SR));
 }

@@ -57,6 +57,8 @@ pub struct AppUi {
     /// The language and scale last applied (`None` before the first
     /// frame, which takes them as the app started with them).
     applied: Option<(Option<String>, f32)>,
+    /// The gear asked to leave the settings.
+    leave_settings: bool,
     parts: PartsState,
     keyboard: KeyboardView,
     picker: Option<Picker>,
@@ -75,6 +77,7 @@ impl AppUi {
             view: View::Main,
             settings: SettingsState::default(),
             applied: None,
+            leave_settings: false,
             parts: PartsState::default(),
             keyboard: KeyboardView::default(),
             picker: None,
@@ -101,6 +104,11 @@ impl AppUi {
     /// Closes windows and popups: what "Restart interface" starts from.
     pub fn reset_view(&mut self) {
         self.about_open = false;
+        if self.controller.snapshot().learn.is_some() && !self.controller.send(Command::Learn(None))
+        {
+            tracing::warn!("the conductor refused to cancel learning");
+        }
+        self.leave_settings = false;
         self.view = View::Main;
         self.settings = SettingsState::default();
         self.parts = PartsState::default();
@@ -145,6 +153,10 @@ impl AppUi {
         egui::Panel::bottom("status")
             .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 4)))
             .show(ui, |ui| status::show(ui, &f, &mut self.status));
+        if std::mem::take(&mut self.leave_settings) {
+            settings::leave(&f, &mut self.settings);
+            self.view = View::Main;
+        }
         if self.view == View::Settings {
             if settings::show(ui, &f, &mut self.settings) == Outcome::Leave {
                 self.view = View::Main;
@@ -243,10 +255,11 @@ impl AppUi {
                     .on_hover_text(&name);
                 gear.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
                 if gear.clicked() {
-                    self.view = match self.view {
-                        View::Main => View::Settings,
-                        View::Settings => View::Main,
-                    };
+                    match self.view {
+                        View::Main => self.view = View::Settings,
+                        // Left once the frame's snapshot is read.
+                        View::Settings => self.leave_settings = true,
+                    }
                 }
             });
         });

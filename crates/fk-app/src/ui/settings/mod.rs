@@ -54,6 +54,9 @@ pub(crate) struct SettingsState {
     pub late_fill: Option<f32>,
     pub split: Option<u8>,
     pub voices: Option<u32>,
+    /// The tap count and fixed velocity while dragged.
+    pub taps: Option<u8>,
+    pub fixed: Option<u8>,
     /// The sound picker, choosing for a sound-map entry.
     pub picker: Option<crate::ui::picker::Picker>,
 }
@@ -68,6 +71,8 @@ impl Default for SettingsState {
             late_fill: None,
             split: None,
             voices: None,
+            taps: None,
+            fixed: None,
             picker: None,
         }
     }
@@ -127,8 +132,7 @@ pub(crate) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) -> Out
         outcome = Outcome::Leave;
     }
     if outcome == Outcome::Leave {
-        state.audio = audio::AudioDraft::default();
-        cancel_learn(f);
+        leave(f, state);
     }
     outcome
 }
@@ -159,6 +163,14 @@ pub(crate) fn combo(
         .show_ui(ui, items);
     r.response
         .widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, name));
+}
+
+/// What leaving the settings does, however they are left (Back, Escape,
+/// the gear): drafts are dropped and a waiting Learn is cancelled.
+pub(crate) fn leave(f: &Frame<'_>, state: &mut SettingsState) {
+    state.audio = audio::AudioDraft::default();
+    state.picker = None;
+    cancel_learn(f);
 }
 
 /// A Learn waiting for a control ends when its tab or the settings close,

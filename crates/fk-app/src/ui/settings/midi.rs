@@ -11,12 +11,12 @@ use crate::i18n::Arg;
 use crate::ui::app::Frame;
 use crate::ui::format::{action_name, bindable_actions, source_name};
 use crate::ui::theme;
-use crate::ui::widgets::{self, Look, edit_config};
+use crate::ui::widgets::{self, Look, edit_config, gesture_number};
 
 pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
     inputs(ui, f);
     ui.separator();
-    touch(ui, f);
+    touch(ui, f, state);
     ui.separator();
     bindings(ui, f, state);
 }
@@ -56,7 +56,7 @@ fn inputs(ui: &mut Ui, f: &Frame<'_>) {
     }
 }
 
-fn touch(ui: &mut Ui, f: &Frame<'_>) {
+fn touch(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
     let curve = &f.snap.config.midi.touch;
     let label = |c: &VelocityCurve| match c {
         VelocityCurve::Soft => f.t.tr("touch-soft"),
@@ -82,11 +82,8 @@ fn touch(ui: &mut Ui, f: &Frame<'_>) {
             }
         });
         if let VelocityCurve::Fixed(v) = curve {
-            let mut v = *v;
-            let r = ui.add(egui::DragValue::new(&mut v).range(1..=127));
             let fixed = f.t.tr("touch-fixed-velocity");
-            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::SpinButton, true, &fixed));
-            if r.changed() {
+            if let Some(v) = gesture_number(ui, &mut state.fixed, *v, 1..=127, &fixed) {
                 chosen = VelocityCurve::Fixed(v);
             }
         }

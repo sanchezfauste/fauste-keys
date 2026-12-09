@@ -220,3 +220,7 @@ Executed inline. Where the code differs from the steps above:
 - **Task 6.** A sound-map edit keeps the entry's transpose, volume and
   velocity zones. Escape with the map picker open closes the picker only.
   Sync start stays on the main screen.
+- **Names.** The mute action's message is `action-mute`; the picker's
+  pointer reads "Sound libraries are in Settings, under Sound." (the
+  interface font's arrow glyph was not relied on); the memory line reads
+  "Sample memory: used of limit".

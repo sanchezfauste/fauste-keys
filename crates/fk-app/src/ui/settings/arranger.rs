@@ -7,7 +7,7 @@ use fk_model::config::{ArrangerConfig, ChordMode};
 use super::{SettingsState, combo, row};
 use crate::ui::app::Frame;
 use crate::ui::format::midi_note_name;
-use crate::ui::widgets::{edit_config, gesture_slider};
+use crate::ui::widgets::{edit_config, gesture_number, gesture_slider};
 
 pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
     let a = &f.snap.config.arranger;
@@ -44,10 +44,7 @@ pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
     });
     let taps = f.t.tr("settings-tap-taps");
     row(ui, &taps, |ui| {
-        let mut n = a.tap_taps;
-        let r = ui.add(egui::DragValue::new(&mut n).range(2..=8));
-        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::SpinButton, true, &taps));
-        if n != a.tap_taps {
+        if let Some(n) = gesture_number(ui, &mut state.taps, a.tap_taps, 2..=8, &taps) {
             edit_config(f, |c| c.arranger.tap_taps = n);
         }
     });
