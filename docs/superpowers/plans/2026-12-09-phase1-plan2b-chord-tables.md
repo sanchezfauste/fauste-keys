@@ -1,6 +1,6 @@
 # Phase 1 Plan 2b: Chord Tables and Note Transposition Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Play a style the way its chord tables say: source channels routed to their parts, notes transposed per NTR × NTT, parts muted by chord root and type, held notes handled per the retrigger rule.
 
@@ -49,7 +49,7 @@ Phase 1 plans: 1–6 done · **2b chord tables** (this).
 2. A note held across a chord change ends exactly once, at the key it is sounding, whatever the retrigger rule did to it: no stuck note after shift, restrike or a mute by the new chord.
 3. Two source channels mapped to the same part with the same key keep separate sounding entries; one's note-off does not end the other's note.
 4. A chord table with out-of-range bytes (destination < 8, NTR 28, RTR 110, a low limit above the high limit) still plays, with a warning, never a panic or a silent part.
-5. A style without `CASM`, or a section no `CSEG` names, plays its channels 9–16 with the default rules (source CM7), not untransposed.
+5. A style without `CASM`, or a section no `Sdec` names, plays its channels 9–16 with the default rules (source CM7), not untransposed.
 
 ---
 
@@ -141,7 +141,7 @@ The guide states each value's meaning in words and gives four worked examples, b
   - Eleventh: the fifth.
   - Thirteenth: the fifth.
 
-- [ ] **Step 1: Write the failing tests** (`tests/it/transpose.rs`). Notes are MIDI numbers, C4 = 60.
+- [x] **Step 1: Write the failing tests** (`tests/it/transpose.rs`). Notes are MIDI numbers, C4 = 60.
   - `r30_root_transposition_keeps_the_voicing`: C major chord rules (RootTransposition, Chord, high_key B). [48,52,55] under F major → [53,57,60] (guide §5.2.5.1).
   - `r30_root_fixed_keeps_the_range`: the same with RootFixed → [48,53,57] (guide §5.2.5.1).
   - `r30_high_key_drops_roots_above_it`: RootTransposition, high_key F, source C major, [48,52,55]. Roots C, C#, D, F, F# → [48,52,55], [49,53,56], [50,54,57], [53,57,60], [42,46,49] (guide §5.2.7).
@@ -156,14 +156,14 @@ The guide states each value's meaning in words and gives four worked examples, b
     - Results stay in [low, high] when `high − low ≥ 11`.
     - Chord-NTT results of source chord tones are target chord tones (with `ChordType::intervals`).
     - Root-transposition results of chord tones under a same-type chord keep the source's order.
-- [ ] **Step 2:** `cargo test -p fk-model --test it transpose` → fails (module missing).
-- [ ] **Step 3:** Implement `transpose.rs` as above: two const tables, pure functions, no indexing.
-- [ ] **Step 4:** `cargo test -p fk-model --test it transpose` → PASS.
-- [ ] **Step 5: Golden table.**
+- [x] **Step 2:** `cargo test -p fk-model --test it transpose` → fails (module missing).
+- [x] **Step 3:** Implement `transpose.rs` as above: two const tables, pure functions, no indexing.
+- [x] **Step 4:** `cargo test -p fk-model --test it transpose` → PASS.
+- [x] **Step 5: Golden table.**
   - `r30_golden_table_cm7`: for source CM7, every (NTR, NTT) pair the guide documents × every `ChordType` × roots C, F#, B × source notes 60..=71, with limits 0..=127 and high key F#, render one line per case: `"{ntr:?} {ntt:?} {root} {kind:?}: n1 n2 … n12"` (`-` for `None`).
   - Compare the lines with `tests/it/golden/transpose_cm7.txt`. With `FK_BLESS=1` the test writes the file instead.
   - Bless it once, read a sample of lines (C → F#, Major → Minor7, root fixed chord) against the guide's words, and commit it. A later change that moves any note fails this test.
-- [ ] **Step 6:** Commit `feat(model): note transposition rules (R30)`.
+- [x] **Step 6:** Commit `feat(model): note transposition rules (R30)`.
 
 **Rulings this task carries** (copy them to the ledger):
 - The chord scales and voice slots.
@@ -222,15 +222,15 @@ The guide states each value's meaning in words and gives four worked examples, b
   | Retrigger | Release | Keep | `Restrike(new)` |
   | RetriggerToRoot | — | Keep (when the to-root pitch equals `played`) | `Restrike(to_root)` |
 
-- [ ] **Step 1: Failing tests:**
+- [x] **Step 1: Failing tests:**
   - `r29_note_mute_silences_a_root`: a mask without C → `plays(C major)` is false and `plays(D major)` is true.
   - `r29_chord_mute_silences_a_type`: a mask without bit 8 (Minor) → C minor is false and C major is true.
   - `r29_no_chord_plays`.
   - `ctb2_ranges_pick_rules_by_source_note`: middle (50, 70) → notes 49, 50, 70 and 71 pick low, middle, middle and high.
   - `r31_each_retrigger_rule`: one case per table row, with C major → F major on source 64.
   - `default_rules_follow_the_part_roles`.
-- [ ] **Step 2:** Run → FAIL. **Step 3:** Implement. **Step 4:** `cargo test -p fk-model --test it transpose` → PASS.
-- [ ] **Step 5:** Commit `feat(model): chord mutes and retrigger rules (R29, R31)`.
+- [x] **Step 2:** Run → FAIL. **Step 3:** Implement. **Step 4:** `cargo test -p fk-model --test it transpose` → PASS.
+- [x] **Step 5:** Commit `feat(model): chord mutes and retrigger rules (R29, R31)`.
 
 ### Task 3: Decode chord tables and route sections (`fk-style`)
 
@@ -265,7 +265,7 @@ The guide states each value's meaning in words and gives four worked examples, b
 - **Sections no group names.** When the style has a `CASM`, these get the defaults for channels 8–15 only. When it has none, every section gets `ChannelRules::default_for_part(c − 8)` for channels 8–15.
 - **Raw records** stay in `chord_tables` for the UI and tests.
 
-- [ ] **Step 1: Failing tests** in `casm.rs`, using the existing chunk writers in `tests/it/support.rs`:
+- [x] **Step 1: Failing tests** in `casm.rs`, using the existing chunk writers in `tests/it/support.rs`:
   - `ctab_fields_decode`: every field of a hand-built `Ctab` (destination 12, note mute 0x0FFE, chord mute without Minor, source D Minor7, RootFixed/Chord, high key G, limits 40..=80, RTR Retrigger).
   - `ctb2_ranges_decode`: middle 50..=70 and three different NTR/NTT sets, guitar included, and bit 7 as `bass_on`.
   - `cntt_overrides_the_ctab_ntt`: `Cntt` 0x85 → HarmonicMinor + `bass_on`.
@@ -273,40 +273,40 @@ The guide states each value's meaning in words and gives four worked examples, b
   - `odd_values_fall_back_with_warnings`: NTR 28, RTR 110, destination 3.
   - `sections_get_their_channels`: two groups (Main A; Main B,Fill In BB) route channel 3 to parts 4 and 6.
   - `no_casm_routes_9_to_16_by_default`.
-- [ ] **Step 2:** Run `cargo test -p fk-style --test it casm` → FAIL. **Step 3:** Implement. **Step 4:** PASS. Run the whole `fk-style` suite.
-- [ ] **Step 5:** Extend the ignored corpus test to count decoded tables and `ChordTableValue` warnings, and print the counts. Run it on `~/Styles` (`FK_TEST_STYLES`). Expected: no panic, and over 99 % of tables decode without a fallback. Ledger the numbers.
-- [ ] **Step 6:** Commit `feat(style): decode chord tables and route source channels`.
+- [x] **Step 2:** Run `cargo test -p fk-style --test it casm` → FAIL. **Step 3:** Implement. **Step 4:** PASS. Run the whole `fk-style` suite.
+- [x] **Step 5:** Extend the ignored corpus test to count decoded tables and `ChordTableValue` warnings, and print the counts. Run it on `~/Styles` (`FK_TEST_STYLES`). Expected: no panic, and over 99 % of tables decode without a fallback. Ledger the numbers.
+- [x] **Step 6:** Commit `feat(style): decode chord tables and route source channels`.
 
 ### Task 4: Shift a sounding note without a new attack (`fk-synth`, `fk-engine::output`)
 
 **Files:**
 - Modify: `crates/fk-synth/src/voice.rs`, `crates/fk-synth/src/synth.rs`, `crates/fk-engine/src/output.rs`
-- Test: `crates/fk-synth/tests/it/` (the synth's voice tests file), `crates/fk-engine/tests/it/render.rs` or a unit test in `output.rs`
+- Test: `crates/fk-synth/tests/it/` (the synth's voice tests file), `crates/fk-engine/tests/it/parts.rs` (`output_shift_follows_sound_map_transpose`, with Task 5)
 
 **Interfaces:**
 - Produces:
   - `Synth::shift_note(&mut self, group: usize, ch: u8, from: u8, to: u8)`: every voice of that channel playing `from` keeps its sample, envelope and position. Its pitch moves by (`to − from`) × the region's key tracking, and its key becomes `to`. The channel's key record (velocity and timing) moves from `from` to `to`, so a later note-off for `to` releases it and one for `from` does nothing.
   - `Output::shift(&mut self, frame: usize, group: usize, ch: u8, from: u8, to: u8)`: maps both keys through the channel's sound-map adjustment and its `played` record, as `adjust` does, then calls `shift_note`. A `from` whose note-on was dropped by a velocity zone does nothing.
 
-- [ ] **Step 1: Failing tests:**
+- [x] **Step 1: Failing tests:**
   - `shift_moves_pitch_without_restart`: render a sine-like test region at key 60, shift to 67, and render on. There is no new attack (the envelope level does not drop to the attack start), and the frequency estimate is ×1.498 ±1 %. Use the existing synth test fixtures.
   - `shifted_note_ends_by_its_new_key`.
   - `output_shift_follows_sound_map_transpose`.
-- [ ] **Step 2:** Run → FAIL. **Step 3:** Implement (`Voice::shift(semitones: f32, key: u8)` adjusts `base_cents`; no allocation). **Step 4:** PASS. Run `cargo test -p fk-synth -p fk-engine`.
-- [ ] **Step 5:** Commit `feat(synth): move a sounding note to a new key without an attack`.
+- [x] **Step 2:** Run → FAIL. **Step 3:** Implement (`Voice::shift(semitones: f32, key: u8)` adjusts `base_cents`; no allocation). **Step 4:** PASS. Run `cargo test -p fk-synth -p fk-engine`.
+- [x] **Step 5:** Commit `feat(synth): move a sounding note to a new key without an attack`.
 
 ### Task 5: The sequencer plays through the chord tables (`fk-engine`)
 
 **Files:**
 - Modify: `crates/fk-engine/src/parts.rs`, `crates/fk-engine/src/sequencer.rs`, `crates/fk-engine/src/render.rs`
-- Test: `crates/fk-engine/tests/it/sequencer.rs`, `crates/fk-engine/tests/it/parts.rs` (`stand_in_moves_by_the_root` is replaced), `crates/fk-engine/tests/it/support.rs` (style builder gains `CASM` tables)
+- Test: `crates/fk-engine/tests/it/parts.rs` (`stand_in_moves_by_the_root` becomes `r30_default_bass_follows_the_root`), `crates/fk-engine/tests/it/stress.rs` (the log checker follows shifts), `crates/fk-engine/tests/it/support.rs` (style builder gains `CASM` tables)
 
 **Interfaces:**
 - Consumes: Tasks 2–4.
 - Produces:
   - `Sounding::note_on(part, src: u8, source: u8, played: u8, vel: u8, frame, out)`.
   - `Sounding::note_off(part, src, source, frame, out)`. Entries are keyed by (source channel, source key) and keep `vel`.
-  - `Sequencer::chord_changed(&mut self, chord: Option<Chord>, frame: usize, feel: Feel, out: &mut Output)`.
+  - `Sequencer::chord_changed(&mut self, chord: Option<Chord>, frame: usize, out: &mut Output)`.
   - `stand_in_transpose` is removed.
 
 **Behaviour:**
@@ -321,33 +321,34 @@ The guide states each value's meaning in words and gives four worked examples, b
   - When `!plays(new chord)`, release the entry.
   - Otherwise, apply `retrigger`: `Release` sends a note-off; `Shift(k)` calls `out.shift` and updates `played`; `Restrike(k)` sends a note-off, then a note-on at `k` with the stored velocity, and updates `played`.
   - A `None` chord releases nothing, because left hold covers a cleared chord.
-- **Render.** It calls `chord_changed` everywhere it emits `RenderEvent::ChordChanged`: the input drain, the transpose shift and the clearing of the chord.
+- **Render.** It calls `chord_changed` everywhere it emits `RenderEvent::ChordChanged`: the input drain and the transpose shift (a cleared chord is not forwarded: it changes nothing).
 
-- [ ] **Step 1: Failing tests** (Offline backend, event log):
+- [x] **Step 1: Failing tests** (Offline backend, event log):
   - `casm_routes_channel_3_to_the_bass`.
   - `r29_muted_chord_silences_the_part`.
   - `r30_notes_follow_the_chord_tables`: a chord part RootFixed/Chord, [52,55,59], under F major → the logged keys match `transpose_note`.
   - `r31_pitch_shift_moves_a_held_note`: a whole-bar note, then a chord change mid-note. The log has no note-off/note-on pair for it, and its note-off at bar end carries the shifted key.
   - `r31_retrigger_restrikes`.
   - `r31_new_chord_mute_releases`.
-  - `r32_rhythm_is_never_transposed`.
+  - `r31_stop_ends_the_note`.
+  - `r32_rhythm_routes_untransposed`.
   - `r33_setup_follows_the_routing`: a program change on source channel 2, routed to part 5, reaches channel 13.
   - `same_key_two_sources_one_part`.
-- [ ] **Step 2:** Run `cargo test -p fk-engine --test it sequencer` → FAIL. **Step 3:** Implement. **Step 4:** PASS, then the whole workspace suite. Run the `rt-safety-reviewer` agent on the diff of Tasks 1, 4 and 5.
-- [ ] **Step 5:** Run `cargo test --release -p fk-engine --test it stress:: -- --ignored` (it now exercises the tables) → PASS.
-- [ ] **Step 6:** Commit `feat(engine): play styles through their chord tables (R29–R33)`.
+- [x] **Step 2:** Run `cargo test -p fk-engine --test it parts` → FAIL. **Step 3:** Implement. **Step 4:** PASS, then the whole workspace suite. Run the `rt-safety-reviewer` agent on the diff of Tasks 1, 4 and 5.
+- [x] **Step 5:** Run `cargo test --release -p fk-engine --test it stress:: -- --ignored` (it now exercises the tables) → PASS.
+- [x] **Step 6:** Commit `feat(engine): play styles through their chord tables (R29–R33)`.
 
 ### Task 6: Documentation
 
 **Files:** the spec §3.5, `docs/technical/architecture.md`, `docs/technical/testing.md` (golden bless), `docs/user/getting-started.md` (if it mentions the stand-in), `crates/fk-style/src/casm.rs` module doc, `README.md` (status line, if any).
 
-- [ ] **Step 1:** Spec §3.5:
+- [x] **Step 1:** Spec §3.5:
   - Cite the guide v2.1.
   - The `Ctb2` ranges are by source note (the guide's words), not by chord root.
   - R31's pitch shift moves the synth voice. The bend-range clause applies to destinations that only take MIDI (Phase 4 plugins).
   - Defaults without `CASM` per `default_for_part`.
   - R30's golden table is the guide's worked examples plus a pinned table of this implementation.
   - Remove the "Plan 2b starts once the guide is available" sentence.
-- [ ] **Step 2:** In `architecture.md`, `fk-style` becomes "done for Phase 1". Describe the `transpose` module and the routing, and delete the stand-in paragraph.
-- [ ] **Step 3:** Run the `docs-sync-checker` agent; fix what it lists.
-- [ ] **Step 4:** Commit `docs: chord tables and note transposition`.
+- [x] **Step 2:** In `architecture.md`, `fk-style` becomes "done for Phase 1". Describe the `transpose` module and the routing, and delete the stand-in paragraph.
+- [x] **Step 3:** Run the `docs-sync-checker` agent; fix what it lists.
+- [x] **Step 4:** Commit `docs: chord tables and note transposition`.
