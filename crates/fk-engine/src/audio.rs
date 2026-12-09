@@ -138,6 +138,8 @@ pub struct AudioTiming {
     pub watchdog: Duration,
     /// How often a lost device is retried.
     pub reconnect: Duration,
+    /// How long a device just opened has to ask for its first block.
+    pub start_grace: Duration,
 }
 
 impl AudioTiming {
@@ -145,6 +147,7 @@ impl AudioTiming {
         AudioTiming {
             watchdog: Duration::from_millis(u64::from(t.watchdog_ms)),
             reconnect: Duration::from_millis(u64::from(t.reconnect_interval_ms)),
+            start_grace: Duration::from_millis(u64::from(t.audio_start_grace_ms)),
         }
     }
 }
@@ -243,6 +246,16 @@ impl AudioOut {
         out
     }
 
+    /// How long the device may ask for no block: the start grace until its
+    /// first block, then the watchdog.
+    fn patience(&self) -> Duration {
+        if self.announced {
+            self.timing.watchdog
+        } else {
+            self.timing.start_grace
+        }
+    }
+
     /// Watches the device and retries it; whether the status changed.
     pub fn step(&mut self, now: Instant) -> bool {
         let before = self.status.clone();
@@ -261,7 +274,7 @@ impl AudioOut {
                     self.last_lost = None;
                     log_status(&self.status);
                 }
-            } else if now.duration_since(self.last_block_at) >= self.timing.watchdog {
+            } else if now.duration_since(self.last_block_at) >= self.patience() {
                 self.lose("the audio device stopped asking for sound".into(), now);
             }
         } else if self.next_retry.is_some_and(|t| now >= t) {
@@ -359,7 +372,7 @@ impl AudioOut {
             Err(OpenError::Rate(rate)) => {
                 self.lose(
                     format!(
-                        "the audio device now plays at {rate} Hz instead of {} Hz; restart audio to use it",
+                        "the audio device now plays at {rate} Hz instead of {} Hz; restart the app to use it",
                         self.rate
                     ),
                     now,

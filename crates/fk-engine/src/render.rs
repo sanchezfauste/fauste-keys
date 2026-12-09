@@ -364,6 +364,7 @@ impl Render {
     /// R27: every note and sound off on every channel, the controllers and
     /// pedals reset, the held keys and the chord forgotten. Settings stay.
     fn panic(&mut self) {
+        self.held_keys = HeldKeys::default();
         self.keyboard.release_all(0, &mut self.out);
         self.sequencer.release_parts(u8::MAX, 0, &mut self.out);
         for group in 0..GROUPS {

@@ -92,6 +92,7 @@ fn timing() -> AudioTiming {
     AudioTiming {
         watchdog: Duration::from_millis(500),
         reconnect: Duration::from_millis(2000),
+        start_grace: Duration::from_millis(3000),
     }
 }
 
@@ -212,7 +213,10 @@ fn reopen_at_another_rate_stays_lost() {
         t0,
     );
     match out.report().status {
-        AudioStatus::Lost { reason } => assert!(reason.contains("44100"), "{reason}"),
+        AudioStatus::Lost { reason } => assert!(
+            reason.contains("44100") && reason.contains("restart the app"),
+            "{reason}"
+        ),
         other => panic!("{other:?}"),
     }
     // Not retried: it would only fail the same way.
@@ -348,4 +352,24 @@ fn restart_keeps_the_running_rate() {
     );
     let s = state.lock().unwrap_or_else(|e| e.into_inner());
     assert_eq!(s.configured.last().map(|c| c.sample_rate), Some(SR));
+}
+
+#[test]
+fn a_slow_first_block_is_not_lost() {
+    let state = Arc::new(Mutex::new(FakeState::default()));
+    let t0 = Instant::now();
+    let mut out = AudioOut::new(
+        playing(),
+        Box::new(FakeDevice(Arc::clone(&state))),
+        SR,
+        BLOCK,
+        timing(),
+        ClockMode::Manual,
+        t0,
+    );
+    // Past the watchdog, inside the start grace: still starting.
+    out.step(t0 + Duration::from_millis(600));
+    assert!(matches!(out.report().status, AudioStatus::Running { .. }));
+    out.step(t0 + Duration::from_millis(3100));
+    assert!(matches!(out.report().status, AudioStatus::Lost { .. }));
 }

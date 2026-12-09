@@ -47,7 +47,7 @@ pub struct AppSnapshot {
     pub group_volumes: [f32; 3],
     /// The audio hosts and their output devices, once the services thread
     /// listed them (empty before).
-    pub audio_devices: Vec<AudioHost>,
+    pub audio_devices: Arc<[AudioHost]>,
     /// The sound map in use, and a count of its edits (the services thread
     /// saves it when the count changes).
     pub sound_map: Arc<SoundMap>,
@@ -74,7 +74,7 @@ impl Default for AppSnapshot {
             zones: ZoneSettings::new(ArrangerConfig::default().split_point),
             part_volumes: [DEFAULT_PART_VOLUME; 4],
             group_volumes: [1.0; 3],
-            audio_devices: Vec::new(),
+            audio_devices: Arc::from([]),
             sound_map: Arc::new(SoundMap::default_map()),
             sound_map_revision: 0,
         }

@@ -166,7 +166,7 @@ pub struct Conductor {
     zones: ZoneSettings,
     part_volumes: [u8; 4],
     group_volumes: [f32; 3],
-    audio_devices: Vec<AudioHost>,
+    audio_devices: Arc<[AudioHost]>,
     ports: Vec<(String, bool)>,
     learn: Option<ControlAction>,
     /// The transport as last published, to notice the render's changes.
@@ -241,7 +241,7 @@ impl Conductor {
             zones: ZoneSettings::new(split),
             part_volumes: [DEFAULT_PART_VOLUME; 4],
             group_volumes: [1.0; 3],
-            audio_devices: Vec::new(),
+            audio_devices: Arc::from([]),
             ports: Vec::new(),
             learn: None,
             shown: TransportView::default(),
@@ -403,7 +403,7 @@ impl Conductor {
                 }
             }
             Command::SetAudioDevices(hosts) => {
-                self.audio_devices = hosts;
+                self.audio_devices = hosts.into();
                 self.changed = true;
             }
             Command::Notice(n) => {
@@ -805,7 +805,7 @@ impl Conductor {
             zones: self.zones,
             part_volumes: self.part_volumes,
             group_volumes: self.group_volumes,
-            audio_devices: self.audio_devices.clone(),
+            audio_devices: Arc::clone(&self.audio_devices),
             sound_map: Arc::clone(&self.shown_map),
             sound_map_revision: self.sound_map_revision,
             audio: self.shown_audio.clone(),

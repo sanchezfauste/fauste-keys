@@ -361,6 +361,9 @@ pub struct Tuning {
     /// A device that asks for no block for this long is lost. Default 500;
     /// 50..=10 000 ms.
     pub watchdog_ms: u32,
+    /// A device just opened has this long to ask for its first block before
+    /// the watchdog applies. Default 3000; 100..=30 000 ms.
+    pub audio_start_grace_ms: u32,
     /// How often a lost device is retried. Default 2000; 250..=60 000 ms.
     pub reconnect_interval_ms: u32,
     /// Threads that load files. Default 1; 1..=8.
@@ -381,6 +384,7 @@ impl Default for Tuning {
             sounding_notes_per_part: 64,
             render_queue_capacity: 256,
             watchdog_ms: 500,
+            audio_start_grace_ms: 3000,
             reconnect_interval_ms: 2000,
             loader_threads: 1,
             conductor_queue_capacity: 256,
@@ -569,6 +573,13 @@ impl Config {
             &mut w,
         );
         clamp_to(&mut t.watchdog_ms, 50, 10_000, "tuning.watchdog_ms", &mut w);
+        clamp_to(
+            &mut t.audio_start_grace_ms,
+            100,
+            30_000,
+            "tuning.audio_start_grace_ms",
+            &mut w,
+        );
         clamp_to(
             &mut t.reconnect_interval_ms,
             250,

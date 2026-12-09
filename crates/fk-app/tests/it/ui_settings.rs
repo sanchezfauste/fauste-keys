@@ -132,7 +132,7 @@ fn combo_pick(h: &mut H, combo: &str, item: &str) {
 #[test]
 fn audio_apply_restarts() {
     let (mut h, fake) = harness();
-    fake.set(|s| s.audio_devices = crate::support::fake_hosts());
+    fake.set(|s| s.audio_devices = crate::support::fake_hosts().into());
     open(&mut h, "Audio");
     combo_pick(&mut h, "Audio host", "ALSA");
     combo_pick(&mut h, "Audio device", "USB");
