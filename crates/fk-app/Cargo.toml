@@ -39,6 +39,7 @@ sys-locale.workspace = true
 winit = { workspace = true, features = ["wayland-csd-adwaita"] }
 
 [dev-dependencies]
+fk-backends.workspace = true
 fluent-syntax.workspace = true
 egui_kittest.workspace = true
 tempfile.workspace = true

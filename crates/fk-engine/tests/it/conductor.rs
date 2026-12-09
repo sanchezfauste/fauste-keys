@@ -490,3 +490,22 @@ fn the_snapshot_shows_zones_and_volumes() {
     assert_eq!(snap.part_volumes, [100, 80, 100, 100]);
     assert_eq!(snap.group_volumes, [1.0, 0.5, 1.0]);
 }
+
+#[test]
+fn shutdown_ends_the_spawned_conductor() {
+    let rig = Rig::new(Config::default());
+    let Rig { c, h, r, .. } = rig;
+    let thread = c.spawn(Duration::from_millis(10));
+    let Ok(thread) = thread else {
+        panic!("no thread");
+    };
+    // Other handles stay alive (the interface holds some).
+    let _other = h.clone();
+    assert!(h.send(Command::Shutdown));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !thread.is_finished() && Instant::now() < deadline {
+        std::thread::yield_now();
+    }
+    assert!(thread.is_finished());
+    drop(r);
+}

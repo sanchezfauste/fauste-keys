@@ -198,3 +198,25 @@ fn load_errors_are_typed() {
         Err(LoadError::Invalid(_))
     ));
 }
+
+#[cfg(unix)]
+#[test]
+fn dropping_the_loader_does_not_wait_for_the_job_in_progress() {
+    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let slow = fifo(dir.path(), "slow.sf2");
+    let loader = Loader::spawn(1);
+    loader.submit(Job::Source {
+        path: slow.clone(),
+        options: opts(1 << 20),
+    });
+    // The writer opens once the loader is reading the pipe.
+    let writer = std::fs::OpenOptions::new().write(true).open(&slow);
+    let (dropped, is_dropped) = crossbeam_channel::bounded(1);
+    std::thread::spawn(move || {
+        drop(loader);
+        let _ = dropped.send(());
+    });
+    let done = is_dropped.recv_timeout(Duration::from_secs(5));
+    drop(writer);
+    assert!(done.is_ok(), "dropping the loader waited for the job");
+}

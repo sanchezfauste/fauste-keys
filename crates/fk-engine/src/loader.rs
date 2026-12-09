@@ -249,13 +249,12 @@ impl Drop for Loader {
             ..
         } = &mut self.mode
         {
-            // The threads end after their current job; queued jobs are
-            // skipped, so quitting never waits for a queue of libraries.
+            // Queued jobs are skipped, and the threads are not waited
+            // for: each ends after its current job (its result has nowhere
+            // to go), so quitting never waits for a library to load.
             styles.take();
             sources.take();
-            for t in threads.drain(..) {
-                let _ = t.join();
-            }
+            threads.clear();
         }
     }
 }

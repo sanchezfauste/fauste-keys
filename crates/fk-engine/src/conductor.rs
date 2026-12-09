@@ -77,6 +77,8 @@ pub enum Command {
     Learn(Option<ControlAction>),
     /// The MIDI input ports and whether each is connected.
     SetPorts(Vec<(String, bool)>),
+    /// Ends a spawned conductor (other handles may still exist).
+    Shutdown,
 }
 
 /// The other threads' ends of the conductor.
@@ -149,6 +151,7 @@ pub struct Conductor {
     retry: VecDeque<RenderCommand>,
     dropped: u64,
     changed: bool,
+    shutdown: bool,
 }
 
 impl Conductor {
@@ -212,6 +215,7 @@ impl Conductor {
             retry: VecDeque::new(),
             dropped: 0,
             changed: true,
+            shutdown: false,
         };
         let sources: Vec<PathBuf> = c.config.sound.sources.iter().map(PathBuf::from).collect();
         for path in sources {
@@ -283,7 +287,11 @@ impl Conductor {
                         },
                         default(tick) => {}
                     }
+                    // The round publishes what came before a shutdown.
                     self.step(Instant::now());
+                    if self.shutdown {
+                        break;
+                    }
                 }
             })
     }
@@ -351,6 +359,8 @@ impl Conductor {
                 self.learning.store(a.is_some(), Ordering::Relaxed);
             }
             Command::SetPorts(p) => self.ports = p,
+            // `spawn` ends after this round; a stepped conductor goes on.
+            Command::Shutdown => self.shutdown = true,
             Command::SetBindings(b) => {
                 self.bindings.store(Arc::new(b.clone()));
                 self.config.controls.bindings = b;
