@@ -18,7 +18,7 @@ fk-style = { path = "crates/fk-style" }
 fk-synth = { path = "crates/fk-synth" }
 fk-backends = { path = "crates/fk-backends" }
 fk-engine = { path = "crates/fk-engine" }
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.151"
 thiserror = "2.0.21"
 directories = "6.0.0"
