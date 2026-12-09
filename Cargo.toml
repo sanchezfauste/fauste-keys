@@ -41,6 +41,7 @@ egui-phosphor = { version = "0.14.0", features = ["regular", "fill"] }
 egui_kittest = "0.37.0"
 rfd = "0.18.0"
 fluent-bundle = "0.16.0"
+fluent-syntax = "0.12.0"
 unic-langid = "0.9.6"
 sys-locale = "0.3.2"
 tracing-subscriber = { version = "0.3.23", features = ["fmt", "env-filter"] }

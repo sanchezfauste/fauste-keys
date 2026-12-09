@@ -1373,6 +1373,7 @@ dependencies = [
  "fk-store",
  "fk-synth",
  "fluent-bundle",
+ "fluent-syntax",
  "rfd",
  "sys-locale",
  "tempfile",

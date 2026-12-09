@@ -3,6 +3,7 @@
 //! and the egui interface (spec §6).
 
 pub mod cli;
+pub mod i18n;
 
 /// The application's identifier: window and data-folder names.
 pub const APP_ID: &str = "fauste-keys";
