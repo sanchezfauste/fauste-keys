@@ -1,0 +1,73 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
+use fk_app::i18n::I18n;
+use fk_app::ui::about;
+use fk_app::ui::app::AppUi;
+use fk_app::ui::shell::Shell;
+
+use crate::fake::FakeController;
+
+fn shell() -> (Harness<'static, Shell>, std::sync::Arc<FakeController>) {
+    let fake = std::sync::Arc::new(FakeController::default());
+    let app = AppUi::new(fake.clone(), I18n::new(Some("en-US")));
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1280.0, 800.0))
+        .build_ui_state(|ui, s: &mut Shell| s.ui(ui), Shell::new(app));
+    h.run_steps(2);
+    (h, fake)
+}
+
+#[test]
+fn a_panicking_frame_shows_the_recovery_banner() {
+    let (mut h, fake) = shell();
+    assert!(h.query_by_label("About Fauste Keys").is_some());
+    h.state_mut().app_mut().fail_next_frame();
+    h.run_steps(2);
+    assert!(h.state().degraded());
+    assert!(
+        h.query_by_label("The interface hit an error. Audio is not affected.")
+            .is_some()
+    );
+    assert!(h.query_by_label("About Fauste Keys").is_none());
+    h.get_by_label("Restart interface").click();
+    h.run_steps(2);
+    assert!(!h.state().degraded());
+    assert!(h.query_by_label("About Fauste Keys").is_some());
+    // The banner and the restart reach nothing on the audio side.
+    assert!(fake.commands().is_empty());
+    assert!(fake.requests().is_empty());
+}
+
+#[test]
+fn about_shows_the_attribution() {
+    let (mut h, _) = crate::fake::harness();
+    h.get_by_label("About Fauste Keys").click();
+    h.run_steps(2);
+    assert_eq!(about::ATTRIBUTION, "Fauste Keys by Marc Sánchez Fauste");
+    assert!(h.query_by_label(about::ATTRIBUTION).is_some());
+    assert!(h.query_by_label(about::REPO_URL).is_some());
+    assert_eq!(
+        about::REPO_URL,
+        "https://github.com/sanchezfauste/fauste-keys"
+    );
+    assert!(h.query_by_label_contains(about::VERSION).is_some());
+    h.get_by_label("Close").click();
+    h.run_steps(2);
+    assert!(h.query_by_label(about::ATTRIBUTION).is_none());
+}
+
+#[test]
+fn about_is_translated_but_the_attribution_is_not() {
+    let (mut h, _) = crate::fake::harness_in("es-ES");
+    h.get_by_label("Acerca de Fauste Keys").click();
+    h.run_steps(2);
+    assert!(h.query_by_label(about::ATTRIBUTION).is_some());
+    assert!(h.query_by_label("Cerrar").is_some());
+}

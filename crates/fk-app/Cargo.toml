@@ -38,7 +38,14 @@ sys-locale.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 winit = { workspace = true, features = ["wayland-csd-adwaita"] }
 
+[features]
+# Lets the interface tests make a frame fail (the panic-isolation test).
+test-hooks = []
+
 [dev-dependencies]
+fk-app = { path = ".", features = ["test-hooks"] }
+egui.workspace = true
+arc-swap.workspace = true
 fk-backends.workspace = true
 fluent-syntax.workspace = true
 egui_kittest.workspace = true

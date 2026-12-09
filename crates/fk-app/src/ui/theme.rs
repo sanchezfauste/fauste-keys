@@ -1,0 +1,77 @@
+//! Colours and visuals (spec §6.1): a dark stage theme with one accent,
+//! and the section-button states (lit, pending, unavailable).
+
+use egui::{Color32, CornerRadius, Stroke, Theme};
+
+pub const BG: Color32 = Color32::from_rgb(0x14, 0x16, 0x1d);
+pub const SURFACE: Color32 = Color32::from_rgb(0x20, 0x23, 0x2c);
+pub const PANEL: Color32 = Color32::from_rgb(0x1a, 0x1c, 0x24);
+pub const TEXT: Color32 = Color32::from_rgb(0xe9, 0xea, 0xee);
+pub const ACCENT: Color32 = Color32::from_rgb(0xe0, 0x8a, 0x3c);
+pub const ACCENT_400: Color32 = Color32::from_rgb(0xf2, 0xa9, 0x62);
+
+pub const NEUTRAL_100: Color32 = Color32::from_rgb(0xf3, 0xf4, 0xf8);
+pub const NEUTRAL_200: Color32 = Color32::from_rgb(0xe2, 0xe4, 0xec);
+pub const NEUTRAL_300: Color32 = Color32::from_rgb(0xcb, 0xce, 0xd9);
+pub const NEUTRAL_400: Color32 = Color32::from_rgb(0xa9, 0xad, 0xbb);
+pub const NEUTRAL_500: Color32 = Color32::from_rgb(0x8a, 0x8e, 0x9d);
+pub const NEUTRAL_600: Color32 = Color32::from_rgb(0x6c, 0x70, 0x7e);
+pub const NEUTRAL_700: Color32 = Color32::from_rgb(0x51, 0x54, 0x60);
+pub const NEUTRAL_800: Color32 = Color32::from_rgb(0x39, 0x3c, 0x46);
+pub const NEUTRAL_900: Color32 = Color32::from_rgb(0x27, 0x29, 0x31);
+
+/// A section playing now.
+pub const LIT: Color32 = Color32::from_rgb(0x3f, 0xc1, 0x68);
+/// A section that starts at the next boundary.
+pub const PENDING: Color32 = Color32::from_rgb(0xf0, 0xb1, 0x35);
+/// A section the style lacks.
+pub const UNAVAILABLE: Color32 = NEUTRAL_800;
+/// A switch that is on (ACMP, SYNC START, a keyboard part).
+pub const ON: Color32 = ACCENT;
+/// Errors and the recovery banner.
+pub const DANGER: Color32 = Color32::from_rgb(0xd8, 0x4f, 0x4f);
+
+/// Dark visuals with square corners.
+pub fn apply(ctx: &egui::Context) {
+    ctx.set_theme(Theme::Dark);
+    ctx.style_mut_of(Theme::Dark, |style| {
+        let v = &mut style.visuals;
+        v.dark_mode = true;
+        v.panel_fill = BG;
+        v.window_fill = SURFACE;
+        v.extreme_bg_color = BG;
+        v.faint_bg_color = SURFACE;
+        v.override_text_color = Some(TEXT);
+        v.hyperlink_color = ACCENT_400;
+        v.selection.bg_fill = ACCENT.gamma_multiply(0.45);
+        v.selection.stroke = Stroke::new(1.0, ACCENT_400);
+        v.window_corner_radius = CornerRadius::ZERO;
+        v.menu_corner_radius = CornerRadius::ZERO;
+        v.window_stroke = Stroke::new(1.0, NEUTRAL_800);
+        let w = &mut v.widgets;
+        for s in [
+            &mut w.noninteractive,
+            &mut w.inactive,
+            &mut w.hovered,
+            &mut w.active,
+            &mut w.open,
+        ] {
+            s.corner_radius = CornerRadius::same(2);
+        }
+        w.noninteractive.bg_fill = SURFACE;
+        w.noninteractive.bg_stroke = Stroke::new(1.0, NEUTRAL_900);
+        w.noninteractive.fg_stroke = Stroke::new(1.0, NEUTRAL_400);
+        w.inactive.bg_fill = NEUTRAL_900;
+        w.inactive.weak_bg_fill = NEUTRAL_900;
+        w.inactive.fg_stroke = Stroke::new(1.0, NEUTRAL_200);
+        w.hovered.bg_fill = NEUTRAL_800;
+        w.hovered.weak_bg_fill = NEUTRAL_800;
+        w.hovered.bg_stroke = Stroke::new(1.0, NEUTRAL_700);
+        w.hovered.fg_stroke = Stroke::new(1.0, NEUTRAL_100);
+        w.active.bg_fill = NEUTRAL_700;
+        w.active.weak_bg_fill = NEUTRAL_700;
+        w.active.fg_stroke = Stroke::new(1.0, NEUTRAL_100);
+        style.spacing.item_spacing = egui::vec2(6.0, 4.0);
+        style.spacing.button_padding = egui::vec2(8.0, 4.0);
+    });
+}

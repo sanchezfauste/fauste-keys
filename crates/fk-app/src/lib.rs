@@ -8,6 +8,7 @@ pub mod i18n;
 pub mod logging;
 mod services;
 pub mod session;
+pub mod ui;
 
 /// The application's identifier: window and data-folder names.
 pub const APP_ID: &str = "fauste-keys";

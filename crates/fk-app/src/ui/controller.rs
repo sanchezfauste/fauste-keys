@@ -1,0 +1,42 @@
+//! What the interface talks to: the running session, or a fake in tests.
+
+use std::sync::Arc;
+
+use crossbeam_channel::Sender;
+use fk_engine::Telemetry;
+use fk_engine::conductor::{Command, ConductorHandle};
+use fk_engine::snapshot::AppSnapshot;
+
+use crate::session::{Request, ServiceRequest};
+
+pub trait Controller: Send + Sync {
+    /// The conductor's latest snapshot.
+    fn snapshot(&self) -> Arc<AppSnapshot>;
+    /// The render's live counters and state.
+    fn telemetry(&self) -> &Telemetry;
+    /// A command for the conductor; false when it was refused.
+    fn send(&self, cmd: Command) -> bool;
+    /// A request for the services thread (dialogs); false when refused.
+    fn request(&self, r: ServiceRequest) -> bool;
+}
+
+/// The session's side of the interface.
+pub struct SessionController {
+    pub(crate) handle: ConductorHandle,
+    pub(crate) requests: Sender<Request>,
+}
+
+impl Controller for SessionController {
+    fn snapshot(&self) -> Arc<AppSnapshot> {
+        self.handle.snapshot.load_full()
+    }
+    fn telemetry(&self) -> &Telemetry {
+        &self.handle.telemetry
+    }
+    fn send(&self, cmd: Command) -> bool {
+        self.handle.send(cmd)
+    }
+    fn request(&self, r: ServiceRequest) -> bool {
+        self.requests.send(Request::Service(r)).is_ok()
+    }
+}

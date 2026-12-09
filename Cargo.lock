@@ -1365,6 +1365,7 @@ dependencies = [
  "egui-phosphor",
  "egui_extras",
  "egui_kittest",
+ "fk-app",
  "fk-backends",
  "fk-control",
  "fk-engine",

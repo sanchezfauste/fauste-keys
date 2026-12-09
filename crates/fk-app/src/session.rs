@@ -145,6 +145,14 @@ impl Session {
         }
     }
 
+    /// What the interface talks to.
+    pub fn controller(&self) -> crate::ui::controller::SessionController {
+        crate::ui::controller::SessionController {
+            handle: self.handle.clone(),
+            requests: self.requests.clone(),
+        }
+    }
+
     /// Asks the services thread; never blocks.
     pub fn request(&self, r: ServiceRequest) -> bool {
         self.requests.send(Request::Service(r)).is_ok()
