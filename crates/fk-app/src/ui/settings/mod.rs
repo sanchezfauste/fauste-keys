@@ -1,6 +1,7 @@
 //! The settings (spec §6.3): one tab per area, each reading the snapshot
 //! and sending commands; nothing here blocks.
 
+mod audio;
 mod interface;
 
 use egui::{RichText, Ui};
@@ -44,6 +45,7 @@ pub(crate) struct SettingsState {
     pub tab: Tab,
     /// The interface scale while its slider is held.
     pub scale: Option<f32>,
+    pub audio: audio::AudioDraft,
 }
 
 /// What the settings ask of the app after a frame.
@@ -68,8 +70,11 @@ pub(crate) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) -> Out
             } else {
                 Look::Plain
             };
-            if widgets::button(ui, &name, &name, true, look, egui::vec2(0.0, 0.0)).clicked() {
+            if widgets::button(ui, &name, &name, true, look, egui::vec2(0.0, 0.0)).clicked()
+                && state.tab != tab
+            {
                 state.tab = tab;
+                state.audio = audio::AudioDraft::default();
             }
         }
     });
@@ -78,11 +83,15 @@ pub(crate) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) -> Out
         .auto_shrink([false, false])
         .show(ui, |ui| match state.tab {
             Tab::Interface => interface::show(ui, f, state),
-            Tab::Audio | Tab::Midi | Tab::Arranger | Tab::Sound => {}
+            Tab::Audio => audio::show(ui, f, state),
+            Tab::Midi | Tab::Arranger | Tab::Sound => {}
         });
     let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
     if escape && !ui.ctx().text_edit_focused() {
         outcome = Outcome::Leave;
+    }
+    if outcome == Outcome::Leave {
+        state.audio = audio::AudioDraft::default();
     }
     outcome
 }

@@ -120,3 +120,75 @@ fn scale_sends_once_per_gesture() {
     assert_eq!(sent.len(), 1, "{sent:?}");
     assert!(sent[0].ui.scale > 1.0);
 }
+
+fn combo_pick(h: &mut H, combo: &str, item: &str) {
+    h.get_by_role_and_label(egui::accesskit::Role::ComboBox, combo)
+        .click();
+    h.run_steps(2);
+    h.get_by_label(item).click();
+    h.run_steps(2);
+}
+
+#[test]
+fn audio_apply_restarts() {
+    let (mut h, fake) = harness();
+    fake.set(|s| s.audio_devices = crate::support::fake_hosts());
+    open(&mut h, "Audio");
+    combo_pick(&mut h, "Audio host", "ALSA");
+    combo_pick(&mut h, "Audio device", "USB");
+    h.get_by_label("Apply and restart audio").click();
+    h.run_steps(2);
+    let cmds = fake.commands();
+    let n = cmds.len();
+    assert!(n >= 2, "{cmds:?}");
+    match &cmds[n - 2] {
+        Command::SetConfig(c) => {
+            assert_eq!(c.audio.host.as_deref(), Some("ALSA"));
+            assert_eq!(c.audio.device.as_deref(), Some("USB"));
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(matches!(cmds[n - 1], Command::RestartAudio));
+}
+
+#[test]
+fn opening_audio_lists_the_devices() {
+    use fk_app::session::ServiceRequest;
+    let (mut h, fake) = harness();
+    open(&mut h, "Audio");
+    h.run_steps(5);
+    let asked = fake
+        .requests()
+        .iter()
+        .filter(|r| matches!(r, ServiceRequest::ListAudioDevices))
+        .count();
+    assert_eq!(asked, 1);
+    h.get_by_label("Refresh").click();
+    h.run_steps(2);
+    let asked = fake
+        .requests()
+        .iter()
+        .filter(|r| matches!(r, ServiceRequest::ListAudioDevices))
+        .count();
+    assert_eq!(asked, 2);
+}
+
+#[test]
+fn audio_shows_priority_and_latency() {
+    use fk_engine::audio::{AudioReport, AudioStatus};
+    let (mut h, fake) = harness();
+    fake.set(|s| {
+        s.audio = Some(AudioReport {
+            status: AudioStatus::Running {
+                rate: 48_000,
+                block: 128,
+            },
+            realtime: Some(false),
+            xruns: 0,
+            contention: 0,
+        })
+    });
+    open(&mut h, "Audio");
+    assert!(h.query_by_label("2.7 ms").is_some());
+    assert!(h.query_by_label("Refused").is_some());
+}

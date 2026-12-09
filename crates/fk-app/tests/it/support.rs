@@ -121,6 +121,7 @@ pub fn devices(w: &Shared) -> Devices {
         audio: Box::new(FakeDevice(Arc::clone(w))),
         midi: Box::new(FakeMidi(Arc::clone(w))),
         dialogs: Box::new(FakeDialogs(Arc::clone(w))),
+        audio_list: Box::new(FakeAudioList),
         clock: ClockMode::Manual,
     }
 }
@@ -194,4 +195,27 @@ pub fn sf2_file() -> Vec<u8> {
         .instrument("i", &[&[(53, 0i16.to_le_bytes())]])
         .preset("Piano", 0, 0, &[&[(41, 0i16.to_le_bytes())]])
         .build()
+}
+
+/// Two hosts, as a real system lists them.
+pub fn fake_hosts() -> Vec<fk_engine::snapshot::AudioHost> {
+    use fk_engine::snapshot::AudioHost;
+    vec![
+        AudioHost {
+            name: "ALSA".into(),
+            devices: vec!["default".into(), "USB".into()],
+        },
+        AudioHost {
+            name: "JACK".into(),
+            devices: vec!["system".into()],
+        },
+    ]
+}
+
+pub struct FakeAudioList;
+
+impl fk_app::session::AudioList for FakeAudioList {
+    fn list(&self) -> Vec<fk_engine::snapshot::AudioHost> {
+        fake_hosts()
+    }
 }

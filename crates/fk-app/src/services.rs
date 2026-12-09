@@ -14,7 +14,7 @@ use fk_control::{InputHub, Ports};
 use fk_engine::conductor::{Command, ConductorHandle};
 use fk_store::{AppPaths, save_config, save_sound_map};
 
-use crate::session::{Dialogs, Request, ServiceRequest};
+use crate::session::{AudioList, Dialogs, Request, ServiceRequest};
 
 pub(crate) struct Services {
     paths: AppPaths,
@@ -23,6 +23,7 @@ pub(crate) struct Services {
     ports: Ports,
     dialogs: Sender<ServiceRequest>,
     dialog_open: Arc<AtomicBool>,
+    audio_list: Box<dyn AudioList>,
     mailbox: Receiver<Request>,
     tick: Duration,
     saved_revision: u64,
@@ -37,7 +38,7 @@ impl Services {
         handle: ConductorHandle,
         hub: Arc<InputHub>,
         ports: Ports,
-        dialogs: Box<dyn Dialogs>,
+        (dialogs, audio_list): (Box<dyn Dialogs>, Box<dyn AudioList>),
         mailbox: Receiver<Request>,
         tick: Duration,
     ) -> Services {
@@ -55,6 +56,7 @@ impl Services {
             saved_map_revision: snap.sound_map_revision,
             dialogs: spawn_dialogs(dialogs, handle.clone(), Arc::clone(&dialog_open)),
             dialog_open,
+            audio_list,
             paths,
             handle,
             hub,
@@ -84,6 +86,13 @@ impl Services {
     /// Hands a dialog to the dialog thread; a request while one is open
     /// is dropped (the user is already answering one).
     fn serve(&mut self, r: ServiceRequest) {
+        if r == ServiceRequest::ListAudioDevices {
+            let hosts = self.audio_list.list();
+            if !self.handle.send(Command::SetAudioDevices(hosts)) {
+                tracing::warn!("the conductor refused the audio device list");
+            }
+            return;
+        }
         if self.dialog_open.swap(true, Ordering::AcqRel) {
             return;
         }
@@ -163,6 +172,7 @@ fn spawn_dialogs(
                         .map(Command::OpenStyle)
                         .into_iter()
                         .collect(),
+                    ServiceRequest::ListAudioDevices => Vec::new(),
                     ServiceRequest::AddSources => dialogs
                         .add_sources()
                         .into_iter()

@@ -248,3 +248,15 @@ fn a_map_edit_is_saved_and_reloaded() {
         .contains(&entry)));
     s.shutdown();
 }
+
+#[test]
+fn the_device_list_is_served_off_the_ui_thread() {
+    let dir = tempfile::tempdir().unwrap();
+    fast_config(dir.path(), |_| {});
+    let w = world();
+    let s = Session::start(paths(&dir), devices(&w));
+    assert!(s.request(ServiceRequest::ListAudioDevices));
+    assert!(wait_for(&s.handle.snapshot, |x| x.audio_devices
+        == crate::support::fake_hosts()));
+    s.shutdown();
+}
