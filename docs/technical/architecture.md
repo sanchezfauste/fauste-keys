@@ -156,6 +156,11 @@ the tables here are this program's reading of those words:
   - `Sounding::retune` applies a part's decisions together: every note-off
     first (releases and the keys restrikes leave), then all shifts in one
     `Output::shift`, then the restrikes' note-ons.
+- **Shared keys.** Two source notes of a part can land on one key (root
+  fixed folds B and C onto C under C major). The key is released only when
+  the last of them ends: `Sounding` sends no note-off (on a note-off, a
+  steal or a chord-change release) while another note of the part still
+  holds that key.
 
 The guide's worked examples are tests (`r30_…`), and
 `tests/it/golden/transpose_cm7.txt` pins every (NTR, NTT) pair × chord type
