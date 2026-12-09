@@ -908,3 +908,40 @@ fn kept_instrument_leaves_with_the_next_hand_off() {
     assert_eq!(out.len(), 1);
     assert!(Arc::ptr_eq(&out[0], &inst));
 }
+
+#[test]
+fn shift_moves_pitch_without_restart() {
+    let inst = instrument(0.01, |_| {});
+    let mut s = ready(4, &inst);
+    on(&mut s, 60, 100);
+    let before = render(&mut s, 4800);
+    s.shift_note(0, 0, 60, 67);
+    let after = render(&mut s, 4800);
+    assert_eq!(keys(&s), vec![67]);
+    assert_eq!(s.active_voices(), 1);
+    let ratio = crate::support::rising_crossings(&after) as f32
+        / crate::support::rising_crossings(&before) as f32;
+    assert!((ratio - 1.498).abs() < 0.03, "ratio {ratio}");
+    // No new attack: the wave runs on across the shift.
+    let joined: Vec<f32> = before[4700..]
+        .iter()
+        .chain(&after[..100])
+        .copied()
+        .collect();
+    assert!(crate::support::max_step(&joined) < 0.15);
+}
+
+#[test]
+fn shifted_note_ends_by_its_new_key() {
+    let inst = instrument(0.001, |_| {});
+    let mut s = ready(4, &inst);
+    on(&mut s, 60, 100);
+    render(&mut s, 256);
+    s.shift_note(0, 0, 60, 67);
+    off(&mut s, 60);
+    render(&mut s, 2400);
+    assert_eq!(keys(&s), vec![67], "the old key no longer ends it");
+    off(&mut s, 67);
+    render(&mut s, 2400);
+    assert_eq!(s.active_voices(), 0);
+}

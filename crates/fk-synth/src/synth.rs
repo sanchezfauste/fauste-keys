@@ -293,6 +293,34 @@ impl Synth {
         self.retire_overflows
     }
 
+    /// Moves the notes sounding for `from` on a channel to `to` without a
+    /// new attack: their pitch follows, and the key is `to` from now on
+    /// (a note-off for `to` ends them, one for `from` does nothing).
+    pub fn shift_note(&mut self, group: usize, ch: u8, from: u8, to: u8) {
+        let Some(i) = self.index(group, ch) else {
+            return;
+        };
+        if from == to {
+            return;
+        }
+        if let Some(keys) = self.keys.get_mut(i) {
+            let (f, t) = (usize::from(from.min(127)), usize::from(to.min(127)));
+            let vel = keys.vel.get(f).copied().unwrap_or(0);
+            let since = keys.since.get(f).copied().unwrap_or(0);
+            if let (Some(v), Some(s)) = (keys.vel.get_mut(t), keys.since.get_mut(t)) {
+                (*v, *s) = (vel, since);
+            }
+            if let Some(v) = keys.vel.get_mut(f) {
+                *v = 0;
+            }
+        }
+        for v in self.voices.iter_mut().filter(|v| {
+            v.is_active() && v.group == group && v.channel == ch && !v.key_up && v.key == from
+        }) {
+            v.shift(to.min(127));
+        }
+    }
+
     /// Applies a channel message to group `group`.
     pub fn handle(&mut self, group: usize, msg: &MidiMessage) -> Option<SynthEvent> {
         let ch = msg_channel(msg);
