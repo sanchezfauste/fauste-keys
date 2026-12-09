@@ -78,6 +78,14 @@ impl Keyboard {
         }
     }
 
+    /// Sets the chord from outside the keys (a preview); whether it
+    /// changed.
+    pub fn set_chord(&mut self, c: Option<Chord>) -> bool {
+        let changed = self.chord != c;
+        self.chord = c;
+        changed
+    }
+
     /// Forgets the chord (accompaniment off, Panic); whether there was
     /// one.
     pub fn clear_chord(&mut self) -> bool {

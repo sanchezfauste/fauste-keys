@@ -52,6 +52,10 @@ pub struct AppSnapshot {
     /// saves it when the count changes).
     pub sound_map: Arc<SoundMap>,
     pub sound_map_revision: u64,
+    /// The style a preview plays, once loaded.
+    pub preview: Option<PathBuf>,
+    /// Grows each time `OpenLibrary` runs (the UI opens the browser).
+    pub open_library: u64,
 }
 
 impl Default for AppSnapshot {
@@ -77,6 +81,8 @@ impl Default for AppSnapshot {
             audio_devices: Arc::from([]),
             sound_map: Arc::new(SoundMap::default_map()),
             sound_map_revision: 0,
+            preview: None,
+            open_library: 0,
         }
     }
 }

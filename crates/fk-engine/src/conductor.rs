@@ -14,8 +14,10 @@ use std::time::{Duration, Instant};
 use arc_swap::ArcSwap;
 use crossbeam_channel::{Receiver, Sender, TrySendError};
 use fk_midi::MidiMessage;
+use fk_model::chord::{Chord, ChordType};
 use fk_model::config::Config;
 use fk_model::control::{ActionState, Binding, ControlAction, ControlEvent, SoundChoice};
+use fk_model::note::PitchClass;
 use fk_model::soundmap::{Fallback, MapEntry, SoundMap, SoundRequest};
 use fk_model::tap::TapTempo;
 use fk_model::transport::Request;
@@ -39,6 +41,12 @@ use crate::{ACCOMPANIMENT, KEYBOARD, SONG};
 /// The General MIDI program each keyboard part starts with when no sound
 /// was chosen: Right 1 piano, Right 2 strings, Right 3 piano, Left pad.
 const KEYBOARD_DEFAULTS: [u8; 4] = [0, 48, 0, 89];
+/// The chord a preview holds.
+const PREVIEW_CHORD: Chord = Chord {
+    root: PitchClass::new(0),
+    kind: ChordType::Major,
+    bass: None,
+};
 
 /// What the UI and the services thread ask of the conductor.
 #[derive(Clone, Debug)]
@@ -46,6 +54,20 @@ pub enum Command {
     Control(ControlAction),
     Transport(Request),
     OpenStyle(PathBuf),
+    /// Opens a style and sets the tempo (BPM × 100) once it is loaded: a
+    /// song found in the library.
+    OpenStyleAt {
+        path: PathBuf,
+        tempo: u32,
+    },
+    /// Plays a style over a held C major chord to hear it (`None` stops
+    /// and goes back to the style loaded before). Refused while the
+    /// transport runs, unless a preview is what runs.
+    Preview(Option<PathBuf>),
+    /// Adds a folder to the library's style folders (once).
+    AddLibraryFolder(PathBuf),
+    /// Takes a folder out of the library's style folders.
+    RemoveLibraryFolder(PathBuf),
     AddSource(PathBuf),
     RemoveSource(usize),
     SetKeyboardSound {
@@ -158,6 +180,16 @@ pub struct Conductor {
     substitutions: Vec<Substitution>,
     reported: HashSet<(u16, u8)>,
     loading: Vec<PathBuf>,
+    /// The style a preview is loading.
+    preview_loading: Option<PathBuf>,
+    /// The style being previewed, once loaded.
+    preview: Option<PathBuf>,
+    /// The style loaded before the preview began.
+    preview_restore: Option<PathBuf>,
+    /// The tempo to set when this style has loaded.
+    tempo_on_load: Option<(PathBuf, u32)>,
+    /// How many times `OpenLibrary` ran.
+    open_library: u64,
     /// Sound sources waiting to load, one at a time: each gets the memory
     /// the ones before it left, in the configured order.
     source_queue: VecDeque<PathBuf>,
@@ -235,6 +267,11 @@ impl Conductor {
             substitutions: Vec::new(),
             reported: HashSet::new(),
             loading: Vec::new(),
+            preview_loading: None,
+            preview: None,
+            preview_restore: None,
+            tempo_on_load: None,
+            open_library: 0,
             source_queue: VecDeque::new(),
             source_busy: false,
             messages: VecDeque::new(),
@@ -337,11 +374,31 @@ impl Conductor {
             Command::Control(a) => self.action(a, now),
             Command::Transport(r) => self.request(r),
             Command::OpenStyle(path) => {
-                self.loading.push(path.clone());
-                self.loader.submit(Job::Style {
-                    path,
-                    max_bytes: self.config.limits.max_style_file_bytes,
-                });
+                self.end_preview(false);
+                self.open_style(path);
+            }
+            Command::OpenStyleAt { path, tempo } => {
+                self.end_preview(false);
+                self.tempo_on_load = Some((path.clone(), tempo));
+                self.open_style(path);
+            }
+            Command::Preview(Some(path)) => self.start_preview(path),
+            Command::Preview(None) => self.end_preview(true),
+            Command::AddLibraryFolder(path) => {
+                let p = path.to_string_lossy().into_owned();
+                if !self.config.library.style_folders.contains(&p) {
+                    self.config.library.style_folders.push(p);
+                    self.revision += 1;
+                }
+            }
+            Command::RemoveLibraryFolder(path) => {
+                let p = path.to_string_lossy();
+                let folders = &mut self.config.library.style_folders;
+                let before = folders.len();
+                folders.retain(|f| *f != p);
+                if folders.len() != before {
+                    self.revision += 1;
+                }
             }
             Command::AddSource(path) => self.load_source(path),
             Command::RemoveSource(i) => {
@@ -447,6 +504,10 @@ impl Conductor {
     }
 
     fn action(&mut self, a: ControlAction, now: Instant) {
+        if a == ControlAction::OpenLibrary {
+            self.open_library += 1;
+            return;
+        }
         if a == ControlAction::TapTempo {
             let us = now.duration_since(self.start).as_micros();
             let us = u64::try_from(us).unwrap_or(u64::MAX);
@@ -484,6 +545,9 @@ impl Conductor {
         cfg.sound.keyboard.clone_from(&old.sound.keyboard);
         cfg.controls.bindings.clone_from(&old.controls.bindings);
         cfg.arranger.split_point = old.arranger.split_point;
+        cfg.library
+            .style_folders
+            .clone_from(&old.library.style_folders);
         for w in cfg.validate() {
             tracing::warn!("{}: {}", w.field, w.message);
         }
@@ -524,6 +588,56 @@ impl Conductor {
         self.loader.submit(Job::Source { path, options });
     }
 
+    fn open_style(&mut self, path: PathBuf) {
+        self.loading.push(path.clone());
+        self.loader.submit(Job::Style {
+            path,
+            max_bytes: self.config.limits.max_style_file_bytes,
+        });
+    }
+
+    fn previewing(&self) -> bool {
+        self.preview.is_some() || self.preview_loading.is_some()
+    }
+
+    fn start_preview(&mut self, path: PathBuf) {
+        let running = self.link.telemetry.section() != u32::MAX;
+        if running && !self.previewing() {
+            tracing::info!(
+                "preview of {} refused: the style is playing",
+                path.display()
+            );
+            return;
+        }
+        if self.previewing() {
+            // Another preview: silence the one playing, keep the style to
+            // go back to.
+            self.request(Request::Panic);
+            self.send(RenderCommand::SetChord(None));
+            self.preview = None;
+        } else {
+            self.preview_restore = self.style.as_ref().map(|s| s.path.clone());
+        }
+        self.preview_loading = Some(path.clone());
+        self.open_style(path);
+    }
+
+    /// Stops a preview; with `restore`, the style loaded before it comes
+    /// back.
+    fn end_preview(&mut self, restore: bool) {
+        if !self.previewing() {
+            return;
+        }
+        self.request(Request::Panic);
+        self.send(RenderCommand::SetChord(None));
+        self.preview = None;
+        self.preview_loading = None;
+        let before = self.preview_restore.take();
+        if restore && let Some(p) = before {
+            self.open_style(p);
+        }
+    }
+
     fn loaded(&mut self, l: Loaded) {
         self.changed = true;
         match l {
@@ -533,7 +647,7 @@ impl Conductor {
                     Ok(style) => {
                         self.style = Some(StyleInfo {
                             name: stem(&path),
-                            path,
+                            path: path.clone(),
                             sections: style.sections.iter().map(|s| s.section).collect(),
                             tempo: style.tempo,
                         });
@@ -541,8 +655,28 @@ impl Conductor {
                         self.substitutions.clear();
                         self.reported.clear();
                         self.send(RenderCommand::LoadStyle(style));
+                        if let Some((_, tempo)) = self.tempo_on_load.take_if(|(p, _)| *p == path) {
+                            self.request(Request::SetTempo(tempo));
+                        }
+                        if self.preview_loading.as_ref() == Some(&path) {
+                            self.preview_loading = None;
+                            self.preview = Some(path);
+                            self.send(RenderCommand::SetChord(Some(PREVIEW_CHORD)));
+                            self.request(Request::StartStop);
+                        }
                     }
-                    Err(e) => self.message(&path, &e),
+                    Err(e) => {
+                        if self.preview_loading.as_ref() == Some(&path) {
+                            self.preview_loading = None;
+                            if self.preview.is_none() {
+                                self.preview_restore = None;
+                            }
+                        }
+                        if self.tempo_on_load.as_ref().is_some_and(|(p, _)| *p == path) {
+                            self.tempo_on_load = None;
+                        }
+                        self.message(&path, &e);
+                    }
                 }
             }
             Loaded::Source { path, result } => {
@@ -801,6 +935,8 @@ impl Conductor {
             keyboard: self.keyboard.clone(),
             substitutions: self.substitutions.clone(),
             loading: self.loading.clone(),
+            preview: self.preview.clone(),
+            open_library: self.open_library,
             messages: self.messages.iter().cloned().collect(),
             zones: self.zones,
             part_volumes: self.part_volumes,

@@ -718,10 +718,26 @@ and publishes an `AppSnapshot` through `ArcSwap` when something changed.
   `Command::Shutdown` when the queue has room) ends the spawned conductor
   after the round that publishes everything sent before it.
 - **Settings**: `Command::SetConfig` keeps the fields the conductor owns
-  (the sources, the keyboard sounds, the bindings and the split point),
-  since the screen's copy may be older; they change through their own
-  commands (`AddSource`, `RemoveSource`, `SetKeyboardSound`,
-  `SetBindings`, `SetZones`, Learn).
+  (the sources, the keyboard sounds, the bindings, the split point and
+  the library folders), since the screen's copy may be older; they change
+  through their own commands (`AddSource`, `RemoveSource`,
+  `SetKeyboardSound`, `SetBindings`, `SetZones`, Learn,
+  `AddLibraryFolder`, `RemoveLibraryFolder`; adding a folder already
+  listed changes nothing).
+- **Preview**: `Command::Preview(Some(path))` remembers the loaded style,
+  loads `path`, then sends `LoadStyle`, `SetChord(C major)` (the render
+  follows it as if the chord zone had played it) and Start; the snapshot
+  shows `preview` once it plays. It is refused (logged) while the
+  transport runs, unless a preview is what runs: a second preview replaces
+  the first and keeps the style to go back to. `Preview(None)` sends
+  Panic and `SetChord(None)` and loads the remembered style again.
+  `OpenStyle` during a preview ends it the same way but keeps the new
+  style.
+- **Opening at a song's tempo**: `Command::OpenStyleAt { path, tempo }`
+  loads the style and sends `SetTempo(tempo)` (BPM × 100) right after its
+  `LoadStyle`.
+- **Open the library**: the `OpenLibrary` action makes no request; it
+  bumps the snapshot's `open_library` counter, which the UI watches.
 - `config_revision` grows with every change to the config, so the
   services thread knows when to save it.
 

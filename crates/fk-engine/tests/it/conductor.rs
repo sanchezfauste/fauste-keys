@@ -747,3 +747,133 @@ fn removing_a_source_in_use_falls_back() {
     assert_eq!(snap.sources.len(), 1);
     assert_eq!(snap.keyboard[0].as_deref(), Some("Piano"));
 }
+
+/// Telemetry's chord value of C major (root 0, type 0, + 1).
+const C_MAJOR: u32 = 1;
+
+fn running(rig: &Rig) -> bool {
+    rig.h.telemetry.section() != u32::MAX
+}
+
+#[test]
+fn preview_plays_and_restores() {
+    let mut rig = Rig::new(Config::default());
+    let a = rig.file("A.sty", &style_file());
+    let b = rig.file("B.sty", &style_file());
+    rig.send(Command::OpenStyle(a.clone()));
+    rig.tick(10);
+    rig.send(Command::Preview(Some(b.clone())));
+    rig.tick(10);
+    rig.tick(10);
+    let snap = rig.snap();
+    assert_eq!(snap.preview.as_deref(), Some(b.as_path()));
+    assert_eq!(snap.style.as_ref().map(|s| s.path.clone()), Some(b));
+    assert!(running(&rig));
+    assert_eq!(rig.h.telemetry.chord(), C_MAJOR);
+    rig.send(Command::Preview(None));
+    rig.tick(10);
+    rig.tick(10);
+    let snap = rig.snap();
+    assert!(!running(&rig));
+    assert_eq!(rig.h.telemetry.chord(), 0);
+    assert_eq!(snap.preview, None);
+    assert_eq!(snap.style.as_ref().map(|s| s.path.clone()), Some(a));
+}
+
+#[test]
+fn preview_is_refused_while_running() {
+    let mut rig = Rig::new(Config::default());
+    let a = rig.file("A.sty", &style_file());
+    let b = rig.file("B.sty", &style_file());
+    rig.send(Command::OpenStyle(a.clone()));
+    rig.tick(10);
+    rig.send(Command::Transport(Request::StartStop));
+    rig.tick(10);
+    assert!(running(&rig));
+    rig.send(Command::Preview(Some(b)));
+    rig.tick(10);
+    rig.tick(10);
+    let snap = rig.snap();
+    assert_eq!(snap.preview, None);
+    assert_eq!(snap.style.as_ref().map(|s| s.path.clone()), Some(a));
+}
+
+#[test]
+fn loading_during_preview_keeps_the_new_style() {
+    let mut rig = Rig::new(Config::default());
+    let a = rig.file("A.sty", &style_file());
+    let b = rig.file("B.sty", &style_file());
+    let c = rig.file("C.sty", &style_file());
+    rig.send(Command::OpenStyle(a));
+    rig.tick(10);
+    rig.send(Command::Preview(Some(b)));
+    rig.tick(10);
+    rig.tick(10);
+    assert!(running(&rig));
+    rig.send(Command::OpenStyle(c.clone()));
+    rig.tick(10);
+    rig.tick(10);
+    let snap = rig.snap();
+    assert_eq!(snap.style.as_ref().map(|s| s.path.clone()), Some(c));
+    assert_eq!(snap.preview, None);
+    assert_eq!(rig.h.telemetry.chord(), 0);
+    assert!(!running(&rig));
+}
+
+#[test]
+fn open_style_at_sets_the_song_tempo() {
+    let mut rig = Rig::new(Config::default());
+    let a = rig.file("A.sty", &style_file());
+    rig.send(Command::OpenStyleAt {
+        path: a,
+        tempo: 9000,
+    });
+    rig.tick(10);
+    rig.tick(10);
+    assert_eq!(rig.h.telemetry.tempo(), 9000);
+}
+
+#[test]
+fn open_library_action_counts() {
+    let mut rig = Rig::new(Config::default());
+    assert_eq!(rig.snap().open_library, 0);
+    rig.send(Command::Control(ControlAction::OpenLibrary));
+    rig.tick(10);
+    rig.send(Command::Control(ControlAction::OpenLibrary));
+    rig.tick(10);
+    assert_eq!(rig.snap().open_library, 2);
+}
+
+#[test]
+fn add_library_folder_once() {
+    let mut rig = Rig::new(Config::default());
+    rig.tick(10);
+    let before = rig.snap().config_revision;
+    let folder = PathBuf::from("/music/styles");
+    rig.send(Command::AddLibraryFolder(folder.clone()));
+    rig.tick(10);
+    rig.send(Command::AddLibraryFolder(folder));
+    rig.tick(10);
+    let snap = rig.snap();
+    assert_eq!(snap.config.library.style_folders, ["/music/styles"]);
+    assert_eq!(snap.config_revision, before + 1);
+}
+
+#[test]
+fn library_folders_survive_a_stale_config_and_remove_by_command() {
+    let mut rig = Rig::new(Config::default());
+    let stale = Config::default();
+    rig.send(Command::AddLibraryFolder(PathBuf::from("/a")));
+    rig.send(Command::AddLibraryFolder(PathBuf::from("/b")));
+    rig.tick(10);
+    rig.send(Command::SetConfig(Box::new(stale)));
+    rig.tick(10);
+    assert_eq!(rig.snap().config.library.style_folders, ["/a", "/b"]);
+    let before = rig.snap().config_revision;
+    rig.send(Command::RemoveLibraryFolder(PathBuf::from("/a")));
+    rig.send(Command::RemoveLibraryFolder(PathBuf::from("/missing")));
+    rig.tick(10);
+    let snap = rig.snap();
+    assert_eq!(snap.config.library.style_folders, ["/b"]);
+    assert_eq!(snap.config_revision, before + 1);
+}
