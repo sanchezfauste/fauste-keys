@@ -18,6 +18,7 @@ use fk_model::chord::{Chord, ChordType};
 use fk_model::config::Config;
 use fk_model::control::{ActionState, Binding, ControlAction, ControlEvent, SoundChoice};
 use fk_model::note::PitchClass;
+use fk_model::registration::{Bank, FreezeGroup, PartSettings, Registration, bank_file_name};
 use fk_model::section::Variation;
 use fk_model::soundmap::{Fallback, MapEntry, SoundMap, SoundRequest};
 use fk_model::tap::TapTempo;
@@ -76,6 +77,19 @@ pub enum Command {
         sound: SoundChoice,
     },
     SetZones(ZoneSettings),
+    /// The registration banks as loaded at start; none gives one empty
+    /// bank. Not a change to save.
+    SetBanks(Vec<Bank>),
+    /// Stores the current set-up in `slot` of the selected bank and ends
+    /// store mode.
+    StoreRegistration {
+        slot: usize,
+        name: String,
+    },
+    /// Adds an empty bank (`Bank N`) and selects it.
+    AddBank,
+    /// Store mode on or off (the name window's Cancel).
+    SetStoreMode(bool),
     SetOctave {
         part: KeyboardPart,
         octave: i8,
@@ -193,6 +207,16 @@ pub struct Conductor {
     on_load: Option<(PathBuf, Vec<Request>)>,
     /// How many times `OpenLibrary` ran.
     open_library: u64,
+    /// The style last asked for; a load of another one that finishes
+    /// later is not used (the last choice wins).
+    wanted_style: Option<PathBuf>,
+    octaves: [i8; 4],
+    banks: Vec<Bank>,
+    /// The banks as the snapshot shows them; replaced on every change.
+    shown_banks: Arc<Vec<Bank>>,
+    bank: usize,
+    memory: bool,
+    banks_revision: u64,
     /// Sound sources waiting to load, one at a time: each gets the memory
     /// the ones before it left, in the configured order.
     source_queue: VecDeque<PathBuf>,
@@ -275,6 +299,13 @@ impl Conductor {
             preview_restore: None,
             on_load: None,
             open_library: 0,
+            wanted_style: None,
+            octaves: [0; 4],
+            banks: vec![Bank::new("Bank 1")],
+            shown_banks: Arc::new(vec![Bank::new("Bank 1")]),
+            bank: 0,
+            memory: false,
+            banks_revision: 0,
             source_queue: VecDeque::new(),
             source_busy: false,
             messages: VecDeque::new(),
@@ -420,28 +451,35 @@ impl Conductor {
                 }
                 self.install_keyboard(part);
             }
-            Command::SetZones(z) => {
-                self.zones = z;
-                self.config.arranger.split_point = z.split_point;
-                self.revision += 1;
-                self.send(RenderCommand::SetZones(z));
+            Command::SetZones(z) => self.set_zones(z),
+            Command::SetBanks(banks) => {
+                self.banks = if banks.is_empty() {
+                    vec![Bank::new("Bank 1")]
+                } else {
+                    banks
+                };
+                self.bank = 0;
+                self.shown_banks = Arc::new(self.banks.clone());
             }
-            Command::SetOctave { part, octave } => {
-                self.send(RenderCommand::SetOctave { part, octave });
+            Command::StoreRegistration { slot, name } => self.store(slot, name),
+            Command::SetStoreMode(on) => self.memory = on,
+            Command::AddBank => {
+                let used = |n: &str, banks: &[Bank]| {
+                    let file = bank_file_name(n).to_lowercase();
+                    banks.iter().any(|b| {
+                        b.name.to_lowercase() == n.to_lowercase() || b.file.to_lowercase() == file
+                    })
+                };
+                let name = (1..)
+                    .map(|n| format!("Bank {n}"))
+                    .find(|n| !used(n, &self.banks))
+                    .unwrap_or_default();
+                self.banks.push(Bank::new(name));
+                self.bank = self.banks.len() - 1;
+                self.banks_changed();
             }
-            Command::SetPartVolume { part, value } => {
-                if let Some(v) = self.part_volumes.get_mut(part_index(part)) {
-                    *v = value.min(127);
-                }
-                self.send(RenderCommand::Channel {
-                    group: KEYBOARD as u8,
-                    msg: MidiMessage::ControlChange {
-                        ch: part_index(part) as u8,
-                        cc: 7,
-                        value: value.min(127),
-                    },
-                });
-            }
+            Command::SetOctave { part, octave } => self.set_octave(part, octave),
+            Command::SetPartVolume { part, value } => self.set_part_volume(part, value),
             Command::SetGroupVolume { group, gain } => {
                 if let Some(g) = self.group_volumes.get_mut(usize::from(group)) {
                     *g = gain;
@@ -507,9 +545,38 @@ impl Conductor {
     }
 
     fn action(&mut self, a: ControlAction, now: Instant) {
-        if a == ControlAction::OpenLibrary {
-            self.open_library += 1;
-            return;
+        match a {
+            ControlAction::OpenLibrary => {
+                self.open_library += 1;
+                return;
+            }
+            ControlAction::Registration(slot) => {
+                let slot = usize::from(slot);
+                if self.memory {
+                    let name = self
+                        .style
+                        .as_ref()
+                        .map_or_else(|| format!("Registration {}", slot + 1), |s| s.name.clone());
+                    self.store(slot, name);
+                } else {
+                    self.recall(slot);
+                }
+                return;
+            }
+            ControlAction::NextBank => {
+                self.bank = (self.bank + 1) % self.banks.len().max(1);
+                return;
+            }
+            ControlAction::PreviousBank => {
+                let n = self.banks.len().max(1);
+                self.bank = (self.bank + n - 1) % n;
+                return;
+            }
+            ControlAction::StoreMode => {
+                self.memory = !self.memory;
+                return;
+            }
+            _ => {}
         }
         if a == ControlAction::TapTempo {
             let us = now.duration_since(self.start).as_micros();
@@ -591,7 +658,219 @@ impl Conductor {
         self.loader.submit(Job::Source { path, options });
     }
 
+    fn set_zones(&mut self, z: ZoneSettings) {
+        self.zones = z;
+        self.config.arranger.split_point = z.split_point;
+        self.revision += 1;
+        self.send(RenderCommand::SetZones(z));
+    }
+
+    fn set_octave(&mut self, part: KeyboardPart, octave: i8) {
+        let octave = octave.clamp(-2, 2);
+        if let Some(o) = self.octaves.get_mut(part_index(part)) {
+            *o = octave;
+        }
+        self.send(RenderCommand::SetOctave { part, octave });
+    }
+
+    fn set_part_volume(&mut self, part: KeyboardPart, value: u8) {
+        let value = value.min(127);
+        if let Some(v) = self.part_volumes.get_mut(part_index(part)) {
+            *v = value;
+        }
+        self.send(RenderCommand::Channel {
+            group: KEYBOARD as u8,
+            msg: MidiMessage::ControlChange {
+                ch: part_index(part) as u8,
+                cc: 7,
+                value,
+            },
+        });
+    }
+
+    /// The selected bank changed: it is saved next round.
+    fn banks_changed(&mut self) {
+        if let Some(b) = self.banks.get_mut(self.bank) {
+            b.revision += 1;
+        }
+        self.banks_revision += 1;
+        self.shown_banks = Arc::new(self.banks.clone());
+    }
+
+    /// Whether `slot` is one of the slots a bank shows.
+    fn slot_in_range(&self, slot: usize) -> bool {
+        let ok = slot < self.config.registration.slots_per_bank as usize;
+        if !ok {
+            tracing::info!("registration slot {} is not in use", slot + 1);
+        }
+        ok
+    }
+
+    /// Keeps the current set-up in `slot` of the selected bank.
+    fn store(&mut self, slot: usize, name: String) {
+        self.memory = false;
+        if !self.slot_in_range(slot) {
+            return;
+        }
+        let reg = self.capture(name);
+        let Some(bank) = self.banks.get_mut(self.bank) else {
+            return;
+        };
+        if bank.slots.len() <= slot {
+            bank.slots.resize(slot + 1, None);
+        }
+        if let Some(s) = bank.slots.get_mut(slot) {
+            *s = Some(reg);
+        }
+        self.banks_changed();
+    }
+
+    /// The current set-up as a registration.
+    fn capture(&self, name: String) -> Registration {
+        let t = self.transport();
+        let parts = std::array::from_fn(|i| PartSettings {
+            sound: self.config.sound.keyboard.get(i).cloned().flatten(),
+            volume: self
+                .part_volumes
+                .get(i)
+                .copied()
+                .unwrap_or(DEFAULT_PART_VOLUME),
+            octave: self.octaves.get(i).copied().unwrap_or(0),
+            on: KeyboardPart::ALL
+                .get(i)
+                .is_some_and(|p| self.zones.enabled.contains(*p)),
+        });
+        let s = &self.config.sound;
+        Registration {
+            name,
+            style: self
+                .style
+                .as_ref()
+                .map(|s| s.path.to_string_lossy().into_owned()),
+            tempo: self.link.telemetry.tempo(),
+            variation: Variation::from_index(t.variation).unwrap_or(Variation::A),
+            sync_start: t.sync_start,
+            sync_stop: t.sync_stop,
+            accompaniment: t.accompaniment,
+            transpose: t.transpose,
+            mutes: t.mutes,
+            parts,
+            split_point: self.zones.split_point,
+            left_chords: self.zones.accompaniment,
+            chord_mode: self.config.arranger.chord_mode,
+            reverb_type: s.reverb_type,
+            chorus_type: s.chorus_type,
+            eq_low_db: s.eq_low_db,
+            eq_mid_db: s.eq_mid_db,
+            eq_high_db: s.eq_high_db,
+        }
+    }
+
+    /// Applies `slot` of the selected bank, leaving the frozen groups
+    /// alone. Never starts or stops the style.
+    fn recall(&mut self, slot: usize) {
+        if !self.slot_in_range(slot) {
+            return;
+        }
+        let Some(reg) = self
+            .banks
+            .get(self.bank)
+            .and_then(|b| b.slots.get(slot))
+            .cloned()
+            .flatten()
+        else {
+            tracing::info!("registration slot {} is empty", slot + 1);
+            return;
+        };
+        let freeze = self.config.registration.freeze.clone();
+        let frozen = |g: FreezeGroup| freeze.contains(&g);
+        // The registration's style replaces a previewed one; with none to
+        // load, the style from before the preview comes back.
+        self.end_preview(frozen(FreezeGroup::Style) || reg.style.is_none());
+        let (style, sounds, split, transpose, effects) = (
+            !frozen(FreezeGroup::Style),
+            !frozen(FreezeGroup::Sounds),
+            !frozen(FreezeGroup::Split),
+            !frozen(FreezeGroup::Transpose),
+            !frozen(FreezeGroup::Effects),
+        );
+        self.request(Request::SetSyncStart(reg.sync_start));
+        self.request(Request::SetSyncStop(reg.sync_stop));
+        self.request(Request::Accompaniment(reg.accompaniment));
+        if style {
+            // Absolute: a second recall in the same round must not undo
+            // this one (the transport view lags the requests sent).
+            self.request(Request::SetMutes(reg.mutes));
+            let then = vec![
+                Request::SetTempo(reg.tempo),
+                Request::Variation(reg.variation),
+            ];
+            match reg.style.as_ref().map(PathBuf::from) {
+                Some(p) if self.style.as_ref().map(|s| &s.path) != Some(&p) => {
+                    self.on_load = Some((p.clone(), then));
+                    self.open_style(p);
+                }
+                _ => {
+                    // The loaded style stays: a load still on its way (an
+                    // earlier recall or open) must not replace it.
+                    self.on_load = None;
+                    self.wanted_style = self.style.as_ref().map(|s| s.path.clone());
+                    for r in then {
+                        self.request(r);
+                    }
+                }
+            }
+        }
+        if transpose {
+            self.request(Request::SetTranspose(reg.transpose));
+        }
+        let mut zones = self.zones;
+        if sounds {
+            for (i, part) in KeyboardPart::ALL.into_iter().enumerate() {
+                let Some(p) = reg.parts.get(i) else {
+                    continue;
+                };
+                if let Some(k) = self.config.sound.keyboard.get_mut(i)
+                    && *k != p.sound
+                {
+                    k.clone_from(&p.sound);
+                    self.revision += 1;
+                    self.install_keyboard(part);
+                }
+                self.set_part_volume(part, p.volume);
+                self.set_octave(part, p.octave);
+                if p.on {
+                    zones.enabled.insert(part);
+                } else {
+                    zones.enabled.remove(part);
+                }
+            }
+        }
+        if split {
+            zones.split_point = reg.split_point;
+            zones.accompaniment = reg.left_chords;
+        }
+        if zones != self.zones {
+            self.set_zones(zones);
+        }
+        let mut cfg = self.config.clone();
+        if split {
+            cfg.arranger.chord_mode = reg.chord_mode;
+        }
+        if effects {
+            cfg.sound.reverb_type = reg.reverb_type;
+            cfg.sound.chorus_type = reg.chorus_type;
+            cfg.sound.eq_low_db = reg.eq_low_db;
+            cfg.sound.eq_mid_db = reg.eq_mid_db;
+            cfg.sound.eq_high_db = reg.eq_high_db;
+        }
+        if cfg != self.config {
+            self.set_config(cfg);
+        }
+    }
+
     fn open_style(&mut self, path: PathBuf) {
+        self.wanted_style = Some(path.clone());
         self.loading.push(path.clone());
         self.loader.submit(Job::Style {
             path,
@@ -657,6 +936,13 @@ impl Conductor {
             Loaded::Style { path, result } => {
                 self.loading.retain(|p| *p != path);
                 match result {
+                    Ok(_) if self.wanted_style.as_ref().is_some_and(|w| *w != path) => {
+                        // Asked for, then replaced by a later choice.
+                        tracing::debug!("{} loaded too late; not used", path.display());
+                        if self.on_load.as_ref().is_some_and(|(p, _)| *p == path) {
+                            self.on_load = None;
+                        }
+                    }
                     Ok(style) => {
                         self.style = Some(StyleInfo {
                             name: stem(&path),
@@ -951,6 +1237,11 @@ impl Conductor {
             loading: self.loading.clone(),
             preview: self.preview.clone(),
             open_library: self.open_library,
+            octaves: self.octaves,
+            banks: Arc::clone(&self.shown_banks),
+            bank: self.bank,
+            memory: self.memory,
+            banks_revision: self.banks_revision,
             messages: self.messages.iter().cloned().collect(),
             zones: self.zones,
             part_volumes: self.part_volumes,

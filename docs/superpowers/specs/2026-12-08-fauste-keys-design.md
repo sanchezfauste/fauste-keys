@@ -69,8 +69,8 @@ Use established music and audio terms; never invent a term where one exists, and
 | A playable sound in the library | `Instrument` (loaded), `Sound` (reference) | Sound | "voice" and "patch" are avoided: vendor and synth-programming jargon |
 | A loaded SF2/SFZ file or plugin offering sounds | `SoundSource` | Sound library | |
 | Mapping from style/song program requests to sounds | `SoundMap` | Sound map | |
-| A snapshot of the whole live setup | `Registration` | Memory | established organ term; UI says "Memory" |
-| A bank of registrations | `RegistrationBank` | Memory bank | |
+| A snapshot of the whole live setup | `Registration` | Registration | established organ term; the Store button stores one |
+| A bank of registrations | `Bank` (`fk_model::registration`) | Bank | |
 | An ordered list for a gig | `Setlist` | Setlist | |
 | A style's own suggested right-hand sounds | `StylePreset` | Style presets | stored in the file's `OTSc` chunk |
 | Short tempo-synced phrases or one-shots on buttons | `PhrasePad` | Pads | |
@@ -208,7 +208,7 @@ The exact meaning of each NTR, NTT and RTR value and the `Ctb2` layout are **for
 
 ### 3.6 Registrations (Phase 2; the model type exists in Phase 1)
 
-A `Registration` captures: style (path) and its tempo, variation, accompaniment and sync settings, transpose, every keyboard part's sound and settings, the split point, chord mode, part mutes and the master effects settings, and which of these were "frozen" (excluded from recall). Recalling a registration while running switches the style per R13 at the next bar line. Banks hold a configurable number of registrations (default 8 per bank); a setlist is an ordered list of (bank, slot) references with a free-text note.
+A `Registration` captures: style (path) and its tempo, variation, accompaniment and sync settings, transpose, every keyboard part's sound and settings, the split point, chord mode, part mutes and the master effects settings, and a freeze set, one setting for all registrations (`registration.freeze` in `Config`), names the groups recall leaves alone ("frozen"). Recalling a registration while running switches the style per R13 at the next bar line. Banks hold a configurable number of registrations (default 8 per bank); a setlist is an ordered list of (bank, slot) references with a free-text note.
 
 ---
 
@@ -271,7 +271,7 @@ Each group has its own volume (UI faders: Keyboard, Style, Song) and every chann
 ### 4.6 Control input (`fk-control`)
 
 - All MIDI input ports are opened at start (configurable list), hot-plug is polled by the services thread every `midi.rescan_ms` (default 2000), and a reconnected port reopens on its own.
-- **Bindings**: any incoming CC, note, or program change from any port can be bound to a `ControlAction` (start/stop, sync start, variation A–D, fill, break, intro 1–3, ending 1–3, tap tempo, tempo ±, transpose ±, accompaniment, part mutes, next/previous registration, registration 1–8, panic, …). A CC used as a switch triggers on crossing a threshold (default 64) with hysteresis; this is how the sostenuto and soft pedals of a plain digital piano become switches. **Learn**: select an action, press the control, done (Fauste Player's learn pattern).
+- **Bindings**: any incoming CC, note, or program change from any port can be bound to a `ControlAction` (start/stop, sync start, variation A–D, fill, break, intro 1–3, ending 1–3, tap tempo, tempo ±, transpose ±, accompaniment, part mutes, next/previous registration bank, registration 1–16, store mode, panic, …). A CC used as a switch triggers on crossing a threshold (default 64) with hysteresis; this is how the sostenuto and soft pedals of a plain digital piano become switches. **Learn**: select an action, press the control, done (Fauste Player's learn pattern).
 - Default bindings for the reference user (editable): soft pedal (CC67) → `NextVariation` (A→B→C→D→A, with the fill of R16), sostenuto pedal (CC66) → `StartStop`. Phase 1 ships these two bindings, both stored in config and changeable through Learn.
 - **Computer keyboard shortcuts** for every `ControlAction`, with defaults (space = start/stop, F1–F4 = Main A–D, …), remappable (Phase 2; Phase 1 ships the defaults).
 - Local echo (Phase 6, with MIDI output): optionally the keyboard input can be forwarded to a MIDI output port, off by default.

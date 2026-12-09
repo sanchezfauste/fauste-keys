@@ -31,6 +31,13 @@ pub enum ControlAction {
     Panic,
     /// Opens the style library browser (the UI acts on it).
     OpenLibrary,
+    /// Recalls registration slot 0–15 of the selected bank, or stores
+    /// into it in store mode.
+    Registration(u8),
+    NextBank,
+    PreviousBank,
+    /// The next registration slot pressed stores instead of recalling.
+    StoreMode,
 }
 
 /// The state the toggles and steps start from.
@@ -48,8 +55,8 @@ const TEMPO_STEP: u32 = 100;
 
 impl ControlAction {
     /// The transport request this action makes from `s`; `None` for
-    /// `TapTempo`, which the conductor times, and `OpenLibrary`, which is
-    /// not a transport request.
+    /// `TapTempo`, which the conductor times, and the library and
+    /// registration actions, which are not transport requests.
     pub fn request(&self, s: &ActionState) -> Option<Request> {
         Some(match *self {
             Self::StartStop => Request::StartStop,
@@ -61,7 +68,12 @@ impl ControlAction {
             Self::Break => Request::Break,
             Self::Intro(v) => Request::Intro(v),
             Self::Ending(v) => Request::Ending(v),
-            Self::TapTempo | Self::OpenLibrary => return None,
+            Self::TapTempo
+            | Self::OpenLibrary
+            | Self::Registration(_)
+            | Self::NextBank
+            | Self::PreviousBank
+            | Self::StoreMode => return None,
             Self::TempoUp => Request::SetTempo(
                 s.tempo
                     .saturating_add(TEMPO_STEP)
@@ -273,6 +285,17 @@ pub fn default_shortcuts() -> Vec<Shortcut> {
         ("ArrowLeft", A::TransposeDown),
         ("Escape", A::Panic),
         ("L", A::OpenLibrary),
+        ("1", A::Registration(0)),
+        ("2", A::Registration(1)),
+        ("3", A::Registration(2)),
+        ("4", A::Registration(3)),
+        ("5", A::Registration(4)),
+        ("6", A::Registration(5)),
+        ("7", A::Registration(6)),
+        ("8", A::Registration(7)),
+        ("PageUp", A::PreviousBank),
+        ("PageDown", A::NextBank),
+        ("S", A::StoreMode),
     ];
     list.into_iter()
         .map(|(key, action)| Shortcut {

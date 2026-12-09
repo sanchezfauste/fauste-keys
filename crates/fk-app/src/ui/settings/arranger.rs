@@ -1,4 +1,5 @@
-//! Arranger: chord mode, split point and the section behaviour switches.
+//! Arranger: chord mode, split point, registration slots and the section
+//! behaviour switches.
 
 use egui::Ui;
 use fk_engine::conductor::Command;
@@ -46,6 +47,13 @@ pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
     row(ui, &taps, |ui| {
         if let Some(n) = gesture_number(ui, &mut state.taps, a.tap_taps, 2..=8, &taps) {
             edit_config(f, |c| c.arranger.tap_taps = n);
+        }
+    });
+    let slots = f.t.tr("settings-slots-per-bank");
+    row(ui, &slots, |ui| {
+        let saved = u8::try_from(f.snap.config.registration.slots_per_bank).unwrap_or(16);
+        if let Some(n) = gesture_number(ui, &mut state.slots, saved, 1..=16, &slots) {
+            edit_config(f, |c| c.registration.slots_per_bank = u32::from(n));
         }
     });
     type Field = fn(&mut ArrangerConfig) -> &mut bool;

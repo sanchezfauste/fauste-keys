@@ -10,6 +10,7 @@ mod conductor;
 mod keyboard;
 mod loader;
 mod parts;
+mod registrations;
 mod render;
 mod sequencer;
 mod sounds;

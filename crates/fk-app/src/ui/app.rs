@@ -64,6 +64,7 @@ pub struct AppUi {
     keyboard: KeyboardView,
     picker: Option<Picker>,
     library: LibraryBrowser,
+    registrations: super::registrations::RegistrationBar,
     status: StatusList,
     #[cfg(feature = "test-hooks")]
     fail_next_frame: bool,
@@ -84,6 +85,7 @@ impl AppUi {
             keyboard: KeyboardView::default(),
             picker: None,
             library: LibraryBrowser::default(),
+            registrations: super::registrations::RegistrationBar::default(),
             status: StatusList::None,
             #[cfg(feature = "test-hooks")]
             fail_next_frame: false,
@@ -155,9 +157,25 @@ impl AppUi {
         self.library.follow_action(&f);
         // Shortcuts first: this frame's key presses, unless a field is
         // being typed in or a window is open (Escape closes the window).
-        if !self.about_open && !self.library.open && self.view == View::Main {
+        if !self.about_open
+            && !self.library.open
+            && !self.registrations.naming()
+            && self.view == View::Main
+        {
             for action in shortcuts::pressed(&ctx, &f.snap.config.controls.shortcuts) {
-                f.send(Command::Control(action));
+                match action {
+                    // In store mode a slot key asks for a name first, as
+                    // the slot button does.
+                    fk_model::control::ControlAction::Registration(n)
+                        if f.snap.memory
+                            && u32::from(n) < f.snap.config.registration.slots_per_bank =>
+                    {
+                        self.registrations.ask_name(usize::from(n), &f);
+                    }
+                    _ => {
+                        f.send(Command::Control(action));
+                    }
+                }
             }
         }
         egui::Panel::bottom("status")
@@ -185,6 +203,8 @@ impl AppUi {
         }
         ui.separator();
         sections::show(ui, &f);
+        ui.separator();
+        self.registrations.show(ui, &f);
         ui.separator();
         parts::show(ui, &f, &mut self.parts);
         ui.separator();

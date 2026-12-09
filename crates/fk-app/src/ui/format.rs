@@ -149,6 +149,12 @@ pub fn action_name(t: &crate::i18n::I18n, a: fk_model::control::ControlAction) -
         A::Accompaniment => "action-accompaniment",
         A::Panic => "action-panic",
         A::OpenLibrary => "action-open-library",
+        A::NextBank => "action-next-bank",
+        A::PreviousBank => "action-previous-bank",
+        A::StoreMode => "action-store-mode",
+        A::Registration(n) => {
+            return t.tr_args("action-registration", &[("n", Arg::from(u32::from(n) + 1))]);
+        }
         A::Variation(v) => {
             return t.tr_args("action-variation", &[("v", Arg::from(variation_letter(v)))]);
         }
@@ -189,6 +195,8 @@ pub fn bindable_actions() -> Vec<fk_model::control::ControlAction> {
     all.extend((0..8).map(A::ToggleMute));
     all.push(A::Panic);
     all.push(A::OpenLibrary);
+    all.extend((0..16).map(A::Registration));
+    all.extend([A::PreviousBank, A::NextBank, A::StoreMode]);
     all
 }
 

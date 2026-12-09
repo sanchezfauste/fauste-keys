@@ -59,6 +59,9 @@ the maximum number of voices.
   the on-screen keyboard).
 - **Late fill point**: how far into the bar a fill may still start; a
   fill asked for later waits for the next bar.
+- **Registration slots per bank**: how many slots the registration bar
+  shows (1–16, default 8). Lowering it hides slots; it does not delete
+  what they hold.
 - **Taps for tap tempo**, and the switches: sync stop, a fill when the
   variation changes, keeping the tempo when another style loads, keeping
   the chord when the left hand lets go, bass inversion (the lowest key of

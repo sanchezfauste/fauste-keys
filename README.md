@@ -9,7 +9,8 @@ designed for live performance first, and runs on Linux, Windows and macOS.
 
 **Status:** early development: Phase 1 is done, and Phase 2 has begun
 with the style library (index your style folders, search by name, folder
-or song title, favourites, preview). See the
+or song title, favourites, preview) and registrations (store the panel
+set-up in banks of slots and recall it in one press). See the
 [design spec](docs/superpowers/specs/2026-12-08-fauste-keys-design.md).
 
 ## Roadmap
@@ -17,7 +18,7 @@ or song title, favourites, preview). See the
 | Phase | Goal |
 |---|---|
 | 1 | Play with accompaniment: styles, chords, sampler, sound map |
-| 2 | Stage ready: library browser, memories, setlists, pedals and controllers |
+| 2 | Stage ready: library browser, registrations, setlists, pedals and controllers |
 | 3 | MIDI song player with lyrics |
 | 4 | Better sound: CLAP plugins, insert effects, articulations, streaming |
 | 5 | Musicality: full-keyboard chords, style presets, harmony, pads |
