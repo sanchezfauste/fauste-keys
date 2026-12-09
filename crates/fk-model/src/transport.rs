@@ -31,10 +31,14 @@ pub enum Request {
     Accompaniment(bool),
     /// A change in semitones, added to the current transpose.
     Transpose(i8),
+    /// The transpose itself, in semitones (a recall).
+    SetTranspose(i8),
     /// BPM × 100.
     SetTempo(u32),
     /// Accompaniment part 0–7.
     ToggleMute(u8),
+    /// Every part's mute at once, bit p = part p (a recall).
+    SetMutes(u8),
     Panic,
 }
 
@@ -215,6 +219,14 @@ impl Transport {
                     .transpose
                     .saturating_add(delta)
                     .clamp(-TRANSPOSE_MAX, TRANSPOSE_MAX);
+                Action::None
+            }
+            Request::SetTranspose(v) => {
+                self.transpose = v.clamp(-TRANSPOSE_MAX, TRANSPOSE_MAX);
+                Action::None
+            }
+            Request::SetMutes(m) => {
+                self.mutes = m;
                 Action::None
             }
             Request::SetTempo(t) => {

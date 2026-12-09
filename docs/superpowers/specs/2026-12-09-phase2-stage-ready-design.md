@@ -130,22 +130,30 @@ the index so a rebuild never loses it)*
 - `Registration` (`fk-model`) per spec §3.6: style path, tempo,
   variation, sync start/stop, accompaniment on, transpose, the four
   keyboard parts (sound choice, volume, octave, on/off), split point,
-  chord mode, part mutes, master effects (reverb and chorus type, EQ),
-  and a freeze set.
+  left-hand chords, chord mode, part mutes, master effects (reverb and
+  chorus type, EQ). The freeze set is not part of it (below).
 - **Freeze groups** *(call)*: style (style, tempo, variation), keyboard
   sounds, split and chord mode, transpose, effects. A frozen group is not
   recalled; the freeze set lives in `Config` (`registration.freeze`), not
   in each registration.
-- **Banks:** `registrations/<name>.json`, each `slots_per_bank` slots
+- **Banks:** `registrations/<name>.json` (the bank name made safe:
+  other characters become `_`, an empty name gives `bank.json`), each `slots_per_bank` slots
   (`registration.slots_per_bank`, default 8, 1..=16), a slot empty or a
   registration with a name. Lenient load; atomic write.
 - **Recall:** applies at once; a style change while running follows R13
   (next bar line). Recall never starts or stops the style (rule 10).
 - **UI:** a registration bar on the main screen (bank name, slot buttons
-  with names, "Memory" button: press Memory then a slot to store, which
+  with names, "Store" button: press Store then a slot to store, which
   asks for a name with the current style's name prefilled).
 - **Actions:** `Registration(slot)`, `NextBank`, `PreviousBank`,
-  `RegistrationMemory`.
+  `StoreMode`. Default keys *(call)*: `1`–`8` the slots,
+  Page Up / Page Down the banks, `S` store mode. A slot pressed from a MIDI
+  control in store mode stores at once, named after the style.
+- *As built:* part mutes recall with the style group; sync start/stop and
+  accompaniment are always recalled; a new bank is named `Bank N`; banks
+  are never empty (one `Bank 1` when none is saved); a slot past
+  `slots_per_bank` is hidden, not deleted; a recalled style that fails to
+  load keeps the current style and the rest applies.
 
 ## 2.3 Setlists and stage mode
 

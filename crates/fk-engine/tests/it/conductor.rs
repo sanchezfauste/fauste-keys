@@ -15,16 +15,16 @@ use fk_model::zones::KeyboardPart;
 
 use crate::support::{BLOCK, SR, run, settings, sf2_file, sf2_file_long, style_file};
 
-struct Rig {
-    c: Conductor,
-    h: ConductorHandle,
+pub(crate) struct Rig {
+    pub(crate) c: Conductor,
+    pub(crate) h: ConductorHandle,
     r: Render,
     now: Instant,
     dir: Option<tempfile::TempDir>,
 }
 
 impl Rig {
-    fn new(cfg: Config) -> Rig {
+    pub(crate) fn new(cfg: Config) -> Rig {
         let mut s = settings();
         s.queue_capacity = cfg.tuning.render_queue_capacity as usize;
         let (r, handle) = Render::new(&s);
@@ -40,7 +40,7 @@ impl Rig {
         }
     }
 
-    fn file(&self, name: &str, bytes: &[u8]) -> PathBuf {
+    pub(crate) fn file(&self, name: &str, bytes: &[u8]) -> PathBuf {
         let p = self.path(name);
         // A failed write shows up as a failed load in the test.
         let _ = std::fs::write(&p, bytes);
@@ -55,18 +55,18 @@ impl Rig {
     }
 
     /// One conductor step and a block of audio, `ms` later.
-    fn tick(&mut self, ms: u64) {
+    pub(crate) fn tick(&mut self, ms: u64) {
         self.now += Duration::from_millis(ms);
         self.c.step(self.now);
         run(&mut self.r, BLOCK);
         self.c.step(self.now);
     }
 
-    fn send(&self, cmd: Command) {
+    pub(crate) fn send(&self, cmd: Command) {
         assert!(self.h.send(cmd), "command channel full");
     }
 
-    fn snap(&self) -> std::sync::Arc<fk_engine::snapshot::AppSnapshot> {
+    pub(crate) fn snap(&self) -> std::sync::Arc<fk_engine::snapshot::AppSnapshot> {
         self.h.snapshot.load_full()
     }
 }
@@ -751,7 +751,7 @@ fn removing_a_source_in_use_falls_back() {
 /// Telemetry's chord value of C major (root 0, type 0, + 1).
 const C_MAJOR: u32 = 1;
 
-fn running(rig: &Rig) -> bool {
+pub(crate) fn running(rig: &Rig) -> bool {
     rig.h.telemetry.section() != u32::MAX
 }
 
@@ -879,7 +879,7 @@ fn library_folders_survive_a_stale_config_and_remove_by_command() {
 }
 
 /// A style with Main A and Main B.
-fn two_mains_file() -> Vec<u8> {
+pub(crate) fn two_mains_file() -> Vec<u8> {
     use fk_midi::testing::{SmfWriter, meta};
     let bar: u32 = 480 * 4;
     let events: Vec<(u32, Vec<u8>)> = vec![

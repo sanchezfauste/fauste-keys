@@ -2,6 +2,7 @@
 //! loading (spec §5.3).
 
 mod atomic;
+mod banks_io;
 mod config_io;
 mod favourites_io;
 mod lenient;
@@ -9,6 +10,7 @@ mod paths;
 mod soundmap_io;
 
 pub use atomic::{backup_path, write_atomic};
+pub use banks_io::{bank_file_name, load_banks, save_bank};
 pub use config_io::{LoadSource, LoadedConfig, load_config, save_config};
 pub use favourites_io::{load_favourites, save_favourites};
 pub use paths::AppPaths;

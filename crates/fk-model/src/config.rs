@@ -34,6 +34,7 @@ pub struct Config {
     pub ui: UiConfig,
     pub controls: ControlsConfig,
     pub library: LibraryConfig,
+    pub registration: RegistrationConfig,
     pub limits: Limits,
     pub tuning: Tuning,
 }
@@ -49,6 +50,7 @@ impl Default for Config {
             ui: UiConfig::default(),
             controls: ControlsConfig::default(),
             library: LibraryConfig::default(),
+            registration: RegistrationConfig::default(),
             limits: Limits::default(),
             tuning: Tuning::default(),
         }
@@ -289,6 +291,25 @@ impl Default for LibraryConfig {
     }
 }
 
+/// Registration banks (Phase 2 design §2.2).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RegistrationConfig {
+    /// Slots shown in each bank. Default 8; 1..=16.
+    pub slots_per_bank: u32,
+    /// The groups recall leaves alone. Default none.
+    pub freeze: Vec<crate::registration::FreezeGroup>,
+}
+
+impl Default for RegistrationConfig {
+    fn default() -> Self {
+        Self {
+            slots_per_bank: 8,
+            freeze: Vec::new(),
+        }
+    }
+}
+
 /// Folders a library may scan.
 pub const MAX_STYLE_FOLDERS: usize = 64;
 
@@ -469,6 +490,28 @@ impl Config {
             w.push(ConfigWarning {
                 field: "library.style_folders",
                 message: format!("more than {MAX_STYLE_FOLDERS} folders; the rest dropped"),
+            });
+        }
+
+        let g = &mut self.registration;
+        clamp_to(
+            &mut g.slots_per_bank,
+            1,
+            16,
+            "registration.slots_per_bank",
+            &mut w,
+        );
+        let before = g.freeze.len();
+        let mut seen = Vec::with_capacity(before);
+        g.freeze.retain(|f| {
+            let new = !seen.contains(f);
+            seen.push(*f);
+            new
+        });
+        if g.freeze.len() != before {
+            w.push(ConfigWarning {
+                field: "registration.freeze",
+                message: "groups listed twice; kept once".to_owned(),
             });
         }
 

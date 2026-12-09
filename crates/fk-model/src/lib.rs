@@ -6,6 +6,7 @@ pub mod config;
 pub mod control;
 pub mod note;
 pub mod recognize;
+pub mod registration;
 pub mod section;
 pub mod soundmap;
 pub mod tap;

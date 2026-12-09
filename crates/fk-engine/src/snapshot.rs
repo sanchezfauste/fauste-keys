@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use fk_model::config::{ArrangerConfig, Config};
 use fk_model::control::ControlAction;
+use fk_model::registration::Bank;
 use fk_model::section::Section;
 use fk_model::soundmap::{Fallback, SoundMap};
 
@@ -56,6 +57,17 @@ pub struct AppSnapshot {
     pub preview: Option<PathBuf>,
     /// Grows each time `OpenLibrary` runs (the UI opens the browser).
     pub open_library: u64,
+    /// The octave of each keyboard part (Right 1, Right 2, Right 3, Left).
+    pub octaves: [i8; 4],
+    /// The registration banks (never empty once the session set them).
+    pub banks: Arc<Vec<Bank>>,
+    /// The selected bank.
+    pub bank: usize,
+    /// The next registration slot pressed stores instead of recalling.
+    pub memory: bool,
+    /// Grows with every change to the banks, so the services thread knows
+    /// when to save them.
+    pub banks_revision: u64,
 }
 
 impl Default for AppSnapshot {
@@ -83,6 +95,11 @@ impl Default for AppSnapshot {
             sound_map_revision: 0,
             preview: None,
             open_library: 0,
+            octaves: [0; 4],
+            banks: Arc::new(Vec::new()),
+            bank: 0,
+            memory: false,
+            banks_revision: 0,
         }
     }
 }

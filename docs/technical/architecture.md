@@ -4,16 +4,16 @@ Fauste Keys is a Cargo workspace (spec §2.1). Implemented so far:
 
 | Crate | Status | Content |
 |---|---|---|
-| `fk-model` | partial | `config` (every user value with default and range), `control` (`ControlAction`, bindings, `Switch`, default shortcuts), `note` (`KeySet`, `PitchClass`), `chord` (the 34-type chord dictionary, `Chord`), `recognize` (fingered and single-finger chord recognition, R6–R8, R10), `touch` (`VelocityCurve`, R5), `zones` (`KeyboardRouter`, R1–R3), `section` (`Section`, `SectionSet` with the R20/R22 fallbacks), `transport` (the section state machine, R13–R28), `tap` (`TapTempo`, R24), `transpose` (`transpose_note`, `ChannelRules`, `retrigger`, R29–R31), `soundmap` (`SoundMap`, request resolution, velocity zones) |
+| `fk-model` | partial | `config` (every user value with default and range), `control` (`ControlAction`, bindings, `Switch`, default shortcuts), `note` (`KeySet`, `PitchClass`), `chord` (the 34-type chord dictionary, `Chord`), `recognize` (fingered and single-finger chord recognition, R6–R8, R10), `touch` (`VelocityCurve`, R5), `zones` (`KeyboardRouter`, R1–R3), `section` (`Section`, `SectionSet` with the R20/R22 fallbacks), `transport` (the section state machine, R13–R28), `tap` (`TapTempo`, R24), `transpose` (`transpose_note`, `ChannelRules`, `retrigger`, R29–R31), `soundmap` (`SoundMap`, request resolution, velocity zones), `registration` (`Registration`, `PartSettings`, `Bank`, `FreezeGroup`) |
 | `fk-midi` | done for Phase 1 | `MidiMessage` (live input parsing, wire bytes), `parse_smf` (format 0 and 1, total, with warnings for damaged tracks), `trailing_chunks` (the chunks after the tracks, used for style files); `testing::SmfWriter` behind the `testing` feature |
 | `fk-library` | Phase 2 | `Index` (SQLite, never fails to open: rebuilt when damaged or of another layout, in memory as the last resort), `scan` (incremental, cancellable, with progress), `search` and `folders`, `fold`; the `fk-library` thread (`spawn_library`, `LibraryRequest`, `LibraryView`) |
-| `fk-store` | partial | `AppPaths` (`FAUSTE_KEYS_HOME`), `write_atomic` with backups, `load_config`/`save_config` (lenient, quarantine, newer-version protection), `load_sound_map`/`save_sound_map`, `load_favourites`/`save_favourites`, `AppPaths::favourites_file` and `library_file` |
+| `fk-store` | partial | `AppPaths` (`FAUSTE_KEYS_HOME`), `write_atomic` with backups, `load_config`/`save_config` (lenient, quarantine, newer-version protection), `load_sound_map`/`save_sound_map`, `load_favourites`/`save_favourites`, `load_banks`/`save_bank`/`bank_file_name`, `AppPaths::favourites_file`, `library_file` and `registrations_dir` |
 | `fk-style` | done for Phase 1; Phase 2: song titles | `parse_mdb` (total): the song records of the `FNRc` chunk (`SongEntry`: title, genre, keywords, tempo, meter, Latin-1 text). `parse_style` (total): the track split into sections, the setup events, tempo, time signature, generation, the `CASM` chord-table records (`RawChordTable`, `decode` into `ChannelRules`) and each section's routing per source channel (`SectionData::channels`, `default_channels`) |
 | `fk-synth` | partial | the instrument model (`Instrument`, `Region`, `Sample` in `f32` or `i16`), DSP units (`dsp`: envelope, low-pass filter, LFO), `Voice`, `ChannelState`, `Synth` (voice pool, channel groups, pedals, stealing, retire list), `sf2` (`read_sf2` raw records, total; `load_sf2` into a `SoundBank`, SF3 included), `decode` (WAV, FLAC, Ogg Vorbis), `sfz` (`parse_sfz`, `load_sfz` through a `FileSource`), `fx` (reverb, chorus, master EQ, compressor, limiter, the `Effects` rack), `LoadOptions`; `testing::{Sf2Writer, WavWriter, MemFiles}` behind the `testing` feature |
-| `fk-engine` | done for Phase 1 | the render (`Render`, `RenderSettings`, `RenderHandle`, `RenderLink`): the command, input, event and garbage queues (`RenderCommand`, `InputEvent`, `RenderEvent`, `Garbage`), sound-map adjustments per channel (`SoundAdjust`), the keyboard path, the style sequencer with the parts' sounding-note tables and the chord tables' routing, transposition and retrigger rules, Panic, `Telemetry`, the event log; `audio` (`AudioOut` with `restart`, `Device` with `configure`, `DeviceCallback`, `CpalDevice`, the virtual clock); `loader` (`Loader`, `LoadError`); `sounds` (`Sources`, `resolve_sound`); `conductor` (`Conductor`, `ConductorHandle`, `Command`); `snapshot` (`AppSnapshot`, `Notice`, `AudioHost`); the `testing` feature re-exports the telemetry setters (`telemetry_set`) for interface tests |
+| `fk-engine` | done for Phase 1; Phase 2: preview, registrations (banks, capture and recall, `SetBanks`, `StoreRegistration`, `AddBank`) | the render (`Render`, `RenderSettings`, `RenderHandle`, `RenderLink`): the command, input, event and garbage queues (`RenderCommand`, `InputEvent`, `RenderEvent`, `Garbage`), sound-map adjustments per channel (`SoundAdjust`), the keyboard path, the style sequencer with the parts' sounding-note tables and the chord tables' routing, transposition and retrigger rules, Panic, `Telemetry`, the event log; `audio` (`AudioOut` with `restart`, `Device` with `configure`, `DeviceCallback`, `CpalDevice`, the virtual clock); `loader` (`Loader`, `LoadError`); `sounds` (`Sources`, `resolve_sound`); `conductor` (`Conductor`, `ConductorHandle`, `Command`); `snapshot` (`AppSnapshot`, `Notice`, `AudioHost`); the `testing` feature re-exports the telemetry setters (`telemetry_set`) for interface tests |
 | `fk-backends` | done for Phase 1 | `AudioCallback`, `Offline` (renders into memory, for tests), `Null` (a thread that keeps time without a device), `CpalBackend` (`hosts`, `output_devices`, `plan`, `start`), `CpalStream` (errors, xruns, loss, real-time refusal), `classify` |
 | `fk-control` | done for Phase 1 | `InputHub` (bindings, switches, learn, held notes, pedals and pitch bend per port, released on port loss; `retry_pending`), `Ports` (open, rescan, reconnect) over a `MidiSystem`, `MidirSystem` |
-| `fk-app` | done for Phase 1 | `cli`, `session` (`Session`, `Devices`, `Dialogs`, `AudioList`, `ServiceRequest`, the services thread), `first_start`, `start_app`, `logging` (`RotatingFile`), `crash` (`Reports`, the panic hook), `i18n` (Fluent, `notice_text`), `dialogs` (`RfdDialogs`), `ui` (`Controller`, `Shell`, `AppUi`, the header, sections, parts, on-screen keyboard, status bar, sound picker, shortcuts, About, the library browser (`ui/library.rs`), `settings` with its six tabs) |
+| `fk-app` | done for Phase 1 | `cli`, `session` (`Session`, `Devices`, `Dialogs`, `AudioList`, `ServiceRequest`, the services thread), `first_start`, `start_app`, `logging` (`RotatingFile`), `crash` (`Reports`, the panic hook), `i18n` (Fluent, `notice_text`), `dialogs` (`RfdDialogs`), `ui` (`Controller`, `Shell`, `AppUi`, the header, sections, parts, on-screen keyboard, status bar, sound picker, shortcuts, About, the library browser (`ui/library.rs`), the registration bar (`ui/registrations.rs`), `settings` with its six tabs); the session loads the registration banks and the services thread saves them |
 
 Dependency direction: `fk-app → every other crate`; `fk-engine → fk-synth, fk-style, fk-midi, fk-model,
 fk-backends`; `fk-backends → fk-model`; `fk-control → fk-midi, fk-model`; `fk-store → fk-model`;
@@ -747,6 +747,34 @@ and publishes an `AppSnapshot` through `ArcSwap` when something changed.
   `LoadStyle`.
 - **Open the library**: the `OpenLibrary` action makes no request; it
   bumps the snapshot's `open_library` counter, which the UI watches.
+- **Octaves**: `SetOctave` is remembered and published as the
+  snapshot's `octaves`, so a registration can keep it.
+- **Registrations**: the conductor owns the banks (`SetBanks` at start;
+  none gives one empty `Bank 1`) and the selected bank, and publishes
+  them with `memory` and `banks_revision` (grows with every store and
+  `AddBank`). `Registration(slot)` recalls the slot, or in store mode
+  stores into it with the loaded style's name; the UI stores with a
+  typed name through `StoreRegistration { slot, name }`. A slot at or
+  past `registration.slots_per_bank` does nothing. `NextBank` and
+  `PreviousBank` wrap. Capture reads the conductor's own state (style,
+  telemetry tempo, the transport view, keyboard sounds, part volumes,
+  octaves, zones, chord mode, effects). Recall ends a preview, then
+  sends what each group needs unless `registration.freeze` lists it,
+  always as absolute requests (`SetMutes`, `SetTranspose`, so a second
+  recall in the same round is not undone by the lagging transport view):
+  Style (`SetMutes`, then the style through `OpenStyle` with `SetTempo`
+  and `Variation` once loaded, or at once when it is the loaded one), Sounds (`SetKeyboardSound`, volume, octave, parts on),
+  Split (split point, left-hand chords, chord mode), Transpose
+  (`SetTranspose`), Effects (through `SetConfig`). Sync
+  start/stop and accompaniment are always recalled. Recall never sends
+  Start or Stop; a style that fails to load is a notice and the rest
+  applies. The last style asked for wins: `open_style` records it, a
+  recall that keeps the loaded style records that one, and a load that
+  finishes for any other style is dropped. A recall during a preview ends
+  it, restoring the style from before it when the registration loads no
+  style (Style frozen, or none stored). Each `Bank` carries its file (its
+  identity on disk) and a `revision` the conductor bumps on change; the
+  services thread saves only the banks whose revision moved.
 - `config_revision` grows with every change to the config, so the
   services thread knows when to save it.
 
@@ -781,7 +809,8 @@ in again between rescans, and is closed and reopened. The system's ports sit beh
 `MidirSystem` in the app, a fake in tests. The default computer-keyboard
 shortcuts are in `controls.shortcuts` (Space start/stop, F1–F4 Main
 A–D, F5 fill, F6 break, F7 intro, F8 ending, F9 tap tempo, arrows for
-tempo and transpose, Escape Panic, L open the library).
+tempo and transpose, Escape Panic, L open the library, 1–8 registration
+slots, Page Up / Page Down previous / next bank, S store mode).
 
 ## The app
 
@@ -811,14 +840,17 @@ the folders it last sent (so the first round scans at start), toggles a
 favourite (`ServiceRequest::ToggleFavourite`: published in the session's
 `favourites` and saved to `favourites.json`), lists the audio hosts and
 devices (`ServiceRequest::ListAudioDevices` → `Command::SetAudioDevices`,
-through the `AudioList` the session was given), and saves `soundmap.json`
-when the snapshot's `sound_map_revision` moved. A failing save is
+through the `AudioList` the session was given), saves `soundmap.json`
+when the snapshot's `sound_map_revision` moved, and saves to
+`registrations/` each bank whose `revision` moved (each failure logged
+once per revision, the others still saved). A failing save is
 retried each round and logged once per revision. `Session::shutdown` sends `Command::Shutdown` (the
 conductor ends after the round that publishes everything sent before
 it), then the services thread saves once more and ends, then the
 `fk-library` thread is told to stop (a scan ends at its next step) and
 joined. The session starts the library thread on `library.sqlite`
-(`library`, a `LibraryHandle`) and loads the favourites. The loader's
+(`library`, a `LibraryHandle`), loads the favourites, and sends the
+banks from `registrations/` (`load_banks`) as `SetBanks`. The loader's
 threads are not waited for: a library still loading cannot hold up
 quitting.
 
@@ -832,7 +864,12 @@ reads the snapshot once (`Frame`) and draws, top to bottom: the header
 (style button, tempo and tap, bar and beat, the chord from telemetry,
 transpose, MIDI and audio dots), the section buttons and transport
 switches (the playing section from `Telemetry::section`, the next from
-`Telemetry::pending`), the keyboard parts with sound, switch and volume,
+`Telemetry::pending`), the registration bar (`ui/registrations.rs`:
+bank arrows and name, `+` for `AddBank`, one button per slot, Store lit
+in store mode, a Freeze menu that edits `registration.freeze`; in
+store mode a slot opens a name window, prefilled with the style's name,
+whose Store sends `StoreRegistration` and whose Cancel leaves store
+mode), the keyboard parts with sound, switch and volume,
 the style-part mutes and the group volumes, the 88-key on-screen
 keyboard (held keys from `Telemetry::keys`, the chord zone tinted, the
 split point dragged with one `SetZones` on release), and the status bar
@@ -840,7 +877,7 @@ split point dragged with one `SetZones` on release), and the status bar
 picker groups every source's presets by General MIDI family, drum kits
 (`sound.drum_bank_msbs`) apart. Computer-keyboard shortcuts come from
 `controls.shortcuts` and are ignored while a text field has the
-keyboard or the library browser is open. The **library browser**
+keyboard, the library browser or the registration name window is open. The **library browser**
 (`ui/library.rs`, a modal window) opens from the style button or when
 the snapshot's `open_library` grows. It sends a `Search` with a new
 `seq` whenever the text, the folder, the favourites filter or the

@@ -14,7 +14,7 @@ use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use fk_control::{InputHub, Ports};
 use fk_engine::conductor::{Command, ConductorHandle};
 use fk_library::{LibraryHandle, LibraryRequest};
-use fk_store::{AppPaths, save_config, save_favourites, save_sound_map};
+use fk_store::{AppPaths, save_bank, save_config, save_favourites, save_sound_map};
 
 use crate::session::{AudioList, Dialogs, Request, ServiceRequest};
 
@@ -42,6 +42,11 @@ pub(crate) struct Services {
     /// retried each round but logged once.
     failed_revision: Option<u64>,
     failed_map_revision: Option<u64>,
+    saved_banks_revision: u64,
+    /// Each bank file's revision as last saved (or loaded, 0).
+    saved_banks: std::collections::HashMap<String, u64>,
+    /// The bank files whose save failed at that revision (logged once).
+    failed_banks: std::collections::HashMap<String, u64>,
     switch: (u8, u8, u16),
     inputs: Option<Vec<String>>,
     library: LibraryHandle,
@@ -80,6 +85,9 @@ impl Services {
             saved_map_revision: snap.sound_map_revision,
             failed_revision: None,
             failed_map_revision: None,
+            saved_banks_revision: snap.banks_revision,
+            saved_banks: std::collections::HashMap::new(),
+            failed_banks: std::collections::HashMap::new(),
             dialogs: spawn_dialogs(dialogs, handle.clone(), Arc::clone(&dialog_open)),
             dialog_open,
             audio_list,
@@ -109,6 +117,7 @@ impl Services {
                 }
                 self.save();
                 self.save_map();
+                self.save_banks();
             })
     }
 
@@ -166,6 +175,7 @@ impl Services {
         }
         self.save();
         self.save_map();
+        self.save_banks();
     }
 
     /// Adds `path` to the favourites or takes it out, publishes the list
@@ -200,6 +210,38 @@ impl Services {
                     tracing::warn!("cannot save the configuration: {e}");
                 }
             }
+        }
+    }
+
+    /// Saves the registration banks that changed since their last save;
+    /// one that fails is retried next round, logged once per revision.
+    fn save_banks(&mut self) {
+        let snap = self.handle.snapshot.load_full();
+        if snap.banks_revision == self.saved_banks_revision {
+            return;
+        }
+        let backups = snap.config.limits.backup_count as usize;
+        let dir = self.paths.registrations_dir();
+        let mut all_saved = true;
+        for b in snap.banks.iter() {
+            let saved = self.saved_banks.get(&b.file).copied().unwrap_or(0);
+            if b.revision == saved {
+                continue;
+            }
+            match save_bank(&dir, b, backups) {
+                Ok(()) => {
+                    self.saved_banks.insert(b.file.clone(), b.revision);
+                }
+                Err(e) => {
+                    all_saved = false;
+                    if self.failed_banks.insert(b.file.clone(), b.revision) != Some(b.revision) {
+                        tracing::warn!("cannot save the registration bank {}: {e}", b.name);
+                    }
+                }
+            }
+        }
+        if all_saved {
+            self.saved_banks_revision = snap.banks_revision;
         }
     }
 

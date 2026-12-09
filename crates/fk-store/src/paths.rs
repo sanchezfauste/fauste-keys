@@ -45,6 +45,11 @@ impl AppPaths {
         self.data.join("favourites.json")
     }
 
+    /// The registration banks, one file each.
+    pub fn registrations_dir(&self) -> PathBuf {
+        self.data.join("registrations")
+    }
+
     /// The style library's index: a cache, rebuilt when lost.
     pub fn library_file(&self) -> PathBuf {
         self.data.join("library.sqlite")

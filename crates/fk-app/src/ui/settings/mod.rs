@@ -60,6 +60,7 @@ pub(crate) struct SettingsState {
     pub voices: Option<u32>,
     /// The tap count and fixed velocity while dragged.
     pub taps: Option<u8>,
+    pub slots: Option<u8>,
     pub fixed: Option<u8>,
     /// A combo popup was open at the end of the last frame.
     pub popup_open: bool,
@@ -78,6 +79,7 @@ impl Default for SettingsState {
             split: None,
             voices: None,
             taps: None,
+            slots: None,
             fixed: None,
             popup_open: false,
             picker: None,

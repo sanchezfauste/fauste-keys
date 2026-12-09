@@ -555,3 +555,13 @@ fn library_page_removes_a_folder() {
         .count();
     assert_eq!(rescans, 1);
 }
+
+#[test]
+fn slots_per_bank_is_set_in_the_arranger_page() {
+    let (mut h, fake) = harness();
+    open(&mut h, "Arranger");
+    drag_spin(&mut h, "Registration slots per bank");
+    let sent = configs(&fake);
+    assert_eq!(sent.len(), 1);
+    assert_ne!(sent[0].registration.slots_per_bank, 8);
+}

@@ -704,3 +704,25 @@ fn r17_ending_plays_as_is_after_load_or_intro_request() {
     assert_eq!(t.bar_line(false), BarLine::Continue);
     assert_eq!(t.bar_line(true), BarLine::Stop);
 }
+
+#[test]
+fn r25_set_transpose_is_absolute_and_clamped() {
+    let c = fills();
+    let mut t = Transport::new(full(), 12000, &c);
+    t.request(Request::Transpose(3), 0.0, &c);
+    t.request(Request::SetTranspose(5), 0.0, &c);
+    assert_eq!(t.transpose(), 5);
+    t.request(Request::SetTranspose(-40), 0.0, &c);
+    assert_eq!(t.transpose(), -12);
+}
+
+#[test]
+fn r26_set_mutes_is_absolute() {
+    let c = fills();
+    let mut t = Transport::new(full(), 12000, &c);
+    t.request(Request::ToggleMute(1), 0.0, &c);
+    t.request(Request::SetMutes(0b1000), 0.0, &c);
+    assert_eq!(t.mutes(), 0b1000);
+    t.request(Request::SetMutes(0b1000), 0.0, &c);
+    assert_eq!(t.mutes(), 0b1000);
+}

@@ -315,3 +315,36 @@ fn saved_favourites_load_at_start() {
     assert_eq!(**s.favourites.load(), ["/x.sty"]);
     s.shutdown();
 }
+
+#[test]
+fn banks_are_loaded_and_saved() {
+    use fk_engine::conductor::Command;
+    use fk_model::registration::Bank;
+    let dir = tempfile::tempdir().unwrap();
+    fast_config(dir.path(), |_| {});
+    let p = paths(&dir);
+    fk_store::save_bank(&p.registrations_dir(), &Bank::new("Gig"), 0).unwrap();
+    fk_store::save_bank(&p.registrations_dir(), &Bank::new("Other"), 0).unwrap();
+    let w = world();
+    let s = Session::start(p, devices(&w));
+    let snap = || s.handle.snapshot.load_full();
+    assert!(until(
+        || snap().banks.first().map(|b| b.name.as_str()) == Some("Gig")
+    ));
+    assert!(s.handle.send(Command::StoreRegistration {
+        slot: 2,
+        name: "Ballad".to_owned(),
+    }));
+    let dir_path = s.paths.registrations_dir();
+    assert!(until(|| {
+        let (banks, _) = fk_store::load_banks(&dir_path, 0);
+        banks
+            .first()
+            .and_then(|b| b.slots.get(2).cloned().flatten())
+            .is_some_and(|r| r.name == "Ballad")
+    }));
+    s.shutdown();
+    // Only the bank that changed was written again.
+    assert!(dir_path.join("Gig.json.bak1").exists());
+    assert!(!dir_path.join("Other.json.bak1").exists());
+}
