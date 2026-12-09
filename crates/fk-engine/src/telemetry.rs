@@ -4,11 +4,22 @@
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 macro_rules! telemetry {
-    ($($(#[$doc:meta])* $name:ident: $atomic:ident => $ty:ty,)*) => {
+    (@init) => { Default::default() };
+    (@init $init:expr) => { $init };
+    ($($(#[$doc:meta])* $name:ident: $atomic:ident => $ty:ty $(= $init:expr)?,)*) => {
         /// The render's counters and live state.
-        #[derive(Debug, Default)]
+        #[derive(Debug)]
         pub struct Telemetry {
             $($name: $atomic,)*
+        }
+
+        /// Before the first block: stopped, nothing pending.
+        impl Default for Telemetry {
+            fn default() -> Self {
+                Telemetry {
+                    $($name: $atomic::new(telemetry!(@init $($init)?)),)*
+                }
+            }
         }
 
         impl Telemetry {
@@ -20,11 +31,13 @@ macro_rules! telemetry {
             )*
         }
 
-        /// Setters for the render.
-        pub(crate) mod set {
+        /// Setters for the render (and, with the `testing` feature, for
+        /// interface tests: the module is reachable only through that
+        /// feature's re-export).
+        pub mod set {
             use super::*;
             $(
-                pub(crate) fn $name(t: &Telemetry, v: $ty) {
+                pub fn $name(t: &Telemetry, v: $ty) {
                     t.$name.store(v, Ordering::Relaxed);
                 }
             )*
@@ -47,13 +60,13 @@ telemetry! {
     beat: AtomicU32 => u32,
     /// The playing section's index (`Section::index`), `u32::MAX` when
     /// stopped.
-    section: AtomicU32 => u32,
+    section: AtomicU32 => u32 = u32::MAX,
     /// The transport's switches as the render holds them
     /// (`TransportView::bits`).
     transport: AtomicU32 => u32,
     /// The section that comes next (`Transport::next`, `Section::index`),
     /// `u32::MAX` when none.
-    pending: AtomicU32 => u32,
+    pending: AtomicU32 => u32 = u32::MAX,
     /// Keys held on the input, 0–63.
     keys_low: AtomicU64 => u64,
     /// Keys held on the input, 64–127.

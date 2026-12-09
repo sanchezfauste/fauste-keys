@@ -4,9 +4,35 @@ use std::sync::Arc;
 
 use egui::{RichText, Ui};
 
+use fk_engine::conductor::Command;
+use fk_engine::snapshot::AppSnapshot;
+
 use super::controller::Controller;
-use super::{about, fonts, theme};
+use super::{about, fonts, header, sections, theme};
 use crate::i18n::I18n;
+use crate::session::ServiceRequest;
+
+/// What one frame draws from: the strings, the controller and the
+/// snapshot read once at its start.
+pub(crate) struct Frame<'a> {
+    pub t: &'a I18n,
+    pub c: &'a dyn Controller,
+    pub snap: Arc<AppSnapshot>,
+}
+
+impl Frame<'_> {
+    pub fn send(&self, cmd: Command) {
+        if !self.c.send(cmd) {
+            tracing::warn!("the conductor refused a command from the interface");
+        }
+    }
+
+    pub fn request(&self, r: ServiceRequest) {
+        if !self.c.request(r) {
+            tracing::warn!("the services thread refused a request");
+        }
+    }
+}
 
 pub struct AppUi {
     controller: Arc<dyn Controller>,
@@ -63,6 +89,15 @@ impl AppUi {
             self.themed = true;
         }
         self.top_bar(ui);
+        let f = Frame {
+            t: &self.i18n,
+            c: self.controller.as_ref(),
+            snap: self.controller.snapshot(),
+        };
+        ui.separator();
+        header::show(ui, &f);
+        ui.separator();
+        sections::show(ui, &f);
         if self.about_open && !about::show(&ctx, &self.i18n) {
             self.about_open = false;
         }

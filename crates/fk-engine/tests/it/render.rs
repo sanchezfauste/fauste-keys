@@ -409,3 +409,12 @@ fn neutral_adjust_and_gain() {
     let a = SoundAdjust::from_resolved(0, -6.0, &[]);
     assert!((a.gain - 0.501).abs() < 1e-3);
 }
+
+#[test]
+fn a_new_telemetry_shows_nothing_playing() {
+    let t = fk_engine::Telemetry::default();
+    assert_eq!(t.section(), u32::MAX);
+    assert_eq!(t.pending(), u32::MAX);
+    assert_eq!(t.bar(), 0);
+    assert_eq!(t.chord(), 0);
+}

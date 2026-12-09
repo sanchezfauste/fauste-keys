@@ -20,6 +20,9 @@ mod telemetry;
 pub use command::{Garbage, InputEvent, LoggedEvent, RenderCommand, RenderEvent, SoundAdjust};
 pub use render::{Render, RenderHandle, RenderLink, RenderSettings};
 pub use telemetry::Telemetry;
+/// Telemetry setters, for interface tests.
+#[cfg(feature = "testing")]
+pub use telemetry::set as telemetry_set;
 
 /// The synth's channel group for live input.
 pub const KEYBOARD: usize = 0;

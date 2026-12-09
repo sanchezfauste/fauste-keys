@@ -27,3 +27,35 @@ about-inter = Inter font — SIL Open Font License 1.1
 about-phosphor = Phosphor Icons — MIT License
 about-crates = It is also built with open-source Rust libraries, each under its own licence.
 about-close = Close
+
+## Header, sections and transport.
+
+header-style = Style: { $name }
+header-style-none = Style: none
+header-tempo-down = Tempo down
+header-tempo-up = Tempo up
+header-tap = Tap
+header-tap-tempo = Tap tempo
+header-bar = Bar { $bar } · { $beat }
+header-bar-stopped = Bar –
+header-chord = CHORD
+header-transpose = TRANSPOSE
+header-transpose-down = Transpose down
+header-transpose-up = Transpose up
+header-midi = MIDI
+header-audio = Audio
+section-group-intro = INTRO
+section-group-main = MAIN
+section-group-ending = ENDING
+section-intro = Intro { $n }
+section-main = Main { $v }
+section-ending = Ending { $n }
+section-fill = Fill
+section-break = Break
+section-playing = { $name }, playing
+section-next = { $name }, next
+transport-acmp = ACMP
+transport-accompaniment = Accompaniment
+transport-sync-start = Sync start
+transport-sync-stop = Sync stop
+transport-start-stop = Start/Stop

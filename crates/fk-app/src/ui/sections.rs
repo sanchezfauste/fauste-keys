@@ -1,0 +1,206 @@
+//! Section buttons and the transport switches (spec §6.2, second band).
+
+use egui::{Ui, vec2};
+use fk_engine::conductor::Command;
+use fk_model::section::{BREAK, Section, Variation};
+use fk_model::transport::Request;
+
+use super::app::Frame;
+use super::widgets::{Look, button, caption};
+
+const SECTION: egui::Vec2 = egui::Vec2::new(40.0, 30.0);
+
+fn section_at(code: u32) -> Option<Section> {
+    u8::try_from(code).ok().and_then(Section::from_index)
+}
+
+/// A fill that is not the break.
+fn is_fill(s: Section) -> bool {
+    matches!(s, Section::Fill { .. }) && s != BREAK
+}
+
+struct State {
+    current: Option<Section>,
+    next: Option<Section>,
+}
+
+impl State {
+    fn look(&self, is: impl Fn(Section) -> bool) -> Look {
+        if self.current.is_some_and(&is) {
+            Look::Lit
+        } else if self.next.is_some_and(&is) {
+            Look::Pending
+        } else {
+            Look::Plain
+        }
+    }
+}
+
+fn name(f: &Frame<'_>, base: String, look: Look) -> String {
+    match look {
+        Look::Lit => f.t.tr_args("section-playing", &[("name", base.into())]),
+        Look::Pending => f.t.tr_args("section-next", &[("name", base.into())]),
+        _ => base,
+    }
+}
+
+fn section_button(
+    ui: &mut Ui,
+    f: &Frame<'_>,
+    text: &str,
+    base: String,
+    available: bool,
+    look: Look,
+    request: Request,
+) {
+    let name = name(f, base, look);
+    if button(ui, text, &name, available, look, SECTION).clicked() {
+        f.send(Command::Transport(request));
+    }
+}
+
+pub fn show(ui: &mut Ui, f: &Frame<'_>) {
+    let t = f.t;
+    let tel = f.c.telemetry();
+    let state = State {
+        current: section_at(tel.section()),
+        next: section_at(tel.pending()),
+    };
+    let has = |s: Section| {
+        f.snap
+            .style
+            .as_ref()
+            .is_some_and(|st| st.sections.contains(&s))
+    };
+    let has_fill = f
+        .snap
+        .style
+        .as_ref()
+        .is_some_and(|st| st.sections.iter().any(|s| is_fill(*s)));
+    ui.horizontal(|ui| {
+        caption(ui, t.tr("section-group-intro"));
+        for (i, v) in [Variation::A, Variation::B, Variation::C]
+            .into_iter()
+            .enumerate()
+        {
+            let n = i + 1;
+            let s = Section::Intro(v);
+            section_button(
+                ui,
+                f,
+                &n.to_string(),
+                t.tr_args("section-intro", &[("n", n.into())]),
+                has(s),
+                state.look(|x| x == s),
+                Request::Intro(v),
+            );
+        }
+        ui.add_space(16.0);
+        caption(ui, t.tr("section-group-main"));
+        for v in Variation::ALL {
+            let s = Section::Main(v);
+            let letter = v.letter().to_string();
+            section_button(
+                ui,
+                f,
+                &letter,
+                t.tr_args("section-main", &[("v", letter.as_str().into())]),
+                has(s),
+                state.look(|x| x == s),
+                Request::Variation(v),
+            );
+        }
+        ui.add_space(16.0);
+        let fill = t.tr("section-fill");
+        section_button(
+            ui,
+            f,
+            &fill.to_uppercase(),
+            fill,
+            has_fill,
+            state.look(is_fill),
+            Request::Fill,
+        );
+        let brk = t.tr("section-break");
+        section_button(
+            ui,
+            f,
+            &brk.to_uppercase(),
+            brk,
+            has(BREAK),
+            state.look(|x| x == BREAK),
+            Request::Break,
+        );
+        ui.add_space(16.0);
+        caption(ui, t.tr("section-group-ending"));
+        for (i, v) in [Variation::A, Variation::B, Variation::C]
+            .into_iter()
+            .enumerate()
+        {
+            let n = i + 1;
+            let s = Section::Ending(v);
+            section_button(
+                ui,
+                f,
+                &n.to_string(),
+                t.tr_args("section-ending", &[("n", n.into())]),
+                has(s),
+                state.look(|x| x == s),
+                Request::Ending(v),
+            );
+        }
+    });
+    let tr = &f.snap.transport;
+    ui.horizontal(|ui| {
+        let switch = |ui: &mut Ui, text: String, name: String, on: bool, request: Request| {
+            let look = if on { Look::On } else { Look::Plain };
+            if button(ui, &text, &name, true, look, vec2(0.0, 30.0)).clicked() {
+                f.send(Command::Transport(request));
+            }
+        };
+        switch(
+            ui,
+            t.tr("transport-acmp"),
+            t.tr("transport-accompaniment"),
+            tr.accompaniment,
+            Request::Accompaniment(!tr.accompaniment),
+        );
+        let sync_start = t.tr("transport-sync-start");
+        switch(
+            ui,
+            sync_start.to_uppercase(),
+            sync_start,
+            tr.sync_start,
+            Request::SetSyncStart(!tr.sync_start),
+        );
+        let sync_stop = t.tr("transport-sync-stop");
+        switch(
+            ui,
+            sync_stop.to_uppercase(),
+            sync_stop,
+            tr.sync_stop,
+            Request::SetSyncStop(!tr.sync_stop),
+        );
+        ui.add_space(16.0);
+        let playing = state.current.is_some();
+        let label = t.tr("transport-start-stop");
+        let icon = if playing {
+            egui_phosphor::regular::STOP
+        } else {
+            egui_phosphor::regular::PLAY
+        };
+        let look = if playing { Look::Lit } else { Look::Plain };
+        if button(
+            ui,
+            &format!("{icon}  {}", label.to_uppercase()),
+            &label,
+            true,
+            look,
+            vec2(140.0, 30.0),
+        )
+        .clicked()
+        {
+            f.send(Command::Transport(Request::StartStop));
+        }
+    });
+}

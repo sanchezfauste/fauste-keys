@@ -44,6 +44,7 @@ test-hooks = []
 
 [dev-dependencies]
 fk-app = { path = ".", features = ["test-hooks"] }
+fk-engine = { workspace = true, features = ["testing"] }
 egui.workspace = true
 arc-swap.workspace = true
 fk-backends.workspace = true

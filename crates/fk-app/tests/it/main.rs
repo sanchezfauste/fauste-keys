@@ -5,4 +5,5 @@ mod i18n;
 mod logging;
 mod session;
 mod support;
+mod ui_main;
 mod ui_shell;

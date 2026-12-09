@@ -28,7 +28,6 @@ pub struct FakeController {
 }
 
 impl FakeController {
-    #[allow(dead_code)] // The main-screen tests set snapshots.
     pub fn set(&self, edit: impl FnOnce(&mut AppSnapshot)) {
         let mut snap = (*self.snapshot.load_full()).clone();
         edit(&mut snap);
