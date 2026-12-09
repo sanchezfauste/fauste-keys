@@ -5,3 +5,4 @@ mod index;
 mod scan;
 mod search;
 mod support;
+mod thread;

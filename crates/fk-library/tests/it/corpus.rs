@@ -13,7 +13,7 @@ fn index_the_collection() {
         return;
     };
     let db = tempfile::tempdir().unwrap();
-    let mut index = Index::open(&db.path().join("library.sqlite"));
+    let index = Index::open(&db.path().join("library.sqlite"));
     let roots = [std::path::PathBuf::from(dir)];
     for pass in ["first scan", "rescan"] {
         let t = Instant::now();

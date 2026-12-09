@@ -12,7 +12,7 @@ fn index_of(files: &[(&str, Vec<u8>)]) -> Option<(tempfile::TempDir, Index)> {
     for (rel, bytes) in files {
         put(&root, rel, bytes);
     }
-    let mut index = Index::open_in_memory();
+    let index = Index::open_in_memory();
     index.scan(&[root], 1 << 20, &AtomicBool::new(false), &mut |_| {});
     Some((dir, index))
 }

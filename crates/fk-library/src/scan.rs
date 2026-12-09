@@ -50,14 +50,14 @@ impl Index {
     /// no longer listed go; rows under a root that cannot be read stay.
     /// `cancel` stops between files and removes nothing.
     pub fn scan(
-        &mut self,
+        &self,
         roots: &[PathBuf],
         max_bytes: usize,
         cancel: &AtomicBool,
         progress: &mut dyn FnMut(ScanProgress),
     ) -> ScanReport {
         let mut report = ScanReport::default();
-        let Some(conn) = self.conn.as_mut() else {
+        let Some(conn) = self.conn.as_ref() else {
             return report;
         };
         let mut found = Vec::new();
@@ -79,7 +79,9 @@ impl Index {
         };
         let mut seen: HashSet<String> = HashSet::with_capacity(found.len());
         for batch in found.chunks(BATCH) {
-            let Ok(tx) = conn.transaction() else {
+            // Unchecked: a search may run on this connection between
+            // steps (from `progress`), seeing the rows written so far.
+            let Ok(tx) = conn.unchecked_transaction() else {
                 break;
             };
             for f in batch {
@@ -272,11 +274,7 @@ fn index_file(conn: &Connection, f: &Found, key: &str, max_bytes: usize) -> bool
 
 /// Deletes the rows not seen, except those under unreadable roots; how
 /// many went.
-fn remove_unseen(
-    conn: &mut Connection,
-    seen: &HashSet<String>,
-    keep_roots: &HashSet<String>,
-) -> usize {
+fn remove_unseen(conn: &Connection, seen: &HashSet<String>, keep_roots: &HashSet<String>) -> usize {
     let mut gone = Vec::new();
     if let Ok(mut st) = conn.prepare("SELECT id, path, root FROM styles") {
         let rows = st.query_map([], |r| {
@@ -294,7 +292,7 @@ fn remove_unseen(
             }
         }
     }
-    let Ok(tx) = conn.transaction() else {
+    let Ok(tx) = conn.unchecked_transaction() else {
         return 0;
     };
     let mut n = 0;

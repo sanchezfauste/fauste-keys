@@ -8,8 +8,10 @@ mod fold;
 mod index;
 mod scan;
 mod search;
+mod thread;
 
 pub use fold::fold;
 pub use index::{Index, SCHEMA_VERSION};
 pub use scan::{STYLE_EXTENSIONS, ScanProgress, ScanReport};
 pub use search::{Query, SongHit, StyleHit};
+pub use thread::{LibraryHandle, LibraryRequest, LibraryView, spawn_library};

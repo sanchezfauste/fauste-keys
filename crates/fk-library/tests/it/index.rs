@@ -9,7 +9,7 @@ fn a_damaged_database_is_rebuilt() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("library.sqlite");
     std::fs::write(&db, b"not a database at all, really not").unwrap();
-    let mut index = Index::open(&db);
+    let index = Index::open(&db);
     assert_eq!(index.count(), 0);
     let root = dir.path().join("styles");
     put(&root, "a.sty", &plain());
@@ -29,7 +29,7 @@ fn a_newer_schema_is_rebuilt() {
     let db = dir.path().join("library.sqlite");
     let root = dir.path().join("styles");
     put(&root, "a.sty", &plain());
-    let mut index = Index::open(&db);
+    let index = Index::open(&db);
     index.scan(&[root], 1 << 20, &AtomicBool::new(false), &mut |_| {});
     drop(index);
     let c = rusqlite::Connection::open(&db).unwrap();
