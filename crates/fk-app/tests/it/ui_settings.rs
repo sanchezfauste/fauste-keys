@@ -294,3 +294,133 @@ fn touch_curve_choice() {
     let last = configs(&fake).pop().unwrap();
     assert_eq!(last.midi.touch, VelocityCurve::Hard);
 }
+
+fn source(name: &str, presets: &[(u16, u8, &str)], memory: u64) -> fk_engine::snapshot::SourceInfo {
+    fk_engine::snapshot::SourceInfo {
+        path: std::path::PathBuf::from(format!("/x/{name}")),
+        name: name.into(),
+        presets: presets
+            .iter()
+            .map(|(b, p, n)| (*b, *p, (*n).to_owned()))
+            .collect(),
+        memory,
+        warnings: 0,
+    }
+}
+
+#[test]
+fn arranger_toggles_send_config() {
+    let (mut h, fake) = harness();
+    open(&mut h, "Arranger");
+    h.get_by_label("Bass inversion").click();
+    h.run_steps(2);
+    let last = configs(&fake).pop().unwrap();
+    assert!(last.arranger.bass_inversion);
+    h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Chord mode")
+        .click();
+    h.run_steps(2);
+    h.get_by_label("Single finger").click();
+    h.run_steps(2);
+    let last = configs(&fake).pop().unwrap();
+    assert_eq!(
+        last.arranger.chord_mode,
+        fk_model::config::ChordMode::SingleFinger
+    );
+}
+
+#[test]
+fn split_point_sends_zones_on_release() {
+    let (mut h, fake) = harness();
+    open(&mut h, "Arranger");
+    let split = h.get_by_role_and_label(egui::accesskit::Role::SpinButton, "Split point");
+    let c = split.rect().center();
+    h.drag_at(c);
+    h.run_steps(1);
+    for dx in [10.0, 20.0, 30.0] {
+        h.hover_at(c + egui::vec2(dx, 0.0));
+        h.run_steps(1);
+    }
+    h.drop_at(c + egui::vec2(30.0, 0.0));
+    h.run_steps(2);
+    let zones: Vec<_> = fake
+        .commands()
+        .into_iter()
+        .filter(|c| matches!(c, Command::SetZones(_)))
+        .collect();
+    assert_eq!(zones.len(), 1, "{zones:?}");
+}
+
+#[test]
+fn sources_list_and_remove() {
+    use fk_app::session::ServiceRequest;
+    let (mut h, fake) = harness();
+    fake.set(|s| {
+        s.sources = vec![
+            source("gm.sf2", &[(0, 0, "Piano")], 30 << 20),
+            source("pads.sfz", &[(0, 0, "Pad")], 12 << 20),
+        ]
+    });
+    open(&mut h, "Sound");
+    assert!(h.query_by_label_contains("30.0 MiB").is_some());
+    h.get_by_label("Remove pads.sfz").click();
+    h.run_steps(2);
+    assert!(matches!(
+        fake.commands().last(),
+        Some(Command::RemoveSource(1))
+    ));
+    h.get_by_label("Add sound libraries…").click();
+    h.run_steps(2);
+    assert!(fake.requests().contains(&ServiceRequest::AddSources));
+}
+
+#[test]
+fn a_substitution_is_fixed_from_the_picker() {
+    use fk_engine::snapshot::Substitution;
+    use fk_model::soundmap::{Fallback, Target};
+    let (mut h, fake) = harness();
+    fake.set(|s| {
+        s.sources = vec![source(
+            "GM",
+            &[(0, 0, "Piano"), (0, 33, "Fingered Bass")],
+            1 << 20,
+        )];
+        s.substitutions = vec![Substitution {
+            bank: 0,
+            program: 33,
+            level: Fallback::FirstSound,
+        }];
+    });
+    open(&mut h, "Sound");
+    h.get_by_label("Choose a sound for bank 0, program 34")
+        .click();
+    h.run_steps(2);
+    h.get_by_label("034 Fingered Bass").click();
+    h.run_steps(2);
+    match fake.commands().last() {
+        Some(Command::SetMapEntry(e)) => {
+            assert_eq!((e.msb, e.lsb, e.program), (0, Some(0), Some(33)));
+            assert_eq!(
+                e.target,
+                Some(Target::Bank {
+                    source: "GM".into(),
+                    bank: 0,
+                    program: 33
+                })
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn reverb_choice_is_live() {
+    let (mut h, fake) = harness();
+    open(&mut h, "Sound");
+    h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Reverb")
+        .click();
+    h.run_steps(2);
+    h.get_by_label("Plate").click();
+    h.run_steps(2);
+    let last = configs(&fake).pop().unwrap();
+    assert_eq!(last.sound.reverb_type, fk_model::config::ReverbType::Plate);
+}

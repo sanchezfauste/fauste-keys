@@ -5,6 +5,7 @@ use egui::{RichText, ScrollArea};
 use fk_engine::conductor::Command;
 use fk_engine::snapshot::SourceInfo;
 use fk_model::control::SoundChoice;
+use fk_model::soundmap::Target;
 use fk_model::zones::KeyboardPart;
 
 use super::app::Frame;
@@ -107,27 +108,84 @@ pub fn group<'a>(
     out
 }
 
+/// What a chosen sound is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PickFor {
+    /// A keyboard part's sound.
+    Part(KeyboardPart),
+    /// The sound-map entry for a style's bank and program request.
+    MapEntry { bank: u16, program: u8 },
+}
+
 /// The picker window's state.
 pub(crate) struct Picker {
-    pub part: KeyboardPart,
+    pub target: PickFor,
     query: String,
     focused: bool,
 }
 
 impl Picker {
     pub(crate) fn new(part: KeyboardPart) -> Picker {
+        Picker::for_target(PickFor::Part(part))
+    }
+
+    pub(crate) fn for_target(target: PickFor) -> Picker {
         Picker {
-            part,
+            target,
             query: String::new(),
             focused: false,
+        }
+    }
+
+    /// Sends the choice of `e` for this picker's target.
+    fn choose(&self, f: &Frame<'_>, e: &Entry) {
+        match self.target {
+            PickFor::Part(part) => f.send(Command::SetKeyboardSound {
+                part,
+                sound: SoundChoice {
+                    source: e.source.clone(),
+                    bank: e.bank,
+                    program: e.program,
+                },
+            }),
+            PickFor::MapEntry { bank, program } => {
+                let key = ((bank >> 7) as u8, Some((bank & 0x7F) as u8), Some(program));
+                // Keep what the entry adjusts (transpose, volume, zones).
+                let mut entry = f
+                    .snap
+                    .sound_map
+                    .entries
+                    .iter()
+                    .find(|m| (m.msb, m.lsb, m.program) == key)
+                    .cloned()
+                    .unwrap_or_default();
+                (entry.msb, entry.lsb, entry.program) = key;
+                entry.target = Some(Target::Bank {
+                    source: e.source.clone(),
+                    bank: e.bank,
+                    program: e.program,
+                });
+                f.send(Command::SetMapEntry(entry));
+            }
         }
     }
 
     /// Draws the picker; returns whether it stays open.
     pub(crate) fn show(&mut self, ctx: &egui::Context, f: &Frame<'_>) -> bool {
         let t = f.t;
-        let part = t.tr(part_key(self.part));
-        let title = t.tr_args("picker-title", &[("part", part.as_str().into())]);
+        let title = match self.target {
+            PickFor::Part(p) => {
+                let part = t.tr(part_key(p));
+                t.tr_args("picker-title", &[("part", part.as_str().into())])
+            }
+            PickFor::MapEntry { bank, program } => t.tr_args(
+                "picker-title-map",
+                &[
+                    ("bank", bank.into()),
+                    ("program", (u16::from(program) + 1).into()),
+                ],
+            ),
+        };
         let mut open = true;
         let mut chosen = false;
         let all = entries(&f.snap.sources);
@@ -177,14 +235,7 @@ impl Picker {
                                     e.source, e.bank, e.program
                                 ));
                                 if r.clicked() {
-                                    f.send(Command::SetKeyboardSound {
-                                        part: self.part,
-                                        sound: SoundChoice {
-                                            source: e.source.clone(),
-                                            bank: e.bank,
-                                            program: e.program,
-                                        },
-                                    });
+                                    self.choose(f, e);
                                     chosen = true;
                                 }
                             }

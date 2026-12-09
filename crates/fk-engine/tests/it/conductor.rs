@@ -717,3 +717,31 @@ fn a_map_entry_replaces_the_same_key() {
         .collect();
     assert_eq!(same, vec![&second]);
 }
+
+#[test]
+fn removing_a_source_in_use_falls_back() {
+    let mut rig = Rig::new(Config::default());
+    let a = rig.file("gm.sf2", &sf2_file(&[(0, 0, "Piano")]));
+    let b = rig.file("extra.sf2", &sf2_file(&[(0, 5, "Electric")]));
+    rig.send(gm(&a));
+    rig.tick(10);
+    rig.send(gm(&b));
+    for _ in 0..3 {
+        rig.tick(10);
+    }
+    rig.send(Command::SetKeyboardSound {
+        part: KeyboardPart::Right1,
+        sound: SoundChoice {
+            source: "extra.sf2".into(),
+            bank: 0,
+            program: 5,
+        },
+    });
+    rig.tick(10);
+    assert_eq!(rig.snap().keyboard[0].as_deref(), Some("Electric"));
+    rig.send(Command::RemoveSource(1));
+    rig.tick(10);
+    let snap = rig.snap();
+    assert_eq!(snap.sources.len(), 1);
+    assert_eq!(snap.keyboard[0].as_deref(), Some("Piano"));
+}

@@ -1,9 +1,11 @@
 //! The settings (spec §6.3): one tab per area, each reading the snapshot
 //! and sending commands; nothing here blocks.
 
+mod arranger;
 mod audio;
 mod interface;
 mod midi;
+mod sound;
 
 use egui::{RichText, Ui};
 
@@ -41,7 +43,6 @@ impl Tab {
     }
 }
 
-#[derive(Debug)]
 pub(crate) struct SettingsState {
     pub tab: Tab,
     /// The interface scale while its slider is held.
@@ -49,6 +50,12 @@ pub(crate) struct SettingsState {
     pub audio: audio::AudioDraft,
     /// The action Learn binds next.
     pub learn: fk_model::control::ControlAction,
+    /// The late-fill point, split point and voice count while dragged.
+    pub late_fill: Option<f32>,
+    pub split: Option<u8>,
+    pub voices: Option<u32>,
+    /// The sound picker, choosing for a sound-map entry.
+    pub picker: Option<crate::ui::picker::Picker>,
 }
 
 impl Default for SettingsState {
@@ -58,6 +65,10 @@ impl Default for SettingsState {
             scale: None,
             audio: audio::AudioDraft::default(),
             learn: fk_model::control::ControlAction::StartStop,
+            late_fill: None,
+            split: None,
+            voices: None,
+            picker: None,
         }
     }
 }
@@ -100,8 +111,17 @@ pub(crate) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) -> Out
             Tab::Interface => interface::show(ui, f, state),
             Tab::Audio => audio::show(ui, f, state),
             Tab::Midi => midi::show(ui, f, state),
-            Tab::Arranger | Tab::Sound => {}
+            Tab::Arranger => arranger::show(ui, f, state),
+            Tab::Sound => sound::show(ui, f, state),
         });
+    let ctx = ui.ctx().clone();
+    if let Some(p) = &mut state.picker {
+        if !p.show(&ctx, f) {
+            state.picker = None;
+        }
+        // Escape closes the picker, not the settings.
+        return outcome;
+    }
     let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
     if escape && !ui.ctx().text_edit_focused() {
         outcome = Outcome::Leave;
