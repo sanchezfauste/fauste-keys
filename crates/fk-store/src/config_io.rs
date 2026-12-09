@@ -52,6 +52,9 @@ fn read(path: &Path) -> Candidate {
         Ok(Err(e)) => return Candidate::Unusable(e.to_string()),
         Err(e) => return Candidate::Unusable(e.to_string()),
     };
+    if !value.is_object() {
+        return Candidate::Unusable("not a JSON object".into());
+    }
     match value.get("schema_version").and_then(Value::as_u64) {
         Some(v) if v > u64::from(Config::SCHEMA_VERSION) => Candidate::TooNew(v),
         _ => Candidate::Json(value),

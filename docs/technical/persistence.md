@@ -17,7 +17,8 @@ In the platform data directory (`FAUSTE_KEYS_HOME` overrides it):
 
 Writes are atomic (temporary file, `fsync`, rename) and rotate the backups
 first. Loading never fails: a missing file gives the defaults; a damaged
-one is quarantined and the newest usable backup is used; a file whose
+one (not JSON, not a JSON object, or too large) is quarantined and the
+newest usable backup is used; a file whose
 `schema_version` is newer than this build is left untouched and the
 defaults are used. Each field is read on its own: a bad value falls back to
 its default with a warning, numbers are rounded and saturated into integer
@@ -65,7 +66,7 @@ fields, unknown fields are ignored with a warning, and then
 | `controls.bindings` | CC67 → `NextVariation`, CC66 → `StartStop` (any channel) | a list of `{ source, action }` |
 | `controls.shortcuts` | Space, F1–F9, arrows, Escape (see the technical architecture) | a list of `{ key, action }` |
 | `controls.switch_threshold` | 64 | 1..=127 |
-| `controls.switch_hysteresis` | 8 | 0..=32 |
+| `controls.switch_hysteresis` | 8 | 0..=32, and below `controls.switch_threshold` |
 | `controls.switch_debounce_ms` | 40 | 0..=500 |
 | `limits.max_style_file_bytes` | 8 MiB | 64 KiB..=64 MiB |
 | `limits.max_smf_bytes` | 16 MiB | 64 KiB..=256 MiB |
@@ -84,6 +85,7 @@ fields, unknown fields are ignored with a warning, and then
 | `tuning.sounding_notes_per_part` | 64 | 8..=512 |
 | `tuning.render_queue_capacity` | 256 | 16..=8192 |
 | `tuning.watchdog_ms` | 500 | 50..=10 000 |
+| `tuning.audio_start_grace_ms` | 3000 | 100..=30 000 |
 | `tuning.reconnect_interval_ms` | 2000 | 250..=60 000 |
 | `tuning.loader_threads` | 1 | 1..=8 |
 | `tuning.conductor_queue_capacity` | 256 | 16..=8192 |
@@ -98,11 +100,14 @@ fields, unknown fields are ignored with a warning, and then
 `hi`, `action`: `"Play"`, `"Drop"` or `{"Remap": {"lo": n, "hi": n}}`).
 Bank and program numbers are 0..=127; a zone needs `lo <= hi`.
 
-Loading never fails. A missing file gives the default map built into the
+Loading never fails. A missing file gives its newest usable backup, as
+for `config.json` (so deleting `soundmap.json` alone does not reset it;
+delete its backups too), and with no backup the default map built into the
 binary (numbers only: MSB 8 remaps velocities 1–100 onto 1–127 and drops
 101–127). A damaged file (not JSON, not an object, or larger than 16 MiB,
 a format bound like the configuration's 4 MiB) is renamed
-`soundmap.json.corrupt-<secs>` and the default map is used. Valid JSON
+`soundmap.json.corrupt-<secs>` and the newest usable backup is used (the
+default map when there is none). Valid JSON
 without an `entries` array gives the default map with a warning and is
 left in place. Each entry is read on its own: one that does not
 parse or holds a number out of range is dropped with a warning and the

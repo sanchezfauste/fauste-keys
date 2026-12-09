@@ -57,6 +57,8 @@ pub(crate) struct SettingsState {
     /// The tap count and fixed velocity while dragged.
     pub taps: Option<u8>,
     pub fixed: Option<u8>,
+    /// A combo popup was open at the end of the last frame.
+    pub popup_open: bool,
     /// The sound picker, choosing for a sound-map entry.
     pub picker: Option<crate::ui::picker::Picker>,
 }
@@ -73,6 +75,7 @@ impl Default for SettingsState {
             voices: None,
             taps: None,
             fixed: None,
+            popup_open: false,
             picker: None,
         }
     }
@@ -127,8 +130,10 @@ pub(crate) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) -> Out
         // Escape closes the picker, not the settings.
         return outcome;
     }
+    // A popup open in the last frame took this Escape to close itself.
+    let popup_was_open = std::mem::replace(&mut state.popup_open, egui::Popup::is_any_open(&ctx));
     let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
-    if escape && !ui.ctx().text_edit_focused() {
+    if escape && !popup_was_open && !ui.ctx().text_edit_focused() {
         outcome = Outcome::Leave;
     }
     if outcome == Outcome::Leave {

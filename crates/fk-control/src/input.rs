@@ -24,12 +24,18 @@ pub type Sink = Box<dyn FnMut(MidiMessage, u64) -> bool + Send>;
 
 const CHANNELS: usize = 16;
 
+/// The pedals a lost port lets up: damper, sostenuto, soft.
+const PEDALS: [u8; 3] = [64, 66, 67];
+
 /// What one port holds down.
 struct PortState {
     /// Bit k of entry c: key k held on channel c.
     held: [u128; CHANNELS],
-    /// The damper pedal (CC64) down, per channel.
-    damper: [bool; CHANNELS],
+    /// The damper (CC64), sostenuto (CC66) and soft (CC67) pedals down,
+    /// per channel.
+    pedals: [[bool; 3]; CHANNELS],
+    /// The pitch bend away from centre, per channel.
+    bent: [bool; CHANNELS],
     /// Every controller of every channel, read as a switch.
     switches: Vec<Switch>,
 }
@@ -38,7 +44,8 @@ impl PortState {
     fn new() -> PortState {
         PortState {
             held: [0; CHANNELS],
-            damper: [false; CHANNELS],
+            pedals: [[false; 3]; CHANNELS],
+            bent: [false; CHANNELS],
             switches: vec![Switch::new(); CHANNELS * 128],
         }
     }
@@ -55,9 +62,19 @@ impl PortState {
                     *h &= !(1u128 << (key & 127));
                 }
             }
-            MidiMessage::ControlChange { ch, cc: 64, value } => {
-                if let Some(d) = self.damper.get_mut(usize::from(ch)) {
+            MidiMessage::ControlChange { ch, cc, value } => {
+                if let Some(i) = PEDALS.iter().position(|&p| p == cc)
+                    && let Some(d) = self
+                        .pedals
+                        .get_mut(usize::from(ch))
+                        .and_then(|p| p.get_mut(i))
+                {
                     *d = value >= 64;
+                }
+            }
+            MidiMessage::PitchBend { ch, value } => {
+                if let Some(b) = self.bent.get_mut(usize::from(ch)) {
+                    *b = value != 0;
                 }
             }
             _ => {}
@@ -74,6 +91,8 @@ pub struct InputHub {
     hysteresis: AtomicU8,
     debounce_ms: AtomicU16,
     ports: Mutex<Vec<PortState>>,
+    /// Releases the render's queue refused, sent again later.
+    pending: Mutex<Vec<MidiMessage>>,
     input_dropped: AtomicU64,
     control_dropped: AtomicU64,
 }
@@ -97,6 +116,7 @@ impl InputHub {
             hysteresis: AtomicU8::new(hysteresis),
             debounce_ms: AtomicU16::new(debounce_ms),
             ports: Mutex::new(Vec::new()),
+            pending: Mutex::new(Vec::new()),
             input_dropped: AtomicU64::new(0),
             control_dropped: AtomicU64::new(0),
         }
@@ -122,6 +142,7 @@ impl InputHub {
 
     /// One message from port `port`, received at `now_us`.
     pub fn receive(&self, port: usize, bytes: &[u8], now_us: u64) {
+        self.retry_pending();
         let Some(msg) = MidiMessage::parse(bytes) else {
             return;
         };
@@ -171,33 +192,53 @@ impl InputHub {
         self.forward(msg, now_us);
     }
 
-    /// Port `port` went away: a note-off for every key it held, and its
-    /// damper pedals up.
+    /// Port `port` went away: a note-off for every key it held, its pedals
+    /// up and its pitch bends centred. What the render's queue refuses is
+    /// kept and sent by [`InputHub::retry_pending`].
     pub fn port_lost(&self, port: usize) {
+        self.retry_pending();
         let mut ports = self.ports.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(state) = ports.get_mut(port) else {
             return;
         };
         let mut release = Vec::new();
-        for (ch, (held, damper)) in (0u8..).zip(state.held.iter().zip(state.damper.iter())) {
+        for (ch, ((held, pedals), bent)) in
+            (0u8..).zip(state.held.iter().zip(&state.pedals).zip(&state.bent))
+        {
             for key in 0..128u8 {
                 if held & (1u128 << key) != 0 {
                     release.push(MidiMessage::NoteOff { ch, key, vel: 0 });
                 }
             }
-            if *damper {
-                release.push(MidiMessage::ControlChange {
-                    ch,
-                    cc: 64,
-                    value: 0,
-                });
+            for (&cc, &down) in PEDALS.iter().zip(pedals) {
+                if down {
+                    release.push(MidiMessage::ControlChange { ch, cc, value: 0 });
+                }
+            }
+            if *bent {
+                release.push(MidiMessage::PitchBend { ch, value: 0 });
             }
         }
         *state = PortState::new();
         drop(ports);
-        for m in release {
-            self.forward(m, 0);
+        let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
+        pending.extend(release);
+        self.send_pending(&mut pending);
+    }
+
+    /// Sends the releases the render's queue refused, in order, until it
+    /// refuses again. The port service calls it each round.
+    pub fn retry_pending(&self) {
+        let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
+        if !pending.is_empty() {
+            self.send_pending(&mut pending);
         }
+    }
+
+    fn send_pending(&self, pending: &mut Vec<MidiMessage>) {
+        let mut sink = self.sink.lock().unwrap_or_else(PoisonError::into_inner);
+        let sent = pending.iter().take_while(|&&m| sink(m, 0)).count();
+        pending.drain(..sent);
     }
 
     fn forward(&self, msg: MidiMessage, now_us: u64) {

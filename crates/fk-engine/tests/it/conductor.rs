@@ -445,6 +445,7 @@ fn the_snapshot_follows_the_audio_counters() {
     let timing = AudioTiming {
         watchdog: Duration::from_secs(3600),
         reconnect: Duration::from_secs(2),
+        start_grace: Duration::from_secs(3600),
     };
     let out = AudioOut::new(
         std::sync::Arc::new(std::sync::Mutex::new(r)),
@@ -621,6 +622,7 @@ fn restart_to_a_failing_device_and_back() {
         AudioTiming {
             watchdog: Duration::from_secs(3600),
             reconnect: Duration::from_secs(3600),
+            start_grace: Duration::from_secs(3600),
         },
         ClockMode::Manual,
         rig.now,
@@ -659,7 +661,7 @@ fn audio_devices_reach_the_snapshot() {
     }];
     rig.send(Command::SetAudioDevices(hosts.clone()));
     rig.tick(10);
-    assert_eq!(rig.snap().audio_devices, hosts);
+    assert_eq!(*rig.snap().audio_devices, *hosts);
 }
 
 fn map_to_bright(program: u8) -> fk_model::soundmap::MapEntry {

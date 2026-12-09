@@ -234,3 +234,68 @@ fn a_bouncing_switch_triggers_once() {
         vec![ControlEvent::Action(ControlAction::NextVariation)]
     );
 }
+
+#[test]
+fn port_loss_releases_every_pedal_and_the_bend() {
+    // Unbound: the default bindings take CC66 and CC67 as actions.
+    let r = rig_with(Vec::new(), usize::MAX);
+    r.hub.receive(0, &[0xB2, 66, 127], 1);
+    r.hub.receive(0, &[0xB2, 67, 127], 1);
+    r.hub.receive(0, &[0xE2, 0x00, 0x60], 1);
+    let before = r.got().len();
+    r.hub.port_lost(0);
+    let after: Vec<MidiMessage> = r.got().split_off(before);
+    for cc in [66, 67] {
+        assert!(
+            after.contains(&MidiMessage::ControlChange {
+                ch: 2,
+                cc,
+                value: 0
+            }),
+            "{after:?}"
+        );
+    }
+    assert!(
+        after.contains(&MidiMessage::PitchBend { ch: 2, value: 0 }),
+        "{after:?}"
+    );
+    assert_eq!(after.len(), 3, "{after:?}");
+}
+
+#[test]
+fn a_release_refused_by_a_full_queue_is_sent_later() {
+    let got = Arc::new(Mutex::new(Vec::new()));
+    let refuse = Arc::new(AtomicBool::new(false));
+    let (g, f) = (Arc::clone(&got), Arc::clone(&refuse));
+    let sink: Sink = Box::new(move |m, _| {
+        if f.load(Ordering::Relaxed) {
+            return false;
+        }
+        g.lock().unwrap_or_else(|e| e.into_inner()).push(m);
+        true
+    });
+    let (tx, _events) = crossbeam_channel::bounded(4);
+    let hub = InputHub::new(
+        sink,
+        tx,
+        Arc::new(ArcSwap::from_pointee(Vec::new())),
+        Arc::new(AtomicBool::new(false)),
+        64,
+        8,
+        40,
+    );
+    hub.receive(0, &[0x90, 60, 100], 1);
+    refuse.store(true, Ordering::Relaxed);
+    hub.port_lost(0);
+    refuse.store(false, Ordering::Relaxed);
+    hub.retry_pending();
+    let got = got.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    assert_eq!(
+        got.last(),
+        Some(&MidiMessage::NoteOff {
+            ch: 0,
+            key: 60,
+            vel: 0
+        })
+    );
+}

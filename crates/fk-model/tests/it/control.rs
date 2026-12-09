@@ -171,7 +171,8 @@ fn controls_config_defaults_and_clamps() {
         assert!(fields.contains(&f), "{f} not clamped");
     }
     assert_eq!(c.controls.switch_threshold, 1);
-    assert_eq!(c.controls.switch_hysteresis, 32);
+    // Clamped to 32, then below the threshold of 1: off only at 0.
+    assert_eq!(c.controls.switch_hysteresis, 0);
     // A keyboard sound choice survives a round trip.
     c.sound.keyboard[0] = Some(SoundChoice {
         source: "piano.sf2".into(),

@@ -181,15 +181,7 @@ impl SoundMap {
         } else {
             (None, Fallback::Nothing)
         };
-        let closest = self
-            .entries
-            .iter()
-            .filter(|e| {
-                e.msb == req.msb
-                    && e.lsb.is_none_or(|l| l == req.lsb)
-                    && e.program.is_none_or(|p| p == req.program)
-            })
-            .max_by_key(|e| 2 * u8::from(e.program.is_some()) + u8::from(e.lsb.is_some()));
+        let closest = self.closest(req.msb, req.lsb, req.program);
         Resolved {
             sound,
             level,
@@ -199,6 +191,22 @@ impl SoundMap {
                 .map(|e| e.velocity_zones.clone())
                 .unwrap_or_default(),
         }
+    }
+
+    /// The most specific entry that matches a request, whose adjustments
+    /// (transpose, volume, velocity zones) apply to it: a program beats an
+    /// LSB, and of equals the first wins.
+    pub fn closest(&self, msb: u8, lsb: u8, program: u8) -> Option<&MapEntry> {
+        self.entries
+            .iter()
+            .filter(|e| {
+                e.msb == msb
+                    && e.lsb.is_none_or(|l| l == lsb)
+                    && e.program.is_none_or(|p| p == program)
+            })
+            // `max_by_key` keeps the last of equals: walk backwards.
+            .rev()
+            .max_by_key(|e| 2 * u8::from(e.program.is_some()) + u8::from(e.lsb.is_some()))
     }
 
     /// Drops entries with numbers out of range or bad zones; one message

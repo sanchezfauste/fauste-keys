@@ -406,3 +406,14 @@ fn r6_releasing_keys_one_by_one_keeps_the_chord() {
         assert_eq!(r.chord(), Some(chord(0, ChordType::Major)));
     }
 }
+
+#[test]
+fn panic_forgets_the_held_keys() {
+    let (mut r, mut h) = render();
+    down(&mut h, 60);
+    run(&mut r, BLOCK);
+    assert_ne!(h.telemetry.keys(), [0, 0]);
+    send(&mut h, RenderCommand::Transport(Request::Panic));
+    run(&mut r, BLOCK);
+    assert_eq!(h.telemetry.keys(), [0, 0]);
+}

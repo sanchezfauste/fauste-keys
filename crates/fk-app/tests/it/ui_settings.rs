@@ -132,7 +132,7 @@ fn combo_pick(h: &mut H, combo: &str, item: &str) {
 #[test]
 fn audio_apply_restarts() {
     let (mut h, fake) = harness();
-    fake.set(|s| s.audio_devices = crate::support::fake_hosts());
+    fake.set(|s| s.audio_devices = crate::support::fake_hosts().into());
     open(&mut h, "Audio");
     combo_pick(&mut h, "Audio host", "ALSA");
     combo_pick(&mut h, "Audio device", "USB");
@@ -470,4 +470,60 @@ fn number_fields_send_once_per_gesture() {
     h.run_steps(2);
     drag_spin(&mut h, "Fixed velocity");
     assert_eq!(configs(&fake).len(), 2);
+}
+
+#[test]
+fn a_map_edit_keeps_the_adjustments_of_the_rule_in_effect() {
+    use fk_engine::snapshot::Substitution;
+    use fk_model::soundmap::{Fallback, MapEntry, SoundMap};
+    let (mut h, fake) = harness();
+    fake.set(|s| {
+        s.sources = vec![source(
+            "GM",
+            &[(0, 0, "Piano"), (8 * 128, 5, "Clavi")],
+            1 << 20,
+        )];
+        s.substitutions = vec![Substitution {
+            bank: 8 * 128,
+            program: 5,
+            level: Fallback::FirstSound,
+        }];
+        let mut map = SoundMap::default_map();
+        map.entries = vec![MapEntry {
+            msb: 8,
+            lsb: None,
+            program: Some(5),
+            transpose: -12,
+            ..MapEntry::default()
+        }];
+        s.sound_map = Arc::new(map);
+    });
+    open(&mut h, "Sound");
+    h.get_by_label("Choose a sound for bank 1024, program 6")
+        .click();
+    h.run_steps(2);
+    h.get_by_label("006 Clavi").click();
+    h.run_steps(2);
+    match fake.commands().last() {
+        Some(Command::SetMapEntry(e)) => {
+            assert_eq!((e.msb, e.lsb, e.program), (8, Some(0), Some(5)));
+            assert_eq!(e.transpose, -12);
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn escape_closes_a_popup_not_the_settings() {
+    let (mut h, _fake) = harness();
+    open(&mut h, "Sound");
+    h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Reverb")
+        .click();
+    h.run_steps(2);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(
+        h.query_by_role_and_label(egui::accesskit::Role::ComboBox, "Reverb")
+            .is_some()
+    );
 }

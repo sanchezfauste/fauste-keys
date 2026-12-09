@@ -3,6 +3,7 @@
 use egui::Ui;
 use fk_engine::audio::AudioStatus;
 use fk_engine::conductor::Command;
+use fk_engine::snapshot::AudioHost;
 
 use super::{SettingsState, combo, row};
 use crate::i18n::Arg;
@@ -33,7 +34,7 @@ pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
     let default = f.t.tr("settings-default");
     let host = d.host.clone().unwrap_or_else(|| cfg.host.clone());
     let device = d.device.clone().unwrap_or_else(|| cfg.device.clone());
-    let hosts = &f.snap.audio_devices;
+    let hosts: &[AudioHost] = &f.snap.audio_devices;
 
     let name = f.t.tr("settings-audio-host");
     row(ui, &name, |ui| {
