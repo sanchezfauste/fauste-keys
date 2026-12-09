@@ -3,6 +3,7 @@
 
 mod audio;
 mod interface;
+mod midi;
 
 use egui::{RichText, Ui};
 
@@ -40,12 +41,25 @@ impl Tab {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct SettingsState {
     pub tab: Tab,
     /// The interface scale while its slider is held.
     pub scale: Option<f32>,
     pub audio: audio::AudioDraft,
+    /// The action Learn binds next.
+    pub learn: fk_model::control::ControlAction,
+}
+
+impl Default for SettingsState {
+    fn default() -> Self {
+        SettingsState {
+            tab: Tab::default(),
+            scale: None,
+            audio: audio::AudioDraft::default(),
+            learn: fk_model::control::ControlAction::StartStop,
+        }
+    }
 }
 
 /// What the settings ask of the app after a frame.
@@ -75,6 +89,7 @@ pub(crate) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) -> Out
             {
                 state.tab = tab;
                 state.audio = audio::AudioDraft::default();
+                cancel_learn(f);
             }
         }
     });
@@ -84,7 +99,8 @@ pub(crate) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) -> Out
         .show(ui, |ui| match state.tab {
             Tab::Interface => interface::show(ui, f, state),
             Tab::Audio => audio::show(ui, f, state),
-            Tab::Midi | Tab::Arranger | Tab::Sound => {}
+            Tab::Midi => midi::show(ui, f, state),
+            Tab::Arranger | Tab::Sound => {}
         });
     let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
     if escape && !ui.ctx().text_edit_focused() {
@@ -92,6 +108,7 @@ pub(crate) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) -> Out
     }
     if outcome == Outcome::Leave {
         state.audio = audio::AudioDraft::default();
+        cancel_learn(f);
     }
     outcome
 }
@@ -117,7 +134,17 @@ pub(crate) fn combo(
 ) {
     let r = egui::ComboBox::from_id_salt(id)
         .selected_text(selected)
+        // Long lists (the actions) show whole, not in a short scroll.
+        .height(600.0)
         .show_ui(ui, items);
     r.response
         .widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, name));
+}
+
+/// A Learn waiting for a control ends when its tab or the settings close,
+/// so the next pedal press acts as usual.
+fn cancel_learn(f: &Frame<'_>) {
+    if f.snap.learn.is_some() {
+        f.send(fk_engine::conductor::Command::Learn(None));
+    }
 }

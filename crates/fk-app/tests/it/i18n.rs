@@ -244,3 +244,45 @@ fn every_load_error_has_its_own_words() {
     );
     assert!(say(LoadError::Damaged).contains("dañado"));
 }
+
+#[test]
+fn every_action_has_a_name() {
+    use fk_app::ui::format::action_name;
+    use fk_model::control::ControlAction as A;
+    use fk_model::section::Variation as V;
+    let mut all = vec![
+        A::StartStop,
+        A::SyncStart,
+        A::SyncStop,
+        A::NextVariation,
+        A::Fill,
+        A::Break,
+        A::TapTempo,
+        A::TempoUp,
+        A::TempoDown,
+        A::TransposeUp,
+        A::TransposeDown,
+        A::Accompaniment,
+        A::Panic,
+    ];
+    for v in [V::A, V::B, V::C, V::D] {
+        all.extend([A::Variation(v), A::Intro(v), A::Ending(v)]);
+    }
+    all.extend((0..8).map(A::ToggleMute));
+    for lang in ["en-US", "es-ES"] {
+        let t = I18n::new(Some(lang));
+        let mut seen = std::collections::HashSet::new();
+        for a in &all {
+            let name = action_name(&t, *a);
+            assert!(
+                !name.is_empty() && !name.contains('{'),
+                "{lang} {a:?}: {name}"
+            );
+            assert!(seen.insert(name.clone()), "{lang}: {name} twice");
+        }
+    }
+    let en = I18n::new(Some("en-US"));
+    assert_eq!(action_name(&en, A::Variation(V::B)), "Main B");
+    assert_eq!(action_name(&en, A::Intro(V::A)), "Intro 1");
+    assert_eq!(action_name(&en, A::ToggleMute(2)), "Mute Bass");
+}
