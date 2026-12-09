@@ -10,7 +10,7 @@
 //! Runs on the MIDI threads, never on the audio thread: the short locks
 //! here are only contended by other MIDI threads.
 
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU16, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use arc_swap::ArcSwap;
@@ -72,6 +72,7 @@ pub struct InputHub {
     learning: Arc<AtomicBool>,
     threshold: AtomicU8,
     hysteresis: AtomicU8,
+    debounce_ms: AtomicU16,
     ports: Mutex<Vec<PortState>>,
     input_dropped: AtomicU64,
     control_dropped: AtomicU64,
@@ -85,6 +86,7 @@ impl InputHub {
         learning: Arc<AtomicBool>,
         threshold: u8,
         hysteresis: u8,
+        debounce_ms: u16,
     ) -> InputHub {
         InputHub {
             sink: Mutex::new(sink),
@@ -93,16 +95,19 @@ impl InputHub {
             learning,
             threshold: AtomicU8::new(threshold),
             hysteresis: AtomicU8::new(hysteresis),
+            debounce_ms: AtomicU16::new(debounce_ms),
             ports: Mutex::new(Vec::new()),
             input_dropped: AtomicU64::new(0),
             control_dropped: AtomicU64::new(0),
         }
     }
 
-    /// Changes the switch threshold and hysteresis (from the config).
-    pub fn set_switch(&self, threshold: u8, hysteresis: u8) {
+    /// Changes the switch threshold, hysteresis and debounce (from the
+    /// config).
+    pub fn set_switch(&self, threshold: u8, hysteresis: u8, debounce_ms: u16) {
         self.threshold.store(threshold, Ordering::Relaxed);
         self.hysteresis.store(hysteresis, Ordering::Relaxed);
+        self.debounce_ms.store(debounce_ms, Ordering::Relaxed);
     }
 
     /// Messages the render's queue refused.
@@ -141,6 +146,8 @@ impl InputHub {
                             value,
                             self.threshold.load(Ordering::Relaxed),
                             self.hysteresis.load(Ordering::Relaxed),
+                            now_us,
+                            u64::from(self.debounce_ms.load(Ordering::Relaxed)) * 1000,
                         )
                     }),
                 ControlInput::Note { on, .. } => on,

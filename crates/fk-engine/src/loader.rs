@@ -8,6 +8,7 @@ use std::collections::VecDeque;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -101,8 +102,12 @@ fn run(job: Job) -> Loaded {
 
 enum Mode {
     Threads {
-        jobs: Option<Sender<Job>>,
+        /// Styles have a thread of their own: they load in milliseconds
+        /// and must not wait behind a library that takes a minute.
+        styles: Option<Sender<Job>>,
+        sources: Option<Sender<Job>>,
         threads: Vec<JoinHandle<()>>,
+        cancel: Arc<AtomicBool>,
     },
     /// Jobs run on `poll` (tests).
     Inline(RefCell<VecDeque<Job>>),
@@ -115,31 +120,32 @@ pub struct Loader {
 }
 
 impl Loader {
-    /// `threads` loader threads (at least one).
+    /// `threads` threads for sound sources (at least one), and one for
+    /// styles.
     pub fn spawn(threads: usize) -> Loader {
-        let (jobs, queue) = crossbeam_channel::unbounded::<Job>();
+        let (styles, style_queue) = crossbeam_channel::unbounded::<Job>();
+        let (sources, source_queue) = crossbeam_channel::unbounded::<Job>();
         let (done, results) = crossbeam_channel::unbounded();
-        let handles = (0..threads.max(1))
-            .filter_map(|i| {
-                let queue = queue.clone();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let lanes = std::iter::once(("fk-loader-styles".to_owned(), style_queue.clone()))
+            .chain((0..threads.max(1)).map(|i| (format!("fk-loader-{i}"), source_queue.clone())));
+        let handles = lanes
+            .filter_map(|(name, queue)| {
                 let done = done.clone();
+                let cancel = Arc::clone(&cancel);
                 std::thread::Builder::new()
-                    .name(format!("fk-loader-{i}"))
-                    .spawn(move || {
-                        while let Ok(job) = queue.recv() {
-                            if done.send(run(job)).is_err() {
-                                break;
-                            }
-                        }
-                    })
+                    .name(name)
+                    .spawn(move || worker(&queue, &done, &cancel))
                     .map_err(|e| tracing::error!("cannot start a loader thread: {e}"))
                     .ok()
             })
             .collect();
         Loader {
             mode: Mode::Threads {
-                jobs: Some(jobs),
+                styles: Some(styles),
+                sources: Some(sources),
                 threads: handles,
+                cancel,
             },
             results,
             done,
@@ -158,14 +164,26 @@ impl Loader {
     pub fn submit(&self, job: Job) {
         match &self.mode {
             Mode::Threads {
-                jobs: Some(jobs), ..
+                styles, sources, ..
             } => {
-                if let Err(e) = jobs.send(job) {
+                let lane = match job {
+                    Job::Style { .. } => styles,
+                    Job::Source { .. } => sources,
+                };
+                if let Some(lane) = lane
+                    && let Err(e) = lane.send(job)
+                {
                     let _ = self.done.send(run(e.into_inner()));
                 }
             }
-            Mode::Threads { jobs: None, .. } => {}
             Mode::Inline(q) => q.borrow_mut().push_back(job),
+        }
+    }
+
+    /// Jobs not started yet will not run.
+    pub fn cancel(&self) {
+        if let Mode::Threads { cancel, .. } = &self.mode {
+            cancel.store(true, Ordering::Relaxed);
         }
     }
 
@@ -191,12 +209,29 @@ impl Loader {
 
 impl Drop for Loader {
     fn drop(&mut self) {
-        if let Mode::Threads { jobs, threads } = &mut self.mode {
-            // Closing the queue ends the threads after their current job.
-            jobs.take();
+        self.cancel();
+        if let Mode::Threads {
+            styles,
+            sources,
+            threads,
+            ..
+        } = &mut self.mode
+        {
+            // The threads end after their current job; queued jobs are
+            // skipped, so quitting never waits for a queue of libraries.
+            styles.take();
+            sources.take();
             for t in threads.drain(..) {
                 let _ = t.join();
             }
+        }
+    }
+}
+
+fn worker(queue: &Receiver<Job>, done: &Sender<Loaded>, cancel: &AtomicBool) {
+    while let Ok(job) = queue.recv() {
+        if cancel.load(Ordering::Relaxed) || done.send(run(job)).is_err() {
+            break;
         }
     }
 }

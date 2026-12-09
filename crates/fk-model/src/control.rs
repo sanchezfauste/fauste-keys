@@ -188,10 +188,13 @@ pub struct SoundChoice {
 }
 
 /// A continuous controller read as a switch: on at `threshold` or above,
-/// off again only below `threshold − hysteresis`.
+/// off again only below `threshold − hysteresis`. A press within
+/// `debounce` of the last release is a bouncing contact and is ignored.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Switch {
     on: bool,
+    /// When it last turned off, µs.
+    released: Option<u64>,
 }
 
 impl Switch {
@@ -200,15 +203,27 @@ impl Switch {
     }
 
     /// Whether `value` is a press (the off → on edge).
-    pub fn update(&mut self, value: u8, threshold: u8, hysteresis: u8) -> bool {
+    /// `now` and `debounce` in µs.
+    pub fn update(
+        &mut self,
+        value: u8,
+        threshold: u8,
+        hysteresis: u8,
+        now: u64,
+        debounce: u64,
+    ) -> bool {
         if self.on {
             if value < threshold.saturating_sub(hysteresis) {
                 self.on = false;
+                self.released = Some(now);
             }
             false
         } else if value >= threshold {
             self.on = true;
-            true
+            // A bounce is on again, held, but not a press: the release
+            // that follows must not look like one either.
+            self.released
+                .is_none_or(|t| now.saturating_sub(t) >= debounce)
         } else {
             false
         }

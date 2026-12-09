@@ -9,4 +9,4 @@ pub mod ports;
 
 pub use input::{InputHub, Sink};
 pub use midir_system::MidirSystem;
-pub use ports::{MidiSystem, PortConnection, Ports};
+pub use ports::{MidiSystem, PortConnection, PortId, Ports};

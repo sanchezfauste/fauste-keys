@@ -185,3 +185,16 @@ pub fn sf2_file(presets: &[(u16, u16, &str)]) -> Vec<u8> {
     }
     w.build()
 }
+
+/// A SoundFont with one preset whose sample is `frames` long, to fill a
+/// memory budget.
+pub fn sf2_file_long(frames: usize) -> Vec<u8> {
+    use fk_synth::testing::Sf2Writer;
+    let values: Vec<i16> = (0..frames).map(|i| ((i % 64) as i16 - 32) * 400).collect();
+    let end = frames.saturating_sub(100) as u32;
+    Sf2Writer::new()
+        .sample("long", &values, 44_100, 60, Some((100, end)))
+        .instrument("i", &[&[(53, 0i16.to_le_bytes())]])
+        .preset("Long", 0, 0, &[&[(41, 0i16.to_le_bytes())]])
+        .build()
+}

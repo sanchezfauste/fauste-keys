@@ -20,6 +20,7 @@ use crate::keyboard::{Context, KeyNews, Keyboard};
 use crate::output::Output;
 use crate::parts::Feel;
 use crate::sequencer::Sequencer;
+use crate::snapshot::TransportView;
 use crate::telemetry::{Telemetry, set};
 
 const ALL_SOUND_OFF: u8 = 120;
@@ -167,6 +168,7 @@ impl Render {
             keyboard: Keyboard::new(&s.arranger, s.input_transpose),
             transport: Transport::new(SectionSet::default(), DEFAULT_TEMPO, &s.arranger),
         };
+        set::transport(&telemetry, TransportView::of(&render.transport).bits());
         let handle = RenderHandle {
             commands: cmd_tx,
             input: in_tx,
@@ -409,6 +411,7 @@ impl Render {
         set::retire_overflows(t, self.out.synth.retire_overflows());
         set::chord(t, chord_code(self.keyboard.chord()));
         set::tempo(t, self.transport.tempo());
+        set::transport(t, TransportView::of(&self.transport).bits());
         let (section, bar, beat) = self
             .sequencer
             .position()

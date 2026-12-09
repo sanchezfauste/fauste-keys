@@ -48,10 +48,8 @@ impl AudioCallback for DeviceCallback {
         self.blocks.fetch_add(1, Ordering::Relaxed);
         match self.render.try_lock() {
             Ok(mut r) => r.process(out, frames, channels),
-            Err(std::sync::TryLockError::Poisoned(p)) => {
-                p.into_inner().process(out, frames, channels)
-            }
-            Err(std::sync::TryLockError::WouldBlock) => {
+            // A render that panicked is in a state nobody knows: silence.
+            Err(std::sync::TryLockError::Poisoned(_) | std::sync::TryLockError::WouldBlock) => {
                 out.fill(0.0);
                 self.contention.fetch_add(1, Ordering::Relaxed);
             }
@@ -72,9 +70,19 @@ pub struct OpenedStream {
     pub stream: Box<dyn LiveStream>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OpenError {
+    /// No device to play on now; worth retrying.
+    Unavailable(String),
+    /// The device plays only at this other rate; refused before playing.
+    Rate(u32),
+}
+
 /// Something that can play a callback.
 pub trait Device: Send {
-    fn open(&mut self, cb: Box<dyn AudioCallback>) -> Result<OpenedStream, String>;
+    /// Opens the device at `rate`; a device that would play at another
+    /// rate is refused before it plays a block.
+    fn open(&mut self, rate: u32, cb: Box<dyn AudioCallback>) -> Result<OpenedStream, OpenError>;
 }
 
 /// The configured cpal device, planned afresh at every open.
@@ -101,9 +109,14 @@ impl LiveStream for CpalStream {
 }
 
 impl Device for CpalDevice {
-    fn open(&mut self, cb: Box<dyn AudioCallback>) -> Result<OpenedStream, String> {
-        let plan = CpalBackend::plan(&self.config).map_err(|e| e.to_string())?;
-        let stream = CpalBackend::start(&plan, cb).map_err(|e| e.to_string())?;
+    fn open(&mut self, rate: u32, cb: Box<dyn AudioCallback>) -> Result<OpenedStream, OpenError> {
+        let plan =
+            CpalBackend::plan(&self.config).map_err(|e| OpenError::Unavailable(e.to_string()))?;
+        if plan.sample_rate != rate {
+            return Err(OpenError::Rate(plan.sample_rate));
+        }
+        let stream =
+            CpalBackend::start(&plan, cb).map_err(|e| OpenError::Unavailable(e.to_string()))?;
         Ok(OpenedStream {
             rate: plan.sample_rate,
             block: plan.buffer_frames.unwrap_or(self.config.buffer_frames) as usize,
@@ -158,19 +171,23 @@ pub struct AudioReport {
 
 /// The output: a device when there is one, the virtual clock otherwise.
 pub struct AudioOut {
+    // Fields drop in order: the stream and the clock let go of their
+    // render first, so the render is freed here, never on the audio
+    // thread (see also `Drop`).
+    stream: Option<Box<dyn LiveStream>>,
+    clock: Option<VirtualClock>,
     render: SharedRender,
     device: Box<dyn Device>,
     rate: u32,
     block: usize,
     timing: AudioTiming,
     mode: ClockMode,
-    stream: Option<Box<dyn LiveStream>>,
     blocks: Arc<AtomicU64>,
     contention: Arc<AtomicU64>,
     seen_blocks: u64,
     last_block_at: Instant,
-    clock: Option<VirtualClock>,
-    next_retry: Instant,
+    /// `None`: not retried (the device plays at another rate).
+    next_retry: Option<Instant>,
     status: AudioStatus,
     xruns: u64,
     scratch: Vec<f32>,
@@ -201,7 +218,7 @@ impl AudioOut {
             seen_blocks: 0,
             last_block_at: now,
             clock: None,
-            next_retry: now,
+            next_retry: Some(now),
             status: AudioStatus::Lost {
                 reason: String::new(),
             },
@@ -226,7 +243,7 @@ impl AudioOut {
             } else if now.duration_since(self.last_block_at) >= self.timing.watchdog {
                 self.lose("the audio device stopped asking for sound".into(), now);
             }
-        } else if now >= self.next_retry {
+        } else if self.next_retry.is_some_and(|t| now >= t) {
             self.try_open(now);
         }
         self.status != before
@@ -266,20 +283,22 @@ impl AudioOut {
         // Dropping the stream stops it and its callback.
         self.stream = None;
         self.status = AudioStatus::Lost { reason };
-        self.next_retry = now + self.timing.reconnect;
+        self.next_retry = Some(now + self.timing.reconnect);
         self.start_clock();
     }
 
     fn try_open(&mut self, now: Instant) {
-        // The clock stops first: the new stream's callback takes over.
-        self.clock = None;
+        // The clock keeps playing while the device opens (that can take a
+        // while); `try_lock` makes the overlap safe, at most a block of
+        // silence on the device.
         let cb = DeviceCallback {
             render: Arc::clone(&self.render),
             blocks: Arc::clone(&self.blocks),
             contention: Arc::clone(&self.contention),
         };
-        match self.device.open(Box::new(cb)) {
-            Ok(opened) if opened.rate == self.rate => {
+        match self.device.open(self.rate, Box::new(cb)) {
+            Ok(opened) => {
+                self.clock = None;
                 self.status = AudioStatus::Running {
                     rate: opened.rate,
                     block: opened.block,
@@ -288,17 +307,18 @@ impl AudioOut {
                 self.seen_blocks = self.blocks.load(Ordering::Relaxed);
                 self.last_block_at = now;
             }
-            Ok(opened) => {
-                drop(opened.stream);
+            Err(OpenError::Rate(rate)) => {
                 self.lose(
                     format!(
-                        "the audio device now plays at {} Hz instead of {} Hz; restart audio to use it",
-                        opened.rate, self.rate
+                        "the audio device now plays at {rate} Hz instead of {} Hz; restart audio to use it",
+                        self.rate
                     ),
                     now,
                 );
+                // It would only fail the same way.
+                self.next_retry = None;
             }
-            Err(e) => self.lose(e, now),
+            Err(OpenError::Unavailable(e)) => self.lose(e, now),
         }
     }
 
@@ -370,6 +390,14 @@ impl VirtualClock {
             2 => Some(false),
             _ => None,
         }
+    }
+}
+
+impl Drop for AudioOut {
+    fn drop(&mut self) {
+        // The callback's hold on the render goes first.
+        self.stream = None;
+        self.clock = None;
     }
 }
 

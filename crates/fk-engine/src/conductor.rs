@@ -23,7 +23,7 @@ use fk_model::zones::{KeyboardPart, ZoneSettings};
 use fk_synth::LoadOptions;
 use fk_synth::fx::EffectSettings;
 
-use crate::audio::AudioOut;
+use crate::audio::{AudioOut, AudioReport};
 use crate::command::{RenderCommand, RenderEvent, SoundAdjust};
 use crate::loader::{Job, Loaded, Loader};
 use crate::render::RenderLink;
@@ -63,7 +63,13 @@ pub enum Command {
         gain: f32,
     },
     /// A new configuration; what the render can change live is applied.
+    /// The fields the conductor owns (the sound sources, the keyboard
+    /// sounds, the bindings and the split point) are kept: they change
+    /// through their own commands, and the settings screen's copy may be
+    /// older than the conductor's.
     SetConfig(Box<Config>),
+    /// The control bindings, as the settings screen edits them.
+    SetBindings(Vec<Binding>),
     /// Starts (or with `None` cancels) learning a control for an action.
     Learn(Option<ControlAction>),
     /// The MIDI input ports and whether each is connected.
@@ -121,10 +127,18 @@ pub struct Conductor {
     substitutions: Vec<Substitution>,
     reported: HashSet<(u16, u8)>,
     loading: Vec<PathBuf>,
+    /// Sound sources waiting to load, one at a time: each gets the memory
+    /// the ones before it left, in the configured order.
+    source_queue: VecDeque<PathBuf>,
+    source_busy: bool,
     messages: VecDeque<String>,
     ports: Vec<(String, bool)>,
     learn: Option<ControlAction>,
-    transport: TransportView,
+    /// The transport as last published, to notice the render's changes.
+    shown: TransportView,
+    /// The audio report as last published (counters change without a
+    /// change of status).
+    shown_audio: Option<AudioReport>,
     tap: TapTempo,
     retry: VecDeque<RenderCommand>,
     dropped: u64,
@@ -157,11 +171,6 @@ impl Conductor {
             telemetry: Arc::clone(&link.telemetry),
             commands_dropped: Arc::new(AtomicU64::new(0)),
         };
-        let transport = TransportView {
-            sync_start: config.arranger.sync_start,
-            sync_stop: config.arranger.sync_stop,
-            ..TransportView::default()
-        };
         let mut c = Conductor {
             config,
             revision: 0,
@@ -182,10 +191,13 @@ impl Conductor {
             substitutions: Vec::new(),
             reported: HashSet::new(),
             loading: Vec::new(),
+            source_queue: VecDeque::new(),
+            source_busy: false,
             messages: VecDeque::new(),
             ports: Vec::new(),
             learn: None,
-            transport,
+            shown: TransportView::default(),
+            shown_audio: None,
             tap: TapTempo::new(),
             retry: VecDeque::new(),
             dropped: 0,
@@ -222,9 +234,13 @@ impl Conductor {
         }
         // Dropped here, never on the audio thread.
         while self.link.garbage.pop().is_ok() {}
-        if let Some(audio) = &mut self.audio
-            && audio.step(now)
-        {
+        if self.transport() != self.shown {
+            self.changed = true;
+        }
+        if let Some(audio) = &mut self.audio {
+            audio.step(now);
+        }
+        if self.audio.as_ref().map(AudioOut::report) != self.shown_audio {
             self.changed = true;
         }
         self.flush();
@@ -235,17 +251,27 @@ impl Conductor {
         changed
     }
 
-    /// Runs the conductor every `tick` (sooner when a command arrives)
+    /// Runs the conductor every `tick` (sooner when a command or a control
+    /// event arrives)
     /// until every handle is gone.
     pub fn spawn(mut self, tick: Duration) -> std::io::Result<JoinHandle<()>> {
         std::thread::Builder::new()
             .name("fk-conductor".to_owned())
             .spawn(move || {
                 loop {
-                    match self.commands.recv_timeout(tick) {
-                        Ok(cmd) => self.command(cmd, Instant::now()),
-                        Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
-                        Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
+                    // A pedal wakes the conductor as a command does: a tap
+                    // is timed when it arrives, not at the next tick.
+                    crossbeam_channel::select! {
+                        recv(self.commands) -> cmd => match cmd {
+                            Ok(cmd) => self.command(cmd, Instant::now()),
+                            Err(_) => break,
+                        },
+                        recv(self.control) -> e => {
+                            if let Ok(e) = e {
+                                self.control_event(e, Instant::now());
+                            }
+                        },
+                        default(tick) => {}
                     }
                     self.step(Instant::now());
                 }
@@ -306,6 +332,11 @@ impl Conductor {
                 self.learning.store(a.is_some(), Ordering::Relaxed);
             }
             Command::SetPorts(p) => self.ports = p,
+            Command::SetBindings(b) => {
+                self.bindings.store(Arc::new(b.clone()));
+                self.config.controls.bindings = b;
+                self.revision += 1;
+            }
         }
     }
 
@@ -346,11 +377,14 @@ impl Conductor {
             }
             return;
         }
+        // The render owns the switches (a start clears sync start, an
+        // ending restores it): act on what it holds.
+        let t = self.transport();
         let state = ActionState {
             tempo: self.link.telemetry.tempo(),
-            accompaniment: self.transport.accompaniment,
-            sync_start: self.transport.sync_start,
-            sync_stop: self.transport.sync_stop,
+            accompaniment: t.accompaniment,
+            sync_start: t.sync_start,
+            sync_stop: t.sync_stop,
         };
         if let Some(r) = a.request(&state) {
             self.request(r);
@@ -358,17 +392,20 @@ impl Conductor {
     }
 
     fn request(&mut self, r: Request) {
-        match r {
-            Request::Accompaniment(on) => self.transport.accompaniment = on,
-            Request::SetSyncStart(on) => self.transport.sync_start = on,
-            Request::SetSyncStop(on) => self.transport.sync_stop = on,
-            Request::ToggleMute(p) if p < 8 => self.transport.mutes ^= 1 << p,
-            _ => {}
-        }
         self.send(RenderCommand::Transport(r));
     }
 
+    /// The transport's switches as the render last published them.
+    fn transport(&self) -> TransportView {
+        TransportView::from_bits(self.link.telemetry.transport())
+    }
+
     fn set_config(&mut self, mut cfg: Config) {
+        let old = &self.config;
+        cfg.sound.sources.clone_from(&old.sound.sources);
+        cfg.sound.keyboard.clone_from(&old.sound.keyboard);
+        cfg.controls.bindings.clone_from(&old.controls.bindings);
+        cfg.arranger.split_point = old.arranger.split_point;
         for w in cfg.validate() {
             tracing::warn!("{}: {}", w.field, w.message);
         }
@@ -381,14 +418,24 @@ impl Conductor {
         if cfg.sound != self.config.sound {
             self.send(RenderCommand::SetEffects(EffectSettings::from_config(&cfg)));
         }
-        if cfg.controls.bindings != self.config.controls.bindings {
-            self.bindings.store(Arc::new(cfg.controls.bindings.clone()));
-        }
         self.config = cfg;
         self.revision += 1;
     }
 
     fn load_source(&mut self, path: PathBuf) {
+        self.loading.push(path.clone());
+        self.source_queue.push_back(path);
+        self.next_source();
+    }
+
+    fn next_source(&mut self) {
+        if self.source_busy {
+            return;
+        }
+        let Some(path) = self.source_queue.pop_front() else {
+            return;
+        };
+        self.source_busy = true;
         let left = self
             .config
             .limits
@@ -396,7 +443,6 @@ impl Conductor {
             .saturating_sub(self.sources.memory());
         let mut options = LoadOptions::from_config(&self.config);
         options.max_sample_bytes = left;
-        self.loading.push(path.clone());
         self.loader.submit(Job::Source { path, options });
     }
 
@@ -423,6 +469,7 @@ impl Conductor {
             }
             Loaded::Source { path, result } => {
                 self.loading.retain(|p| *p != path);
+                self.source_busy = false;
                 match result {
                     Ok(bank) => {
                         for w in &bank.warnings {
@@ -438,6 +485,8 @@ impl Conductor {
                     }
                     Err(e) => self.message(&path, &e),
                 }
+                // After the source above counts against the memory.
+                self.next_source();
             }
         }
     }
@@ -605,6 +654,8 @@ impl Conductor {
 
     fn publish(&mut self) {
         self.changed = false;
+        self.shown = self.transport();
+        self.shown_audio = self.audio.as_ref().map(AudioOut::report);
         let snap = AppSnapshot {
             config: Arc::new(self.config.clone()),
             config_revision: self.revision,
@@ -631,10 +682,10 @@ impl Conductor {
             substitutions: self.substitutions.clone(),
             loading: self.loading.clone(),
             messages: self.messages.iter().cloned().collect(),
-            audio: self.audio.as_ref().map(AudioOut::report),
+            audio: self.shown_audio.clone(),
             ports: self.ports.clone(),
             learn: self.learn,
-            transport: self.transport,
+            transport: self.shown,
             counters: crate::snapshot::Counters {
                 render_commands_dropped: self.dropped,
                 render_commands_waiting: self.retry.len(),

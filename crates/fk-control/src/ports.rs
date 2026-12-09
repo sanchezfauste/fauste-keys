@@ -15,14 +15,23 @@ use crate::input::InputHub;
 /// An open port; dropping it closes the port.
 pub trait PortConnection: Send {}
 
+/// A port as the system lists it: the name the user sees, and the
+/// system's own identity, which changes when the device is plugged in
+/// again where the system tells the two apart.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PortId {
+    pub name: String,
+    pub id: String,
+}
+
 /// The system's MIDI inputs (midir in the app, a fake in tests).
 pub trait MidiSystem: Send {
-    fn ports(&mut self) -> Vec<String>;
-    /// Opens `name`, feeding `hub` as port number `port`.
+    fn ports(&mut self) -> Vec<PortId>;
+    /// Opens `port`, feeding `hub` as port number `number`.
     fn open(
         &mut self,
-        name: &str,
-        port: usize,
+        port: &PortId,
+        number: usize,
         hub: Arc<InputHub>,
     ) -> Result<Box<dyn PortConnection>, String>;
 }
@@ -36,7 +45,7 @@ pub struct Ports {
     last: Option<Instant>,
     /// A stable number per port name, for the hub's held-note tables.
     numbers: HashMap<String, usize>,
-    open: Vec<(String, Box<dyn PortConnection>)>,
+    open: Vec<(PortId, Box<dyn PortConnection>)>,
     /// Ports whose open failure was already logged.
     failed: HashSet<String>,
 }
@@ -95,12 +104,14 @@ impl Ports {
         let present = self.system.ports();
         let mut changed = false;
         let mut i = 0;
-        while let Some((name, _)) = self.open.get(i) {
-            if present.contains(name) && self.wanted(name) {
+        while let Some((port, _)) = self.open.get(i) {
+            // The same name with another identity is a device that was
+            // unplugged and plugged in again: its old connection is dead.
+            if present.contains(port) && self.wanted(&port.name) {
                 i += 1;
                 continue;
             }
-            let (name, conn) = self.open.remove(i);
+            let (PortId { name, .. }, conn) = self.open.remove(i);
             drop(conn);
             let n = self.number(&name);
             self.hub.port_lost(n);
@@ -108,17 +119,18 @@ impl Ports {
             let _ = self.control.try_send(ControlEvent::PortLost(name));
             changed = true;
         }
-        for name in present {
-            if !self.wanted(&name) || self.open.iter().any(|(n, _)| *n == name) {
+        for port in present {
+            let name = port.name.clone();
+            if !self.wanted(&name) || self.open.iter().any(|(p, _)| p.name == name) {
                 continue;
             }
             let n = self.number(&name);
-            match self.system.open(&name, n, Arc::clone(&self.hub)) {
+            match self.system.open(&port, n, Arc::clone(&self.hub)) {
                 Ok(conn) => {
                     tracing::info!("MIDI input {name:?} connected");
                     self.failed.remove(&name);
                     let _ = self.control.try_send(ControlEvent::PortFound(name.clone()));
-                    self.open.push((name, conn));
+                    self.open.push((port, conn));
                     changed = true;
                 }
                 Err(e) => {
@@ -133,8 +145,11 @@ impl Ports {
 
     /// Every port seen or configured, and whether it is open.
     pub fn status(&self) -> Vec<(String, bool)> {
-        let mut out: Vec<(String, bool)> =
-            self.open.iter().map(|(n, _)| (n.clone(), true)).collect();
+        let mut out: Vec<(String, bool)> = self
+            .open
+            .iter()
+            .map(|(p, _)| (p.name.clone(), true))
+            .collect();
         let mut add = |n: &String| {
             if !out.iter().any(|(m, _)| m == n) {
                 out.push((n.clone(), false));

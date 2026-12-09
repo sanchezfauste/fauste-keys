@@ -4,8 +4,9 @@ use std::time::{Duration, Instant};
 
 use fk_backends::AudioCallback;
 use fk_engine::RenderCommand;
+use fk_engine::Telemetry;
 use fk_engine::audio::{
-    AudioOut, AudioStatus, AudioTiming, ClockMode, Device, DeviceCallback, LiveStream,
+    AudioOut, AudioStatus, AudioTiming, ClockMode, Device, DeviceCallback, LiveStream, OpenError,
     OpenedStream, SharedRender,
 };
 use fk_model::section::{Section, Variation};
@@ -19,6 +20,12 @@ struct FakeState {
     refuse: bool,
     rate: Option<u32>,
     opened: usize,
+    /// Every call to `open`, played or not.
+    attempts: usize,
+    /// While opening, wait for the render to move on (it must not stand
+    /// still while the device opens) and record whether it did.
+    watch: Option<Arc<Telemetry>>,
+    moved_while_opening: Option<bool>,
     lost: Arc<AtomicBool>,
     callback: Option<Box<dyn AudioCallback>>,
 }
@@ -40,15 +47,31 @@ impl LiveStream for FakeStream {
 }
 
 impl Device for FakeDevice {
-    fn open(&mut self, cb: Box<dyn AudioCallback>) -> Result<OpenedStream, String> {
-        let mut s = self.0.lock().map_err(|e| e.to_string())?;
+    fn open(&mut self, rate: u32, cb: Box<dyn AudioCallback>) -> Result<OpenedStream, OpenError> {
+        let mut s = self
+            .0
+            .lock()
+            .map_err(|e| OpenError::Unavailable(e.to_string()))?;
+        s.attempts += 1;
+        if let Some(t) = s.watch.clone() {
+            let b0 = t.blocks();
+            let until = Instant::now() + Duration::from_secs(2);
+            while t.blocks() == b0 && Instant::now() < until {
+                std::thread::yield_now();
+            }
+            s.moved_while_opening = Some(t.blocks() != b0);
+        }
         if s.refuse {
-            return Err("no device".into());
+            return Err(OpenError::Unavailable("no device".into()));
+        }
+        if let Some(r) = s.rate.filter(|r| *r != rate) {
+            // Refused before it plays a block.
+            return Err(OpenError::Rate(r));
         }
         s.opened += 1;
         s.callback = Some(cb);
         Ok(OpenedStream {
-            rate: s.rate.unwrap_or(SR),
+            rate,
             block: BLOCK,
             stream: Box::new(FakeStream(Arc::clone(&s.lost))),
         })
@@ -182,4 +205,59 @@ fn reopen_at_another_rate_stays_lost() {
         AudioStatus::Lost { reason } => assert!(reason.contains("44100"), "{reason}"),
         other => panic!("{other:?}"),
     }
+    // Not retried: it would only fail the same way.
+    let mut out = out;
+    out.step(t0 + Duration::from_secs(10));
+    out.step(t0 + Duration::from_secs(20));
+    let s = state.lock().unwrap_or_else(|e| e.into_inner());
+    assert_eq!(s.attempts, 1);
+    assert_eq!(s.opened, 0);
+}
+
+#[test]
+fn the_virtual_clock_keeps_playing_while_the_device_opens() {
+    let state = Arc::new(Mutex::new(FakeState {
+        refuse: true,
+        ..FakeState::default()
+    }));
+    let (r, h) = render();
+    let telemetry = Arc::clone(&h.telemetry);
+    std::mem::forget(h);
+    let t0 = Instant::now();
+    let mut out = AudioOut::new(
+        Arc::new(Mutex::new(r)),
+        Box::new(FakeDevice(Arc::clone(&state))),
+        SR,
+        BLOCK,
+        timing(),
+        ClockMode::Thread,
+        t0,
+    );
+    {
+        let mut s = state.lock().unwrap_or_else(|e| e.into_inner());
+        s.watch = Some(telemetry);
+    }
+    out.step(t0 + Duration::from_millis(2100));
+    let moved = state
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .moved_while_opening;
+    assert_eq!(moved, Some(true));
+}
+
+#[test]
+fn a_poisoned_render_plays_silence() {
+    let r = playing();
+    let r2 = Arc::clone(&r);
+    let _ = std::thread::spawn(move || {
+        let _held = r2.lock();
+        panic!("a render that panicked");
+    })
+    .join();
+    assert!(r.is_poisoned());
+    let mut cb = DeviceCallback::new(Arc::clone(&r));
+    let mut buf = vec![1.0f32; BLOCK * 2];
+    cb.process(&mut buf, BLOCK, 2);
+    assert!(buf.iter().all(|x| *x == 0.0));
+    assert_eq!(cb.contention(), 1);
 }

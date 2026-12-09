@@ -35,6 +35,7 @@ fn rig_with(bindings: Vec<Binding>, room: usize) -> Rig {
         Arc::clone(&learning),
         64,
         8,
+        40,
     );
     Rig {
         hub,
@@ -108,9 +109,10 @@ fn a_switch_burst_triggers_once() {
         r.events(),
         vec![ControlEvent::Action(ControlAction::NextVariation)]
     );
-    for v in [40, 10, 0, 70] {
+    for v in [40, 10, 0] {
         r.hub.receive(0, &[0xB0, 67, v], 1);
     }
+    r.hub.receive(0, &[0xB0, 67, 70], 1_000_000);
     assert_eq!(
         r.events(),
         vec![ControlEvent::Action(ControlAction::NextVariation)]
@@ -218,4 +220,17 @@ fn a_lost_port_releases_held_keys_and_pedal() {
     // Lost twice: nothing more.
     r.hub.port_lost(1);
     assert_eq!(r.got().len(), before + 4);
+}
+
+#[test]
+fn a_bouncing_switch_triggers_once() {
+    let r = rig();
+    // 127, 0, 127 within a few milliseconds of the press.
+    for (v, t) in [(127, 1_000), (0, 3_000), (127, 5_000)] {
+        r.hub.receive(0, &[0xB0, 67, v], t);
+    }
+    assert_eq!(
+        r.events(),
+        vec![ControlEvent::Action(ControlAction::NextVariation)]
+    );
 }

@@ -63,6 +63,7 @@ fields, unknown fields are ignored with a warning, and then
 | `controls.shortcuts` | Space, F1–F9, arrows, Escape (see the technical architecture) | a list of `{ key, action }` |
 | `controls.switch_threshold` | 64 | 1..=127 |
 | `controls.switch_hysteresis` | 8 | 0..=32 |
+| `controls.switch_debounce_ms` | 40 | 0..=500 |
 | `limits.max_style_file_bytes` | 8 MiB | 64 KiB..=64 MiB |
 | `limits.max_smf_bytes` | 16 MiB | 64 KiB..=256 MiB |
 | `limits.max_sample_memory_bytes` | 4 GiB | 64 MiB..=64 GiB |

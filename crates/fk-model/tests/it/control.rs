@@ -69,7 +69,7 @@ fn switch_triggers_once_per_press_with_hysteresis() {
     let mut sw = Switch::new();
     let presses: Vec<bool> = [0, 70, 60, 70, 50, 70]
         .into_iter()
-        .map(|v| sw.update(v, 64, 8))
+        .map(|v| sw.update(v, 64, 8, 0, 0))
         .collect();
     assert_eq!(presses, vec![false, true, false, false, false, true]);
 }
@@ -181,4 +181,35 @@ fn controls_config_defaults_and_clamps() {
     let json = serde_json::to_string(&c).unwrap_or_default();
     let back: Config = serde_json::from_str(&json).unwrap_or_default();
     assert_eq!(back.sound.keyboard, c.sound.keyboard);
+}
+
+#[test]
+fn switch_ignores_contact_bounce() {
+    let mut sw = Switch::new();
+    // A 0/127 pedal that bounces on press and on release, 2 ms apart,
+    // with a 40 ms debounce.
+    let debounce = 40_000;
+    let presses: Vec<bool> = [
+        (127, 0),
+        (0, 2_000),
+        (127, 4_000),
+        (0, 300_000),
+        (127, 302_000),
+        (0, 304_000),
+        (127, 900_000),
+    ]
+    .into_iter()
+    .map(|(v, t)| sw.update(v, 64, 8, t, debounce))
+    .collect();
+    assert_eq!(presses, vec![true, false, false, false, false, false, true]);
+}
+
+#[test]
+fn a_quick_tap_after_a_release_still_counts() {
+    let mut sw = Switch::new();
+    let presses: Vec<bool> = [(127, 0), (0, 30_000), (127, 100_000)]
+        .into_iter()
+        .map(|(v, t)| sw.update(v, 64, 8, t, 40_000))
+        .collect();
+    assert_eq!(presses, vec![true, false, true]);
 }

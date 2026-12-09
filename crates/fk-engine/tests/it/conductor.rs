@@ -13,7 +13,7 @@ use fk_model::soundmap::{Fallback, SoundMap};
 use fk_model::transport::Request;
 use fk_model::zones::KeyboardPart;
 
-use crate::support::{BLOCK, SR, run, settings, sf2_file, style_file};
+use crate::support::{BLOCK, SR, run, settings, sf2_file, sf2_file_long, style_file};
 
 struct Rig {
     c: Conductor,
@@ -288,4 +288,176 @@ fn a_failed_load_becomes_a_message() {
         snap.messages[0]
     );
     assert!(snap.style.is_none());
+}
+
+#[test]
+fn the_snapshot_shows_the_transport_state_of_the_render() {
+    let mut rig = Rig::new(Config::default());
+    let path = rig.file("a.sty", &style_file());
+    rig.send(Command::OpenStyle(path));
+    rig.tick(10);
+    rig.send(Command::Transport(Request::SetSyncStart(true)));
+    rig.tick(10);
+    assert!(rig.snap().transport.sync_start);
+    // Starting clears sync start in the render; the screen must follow.
+    rig.send(Command::Transport(Request::StartStop));
+    rig.tick(10);
+    assert!(rig.r.position().is_some());
+    assert!(!rig.snap().transport.sync_start);
+    // The toggle acts on the render's state: one press arms it again.
+    rig.send(Command::Control(ControlAction::SyncStart));
+    rig.tick(10);
+    assert!(rig.snap().transport.sync_start);
+}
+
+#[test]
+fn a_stale_config_keeps_what_the_conductor_changed_since() {
+    let mut rig = Rig::new(Config::default());
+    // The settings screen's copy, taken before the changes below.
+    let mut stale = Config::default();
+    stale.ui.max_messages = 7;
+    let gm_path = rig.file("gm.sf2", &sf2_file(&[(0, 0, "Piano")]));
+    rig.send(gm(&gm_path));
+    rig.send(Command::Learn(Some(ControlAction::Fill)));
+    rig.tick(10);
+    let source = ControlSource::Cc {
+        channel: None,
+        controller: 80,
+    };
+    assert!(
+        rig.h
+            .control
+            .try_send(ControlEvent::Learned(source))
+            .is_ok()
+    );
+    rig.tick(10);
+    rig.send(Command::SetConfig(Box::new(stale)));
+    rig.tick(10);
+    let snap = rig.snap();
+    assert_eq!(snap.config.ui.max_messages, 7);
+    assert_eq!(snap.config.sound.sources.len(), 1);
+    let learned = Binding {
+        source,
+        action: ControlAction::Fill,
+    };
+    assert!(snap.config.controls.bindings.contains(&learned));
+    assert!(rig.h.bindings.load().contains(&learned));
+}
+
+#[test]
+fn bindings_are_edited_through_their_own_command() {
+    let mut rig = Rig::new(Config::default());
+    rig.send(Command::SetBindings(Vec::new()));
+    rig.tick(10);
+    assert!(rig.snap().config.controls.bindings.is_empty());
+    assert!(rig.h.bindings.load().is_empty());
+}
+
+#[test]
+fn the_sample_memory_limit_holds_for_sources_loaded_at_start() {
+    // Two sources of about 42 MB of samples each, against the smallest
+    // limit, 64 MiB: the second gets only what the first left.
+    let bytes = sf2_file_long(10_500_000);
+    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let mut cfg = Config::default();
+    for name in ["a.sf2", "b.sf2"] {
+        let p = dir.path().join(name);
+        std::fs::write(&p, &bytes).unwrap_or_else(|e| panic!("{e}"));
+        cfg.sound.sources.push(p.to_string_lossy().into_owned());
+    }
+    cfg.limits.max_sample_memory_bytes = 64 << 20;
+    let mut rig = Rig::new(cfg);
+    for _ in 0..4 {
+        rig.tick(10);
+    }
+    let snap = rig.snap();
+    // The second loads what fits (spec §4.4), within the limit together.
+    assert_eq!(snap.sources.len(), 2);
+    let total: u64 = snap.sources.iter().map(|s| s.memory).sum();
+    assert!(total <= 64 << 20, "{total} over the limit");
+    assert!(snap.loading.is_empty());
+}
+
+#[test]
+fn a_spawned_conductor_wakes_for_control_events() {
+    let rig = Rig::new(Config::default());
+    let Rig { c, h, r, .. } = rig;
+    let before = h.snapshot.load_full();
+    // A tick far longer than the test waits.
+    let thread = c.spawn(Duration::from_secs(30));
+    assert!(thread.is_ok());
+    assert!(
+        h.control
+            .try_send(ControlEvent::Action(ControlAction::TempoUp))
+            .is_ok()
+    );
+    let until = Instant::now() + Duration::from_secs(5);
+    let mut woke = false;
+    while Instant::now() < until {
+        if !std::sync::Arc::ptr_eq(&before, &h.snapshot.load_full()) {
+            woke = true;
+            break;
+        }
+        std::thread::yield_now();
+    }
+    assert!(woke, "the control event waited for the tick");
+    drop(r);
+}
+
+struct XrunStream(std::sync::Arc<std::sync::atomic::AtomicU64>);
+
+impl fk_engine::audio::LiveStream for XrunStream {
+    fn lost(&self) -> bool {
+        false
+    }
+    fn realtime_denied(&self) -> bool {
+        false
+    }
+    fn xruns(&self) -> u64 {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
+struct XrunDevice(std::sync::Arc<std::sync::atomic::AtomicU64>);
+
+impl fk_engine::audio::Device for XrunDevice {
+    fn open(
+        &mut self,
+        rate: u32,
+        _cb: Box<dyn fk_backends::AudioCallback>,
+    ) -> Result<fk_engine::audio::OpenedStream, fk_engine::audio::OpenError> {
+        Ok(fk_engine::audio::OpenedStream {
+            rate,
+            block: BLOCK,
+            stream: Box::new(XrunStream(std::sync::Arc::clone(&self.0))),
+        })
+    }
+}
+
+#[test]
+fn the_snapshot_follows_the_audio_counters() {
+    use fk_engine::audio::{AudioOut, AudioTiming, ClockMode};
+    let mut rig = Rig::new(Config::default());
+    let xruns = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let (r, h) = crate::support::render();
+    std::mem::forget(h);
+    let timing = AudioTiming {
+        watchdog: Duration::from_secs(3600),
+        reconnect: Duration::from_secs(2),
+    };
+    let out = AudioOut::new(
+        std::sync::Arc::new(std::sync::Mutex::new(r)),
+        Box::new(XrunDevice(std::sync::Arc::clone(&xruns))),
+        SR,
+        BLOCK,
+        timing,
+        ClockMode::Manual,
+        rig.now,
+    );
+    rig.c.attach_audio(out);
+    rig.tick(10);
+    assert_eq!(rig.snap().audio.as_ref().map(|a| a.xruns), Some(0));
+    xruns.store(3, Ordering::Relaxed);
+    rig.tick(10);
+    assert_eq!(rig.snap().audio.as_ref().map(|a| a.xruns), Some(3));
 }

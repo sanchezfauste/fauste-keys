@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use fk_engine::loader::{Job, Loaded, Loader, load_source_file, load_style_file};
-use fk_model::config::{Config, SampleStorage};
+use fk_model::config::SampleStorage;
 use fk_model::section::{Section, Variation};
 use fk_synth::LoadOptions;
 
@@ -49,17 +49,16 @@ fn a_failed_source_is_reported_and_the_next_job_runs() {
     let dir = tempfile::tempdir().unwrap();
     let bad = dir.path().join("broken.sf2");
     std::fs::write(&bad, b"RIFF\x04\x00\x00\x00sfbk").unwrap();
-    let good = dir.path().join("a.sty");
-    std::fs::write(&good, style_file()).unwrap();
-    let cfg = Config::default();
+    let good = dir.path().join("gm.sf2");
+    std::fs::write(&good, sf2_file(&[(0, 0, "Piano")])).unwrap();
     let loader = Loader::spawn(1);
     loader.submit(Job::Source {
         path: bad.clone(),
         options: opts(1 << 30),
     });
-    loader.submit(Job::Style {
+    loader.submit(Job::Source {
         path: good.clone(),
-        max_bytes: cfg.limits.max_style_file_bytes,
+        options: opts(1 << 30),
     });
     let first = loader.next(Duration::from_secs(10));
     let second = loader.next(Duration::from_secs(10));
@@ -71,7 +70,7 @@ fn a_failed_source_is_reported_and_the_next_job_runs() {
         other => panic!("{other:?}"),
     }
     match second {
-        Some(Loaded::Style { path, result }) => {
+        Some(Loaded::Source { path, result }) => {
             assert_eq!(path, good);
             assert!(result.is_ok());
         }
@@ -92,4 +91,77 @@ fn the_inline_loader_runs_on_poll() {
     let done = loader.poll();
     assert_eq!(done.len(), 1);
     assert!(loader.poll().is_empty());
+}
+
+/// A named pipe: a source job reading it blocks until a writer opens it
+/// and closes it, which stands in for a library that takes long to load.
+#[cfg(unix)]
+fn fifo(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
+    let p = dir.join(name);
+    let made = std::process::Command::new("mkfifo").arg(&p).status();
+    assert!(made.is_ok_and(|s| s.success()), "mkfifo failed");
+    p
+}
+
+/// Opens the pipe for writing and closes it: the reader sees the end.
+#[cfg(unix)]
+fn release(p: &std::path::Path) {
+    let _ = std::fs::OpenOptions::new().write(true).open(p);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_style_does_not_wait_behind_a_slow_source() {
+    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let slow = fifo(dir.path(), "slow.sf2");
+    let style = dir.path().join("a.sty");
+    std::fs::write(&style, style_file()).unwrap_or_else(|e| panic!("{e}"));
+    let loader = Loader::spawn(1);
+    loader.submit(Job::Source {
+        path: slow.clone(),
+        options: opts(1 << 20),
+    });
+    loader.submit(Job::Style {
+        path: style,
+        max_bytes: 1 << 20,
+    });
+    let first = loader.next(Duration::from_secs(5));
+    release(&slow);
+    assert!(
+        matches!(first, Some(Loaded::Style { result: Ok(_), .. })),
+        "{first:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn dropping_the_loader_skips_the_jobs_still_queued() {
+    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let first = fifo(dir.path(), "first.sf2");
+    let second = fifo(dir.path(), "second.sf2");
+    let loader = Loader::spawn(1);
+    for p in [&first, &second] {
+        loader.submit(Job::Source {
+            path: p.clone(),
+            options: opts(1 << 20),
+        });
+    }
+    // The writer opens once the loader is reading the first pipe.
+    let writer = std::fs::OpenOptions::new().write(true).open(&first);
+    let (cancelled, is_cancelled) = crossbeam_channel::bounded(1);
+    let (dropped, is_dropped) = crossbeam_channel::bounded(1);
+    std::thread::spawn(move || {
+        loader.cancel();
+        let _ = cancelled.send(());
+        drop(loader);
+        let _ = dropped.send(());
+    });
+    assert!(is_cancelled.recv_timeout(Duration::from_secs(5)).is_ok());
+    drop(writer);
+    let done = is_dropped.recv_timeout(Duration::from_secs(5));
+    if done.is_err() {
+        // The loader is reading the second pipe: let it end.
+        release(&second);
+    }
+    assert!(done.is_ok(), "the loader ran the queued job before ending");
 }

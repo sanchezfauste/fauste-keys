@@ -276,6 +276,9 @@ pub struct ControlsConfig {
     pub switch_threshold: u8,
     /// …and off below threshold minus this. Default 8; 0..=32.
     pub switch_hysteresis: u8,
+    /// A switch turned off presses again only this long after, so a
+    /// bouncing contact counts once. Default 40; 0..=500.
+    pub switch_debounce_ms: u16,
 }
 
 impl Default for ControlsConfig {
@@ -285,6 +288,7 @@ impl Default for ControlsConfig {
             shortcuts: default_shortcuts(),
             switch_threshold: 64,
             switch_hysteresis: 8,
+            switch_debounce_ms: 40,
         }
     }
 }
@@ -572,6 +576,13 @@ impl Config {
             0,
             32,
             "controls.switch_hysteresis",
+            &mut w,
+        );
+        clamp_to(
+            &mut c.switch_debounce_ms,
+            0,
+            500,
+            "controls.switch_debounce_ms",
             &mut w,
         );
 

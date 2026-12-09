@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use arc_swap::ArcSwap;
 use crossbeam_channel::Receiver;
-use fk_control::ports::{MidiSystem, PortConnection, Ports};
+use fk_control::ports::{MidiSystem, PortConnection, PortId, Ports};
 use fk_control::{InputHub, Sink};
 use fk_midi::MidiMessage;
 use fk_model::control::ControlEvent;
@@ -12,6 +12,9 @@ use fk_model::control::ControlEvent;
 #[derive(Default)]
 struct World {
     ports: Vec<String>,
+    /// The system's identity of a port, when not its name: a device
+    /// plugged in again gets a new one.
+    ids: Vec<(String, String)>,
     refuse: Vec<String>,
     /// Open connections, by name.
     open: Vec<String>,
@@ -32,19 +35,27 @@ impl Drop for FakeConnection {
 }
 
 impl MidiSystem for FakeSystem {
-    fn ports(&mut self) -> Vec<String> {
-        self.0
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .ports
-            .clone()
+    fn ports(&mut self) -> Vec<PortId> {
+        let w = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        w.ports
+            .iter()
+            .map(|name| PortId {
+                name: name.clone(),
+                id: w
+                    .ids
+                    .iter()
+                    .find(|(n, _)| n == name)
+                    .map_or_else(|| name.clone(), |(_, id)| id.clone()),
+            })
+            .collect()
     }
     fn open(
         &mut self,
-        name: &str,
-        _port: usize,
+        port: &PortId,
+        _number: usize,
         _hub: Arc<InputHub>,
     ) -> Result<Box<dyn PortConnection>, String> {
+        let name = port.name.as_str();
         let mut w = self.0.lock().unwrap_or_else(|e| e.into_inner());
         if w.refuse.iter().any(|n| n == name) {
             return Err("busy".into());
@@ -86,6 +97,7 @@ fn rig(names: &[&str], inputs: Option<Vec<String>>) -> Rig {
         Arc::new(AtomicBool::new(false)),
         64,
         8,
+        40,
     ));
     let ports = Ports::new(
         Box::new(FakeSystem(Arc::clone(&world))),
@@ -202,5 +214,36 @@ fn rescan_waits_for_its_interval() {
     assert!(!r.rescan_after(1000));
     assert!(r.open().is_empty());
     assert!(r.rescan_after(1000));
+    assert_eq!(r.open(), vec!["Piano".to_string()]);
+}
+
+#[test]
+fn a_port_plugged_in_again_between_rescans_is_reopened() {
+    let mut r = rig(&["Piano"], None);
+    r.world.lock().unwrap_or_else(|e| e.into_inner()).ids = vec![("Piano".into(), "1".into())];
+    r.rescan_after(0);
+    let _ = r.events.try_iter().count();
+    r.hub.receive(0, &[0x90, 60, 100], 1);
+    // Unplugged and plugged in again before the next rescan.
+    r.world.lock().unwrap_or_else(|e| e.into_inner()).ids = vec![("Piano".into(), "2".into())];
+    assert!(r.rescan_after(2000));
+    assert_eq!(
+        r.events.try_iter().collect::<Vec<_>>(),
+        vec![
+            ControlEvent::PortLost("Piano".into()),
+            ControlEvent::PortFound("Piano".into())
+        ]
+    );
+    assert!(
+        r.got
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(&MidiMessage::NoteOff {
+                ch: 0,
+                key: 60,
+                vel: 0
+            })
+    );
+    assert_eq!(r.world.lock().unwrap_or_else(|e| e.into_inner()).opens, 2);
     assert_eq!(r.open(), vec!["Piano".to_string()]);
 }

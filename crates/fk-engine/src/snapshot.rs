@@ -85,6 +85,41 @@ pub struct TransportView {
     pub sync_stop: bool,
     /// Bit p: accompaniment part p muted.
     pub mutes: u8,
+    /// Semitones.
+    pub transpose: i8,
+}
+
+impl TransportView {
+    /// The view of a transport, as the render holds it.
+    pub fn of(t: &fk_model::transport::Transport) -> TransportView {
+        TransportView {
+            accompaniment: t.accompaniment(),
+            sync_start: t.sync_start(),
+            sync_stop: t.sync_stop(),
+            mutes: t.mutes(),
+            transpose: t.transpose(),
+        }
+    }
+
+    /// Packed for the render's telemetry: bits 0–2 the switches, 8–15 the
+    /// mutes, 16–23 the transpose.
+    pub fn bits(self) -> u32 {
+        u32::from(self.accompaniment)
+            | u32::from(self.sync_start) << 1
+            | u32::from(self.sync_stop) << 2
+            | u32::from(self.mutes) << 8
+            | u32::from(self.transpose as u8) << 16
+    }
+
+    pub fn from_bits(b: u32) -> TransportView {
+        TransportView {
+            accompaniment: b & 1 != 0,
+            sync_start: b & 2 != 0,
+            sync_stop: b & 4 != 0,
+            mutes: (b >> 8) as u8,
+            transpose: (b >> 16) as u8 as i8,
+        }
+    }
 }
 
 impl Default for TransportView {
@@ -94,6 +129,7 @@ impl Default for TransportView {
             sync_start: false,
             sync_stop: false,
             mutes: 0,
+            transpose: 0,
         }
     }
 }
