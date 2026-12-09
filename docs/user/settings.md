@@ -96,3 +96,5 @@ the maximum number of voices.
   changes at once.
 - **Interface scale**: larger or smaller text and controls, from 0.5 to
   3.
+- **Stage mode (full screen)**: the stage view (see
+  [setlists and stage mode](setlists.md)); also F11.

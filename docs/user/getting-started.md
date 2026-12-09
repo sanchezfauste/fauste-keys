@@ -96,9 +96,11 @@ binds any other pedal, key or controller with Learn.
 | 1–8 | Registration 1–8 of the selected bank |
 | Page Up / Page Down | Previous / next registration bank |
 | S | Store mode (the next slot stores) |
+| . / , | Next / previous setlist song |
+| F11 | Stage mode on or off |
 
 Shortcuts do nothing while you type in a text field, while the About
-window, the library or the registration name window is open (Escape closes it) or in the settings (Escape goes back). They are listed in
+window, the library or the registration name window is open (Escape closes it), while the Setlists window is open (close it with its ✕), or in the settings (Escape goes back). They are listed in
 `controls.shortcuts` in the configuration file.
 
 ## Where the app keeps its files
@@ -111,7 +113,8 @@ window, the library or the registration name window is open (Escape closes it) o
 
 The folder holds `config.json` (every setting), `soundmap.json` (the
 sound substitutions), `favourites.json` (the favourite styles) and
-`registrations/` (one file per registration bank), each with a few
+`registrations/` (one file per registration bank) and `setlists/` (one
+file per setlist), each with a few
 backups, `library.sqlite` (the style library's index, rebuilt
 if deleted), `window.ron` (the window's size and place) and `logs/`
 (the log, and a crash report if the interface ever fails). Setting the

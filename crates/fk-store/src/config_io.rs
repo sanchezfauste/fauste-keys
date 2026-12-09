@@ -61,6 +61,22 @@ fn read(path: &Path) -> Candidate {
     }
 }
 
+/// Gives a configuration written under schema `written` the default
+/// shortcuts added since, unless their action already has a shortcut or
+/// their key is taken.
+fn add_new_shortcuts(config: &mut Config, written: u32) {
+    let shortcuts = &mut config.controls.shortcuts;
+    for d in fk_model::control::default_shortcuts() {
+        if fk_model::control::shortcut_schema(d.action) > written
+            && !shortcuts
+                .iter()
+                .any(|s| s.action == d.action || s.key == d.key)
+        {
+            shortcuts.push(d);
+        }
+    }
+}
+
 /// Loads the configuration. Never fails: a missing file gives the defaults
 /// silently; a damaged one is quarantined (`config.json.corrupt-<secs>`) and
 /// the newest usable backup is used; a file from a newer version is left
@@ -100,6 +116,12 @@ pub fn load_config(path: &Path, backups: usize) -> LoadedConfig {
             }
             Candidate::Json(value) => {
                 let mut config = config_from_value(&value, &mut warnings);
+                let written = value
+                    .get("schema_version")
+                    .and_then(Value::as_u64)
+                    .and_then(|v| u32::try_from(v).ok())
+                    .unwrap_or(1);
+                add_new_shortcuts(&mut config, written);
                 config.schema_version = Config::SCHEMA_VERSION;
                 warnings.extend(
                     config

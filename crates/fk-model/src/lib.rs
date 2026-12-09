@@ -8,6 +8,7 @@ pub mod note;
 pub mod recognize;
 pub mod registration;
 pub mod section;
+pub mod setlist;
 pub mod soundmap;
 pub mod tap;
 pub mod touch;

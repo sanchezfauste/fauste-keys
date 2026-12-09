@@ -565,3 +565,13 @@ fn slots_per_bank_is_set_in_the_arranger_page() {
     assert_eq!(sent.len(), 1);
     assert_ne!(sent[0].registration.slots_per_bank, 8);
 }
+
+#[test]
+fn stage_mode_is_a_setting() {
+    let (mut h, fake) = harness();
+    open(&mut h, "Interface");
+    h.get_by_label("Stage mode (full screen)").click();
+    h.run_steps(2);
+    let sent = configs(&fake);
+    assert!(sent.last().is_some_and(|c| c.ui.stage_mode), "{sent:?}");
+}

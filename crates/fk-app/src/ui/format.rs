@@ -152,6 +152,15 @@ pub fn action_name(t: &crate::i18n::I18n, a: fk_model::control::ControlAction) -
         A::NextBank => "action-next-bank",
         A::PreviousBank => "action-previous-bank",
         A::StoreMode => "action-store-mode",
+        A::SetlistNext => "action-setlist-next",
+        A::SetlistPrevious => "action-setlist-previous",
+        A::StageMode => "action-stage-mode",
+        A::SetlistSelect(n) => {
+            return t.tr_args(
+                "action-setlist-select",
+                &[("n", Arg::from(u32::from(n) + 1))],
+            );
+        }
         A::Registration(n) => {
             return t.tr_args("action-registration", &[("n", Arg::from(u32::from(n) + 1))]);
         }
@@ -197,6 +206,9 @@ pub fn bindable_actions() -> Vec<fk_model::control::ControlAction> {
     all.push(A::OpenLibrary);
     all.extend((0..16).map(A::Registration));
     all.extend([A::PreviousBank, A::NextBank, A::StoreMode]);
+    all.extend([A::SetlistPrevious, A::SetlistNext]);
+    all.extend((0..16).map(A::SetlistSelect));
+    all.push(A::StageMode);
     all
 }
 

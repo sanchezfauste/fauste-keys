@@ -348,3 +348,36 @@ fn banks_are_loaded_and_saved() {
     assert!(dir_path.join("Gig.json.bak1").exists());
     assert!(!dir_path.join("Other.json.bak1").exists());
 }
+
+#[test]
+fn setlists_are_loaded_and_saved() {
+    use fk_engine::conductor::Command;
+    use fk_model::setlist::{Setlist, SetlistEntry};
+    let dir = tempfile::tempdir().unwrap();
+    fast_config(dir.path(), |_| {});
+    let p = paths(&dir);
+    fk_store::save_setlist(&p.setlists_dir(), &Setlist::new("Friday"), 0).unwrap();
+    fk_store::save_setlist(&p.setlists_dir(), &Setlist::new("Other"), 0).unwrap();
+    let w = world();
+    let s = Session::start(p, devices(&w));
+    let snap = || s.handle.snapshot.load_full();
+    assert!(until(|| snap().setlists.len() == 2));
+    assert!(s.handle.send(Command::AddSetlistEntry {
+        file: "Friday.json".to_owned(),
+        entry: SetlistEntry {
+            bank: "Gig".to_owned(),
+            slot: 1,
+            note: "Opener".to_owned(),
+        },
+    }));
+    let dir_path = s.paths.setlists_dir();
+    assert!(until(|| {
+        let (lists, _) = fk_store::load_setlists(&dir_path, 0);
+        lists
+            .first()
+            .is_some_and(|l| l.entries.first().is_some_and(|e| e.note == "Opener"))
+    }));
+    s.shutdown();
+    assert!(dir_path.join("Friday.json.bak1").exists());
+    assert!(!dir_path.join("Other.json.bak1").exists());
+}

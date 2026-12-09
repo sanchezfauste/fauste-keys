@@ -10,6 +10,7 @@ mod control;
 mod recognize;
 mod registration;
 mod section;
+mod setlist;
 mod soundmap;
 mod transport;
 mod transpose;

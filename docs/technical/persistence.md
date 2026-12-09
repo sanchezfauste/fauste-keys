@@ -13,6 +13,7 @@ In the platform data directory (`FAUSTE_KEYS_HOME` overrides it):
 | `soundmap.json` | The sound map (`fk_model::soundmap::SoundMap`, spec §4.3), written when a sound is chosen for a substitution in Settings › Sound; backups, quarantine and temporary files as for `config.json` |
 | `favourites.json` | The favourite styles: `{"schema_version": 1, "paths": [...]}`, saved on every toggle; backups, quarantine and temporary files as for `config.json`; entries that are not strings are dropped, repeats kept once |
 | `registrations/<bank>.json` | One registration bank: `{"schema_version": 1, "name", "slots": [null or a registration]}`, written by `save_bank` to the file it was loaded from when it changes (only that bank); a new bank's file name is the bank name made safe (`bank_file_name`: letters, digits, spaces, `-` and `_` kept, others `_`, empty gives `bank.json`); backups, quarantine and temporary files as for `config.json`; a slot that does not parse loads empty with a warning, values out of range are brought in (`Registration::sanitize`), files over 16 MiB are refused; two files holding the same bank name load as two banks, the one not in its name's own file renamed `Name (2)` with a warning |
+| `setlists/<setlist>.json` | One setlist: `{"schema_version": 1, "name", "entries": [{"bank", "slot", "note"}]}`, kept and saved like a registration bank (its own file, only when it changed, the same safe-name rule with `setlist.json` for an empty name, the same backups, set-aside and `Name (2)` rule); an entry that does not parse is dropped with a warning |
 | `library.sqlite` | The style library's index: a cache of the style folders, never user data. Deleted and rebuilt when it does not open, is not a database or has another layout (`PRAGMA user_version` 1); in memory if it cannot be written |
 | `logs/fauste-keys.log`, `.1`…`.N` | The log, rotated at `limits.log_file_mb`, keeping `limits.log_files` files |
 | `logs/crash-<nanoseconds>.txt` | A crash report: thread, message and location of a panic (at most `limits.max_crash_reports` per run) |
@@ -23,7 +24,10 @@ first. Loading never fails: a missing file gives the defaults; a damaged
 one (not JSON, not a JSON object, or too large) is quarantined and the
 newest usable backup is used; a file whose
 `schema_version` is newer than this build is left untouched and the
-defaults are used. Each field is read on its own: a bad value falls back to
+defaults are used. A file written under schema 1 gains the default
+shortcuts added in schema 2 (library, registration, setlist and stage
+keys: `shortcut_schema`) whose action has no shortcut and whose key is
+free; from then on it is saved as schema 2 and nothing is added again. Each field is read on its own: a bad value falls back to
 its default with a warning, numbers are rounded and saturated into integer
 fields, unknown fields are ignored with a warning, and then
 `Config::validate` clamps every value into its range.
@@ -32,7 +36,7 @@ fields, unknown fields are ignored with a warning, and then
 
 | Field | Default | Range |
 |---|---|---|
-| `schema_version` | 1 | — |
+| `schema_version` | 2 | — |
 | `audio.host`, `audio.device` | none (system default) | — |
 | `audio.sample_rate` | 48000 | 22050..=192000 |
 | `audio.buffer_frames` | 128 | 16..=4096 |
@@ -66,8 +70,9 @@ fields, unknown fields are ignored with a warning, and then
 | `ui.scale` | 1.0 | 0.5..=3.0 |
 | `ui.refresh_ms` | 33 | 10..=1000 |
 | `ui.max_messages` | 20 | 1..=200 |
+| `ui.stage_mode` | off | on or off |
 | `controls.bindings` | CC67 → `NextVariation`, CC66 → `StartStop` (any channel) | a list of `{ source, action }` |
-| `controls.shortcuts` | Space, F1–F9, arrows, Escape, L, 1–8, Page Up/Page Down, S (see the technical architecture) | a list of `{ key, action }` |
+| `controls.shortcuts` | Space, F1–F9, arrows, Escape, L, 1–8, Page Up/Page Down, S, Period, Comma, F11 (see the technical architecture) | a list of `{ key, action }` |
 | `controls.switch_threshold` | 64 | 1..=127 |
 | `controls.switch_hysteresis` | 8 | 0..=32, and below `controls.switch_threshold` |
 | `controls.switch_debounce_ms` | 40 | 0..=500 |
@@ -75,6 +80,7 @@ fields, unknown fields are ignored with a warning, and then
 | `library.max_results` | 500 | 10..=5000 |
 | `registration.slots_per_bank` | 8 | 1..=16 |
 | `registration.freeze` | none | any of `Style`, `Sounds`, `Split`, `Transpose`, `Effects`; a group listed twice is kept once, with a warning |
+| `setlists.active` | empty | the name of the setlist in use; empty or unknown = the first |
 | `limits.max_style_file_bytes` | 8 MiB | 64 KiB..=64 MiB |
 | `limits.max_smf_bytes` | 16 MiB | 64 KiB..=256 MiB |
 | `limits.max_sample_memory_bytes` | 4 GiB | 64 MiB..=64 GiB |

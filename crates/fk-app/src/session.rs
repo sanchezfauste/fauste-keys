@@ -17,7 +17,9 @@ use fk_engine::snapshot::Notice;
 use fk_engine::{InputEvent, Render, RenderSettings};
 use fk_library::{LibraryHandle, LibraryRequest, LibraryView, spawn_library};
 use fk_model::config::Limits;
-use fk_store::{AppPaths, LoadedConfig, load_banks, load_config, load_favourites, load_sound_map};
+use fk_store::{
+    AppPaths, LoadedConfig, load_banks, load_config, load_favourites, load_setlists, load_sound_map,
+};
 
 use crate::services::{ServiceParts, Services};
 
@@ -192,6 +194,14 @@ impl Session {
         }
         if !handle.send(Command::SetBanks(banks)) {
             tracing::warn!("the registration banks could not reach the conductor");
+        }
+        let (lists, warnings) =
+            load_setlists(&paths.setlists_dir(), config.limits.backup_count as usize);
+        for w in &warnings {
+            tracing::warn!("{w}");
+        }
+        if !handle.send(Command::SetSetlists(lists)) {
+            tracing::warn!("the setlists could not reach the conductor");
         }
         let (requests, mailbox) = crossbeam_channel::unbounded();
         let services = Services::new(

@@ -9,5 +9,6 @@ mod support;
 mod ui_library;
 mod ui_main;
 mod ui_registrations;
+mod ui_setlists;
 mod ui_settings;
 mod ui_shell;

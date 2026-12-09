@@ -1,0 +1,68 @@
+# Setlists and stage mode
+
+A setlist puts registrations in the order you play them at a gig, each
+with a note (a key, a capo, a reminder). With a pedal bound to "Next
+setlist song", you can play the whole gig without touching the computer.
+
+## The setlist line
+
+Under the registration bar, the line shows the setlist in use, the
+current song between two arrows, and **Setlists…**.
+
+- **◀ / ▶** go to the previous or next song. Each one selects the song's
+  bank and recalls its registration (see [registrations](registrations.md)),
+  so the style, sounds and settings change at once. If the style is
+  playing it keeps playing, and the new style takes over at the next bar
+  line.
+- Songs whose bank is gone, or whose slot is empty or hidden (past the
+  slots per bank), are greyed and skipped; choosing one does nothing.
+- At the last song, Next stays where it is; at the first, so does
+  Previous. The list does not go round.
+
+## Editing setlists
+
+**Setlists…** opens a window:
+
+- choose the setlist in use, or create one with **New setlist**;
+- rename it in **Setlist name**;
+- each entry shows its bank, slot and registration name (greyed when it
+  is not found), a note field, and buttons to move it up or down or
+  remove it;
+- **Add the current registration** appends the registration you last
+  recalled.
+
+The setlist in use is remembered when the app restarts.
+
+## Stage mode
+
+**F11**, or **Settings › Interface › Stage mode**, switches to the stage
+view (from the settings, it appears when you return to the main
+screen). The window goes full screen and shows:
+
+- the current song in large type (its note, or its registration's name),
+  and the next one;
+- large Start/Stop, Main A–D, Fill and Break buttons;
+- the chord, tempo and bar;
+- the setlist, with the current song marked.
+
+Everything else is hidden. **F11** or **Leave stage mode** returns to
+the normal screen. Escape stays Panic. Stage mode is a setting, so the
+app reopens in it if you quit while in it.
+
+## Keys and controls
+
+| Key | Action |
+|---|---|
+| . (period) | Next setlist song |
+| , (comma) | Previous setlist song |
+| F11 | Stage mode on or off |
+
+Next, Previous, songs 1–16 of the setlist and stage mode can also be
+bound to a MIDI control or pedal in **Settings › MIDI**.
+
+## Where setlists are kept
+
+Each setlist is a file in the `setlists` folder of the app's data folder
+(see [getting started](getting-started.md#where-the-app-keeps-its-files)),
+with a few backups. An entry that cannot be read is left out, and the
+others load.

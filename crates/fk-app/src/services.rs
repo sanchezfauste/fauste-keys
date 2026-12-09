@@ -14,7 +14,7 @@ use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use fk_control::{InputHub, Ports};
 use fk_engine::conductor::{Command, ConductorHandle};
 use fk_library::{LibraryHandle, LibraryRequest};
-use fk_store::{AppPaths, save_bank, save_config, save_favourites, save_sound_map};
+use fk_store::{AppPaths, save_bank, save_config, save_favourites, save_setlist, save_sound_map};
 
 use crate::session::{AudioList, Dialogs, Request, ServiceRequest};
 
@@ -47,6 +47,10 @@ pub(crate) struct Services {
     saved_banks: std::collections::HashMap<String, u64>,
     /// The bank files whose save failed at that revision (logged once).
     failed_banks: std::collections::HashMap<String, u64>,
+    saved_setlists_revision: u64,
+    /// Each setlist file's revision as last saved (or loaded, 0).
+    saved_setlists: std::collections::HashMap<String, u64>,
+    failed_setlists: std::collections::HashMap<String, u64>,
     switch: (u8, u8, u16),
     inputs: Option<Vec<String>>,
     library: LibraryHandle,
@@ -88,6 +92,9 @@ impl Services {
             saved_banks_revision: snap.banks_revision,
             saved_banks: std::collections::HashMap::new(),
             failed_banks: std::collections::HashMap::new(),
+            saved_setlists_revision: snap.setlists_revision,
+            saved_setlists: std::collections::HashMap::new(),
+            failed_setlists: std::collections::HashMap::new(),
             dialogs: spawn_dialogs(dialogs, handle.clone(), Arc::clone(&dialog_open)),
             dialog_open,
             audio_list,
@@ -118,6 +125,7 @@ impl Services {
                 self.save();
                 self.save_map();
                 self.save_banks();
+                self.save_setlists();
             })
     }
 
@@ -176,6 +184,7 @@ impl Services {
         self.save();
         self.save_map();
         self.save_banks();
+        self.save_setlists();
     }
 
     /// Adds `path` to the favourites or takes it out, publishes the list
@@ -242,6 +251,38 @@ impl Services {
         }
         if all_saved {
             self.saved_banks_revision = snap.banks_revision;
+        }
+    }
+
+    /// Saves the setlists that changed since their last save, like the
+    /// banks.
+    fn save_setlists(&mut self) {
+        let snap = self.handle.snapshot.load_full();
+        if snap.setlists_revision == self.saved_setlists_revision {
+            return;
+        }
+        let backups = snap.config.limits.backup_count as usize;
+        let dir = self.paths.setlists_dir();
+        let mut all_saved = true;
+        for l in snap.setlists.iter() {
+            let saved = self.saved_setlists.get(&l.file).copied().unwrap_or(0);
+            if l.revision == saved {
+                continue;
+            }
+            match save_setlist(&dir, l, backups) {
+                Ok(()) => {
+                    self.saved_setlists.insert(l.file.clone(), l.revision);
+                }
+                Err(e) => {
+                    all_saved = false;
+                    if self.failed_setlists.insert(l.file.clone(), l.revision) != Some(l.revision) {
+                        tracing::warn!("cannot save the setlist {}: {e}", l.name);
+                    }
+                }
+            }
+        }
+        if all_saved {
+            self.saved_setlists_revision = snap.setlists_revision;
         }
     }
 

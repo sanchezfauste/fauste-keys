@@ -65,6 +65,9 @@ pub struct AppUi {
     picker: Option<Picker>,
     library: LibraryBrowser,
     registrations: super::registrations::RegistrationBar,
+    setlists: super::setlists::SetlistPanel,
+    /// Whether the window was last set full screen for the stage view.
+    stage_shown: bool,
     status: StatusList,
     #[cfg(feature = "test-hooks")]
     fail_next_frame: bool,
@@ -86,6 +89,8 @@ impl AppUi {
             picker: None,
             library: LibraryBrowser::default(),
             registrations: super::registrations::RegistrationBar::default(),
+            setlists: super::setlists::SetlistPanel::default(),
+            stage_shown: false,
             status: StatusList::None,
             #[cfg(feature = "test-hooks")]
             fail_next_frame: false,
@@ -148,18 +153,40 @@ impl AppUi {
             self.themed = true;
         }
         self.apply_interface(&ctx);
-        self.top_bar(ui);
+        let stage = self.view == View::Main && self.controller.snapshot().config.ui.stage_mode;
+        let entering = stage && !self.stage_shown;
+        if stage != self.stage_shown {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(stage));
+            self.stage_shown = stage;
+        }
+        if !stage {
+            self.top_bar(ui);
+        }
         let f = Frame {
             t: &self.i18n,
             c: self.controller.as_ref(),
             snap: self.controller.snapshot(),
         };
+        if entering {
+            // The stage view draws none of these windows: close them, so
+            // the shortcuts (Escape for Panic, F11 to leave) keep working.
+            self.setlists.close(&f);
+            self.about_open = false;
+            if self.registrations.naming() {
+                self.registrations.cancel(&f);
+            }
+            if self.library.open {
+                self.library.open = false;
+                f.send(Command::Preview(None));
+            }
+        }
         self.library.follow_action(&f);
         // Shortcuts first: this frame's key presses, unless a field is
         // being typed in or a window is open (Escape closes the window).
         if !self.about_open
             && !self.library.open
             && !self.registrations.naming()
+            && !self.setlists.open
             && self.view == View::Main
         {
             for action in shortcuts::pressed(&ctx, &f.snap.config.controls.shortcuts) {
@@ -177,6 +204,13 @@ impl AppUi {
                     }
                 }
             }
+        }
+        if stage {
+            super::stage::show(ui, &f);
+            ctx.request_repaint_after(std::time::Duration::from_millis(u64::from(
+                f.snap.config.ui.refresh_ms,
+            )));
+            return;
         }
         egui::Panel::bottom("status")
             .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 4)))
@@ -205,6 +239,7 @@ impl AppUi {
         sections::show(ui, &f);
         ui.separator();
         self.registrations.show(ui, &f);
+        self.setlists.line(ui, &f);
         ui.separator();
         parts::show(ui, &f, &mut self.parts);
         ui.separator();
@@ -235,6 +270,7 @@ impl AppUi {
             self.picker = None;
         }
         self.library.show(&ctx, &f);
+        self.setlists.window(&ctx, &f);
         // Held keys, bar, chord and the snapshot change with no input
         // event: redraw on a timer.
         ctx.request_repaint_after(std::time::Duration::from_millis(u64::from(
