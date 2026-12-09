@@ -1,0 +1,63 @@
+//! Inter for text (three weights) and Phosphor icons.
+
+use egui::{FontData, FontDefinitions, FontFamily, FontId};
+
+/// Font family names registered by [`definitions`].
+pub const MEDIUM: &str = "inter-500";
+pub const SEMIBOLD: &str = "inter-600";
+
+pub fn definitions() -> FontDefinitions {
+    let mut fonts = FontDefinitions::default();
+    let inter: [(&str, &'static [u8]); 3] = [
+        (
+            "inter-400",
+            include_bytes!("../../assets/fonts/Inter-400.ttf"),
+        ),
+        (MEDIUM, include_bytes!("../../assets/fonts/Inter-500.ttf")),
+        (SEMIBOLD, include_bytes!("../../assets/fonts/Inter-600.ttf")),
+    ];
+    for (name, bytes) in inter {
+        fonts
+            .font_data
+            .insert(name.to_owned(), FontData::from_static(bytes).into());
+    }
+    let fallbacks = fonts
+        .families
+        .get(&FontFamily::Proportional)
+        .cloned()
+        .unwrap_or_default();
+    fonts
+        .families
+        .entry(FontFamily::Proportional)
+        .or_default()
+        .insert(0, "inter-400".to_owned());
+    for weight in [MEDIUM, SEMIBOLD] {
+        let mut keys = vec![weight.to_owned()];
+        keys.extend(fallbacks.iter().cloned());
+        fonts.families.insert(FontFamily::Name(weight.into()), keys);
+    }
+    egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
+    for weight in [MEDIUM, SEMIBOLD] {
+        if let Some(keys) = fonts.families.get_mut(&FontFamily::Name(weight.into())) {
+            keys.insert(1, "phosphor".to_owned());
+        }
+    }
+    fonts
+}
+
+/// Installs the fonts; they are bound from the next frame on.
+pub fn install(ctx: &egui::Context) {
+    ctx.set_fonts(definitions());
+}
+
+pub fn regular(size: f32) -> FontId {
+    FontId::proportional(size)
+}
+
+pub fn medium(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name(MEDIUM.into()))
+}
+
+pub fn semibold(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name(SEMIBOLD.into()))
+}

@@ -1,0 +1,145 @@
+# Fauste Keys — textos de la interfaz.
+
+app-name = Fauste Keys
+
+## Avisos: archivos que no se han cargado.
+
+notice-too-large = { $file }: supera el límite de { $limit } MiB
+notice-not-sound-file = { $file }: no es un archivo de sonido (SF2, SF3 o SFZ)
+notice-unreadable = { $file }: no se puede leer ({ $detail })
+notice-invalid = { $file }: no es un archivo válido ({ $detail })
+notice-over-memory = { $file }: se ha alcanzado el límite de memoria de muestras de { $limit } MiB; faltan algunos sonidos
+notice-not-found = { $file }: no existe
+notice-permission-denied = { $file }: no hay permiso para leerlo
+notice-damaged = { $file }: estaba dañado; se ha guardado una copia y se usan los valores por defecto
+
+## Recuperación de la interfaz.
+
+ui-crashed = La interfaz ha tenido un error. El audio no se ha visto afectado.
+ui-restart = Reiniciar interfaz
+
+## Acerca de.
+
+about-open = Acerca de Fauste Keys
+about-version = Versión { $version }
+about-copyright = Copyright © 2026 Marc Sánchez Fauste.
+about-license = Licenciado bajo la Licencia Pública General de GNU, versión 3 o posterior.
+about-license-link = Leer la licencia en línea
+about-disclaimer = Desarrollado con ayuda de IA y ofrecido tal cual, sin ninguna garantía. Lo usas bajo tu propia responsabilidad; el autor no acepta responsabilidad alguna por ningún daño.
+about-bundled = Este programa incluye los siguientes componentes bajo sus propias licencias:
+about-inter = Fuente Inter — SIL Open Font License 1.1
+about-phosphor = Phosphor Icons — Licencia MIT
+about-crates = También está construido con bibliotecas Rust de código abierto, cada una bajo su propia licencia.
+about-close = Cerrar
+
+## Cabecera, secciones y transporte.
+
+header-style = Estilo: { $name }
+header-style-none = Estilo: ninguno
+header-tempo-down = Bajar tempo
+header-tempo-up = Subir tempo
+header-tap = Tap
+header-tap-tempo = Marcar tempo
+header-bar = Compás { $bar } · { $beat }
+header-bar-stopped = Compás –
+header-chord = ACORDE
+header-transpose = TRANSPOSICIÓN
+header-transpose-down = Transponer abajo
+header-transpose-up = Transponer arriba
+header-midi = MIDI
+header-audio = Audio
+section-group-intro = INTRO
+section-group-main = PRINCIPAL
+section-group-ending = FINAL
+section-intro = Intro { $n }
+section-main = Principal { $v }
+section-ending = Final { $n }
+section-fill = Relleno
+section-break = Pausa
+section-playing = { $name }, sonando
+section-next = { $name }, a continuación
+transport-acmp = ACMP
+transport-accompaniment = Acompañamiento
+transport-sync-start = Inicio sincronizado
+transport-sync-stop = Parada sincronizada
+transport-start-stop = Inicio/Parada
+
+## Partes, volúmenes y teclado en pantalla.
+
+part-right1 = Derecha 1
+part-right2 = Derecha 2
+part-right3 = Derecha 3
+part-left = Izquierda
+part-sound = Sonido de { $part }: { $name }
+part-no-sound = ninguno
+part-on = SÍ
+part-off = NO
+style-parts = PARTES DEL ESTILO
+acc-rhythm1 = Ritmo 1
+acc-rhythm2 = Ritmo 2
+acc-bass = Bajo
+acc-chord1 = Acordes 1
+acc-chord2 = Acordes 2
+acc-pad = Pad
+acc-phrase1 = Frase 1
+acc-phrase2 = Frase 2
+acc-rhythm1-short = Rt1
+acc-rhythm2-short = Rt2
+acc-bass-short = Bajo
+acc-chord1-short = Ac1
+acc-chord2-short = Ac2
+acc-pad-short = Pad
+acc-phrase1-short = Fr1
+acc-phrase2-short = Fr2
+acc-muted = { $name }, silenciado
+volume = VOLUMEN
+volume-keyboard = Teclado
+volume-style = Estilo
+volume-master = General
+volume-of = Volumen de { $name }
+keyboard-name = Teclado en pantalla
+keyboard-split = Punto de división
+
+## Barra de estado y selector de sonidos.
+
+status-line = Voces { $voices }/{ $max } · CPU { $cpu }% · Latencia { $latency } ms · Cortes { $xruns }
+status-substituted = { $n ->
+    [one] 1 sonido sustituido
+   *[other] { $n } sonidos sustituidos
+}
+status-substitutions-title = Sonidos sustituidos
+status-substitution = Banco { $bank } · Programa { $program }: { $level }
+status-notices = Avisos
+status-panic = Pánico
+fallback-exact = exacto
+fallback-same-msb = mismo grupo de bancos
+fallback-general-midi = sonido General MIDI
+fallback-first-sound = primer sonido de una biblioteca
+fallback-nothing = en silencio: sin sonido
+picker-title = Sonido para { $part }
+picker-add-sources = Añadir bibliotecas de sonidos…
+picker-search = Buscar sonidos
+picker-no-sources = Todavía no hay ninguna biblioteca de sonidos cargada.
+picker-no-match = Ningún sonido coincide con la búsqueda.
+family-piano = Piano
+family-chromatic = Percusión cromática
+family-organ = Órgano
+family-guitar = Guitarra
+family-bass = Bajo
+family-strings = Cuerda
+family-ensemble = Conjunto
+family-brass = Metales
+family-reed = Lengüeta
+family-pipe = Viento
+family-synth-lead = Sintetizador solista
+family-synth-pad = Sintetizador pad
+family-synth-effects = Efectos de sintetizador
+family-ethnic = Étnicos
+family-percussive = Percusivos
+family-sound-effects = Efectos de sonido
+family-drums = Baterías
+
+## Diálogos de archivos.
+
+dialog-style-filter = Estilos
+dialog-sound-filter = Bibliotecas de sonidos

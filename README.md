@@ -27,7 +27,11 @@ designed for live performance first, and runs on Linux, Windows and macOS.
 ```sh
 cargo build --workspace
 cargo test --workspace
+cargo run --release -p fk-app     # the app
 ```
+
+The [user guide](docs/user/README.md) starts with
+[getting started](docs/user/getting-started.md).
 
 The [technical documentation](docs/technical/README.md) describes how it
 works.

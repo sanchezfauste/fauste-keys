@@ -11,7 +11,9 @@ In the platform data directory (`FAUSTE_KEYS_HOME` overrides it):
 | `config.json.corrupt-<secs>` | A damaged file set aside at load |
 | `config.json.tmp` | A write in progress; a leftover one (after a crash) is ignored and replaced by the next write |
 | `soundmap.json` | The sound map (`fk_model::soundmap::SoundMap`, spec §4.3); backups, quarantine and temporary files as for `config.json` |
-| `logs/` | Log files (from Plan 5) |
+| `logs/fauste-keys.log`, `.1`…`.N` | The log, rotated at `limits.log_file_mb`, keeping `limits.log_files` files |
+| `logs/crash-<nanoseconds>.txt` | A crash report: thread, message and location of a panic (at most `limits.max_crash_reports` per run) |
+| `window.ron` | The window's size and position (`data/window.ron`) |
 
 Writes are atomic (temporary file, `fsync`, rename) and rotate the backups
 first. Loading never fails: a missing file gives the defaults; a damaged
@@ -58,6 +60,7 @@ fields, unknown fields are ignored with a warning, and then
 | `sound.keyboard` | `[null, null, null, null]` | per part (Right 1, Right 2, Right 3, Left): `null` (the General MIDI default) or `{ source, bank, program }` |
 | `ui.language` | none (follow the system) | — |
 | `ui.scale` | 1.0 | 0.5..=3.0 |
+| `ui.refresh_ms` | 33 | 10..=1000 |
 | `ui.max_messages` | 20 | 1..=200 |
 | `controls.bindings` | CC67 → `NextVariation`, CC66 → `StartStop` (any channel) | a list of `{ source, action }` |
 | `controls.shortcuts` | Space, F1–F9, arrows, Escape (see the technical architecture) | a list of `{ key, action }` |
@@ -70,6 +73,9 @@ fields, unknown fields are ignored with a warning, and then
 | `limits.max_sfz_regions` | 100000 | 1000..=1000000 |
 | `limits.max_sfz_text_bytes` | 16 MiB | 64 KiB..=256 MiB |
 | `limits.backup_count` | 3 | 0..=20 |
+| `limits.log_file_mb` | 10 | 1..=100 |
+| `limits.log_files` | 5 | 1..=50 |
+| `limits.max_crash_reports` | 20 | 1..=200 |
 | `tuning.max_commands_per_block` | 64 | 1..=1024 |
 | `tuning.midi_queue_capacity` | 1024 | 64..=65536 |
 | `tuning.voice_steal_fade_ms` | 2.0 | 0.5..=50.0 |

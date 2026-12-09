@@ -5,14 +5,17 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use fk_model::config::Config;
+use fk_model::config::{ArrangerConfig, Config};
 use fk_model::control::ControlAction;
 use fk_model::section::Section;
 use fk_model::soundmap::Fallback;
 
-use crate::audio::AudioReport;
+use fk_model::zones::ZoneSettings;
 
-#[derive(Clone, Debug, Default)]
+use crate::audio::AudioReport;
+use crate::loader::LoadError;
+
+#[derive(Clone, Debug)]
 pub struct AppSnapshot {
     pub config: Arc<Config>,
     /// Grows with every change the conductor makes to `config`, so the
@@ -28,7 +31,7 @@ pub struct AppSnapshot {
     pub substitutions: Vec<Substitution>,
     pub loading: Vec<PathBuf>,
     /// Failures to show, oldest first.
-    pub messages: Vec<String>,
+    pub messages: Vec<Notice>,
     pub audio: Option<AudioReport>,
     /// MIDI input ports and whether each is connected.
     pub ports: Vec<(String, bool)>,
@@ -36,6 +39,47 @@ pub struct AppSnapshot {
     pub learn: Option<ControlAction>,
     pub transport: TransportView,
     pub counters: Counters,
+    /// The split point and the keyboard parts switched on.
+    pub zones: ZoneSettings,
+    /// CC7 of each keyboard part (Right 1, Right 2, Right 3, Left).
+    pub part_volumes: [u8; 4],
+    /// The gain of each channel group (keyboard, style, song).
+    pub group_volumes: [f32; 3],
+}
+
+impl Default for AppSnapshot {
+    fn default() -> Self {
+        AppSnapshot {
+            config: Arc::default(),
+            config_revision: 0,
+            style: None,
+            style_sounds: Vec::new(),
+            sources: Vec::new(),
+            keyboard: [None, None, None, None],
+            substitutions: Vec::new(),
+            loading: Vec::new(),
+            messages: Vec::new(),
+            audio: None,
+            ports: Vec::new(),
+            learn: None,
+            transport: TransportView::default(),
+            counters: Counters::default(),
+            zones: ZoneSettings::new(ArrangerConfig::default().split_point),
+            part_volumes: [DEFAULT_PART_VOLUME; 4],
+            group_volumes: [1.0; 3],
+        }
+    }
+}
+
+/// CC7 a keyboard part starts with (the General MIDI default).
+pub const DEFAULT_PART_VOLUME: u8 = 100;
+
+/// A file that did not load, and why.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Notice {
+    /// The file name, without its folder.
+    pub file: String,
+    pub error: LoadError,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

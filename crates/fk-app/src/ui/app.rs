@@ -1,0 +1,190 @@
+//! The main screen (spec §6.2).
+
+use std::sync::Arc;
+
+use egui::{RichText, Ui};
+
+use fk_engine::conductor::Command;
+use fk_engine::snapshot::AppSnapshot;
+
+use super::controller::Controller;
+use super::keyboard::KeyboardView;
+use super::parts::PartsState;
+use super::picker::Picker;
+use super::status::StatusList;
+use super::{about, fonts, header, parts, sections, shortcuts, status, theme};
+use crate::i18n::I18n;
+use crate::session::ServiceRequest;
+
+/// What one frame draws from: the strings, the controller and the
+/// snapshot read once at its start.
+pub(crate) struct Frame<'a> {
+    pub t: &'a I18n,
+    pub c: &'a dyn Controller,
+    pub snap: Arc<AppSnapshot>,
+}
+
+impl Frame<'_> {
+    pub fn send(&self, cmd: Command) {
+        if !self.c.send(cmd) {
+            tracing::warn!("the conductor refused a command from the interface");
+        }
+    }
+
+    pub fn request(&self, r: ServiceRequest) {
+        if !self.c.request(r) {
+            tracing::warn!("the services thread refused a request");
+        }
+    }
+}
+
+pub struct AppUi {
+    controller: Arc<dyn Controller>,
+    i18n: I18n,
+    themed: bool,
+    about_open: bool,
+    parts: PartsState,
+    keyboard: KeyboardView,
+    picker: Option<Picker>,
+    status: StatusList,
+    #[cfg(feature = "test-hooks")]
+    fail_next_frame: bool,
+}
+
+impl AppUi {
+    pub fn new(controller: Arc<dyn Controller>, i18n: I18n) -> Self {
+        AppUi {
+            controller,
+            i18n,
+            themed: false,
+            about_open: false,
+            parts: PartsState::default(),
+            keyboard: KeyboardView::default(),
+            picker: None,
+            status: StatusList::None,
+            #[cfg(feature = "test-hooks")]
+            fail_next_frame: false,
+        }
+    }
+
+    pub fn i18n(&self) -> &I18n {
+        &self.i18n
+    }
+
+    pub fn controller(&self) -> &Arc<dyn Controller> {
+        &self.controller
+    }
+
+    /// Makes the next frame panic (the panic-isolation test).
+    #[cfg(feature = "test-hooks")]
+    pub fn fail_next_frame(&mut self) {
+        self.fail_next_frame = true;
+    }
+
+    /// Closes windows and popups: what "Restart interface" starts from.
+    pub fn reset_view(&mut self) {
+        self.about_open = false;
+        self.parts = PartsState::default();
+        self.keyboard = KeyboardView::default();
+        self.picker = None;
+        self.status = StatusList::None;
+    }
+
+    /// The keys the on-screen keyboard drew lit in the last frame.
+    pub fn lit_keys(&self) -> Vec<u8> {
+        self.keyboard.lit_keys()
+    }
+
+    pub fn ui(&mut self, ui: &mut Ui) {
+        #[cfg(feature = "test-hooks")]
+        if std::mem::take(&mut self.fail_next_frame) {
+            #[allow(clippy::panic)]
+            {
+                panic!("injected interface failure");
+            }
+        }
+        let ctx = ui.ctx().clone();
+        if !self.themed {
+            fonts::install(&ctx);
+            theme::apply(&ctx);
+            self.themed = true;
+        }
+        self.top_bar(ui);
+        let f = Frame {
+            t: &self.i18n,
+            c: self.controller.as_ref(),
+            snap: self.controller.snapshot(),
+        };
+        // Shortcuts first: this frame's key presses, unless a field is
+        // being typed in or a window is open (Escape closes the window).
+        if !self.about_open {
+            for action in shortcuts::pressed(&ctx, &f.snap.config.controls.shortcuts) {
+                f.send(Command::Control(action));
+            }
+        }
+        egui::Panel::bottom("status")
+            .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 4)))
+            .show(ui, |ui| status::show(ui, &f, &mut self.status));
+        ui.separator();
+        header::show(ui, &f);
+        ui.separator();
+        sections::show(ui, &f);
+        ui.separator();
+        parts::show(ui, &f, &mut self.parts);
+        ui.separator();
+        let names = (
+            self.i18n.tr("keyboard-name"),
+            self.i18n.tr("keyboard-split"),
+        );
+        let zones = f.snap.zones;
+        let chord_zone = zones.accompaniment && f.snap.transport.accompaniment;
+        if let Some(split) = self.keyboard.show(
+            ui,
+            f.c.telemetry().keys(),
+            zones.split_point,
+            chord_zone,
+            (&names.0, &names.1),
+        ) {
+            f.send(Command::SetZones(fk_model::zones::ZoneSettings {
+                split_point: split,
+                ..zones
+            }));
+        }
+        if let Some(part) = self.parts.picker.take() {
+            self.picker = Some(Picker::new(part));
+        }
+        if let Some(p) = &mut self.picker
+            && !p.show(&ctx, &f)
+        {
+            self.picker = None;
+        }
+        // Held keys, bar, chord and the snapshot change with no input
+        // event: redraw on a timer.
+        ctx.request_repaint_after(std::time::Duration::from_millis(u64::from(
+            f.snap.config.ui.refresh_ms,
+        )));
+        if self.about_open && !about::show(&ctx, &self.i18n) {
+            self.about_open = false;
+        }
+    }
+
+    fn top_bar(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(self.i18n.tr("app-name"))
+                    .font(fonts::semibold(15.0))
+                    .color(theme::TEXT),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let about = self.i18n.tr("about-open");
+                let button = ui
+                    .add(egui::Button::new(egui_phosphor::regular::INFO))
+                    .on_hover_text(&about);
+                button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &about));
+                if button.clicked() {
+                    self.about_open = true;
+                }
+            });
+        });
+    }
+}

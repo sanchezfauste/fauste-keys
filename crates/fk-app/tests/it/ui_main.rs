@@ -1,0 +1,584 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+//! The main screen against a fake controller (spec §6.2).
+
+use std::path::PathBuf;
+
+use egui_kittest::kittest::{NodeT, Queryable};
+use fk_app::session::ServiceRequest;
+use fk_app::ui::format;
+use fk_engine::conductor::Command;
+use fk_engine::snapshot::StyleInfo;
+use fk_engine::telemetry_set as set;
+use fk_model::chord::{Chord, ChordType};
+use fk_model::control::ControlAction;
+use fk_model::note::PitchClass;
+use fk_model::section::{BREAK, Section, Variation};
+use fk_model::transport::Request;
+
+use crate::fake::{FakeController, harness};
+
+fn waltz() -> StyleInfo {
+    use Variation::*;
+    StyleInfo {
+        path: PathBuf::from("/styles/Waltz.sty"),
+        name: "Waltz".into(),
+        sections: vec![
+            Section::Intro(A),
+            Section::Main(A),
+            Section::Main(B),
+            Section::Fill { from: A, to: A },
+            Section::Fill { from: B, to: B },
+            BREAK,
+            Section::Ending(A),
+            Section::Ending(B),
+        ],
+        tempo: 12_000,
+    }
+}
+
+fn with_style(fake: &FakeController) {
+    fake.set(|s| s.style = Some(waltz()));
+}
+
+fn disabled(h: &egui_kittest::Harness<'_, fk_app::ui::app::AppUi>, label: &str) -> bool {
+    h.get_by_label_contains(label)
+        .accesskit_node()
+        .is_disabled()
+}
+
+#[test]
+fn chord_names_use_the_common_symbols() {
+    let g = PitchClass::new(7);
+    let name = |kind, bass: Option<u8>| {
+        format::chord_name(Chord {
+            root: g,
+            kind,
+            bass: bass.map(PitchClass::new),
+        })
+    };
+    assert_eq!(name(ChordType::Minor7, None), "Gm7");
+    assert_eq!(name(ChordType::Major, None), "G");
+    assert_eq!(name(ChordType::Seventh, None), "G7");
+    assert_eq!(name(ChordType::Maj7, None), "Gmaj7");
+    assert_eq!(name(ChordType::Dim7, None), "Gdim7");
+    assert_eq!(name(ChordType::Major, Some(11)), "G/B");
+    let bb = Chord {
+        root: PitchClass::new(10),
+        kind: ChordType::Minor,
+        bass: None,
+    };
+    assert_eq!(format::chord_name(bb), "Bbm");
+    // Every type has its own symbol.
+    let mut seen = std::collections::BTreeSet::new();
+    for kind in ChordType::ALL {
+        assert!(seen.insert(format::chord_suffix(kind)), "{kind:?}");
+    }
+}
+
+#[test]
+fn the_chord_code_round_trips() {
+    for (i, kind) in ChordType::ALL.iter().enumerate() {
+        assert_eq!(*kind as usize, i);
+        let code = 3 * 64 + i as u32 + 1;
+        assert_eq!(
+            format::chord_from_code(code),
+            Some(Chord {
+                root: PitchClass::new(3),
+                kind: *kind,
+                bass: None
+            })
+        );
+    }
+    assert_eq!(format::chord_from_code(0), None);
+    assert_eq!(format::chord_from_code(63), None);
+}
+
+#[test]
+fn tempo_is_shown_in_whole_or_tenth_bpm() {
+    assert_eq!(format::tempo(12_000), "120 BPM");
+    assert_eq!(format::tempo(9_950), "99.5 BPM");
+}
+
+#[test]
+fn sections_the_style_lacks_are_disabled() {
+    let (mut h, fake) = harness();
+    with_style(&fake);
+    h.run_steps(2);
+    assert!(!disabled(&h, "Main A"));
+    assert!(!disabled(&h, "Main B"));
+    assert!(disabled(&h, "Main C"));
+    assert!(disabled(&h, "Main D"));
+    assert!(!disabled(&h, "Intro 1"));
+    assert!(disabled(&h, "Intro 2"));
+    assert!(!disabled(&h, "Ending 2"));
+    assert!(disabled(&h, "Ending 3"));
+    assert!(!disabled(&h, "Break"));
+    // No style: every section is off, the transport switches are not.
+    fake.set(|s| s.style = None);
+    h.run_steps(2);
+    assert!(disabled(&h, "Main A"));
+    assert!(!disabled(&h, "Sync start"));
+}
+
+#[test]
+fn the_current_section_is_lit_and_the_pending_one_marked() {
+    let (mut h, fake) = harness();
+    with_style(&fake);
+    set::section(
+        &fake.telemetry,
+        u32::from(Section::Main(Variation::A).index()),
+    );
+    set::pending(
+        &fake.telemetry,
+        u32::from(Section::Main(Variation::B).index()),
+    );
+    h.run_steps(2);
+    assert!(h.query_by_label("Main A, playing").is_some());
+    assert!(h.query_by_label("Main B, next").is_some());
+    assert!(h.query_by_label("Main C").is_some());
+    set::section(&fake.telemetry, u32::from(BREAK.index()));
+    set::pending(&fake.telemetry, u32::MAX);
+    h.run_steps(2);
+    assert!(h.query_by_label("Break, playing").is_some());
+    assert!(h.query_by_label("Main A").is_some());
+}
+
+#[test]
+fn clicks_send_transport_requests() {
+    let (mut h, fake) = harness();
+    with_style(&fake);
+    h.run_steps(2);
+    for label in [
+        "Main B",
+        "Intro 1",
+        "Ending 2",
+        "Fill",
+        "Break",
+        "Start/Stop",
+        "Sync start",
+        "Tap tempo",
+    ] {
+        h.get_by_label(label).click();
+        h.run_steps(1);
+    }
+    let sent = fake.commands();
+    assert!(matches!(
+        sent[0],
+        Command::Transport(Request::Variation(Variation::B))
+    ));
+    assert!(matches!(
+        sent[1],
+        Command::Transport(Request::Intro(Variation::A))
+    ));
+    assert!(matches!(
+        sent[2],
+        Command::Transport(Request::Ending(Variation::B))
+    ));
+    assert!(matches!(sent[3], Command::Transport(Request::Fill)));
+    assert!(matches!(sent[4], Command::Transport(Request::Break)));
+    assert!(matches!(sent[5], Command::Transport(Request::StartStop)));
+    // The default snapshot has sync start off: the click turns it on.
+    assert!(matches!(
+        sent[6],
+        Command::Transport(Request::SetSyncStart(true))
+    ));
+    assert!(matches!(sent[7], Command::Control(ControlAction::TapTempo)));
+    assert_eq!(sent.len(), 8);
+}
+
+#[test]
+fn tempo_and_transpose_steps_send_control_actions() {
+    let (mut h, fake) = harness();
+    for label in ["Tempo down", "Tempo up", "Transpose down", "Transpose up"] {
+        h.get_by_label(label).click();
+        h.run_steps(1);
+    }
+    let sent = fake.commands();
+    assert!(matches!(
+        sent[0],
+        Command::Control(ControlAction::TempoDown)
+    ));
+    assert!(matches!(sent[1], Command::Control(ControlAction::TempoUp)));
+    assert!(matches!(
+        sent[2],
+        Command::Control(ControlAction::TransposeDown)
+    ));
+    assert!(matches!(
+        sent[3],
+        Command::Control(ControlAction::TransposeUp)
+    ));
+}
+
+#[test]
+fn the_header_shows_tempo_bar_and_chord() {
+    let (mut h, fake) = harness();
+    set::tempo(&fake.telemetry, 12_000);
+    set::bar(&fake.telemetry, 12);
+    set::beat(&fake.telemetry, 3);
+    set::chord(&fake.telemetry, 7 * 64 + ChordType::Minor7 as u32 + 1);
+    fake.set(|s| s.transport.transpose = -2);
+    h.run_steps(2);
+    assert!(h.query_by_label("120 BPM").is_some());
+    assert!(h.query_by_label("Bar 12 · 3").is_some());
+    assert!(h.query_by_label("Gm7").is_some());
+    assert!(h.query_by_label("-2").is_some());
+}
+
+#[test]
+fn the_style_button_asks_the_services_thread() {
+    let (mut h, fake) = harness();
+    h.get_by_label_contains("Style:").click();
+    h.run_steps(1);
+    assert_eq!(fake.requests(), vec![ServiceRequest::OpenStyle]);
+    with_style(&fake);
+    h.run_steps(2);
+    assert!(h.query_by_label("Style: Waltz").is_some());
+}
+
+fn zones_sent(fake: &FakeController) -> Vec<fk_model::zones::ZoneSettings> {
+    fake.commands()
+        .into_iter()
+        .filter_map(|c| match c {
+            Command::SetZones(z) => Some(z),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn part_switches_send_zones() {
+    use fk_model::zones::{KeyboardPart, ZoneSettings};
+    let (mut h, fake) = harness();
+    fake.set(|s| s.zones = ZoneSettings::new(54));
+    h.run_steps(2);
+    h.get_by_label("Right 2").click();
+    h.run_steps(1);
+    let sent = zones_sent(&fake);
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0].enabled.contains(KeyboardPart::Right2));
+    assert!(sent[0].enabled.contains(KeyboardPart::Right1));
+    assert!(!sent[0].enabled.contains(KeyboardPart::Left));
+    assert_eq!(sent[0].split_point, 54);
+    // From a snapshot with Right 2 and Left on, Left goes off.
+    fake.set(|s| {
+        s.zones.enabled.insert(KeyboardPart::Right2);
+        s.zones.enabled.insert(KeyboardPart::Left);
+    });
+    h.run_steps(2);
+    h.get_by_label("Left").click();
+    h.run_steps(1);
+    let sent = zones_sent(&fake);
+    assert!(sent[1].enabled.contains(KeyboardPart::Right2));
+    assert!(!sent[1].enabled.contains(KeyboardPart::Left));
+}
+
+#[test]
+fn part_sounds_and_volumes_are_shown() {
+    let (mut h, fake) = harness();
+    fake.set(|s| {
+        s.keyboard[0] = Some("Grand Piano".into());
+        s.keyboard[3] = Some("Warm Pad".into());
+    });
+    h.run_steps(2);
+    assert!(h.query_by_label_contains("Grand Piano").is_some());
+    assert!(h.query_by_label_contains("Warm Pad").is_some());
+    assert!(h.query_by_label("Right 1 volume").is_some());
+    assert!(h.query_by_label("Master volume").is_some());
+}
+
+#[test]
+fn style_part_mutes_toggle() {
+    let (mut h, fake) = harness();
+    fake.set(|s| s.transport.mutes = 0b0000_0100);
+    h.run_steps(2);
+    // Bass is muted: shown off; Rhythm 1 is on.
+    assert!(h.query_by_label("Bass, muted").is_some());
+    assert!(h.query_by_label("Rhythm 1").is_some());
+    h.get_by_label("Bass, muted").click();
+    h.run_steps(1);
+    h.get_by_label("Phrase 2").click();
+    h.run_steps(1);
+    let sent = fake.commands();
+    assert!(matches!(
+        sent[0],
+        Command::Transport(Request::ToggleMute(2))
+    ));
+    assert!(matches!(
+        sent[1],
+        Command::Transport(Request::ToggleMute(7))
+    ));
+}
+
+#[test]
+fn held_keys_are_lit() {
+    let (mut h, fake) = harness();
+    set::keys_low(&fake.telemetry, 0);
+    set::keys_high(&fake.telemetry, (1 << (64 - 64)) | (1 << (100 - 64)));
+    h.run_steps(2);
+    assert_eq!(h.state().lit_keys(), vec![64, 100]);
+    set::keys_low(&fake.telemetry, 1 << 60);
+    set::keys_high(&fake.telemetry, 0);
+    h.run_steps(2);
+    assert_eq!(h.state().lit_keys(), vec![60]);
+    // Keys outside the 88 drawn are not lit.
+    set::keys_low(&fake.telemetry, 1 << 5);
+    h.run_steps(2);
+    assert!(h.state().lit_keys().is_empty());
+}
+
+#[test]
+fn dragging_the_split_point_sends_zones_once() {
+    use fk_app::ui::keyboard;
+    use fk_model::zones::ZoneSettings;
+    let (mut h, fake) = harness();
+    fake.set(|s| s.zones = ZoneSettings::new(54));
+    h.run_steps(2);
+    let board = h.get_by_label("On-screen keyboard").rect();
+    let handle = h.get_by_label("Split point").rect();
+    let target = keyboard::key_center_x(board, 60);
+    h.drag_at(handle.center());
+    h.run_steps(1);
+    for i in 1..=5 {
+        let x = handle.center().x + (target - handle.center().x) * i as f32 / 5.0;
+        h.hover_at(egui::pos2(x, handle.center().y));
+        h.run_steps(1);
+    }
+    assert!(
+        zones_sent(&fake).is_empty(),
+        "nothing is sent while dragging"
+    );
+    h.drop_at(egui::pos2(target, handle.center().y));
+    h.run_steps(2);
+    let sent = zones_sent(&fake);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].split_point, 60);
+}
+
+#[test]
+fn key_positions_cover_the_88_keys() {
+    use fk_app::ui::keyboard;
+    let board = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1040.0, 100.0));
+    let mut last = f32::MIN;
+    for note in 21..=108u8 {
+        let x = keyboard::key_center_x(board, note);
+        assert!(x > last, "{note}");
+        assert_eq!(keyboard::key_at_x(board, x), Some(note), "{note}");
+        last = x;
+    }
+    assert_eq!(keyboard::key_at_x(board, -5.0), None);
+}
+
+fn running(fake: &FakeController) {
+    use fk_engine::audio::{AudioReport, AudioStatus};
+    fake.set(|s| {
+        s.audio = Some(AudioReport {
+            status: AudioStatus::Running {
+                rate: 48_000,
+                block: 256,
+            },
+            realtime: Some(true),
+            xruns: 2,
+            contention: 0,
+        })
+    });
+}
+
+#[test]
+fn status_shows_counters_and_substitutions() {
+    use fk_engine::snapshot::Substitution;
+    use fk_model::soundmap::Fallback;
+    let (mut h, fake) = harness();
+    running(&fake);
+    set::voices(&fake.telemetry, 34);
+    set::load_permille(&fake.telemetry, 120);
+    let sub = |program| Substitution {
+        bank: 0,
+        program,
+        level: Fallback::GeneralMidi,
+    };
+    fake.set(|s| s.substitutions = vec![sub(33), sub(48), sub(80)]);
+    h.run_steps(2);
+    assert!(
+        h.query_by_label("Voices 34/256 · CPU 12% · Latency 5.3 ms · Xruns 2")
+            .is_some()
+    );
+    h.get_by_label_contains("3 sounds substituted").click();
+    h.run_steps(2);
+    assert!(h.query_by_label_contains("Bank 0 · Program 34").is_some());
+    h.get_by_label("Panic").click();
+    h.run_steps(1);
+    assert!(matches!(
+        fake.commands().last(),
+        Some(Command::Control(ControlAction::Panic))
+    ));
+}
+
+#[test]
+fn notices_are_localised() {
+    use fk_engine::loader::LoadError;
+    use fk_engine::snapshot::Notice;
+    let (mut h, fake) = crate::fake::harness_in("es-ES");
+    fake.set(|s| {
+        s.messages = vec![Notice {
+            file: "x.txt".into(),
+            error: LoadError::NotASoundFile,
+        }]
+    });
+    h.run_steps(2);
+    assert!(
+        h.query_by_label("x.txt: no es un archivo de sonido (SF2, SF3 o SFZ)")
+            .is_some()
+    );
+}
+
+fn library(fake: &FakeController) {
+    use fk_engine::snapshot::SourceInfo;
+    fake.set(|s| {
+        s.sources = vec![SourceInfo {
+            path: PathBuf::from("/sounds/GM.sf2"),
+            name: "GM".into(),
+            presets: vec![
+                (0, 48, "Strings".into()),
+                (0, 0, "Grand Piano".into()),
+                (120 * 128, 0, "Standard Kit".into()),
+            ],
+            memory: 0,
+            warnings: 0,
+        }]
+    });
+}
+
+#[test]
+fn picker_groups_by_family_and_filters() {
+    use fk_app::ui::picker::{Family, entries, group};
+    let (_, fake) = harness();
+    library(&fake);
+    let snap = fake.snapshot.load_full();
+    let all = entries(&snap.sources);
+    let groups = group(&all, &[120, 126, 127], "");
+    let families: Vec<Family> = groups.iter().map(|(f, _)| *f).collect();
+    assert_eq!(families, vec![Family::Gm(0), Family::Gm(6), Family::Drums]);
+    let strings = group(&all, &[120, 126, 127], "STR");
+    assert_eq!(strings.len(), 1);
+    assert_eq!(strings[0].1[0].name, "Strings");
+    assert!(group(&all, &[120], "nothing like this").is_empty());
+}
+
+#[test]
+fn choosing_a_sound_sends_it_for_the_part() {
+    use fk_model::zones::KeyboardPart;
+    let (mut h, fake) = harness();
+    library(&fake);
+    h.run_steps(2);
+    h.get_by_label("Right 2 sound: none").click();
+    h.run_steps(2);
+    h.get_by_label("049 Strings").click();
+    h.run_steps(2);
+    let sent = fake.commands();
+    match sent.last() {
+        Some(Command::SetKeyboardSound { part, sound }) => {
+            assert_eq!(*part, KeyboardPart::Right2);
+            assert_eq!(
+                (sound.source.as_str(), sound.bank, sound.program),
+                ("GM", 0, 48)
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    // The picker closes after a choice.
+    assert!(h.query_by_label("049 Strings").is_none());
+}
+
+#[test]
+fn shortcuts_map_the_defaults() {
+    use egui::{Key, Modifiers};
+    use fk_app::ui::shortcuts::action_for;
+    use fk_model::control::default_shortcuts;
+    let s = default_shortcuts();
+    assert_eq!(
+        action_for(&s, Key::Space, Modifiers::NONE),
+        Some(ControlAction::StartStop)
+    );
+    assert_eq!(
+        action_for(&s, Key::F5, Modifiers::NONE),
+        Some(ControlAction::Fill)
+    );
+    assert_eq!(
+        action_for(&s, Key::Escape, Modifiers::NONE),
+        Some(ControlAction::Panic)
+    );
+    assert_eq!(action_for(&s, Key::F5, Modifiers::CTRL), None);
+    assert_eq!(action_for(&s, Key::Q, Modifiers::NONE), None);
+    let (mut h, fake) = harness();
+    h.key_press(Key::F5);
+    h.run_steps(1);
+    assert!(matches!(
+        fake.commands().as_slice(),
+        [Command::Control(ControlAction::Fill)]
+    ));
+}
+
+#[test]
+fn shortcuts_wait_while_typing() {
+    let (mut h, fake) = harness();
+    library(&fake);
+    h.run_steps(2);
+    h.get_by_label("Right 1 sound: none").click();
+    h.run_steps(2);
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Search sounds")
+        .type_text(" ");
+    h.key_press(egui::Key::Space);
+    h.key_press(egui::Key::F5);
+    h.run_steps(2);
+    assert!(
+        fake.commands()
+            .iter()
+            .all(|c| !matches!(c, Command::Control(_))),
+        "{:?}",
+        fake.commands()
+    );
+}
+
+#[test]
+fn the_picker_adds_sound_libraries() {
+    let (mut h, fake) = harness();
+    h.get_by_label("Right 1 sound: none").click();
+    h.run_steps(2);
+    h.get_by_label("Add sound libraries…").click();
+    h.run_steps(2);
+    assert_eq!(fake.requests(), vec![ServiceRequest::AddSources]);
+}
+
+#[test]
+fn the_screen_repaints_on_its_own() {
+    // Live values (held keys, bar, chord) change without any input event.
+    let (mut h, _) = harness();
+    h.run_steps(1);
+    let delay = h
+        .output()
+        .viewport_output
+        .get(&egui::ViewportId::ROOT)
+        .map(|v| v.repaint_delay);
+    assert!(
+        delay.is_some_and(|d| d <= std::time::Duration::from_millis(33)),
+        "{delay:?}"
+    );
+}
+
+#[test]
+fn soundfont_drum_kits_are_drums() {
+    use fk_app::ui::picker::{Entry, Family, group};
+    let kit = Entry {
+        source: "GM".into(),
+        bank: fk_model::soundmap::GM_KIT_BANK,
+        program: 0,
+        name: "Standard".into(),
+    };
+    let groups = group(std::slice::from_ref(&kit), &[120, 126, 127], "");
+    assert_eq!(groups[0].0, Family::Drums);
+}

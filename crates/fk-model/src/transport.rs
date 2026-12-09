@@ -124,6 +124,12 @@ impl Transport {
         self.pending
     }
 
+    /// The section that comes next, for the screen: the one waiting for
+    /// the bar line, or the main a fill in progress leads to.
+    pub fn next(&self) -> Option<Section> {
+        self.pending.or(self.after_fill.map(Section::Main))
+    }
+
     pub fn selected_variation(&self) -> Variation {
         self.selected
     }

@@ -80,3 +80,14 @@
   hosts and devices and check errors; playing a tone on the default
   device is an ignored test
   (`cargo test -p fk-backends --test it cpal:: -- --ignored`).
+- **App tests** (`fk-app`) start a real session over fakes (an audio
+  device, a MIDI system and dialogs the test controls, in
+  `tests/it/support.rs`) and wait on the snapshot with a deadline, never
+  a sleep. Interface tests use `egui_kittest` with a recording
+  `FakeController` (`tests/it/fake.rs`): they set the snapshot and the
+  telemetry (`fk-engine`'s `testing` feature re-exports the telemetry
+  setters), click by accessible name and read the commands sent. The
+  panic-isolation test makes a frame fail through
+  `AppUi::fail_next_frame`, behind `fk-app`'s `test-hooks` feature.
+  kittest refuses characters the interface font cannot draw, so a
+  missing glyph fails a test instead of showing a box.

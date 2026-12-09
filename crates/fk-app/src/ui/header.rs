@@ -1,0 +1,131 @@
+//! The header (spec §6.2, first two rows): style, tempo, bar and beat,
+//! chord, transpose, and the MIDI and audio state.
+
+use egui::{RichText, Ui, vec2};
+use fk_engine::audio::AudioStatus;
+use fk_engine::conductor::Command;
+use fk_model::control::ControlAction;
+
+use super::app::Frame;
+use super::widgets::{Look, button, caption};
+use super::{fonts, format, theme};
+use crate::session::ServiceRequest;
+
+const STEP: egui::Vec2 = egui::Vec2::new(26.0, 24.0);
+
+fn value(ui: &mut Ui, text: String) {
+    ui.add(
+        egui::Label::new(
+            RichText::new(text)
+                .font(fonts::semibold(16.0))
+                .color(theme::TEXT),
+        )
+        .selectable(false),
+    );
+}
+
+fn step(ui: &mut Ui, f: &Frame<'_>, text: &str, key: &str, action: ControlAction) {
+    if button(ui, text, &f.t.tr(key), true, Look::Plain, STEP).clicked() {
+        f.send(Command::Control(action));
+    }
+}
+
+/// A state dot with its name. In a right-to-left layout the name is
+/// added first.
+fn dot(ui: &mut Ui, name: String, color: egui::Color32) {
+    ui.label(RichText::new(name).font(fonts::medium(12.0)));
+    let (rect, _) = ui.allocate_exact_size(vec2(10.0, 10.0), egui::Sense::hover());
+    ui.painter().circle_filled(rect.center(), 4.5, color);
+}
+
+pub fn show(ui: &mut Ui, f: &Frame<'_>) {
+    let t = f.t;
+    let tel = f.c.telemetry();
+    ui.horizontal(|ui| {
+        let style = match &f.snap.style {
+            Some(s) => t.tr_args("header-style", &[("name", s.name.as_str().into())]),
+            None => t.tr("header-style-none"),
+        };
+        let open = egui::Button::new(
+            RichText::new(format!("{style}  {}", egui_phosphor::regular::CARET_DOWN))
+                .font(fonts::medium(13.0)),
+        )
+        .min_size(vec2(220.0, 26.0));
+        let r = ui.add(open);
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &style));
+        if r.clicked() {
+            f.request(ServiceRequest::OpenStyle);
+        }
+        ui.add_space(16.0);
+        value(ui, format::tempo(tel.tempo()));
+        step(ui, f, "−", "header-tempo-down", ControlAction::TempoDown);
+        step(ui, f, "+", "header-tempo-up", ControlAction::TempoUp);
+        if button(
+            ui,
+            &t.tr("header-tap"),
+            &t.tr("header-tap-tempo"),
+            true,
+            Look::Plain,
+            vec2(44.0, 24.0),
+        )
+        .clicked()
+        {
+            f.send(Command::Control(ControlAction::TapTempo));
+        }
+        ui.add_space(16.0);
+        let bar = if tel.bar() == 0 {
+            t.tr("header-bar-stopped")
+        } else {
+            t.tr_args(
+                "header-bar",
+                &[("bar", tel.bar().into()), ("beat", tel.beat().into())],
+            )
+        };
+        value(ui, bar);
+    });
+    ui.horizontal(|ui| {
+        caption(ui, t.tr("header-chord"));
+        let chord =
+            format::chord_from_code(tel.chord()).map_or_else(|| "–".to_owned(), format::chord_name);
+        value(ui, chord);
+        ui.add_space(24.0);
+        caption(ui, t.tr("header-transpose"));
+        let tr = f.snap.transport.transpose;
+        value(
+            ui,
+            if tr == 0 {
+                "0".to_owned()
+            } else {
+                format!("{tr:+}")
+            },
+        );
+        step(
+            ui,
+            f,
+            "−",
+            "header-transpose-down",
+            ControlAction::TransposeDown,
+        );
+        step(
+            ui,
+            f,
+            "+",
+            "header-transpose-up",
+            ControlAction::TransposeUp,
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let audio = match f.snap.audio.as_ref().map(|a| &a.status) {
+                Some(AudioStatus::Running { .. }) => theme::LIT,
+                Some(AudioStatus::Lost { .. }) => theme::DANGER,
+                None => theme::NEUTRAL_600,
+            };
+            dot(ui, t.tr("header-audio"), audio);
+            let midi = if f.snap.ports.iter().any(|(_, on)| *on) {
+                theme::LIT
+            } else {
+                theme::NEUTRAL_600
+            };
+            dot(ui, t.tr("header-midi"), midi);
+        });
+    });
+}

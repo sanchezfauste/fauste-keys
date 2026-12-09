@@ -314,7 +314,7 @@ egui/eframe like Fauste Player, with its dark theme as the starting point (the s
 
 ```
 ┌───────────────────────────────────────────────────────────────────────────┐
-│ ◉ Fauste Keys     [Style: Pasodoble ▾]  ♩=120 [−][+][Tap]  Bar 12 · 3/4   │
+│ ◉ Fauste Keys     [Style: Pasodoble ▾] 120 BPM [−][+][Tap]  Bar 12 · 3    │
 │                   Chord: Gm7        Transpose: 0 [−][+]      ● MIDI ● Audio │
 ├───────────────────────────────────────────────────────────────────────────┤
 │  INTRO [1][2][3]   MAIN [A][B][C][D]   [FILL] [BREAK]   ENDING [1][2][3]  │
@@ -333,7 +333,8 @@ egui/eframe like Fauste Player, with its dark theme as the starting point (the s
 
 - Section buttons show availability (greyed when the style lacks it), the current section (lit), the pending one (blinking) and the fill in progress.
 - The style button opens a file dialog in Phase 1 (on the services thread); Phase 2 replaces it with the library browser.
-- A sound button opens a sound picker listing the sound sources' sounds by category (GM program families) with search.
+- A sound button opens a sound picker listing the sound sources' sounds by category (GM program families) with search. Until the settings screen exists, the picker also adds sound libraries (a file dialog on the services thread).
+- Chord names and tempo are written in plain characters the interface font has (`Bb`, `F#m7b5`, `120 BPM`).
 - The status bar shows sound substitutions ("3 sounds substituted ▸") with a list.
 
 ### 6.3 Settings (Phase 1)

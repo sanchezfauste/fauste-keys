@@ -1,0 +1,166 @@
+//! The services thread: what may block, kept off the interface and the
+//! conductor. It rescans the MIDI ports, saves the configuration when the
+//! conductor changed it, applies the switch settings to the input hub,
+//! and runs the file dialogs.
+
+use std::sync::Arc;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
+use fk_control::{InputHub, Ports};
+use fk_engine::conductor::{Command, ConductorHandle};
+use fk_store::{AppPaths, save_config};
+
+use crate::session::{Dialogs, Request, ServiceRequest};
+
+pub(crate) struct Services {
+    paths: AppPaths,
+    handle: ConductorHandle,
+    hub: Arc<InputHub>,
+    ports: Ports,
+    dialogs: Sender<ServiceRequest>,
+    dialog_open: Arc<AtomicBool>,
+    mailbox: Receiver<Request>,
+    tick: Duration,
+    saved_revision: u64,
+    switch: (u8, u8, u16),
+    inputs: Option<Vec<String>>,
+}
+
+impl Services {
+    pub(crate) fn new(
+        paths: AppPaths,
+        handle: ConductorHandle,
+        hub: Arc<InputHub>,
+        ports: Ports,
+        dialogs: Box<dyn Dialogs>,
+        mailbox: Receiver<Request>,
+        tick: Duration,
+    ) -> Services {
+        let snap = handle.snapshot.load_full();
+        let c = &snap.config;
+        let dialog_open = Arc::new(AtomicBool::new(false));
+        Services {
+            switch: (
+                c.controls.switch_threshold,
+                c.controls.switch_hysteresis,
+                c.controls.switch_debounce_ms,
+            ),
+            inputs: c.midi.inputs.clone(),
+            saved_revision: snap.config_revision,
+            dialogs: spawn_dialogs(dialogs, handle.clone(), Arc::clone(&dialog_open)),
+            dialog_open,
+            paths,
+            handle,
+            hub,
+            ports,
+            mailbox,
+            tick,
+        }
+    }
+
+    pub(crate) fn spawn(mut self) -> std::io::Result<JoinHandle<()>> {
+        std::thread::Builder::new()
+            .name("fk-services".to_owned())
+            .spawn(move || {
+                loop {
+                    match self.mailbox.recv_timeout(self.tick) {
+                        Ok(Request::Service(r)) => self.serve(r),
+                        Ok(Request::Quit) | Err(RecvTimeoutError::Disconnected) => break,
+                        Err(RecvTimeoutError::Timeout) => {}
+                    }
+                    self.round(Instant::now());
+                }
+                self.save();
+            })
+    }
+
+    /// Hands a dialog to the dialog thread; a request while one is open
+    /// is dropped (the user is already answering one).
+    fn serve(&mut self, r: ServiceRequest) {
+        if self.dialog_open.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        if self.dialogs.send(r).is_err() {
+            self.dialog_open.store(false, Ordering::Release);
+        }
+    }
+
+    fn round(&mut self, now: Instant) {
+        if self.ports.rescan(now) {
+            self.handle.send(Command::SetPorts(self.ports.status()));
+        }
+        let snap = self.handle.snapshot.load_full();
+        let c = &snap.config;
+        let switch = (
+            c.controls.switch_threshold,
+            c.controls.switch_hysteresis,
+            c.controls.switch_debounce_ms,
+        );
+        if switch != self.switch {
+            self.switch = switch;
+            self.hub.set_switch(switch.0, switch.1, switch.2);
+        }
+        if c.midi.inputs != self.inputs {
+            self.inputs.clone_from(&c.midi.inputs);
+            self.ports.set_inputs(self.inputs.clone());
+        }
+        self.save();
+    }
+
+    /// Saves the configuration if the conductor changed it since.
+    fn save(&mut self) {
+        let snap = self.handle.snapshot.load_full();
+        if snap.config_revision == self.saved_revision {
+            return;
+        }
+        let backups = snap.config.limits.backup_count as usize;
+        match save_config(&self.paths.config_file(), &snap.config, backups) {
+            Ok(()) => self.saved_revision = snap.config_revision,
+            Err(e) => tracing::warn!("cannot save the configuration: {e}"),
+        }
+    }
+}
+
+/// The thread the native dialogs run on. A dialog blocks until the user
+/// answers it, so neither the services thread nor quitting waits for one:
+/// this thread is never joined, and ends after its dialog once the
+/// services thread is gone.
+fn spawn_dialogs(
+    mut dialogs: Box<dyn Dialogs>,
+    handle: ConductorHandle,
+    open: Arc<AtomicBool>,
+) -> Sender<ServiceRequest> {
+    let (tx, rx) = crossbeam_channel::unbounded::<ServiceRequest>();
+    let spawned = std::thread::Builder::new()
+        .name("fk-dialogs".to_owned())
+        .spawn(move || {
+            while let Ok(r) = rx.recv() {
+                let commands: Vec<Command> = match r {
+                    ServiceRequest::OpenStyle => dialogs
+                        .open_style()
+                        .map(Command::OpenStyle)
+                        .into_iter()
+                        .collect(),
+                    ServiceRequest::AddSources => dialogs
+                        .add_sources()
+                        .into_iter()
+                        .map(Command::AddSource)
+                        .collect(),
+                };
+                for cmd in commands {
+                    if !handle.send(cmd) {
+                        tracing::warn!("the conductor refused a file chosen in a dialog");
+                    }
+                }
+                open.store(false, Ordering::Release);
+            }
+        });
+    if let Err(e) = spawned {
+        tracing::error!("cannot start the dialog thread: {e}");
+    }
+    tx
+}

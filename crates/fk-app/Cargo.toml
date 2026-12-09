@@ -1,0 +1,59 @@
+[package]
+name = "fk-app"
+description = "The Fauste Keys desktop application"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "fauste-keys"
+path = "src/main.rs"
+
+[dependencies]
+fk-model.workspace = true
+fk-midi.workspace = true
+fk-store.workspace = true
+fk-engine.workspace = true
+fk-backends.workspace = true
+fk-control.workspace = true
+fk-synth.workspace = true
+arc-swap.workspace = true
+crossbeam-channel.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+tracing-appender.workspace = true
+eframe.workspace = true
+egui.workspace = true
+egui_extras.workspace = true
+egui-phosphor.workspace = true
+rfd.workspace = true
+pollster.workspace = true
+fluent-bundle.workspace = true
+unic-langid.workspace = true
+sys-locale.workspace = true
+
+# Wayland compositors without server-side decorations need winit's
+# Adwaita-style frame; eframe is built without its default features.
+[target.'cfg(target_os = "linux")'.dependencies]
+winit = { workspace = true, features = ["wayland-csd-adwaita"] }
+
+[features]
+# Lets the interface tests make a frame fail (the panic-isolation test).
+test-hooks = []
+
+[dev-dependencies]
+fk-app = { path = ".", features = ["test-hooks"] }
+fk-engine = { workspace = true, features = ["testing"] }
+egui.workspace = true
+arc-swap.workspace = true
+fk-backends.workspace = true
+fluent-syntax.workspace = true
+egui_kittest.workspace = true
+tempfile.workspace = true
+fk-midi = { workspace = true, features = ["testing"] }
+fk-synth = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true

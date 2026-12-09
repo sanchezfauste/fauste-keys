@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use fk_model::config::Config;
 use serde_json::Value;
@@ -27,6 +27,8 @@ pub struct LoadedConfig {
     pub config: Config,
     pub source: LoadSource,
     pub warnings: Vec<String>,
+    /// Where a damaged file was moved.
+    pub quarantined: Option<PathBuf>,
 }
 
 enum Candidate {
@@ -62,6 +64,7 @@ fn read(path: &Path) -> Candidate {
 /// untouched and the defaults are used.
 pub fn load_config(path: &Path, backups: usize) -> LoadedConfig {
     let mut warnings = Vec::new();
+    let mut quarantined = None;
     let candidates = std::iter::once((LoadSource::Primary, path.to_path_buf()))
         .chain((1..=backups).map(|n| (LoadSource::Backup(n), backup_path(path, n))));
     for (source, candidate) in candidates {
@@ -76,17 +79,19 @@ pub fn load_config(path: &Path, backups: usize) -> LoadedConfig {
                     config: Config::default(),
                     source: LoadSource::Defaults,
                     warnings,
+                    quarantined,
                 };
             }
             Candidate::Unusable(why) => {
                 warnings.push(format!("{}: unusable ({why})", candidate.display()));
                 if source == LoadSource::Primary {
                     let target = unused_sibling(&candidate, "corrupt");
-                    if let Err(e) = fs::rename(&candidate, &target) {
-                        warnings.push(format!(
+                    match fs::rename(&candidate, &target) {
+                        Ok(()) => quarantined = Some(target),
+                        Err(e) => warnings.push(format!(
                             "{}: could not quarantine: {e}",
                             candidate.display()
-                        ));
+                        )),
                     }
                 }
             }
@@ -103,6 +108,7 @@ pub fn load_config(path: &Path, backups: usize) -> LoadedConfig {
                     config,
                     source,
                     warnings,
+                    quarantined,
                 };
             }
         }
@@ -118,6 +124,7 @@ pub fn load_config(path: &Path, backups: usize) -> LoadedConfig {
         config,
         source: LoadSource::Defaults,
         warnings,
+        quarantined,
     }
 }
 

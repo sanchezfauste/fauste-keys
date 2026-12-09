@@ -1,0 +1,18 @@
+//! The egui interface (spec §6). It reads the conductor's snapshot and the
+//! render's telemetry, and sends commands; it never blocks (rule 8).
+
+pub mod about;
+pub mod app;
+pub mod controller;
+pub mod fonts;
+pub mod format;
+mod header;
+pub mod keyboard;
+mod parts;
+pub mod picker;
+mod sections;
+pub mod shell;
+pub mod shortcuts;
+mod status;
+pub mod theme;
+mod widgets;

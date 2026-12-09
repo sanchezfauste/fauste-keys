@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use fk_engine::loader::{Job, Loaded, Loader, load_source_file, load_style_file};
+use fk_engine::loader::{Job, LoadError, Loaded, Loader, load_source_file, load_style_file};
 use fk_model::config::SampleStorage;
 use fk_model::section::{Section, Variation};
 use fk_synth::LoadOptions;
@@ -25,7 +25,12 @@ fn style_over_the_size_limit_is_refused() {
     let style = load_style_file(&path, 1 << 20).unwrap();
     assert!(style.available.contains(Section::Main(Variation::A)));
     let err = load_style_file(&path, bytes.len() as u64 - 1).unwrap_err();
-    assert!(err.contains("limit"), "{err}");
+    assert_eq!(
+        err,
+        LoadError::TooLarge {
+            limit: bytes.len() as u64 - 1
+        }
+    );
     assert!(load_style_file(&dir.path().join("missing.sty"), 1 << 20).is_err());
 }
 
@@ -164,4 +169,68 @@ fn dropping_the_loader_skips_the_jobs_still_queued() {
         release(&second);
     }
     assert!(done.is_ok(), "the loader ran the queued job before ending");
+}
+
+#[test]
+fn load_errors_are_typed() {
+    let dir = tempfile::tempdir().unwrap();
+    let txt = dir.path().join("notes.txt");
+    std::fs::write(&txt, b"hello").unwrap();
+    assert!(matches!(
+        load_source_file(&txt, &opts(1 << 20)),
+        Err(LoadError::NotASoundFile)
+    ));
+    let sty = dir.path().join("a.sty");
+    std::fs::write(&sty, style_file()).unwrap();
+    assert!(matches!(
+        load_style_file(&sty, 16),
+        Err(LoadError::TooLarge { limit: 16 })
+    ));
+    let gone = dir.path().join("gone.sf2");
+    assert!(matches!(
+        load_source_file(&gone, &opts(1 << 20)),
+        Err(LoadError::NotFound)
+    ));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let locked = dir.path().join("locked.sf2");
+        std::fs::write(&locked, b"RIFF").unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // Root reads anything; the check only means something for users.
+        if std::fs::read(&locked).is_err() {
+            assert!(matches!(
+                load_source_file(&locked, &opts(1 << 20)),
+                Err(LoadError::PermissionDenied)
+            ));
+        }
+    }
+    let bad = dir.path().join("bad.sf2");
+    std::fs::write(&bad, b"RIFF\x04\x00\x00\x00sfbk").unwrap();
+    assert!(matches!(
+        load_source_file(&bad, &opts(1 << 20)),
+        Err(LoadError::Invalid(_))
+    ));
+}
+
+#[cfg(unix)]
+#[test]
+fn dropping_the_loader_does_not_wait_for_the_job_in_progress() {
+    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let slow = fifo(dir.path(), "slow.sf2");
+    let loader = Loader::spawn(1);
+    loader.submit(Job::Source {
+        path: slow.clone(),
+        options: opts(1 << 20),
+    });
+    // The writer opens once the loader is reading the pipe.
+    let writer = std::fs::OpenOptions::new().write(true).open(&slow);
+    let (dropped, is_dropped) = crossbeam_channel::bounded(1);
+    std::thread::spawn(move || {
+        drop(loader);
+        let _ = dropped.send(());
+    });
+    let done = is_dropped.recv_timeout(Duration::from_secs(5));
+    drop(writer);
+    assert!(done.is_ok(), "dropping the loader waited for the job");
 }

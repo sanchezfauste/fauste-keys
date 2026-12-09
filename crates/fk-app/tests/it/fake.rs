@@ -1,0 +1,77 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+//! A controller the interface tests drive: it records what the interface
+//! sends and serves a snapshot and telemetry the test sets.
+
+use std::sync::{Arc, Mutex};
+
+use arc_swap::ArcSwap;
+use egui_kittest::Harness;
+use fk_app::i18n::I18n;
+use fk_app::session::ServiceRequest;
+use fk_app::ui::app::AppUi;
+use fk_app::ui::controller::Controller;
+use fk_engine::Telemetry;
+use fk_engine::conductor::Command;
+use fk_engine::snapshot::AppSnapshot;
+
+#[derive(Default)]
+pub struct FakeController {
+    pub snapshot: ArcSwap<AppSnapshot>,
+    pub telemetry: Telemetry,
+    pub commands: Mutex<Vec<Command>>,
+    pub requests: Mutex<Vec<ServiceRequest>>,
+}
+
+impl FakeController {
+    pub fn set(&self, edit: impl FnOnce(&mut AppSnapshot)) {
+        let mut snap = (*self.snapshot.load_full()).clone();
+        edit(&mut snap);
+        self.snapshot.store(Arc::new(snap));
+    }
+
+    pub fn commands(&self) -> Vec<Command> {
+        self.commands.lock().unwrap().clone()
+    }
+
+    pub fn requests(&self) -> Vec<ServiceRequest> {
+        self.requests.lock().unwrap().clone()
+    }
+}
+
+impl Controller for FakeController {
+    fn snapshot(&self) -> Arc<AppSnapshot> {
+        self.snapshot.load_full()
+    }
+    fn telemetry(&self) -> &Telemetry {
+        &self.telemetry
+    }
+    fn send(&self, cmd: Command) -> bool {
+        self.commands.lock().unwrap().push(cmd);
+        true
+    }
+    fn request(&self, r: ServiceRequest) -> bool {
+        self.requests.lock().unwrap().push(r);
+        true
+    }
+}
+
+/// The interface on a fake controller, in English, 1280 × 800.
+pub fn harness() -> (Harness<'static, AppUi>, Arc<FakeController>) {
+    harness_in("en-US")
+}
+
+pub fn harness_in(lang: &str) -> (Harness<'static, AppUi>, Arc<FakeController>) {
+    let fake = Arc::new(FakeController::default());
+    let app = AppUi::new(fake.clone(), I18n::new(Some(lang)));
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1280.0, 800.0))
+        .with_step_dt(0.02)
+        .build_ui_state(|ui, app: &mut AppUi| app.ui(ui), app);
+    h.run_steps(2);
+    (h, fake)
+}
