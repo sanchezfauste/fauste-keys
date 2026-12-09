@@ -13,7 +13,8 @@ const MAX_MS: f32 = 20.0;
 /// (base ms, depth ms, rate Hz, feedback).
 fn params(t: ChorusType) -> (f32, f32, f32, f32) {
     match t {
-        ChorusType::Chorus => (15.0, 5.0, 0.8, 0.0),
+        // 2π · 0.5 Hz · 2 ms: at most 11 cents of detune.
+        ChorusType::Chorus => (12.0, 2.0, 0.5, 0.0),
         ChorusType::Flanger => (2.0, 1.5, 0.25, 0.5),
     }
 }
