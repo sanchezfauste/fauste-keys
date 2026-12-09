@@ -9,7 +9,8 @@ use std::path::{Path, PathBuf};
 use fk_model::soundmap::{MapEntry, SCHEMA_VERSION, SoundMap};
 use serde_json::Value;
 
-use crate::atomic::{unused_sibling, write_atomic};
+use crate::atomic::{backup_path, unused_sibling, write_atomic};
+use crate::config_io::LoadSource;
 
 /// Largest `soundmap.json` read; anything bigger is not a sound map.
 const MAX_SOUND_MAP_BYTES: u64 = 16 * 1024 * 1024;
@@ -18,36 +19,55 @@ const MAX_SOUND_MAP_BYTES: u64 = 16 * 1024 * 1024;
 #[derive(Clone, Debug)]
 pub struct LoadedSoundMap {
     pub map: SoundMap,
+    /// The file it came from: the map, a backup, or none (the default map).
+    pub source: LoadSource,
     pub warnings: Vec<String>,
     /// Where a damaged file was moved.
     pub quarantined: Option<PathBuf>,
 }
 
-/// Loads the sound map. Never fails. A file from a newer version keeps
-/// its schema number, so [`save_sound_map`] will not overwrite it.
-pub fn load_sound_map(path: &Path) -> LoadedSoundMap {
+/// Loads the sound map. Never fails. A damaged file is renamed aside and
+/// the newest usable of its `backups` is used. A file from a newer version
+/// keeps its schema number, so [`save_sound_map`] will not overwrite it.
+pub fn load_sound_map(path: &Path, backups: usize) -> LoadedSoundMap {
     let mut loaded = LoadedSoundMap {
         map: SoundMap::default_map(),
+        source: LoadSource::Defaults,
         warnings: Vec::new(),
         quarantined: None,
     };
-    let value = match read(path) {
-        Ok(None) => return loaded,
-        Ok(Some(v)) => v,
-        Err(why) => {
-            loaded
-                .warnings
-                .push(format!("{}: unusable ({why})", path.display()));
-            let target = unused_sibling(path, "corrupt");
-            match fs::rename(path, &target) {
-                Ok(()) => loaded.quarantined = Some(target),
-                Err(e) => loaded
-                    .warnings
-                    .push(format!("{}: could not quarantine: {e}", path.display())),
+    let candidates = std::iter::once((LoadSource::Primary, path.to_path_buf()))
+        .chain((1..=backups).map(|n| (LoadSource::Backup(n), backup_path(path, n))));
+    for (source, candidate) in candidates {
+        match read(&candidate) {
+            Ok(None) => {}
+            Ok(Some(value)) => {
+                loaded.source = source;
+                from_value(&value, &candidate, &mut loaded);
+                return loaded;
             }
-            return loaded;
+            Err(why) => {
+                loaded
+                    .warnings
+                    .push(format!("{}: unusable ({why})", candidate.display()));
+                if source == LoadSource::Primary {
+                    let target = unused_sibling(&candidate, "corrupt");
+                    match fs::rename(&candidate, &target) {
+                        Ok(()) => loaded.quarantined = Some(target),
+                        Err(e) => loaded.warnings.push(format!(
+                            "{}: could not quarantine: {e}",
+                            candidate.display()
+                        )),
+                    }
+                }
+            }
         }
-    };
+    }
+    loaded
+}
+
+/// The map in `value`, read from `path`, into `loaded`.
+fn from_value(value: &Value, path: &Path, loaded: &mut LoadedSoundMap) {
     let schema = value
         .get("schema_version")
         .and_then(Value::as_u64)
@@ -64,7 +84,7 @@ pub fn load_sound_map(path: &Path) -> LoadedSoundMap {
             "{}: no entries; using the default map",
             path.display()
         ));
-        return loaded;
+        return;
     };
     let mut map = SoundMap {
         schema_version: schema.max(SCHEMA_VERSION),
@@ -82,7 +102,6 @@ pub fn load_sound_map(path: &Path) -> LoadedSoundMap {
     }
     loaded.warnings.extend(map.validate());
     loaded.map = map;
-    loaded
 }
 
 /// The file's JSON, `None` when there is no file, or why it is unusable.

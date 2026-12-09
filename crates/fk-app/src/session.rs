@@ -87,7 +87,7 @@ impl Session {
     /// A damaged configuration or sound map is shown as a notice.
     pub fn start_loaded(paths: AppPaths, loaded: LoadedConfig, devices: Devices) -> Session {
         let config = loaded.config;
-        let map = load_sound_map(&paths.sound_map_file());
+        let map = load_sound_map(&paths.sound_map_file(), config.limits.backup_count as usize);
         for w in &map.warnings {
             tracing::warn!("{w}");
         }

@@ -138,3 +138,17 @@ fn negative_and_fractional_numbers_fit_their_fields() {
     assert_eq!(loaded.config.arranger.split_point, 60);
     assert_eq!(loaded.config.arranger.tap_taps, 8);
 }
+
+#[test]
+fn a_config_that_is_not_an_object_is_quarantined() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    let mut good = Config::default();
+    good.ui.scale = 1.5;
+    std::fs::write(backup_path(&path, 1), serde_json::to_vec(&good).unwrap()).unwrap();
+    std::fs::write(&path, "[1,2]").unwrap();
+    let loaded = load_config(&path, 3);
+    assert_eq!(loaded.source, LoadSource::Backup(1));
+    assert!((loaded.config.ui.scale - 1.5).abs() < 1e-6);
+    assert!(loaded.quarantined.is_some());
+}

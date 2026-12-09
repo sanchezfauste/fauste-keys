@@ -28,6 +28,10 @@ pub(crate) struct Services {
     tick: Duration,
     saved_revision: u64,
     saved_map_revision: u64,
+    /// The revisions whose save failed and was logged: a failing save is
+    /// retried each round but logged once.
+    failed_revision: Option<u64>,
+    failed_map_revision: Option<u64>,
     switch: (u8, u8, u16),
     inputs: Option<Vec<String>>,
 }
@@ -54,6 +58,8 @@ impl Services {
             inputs: c.midi.inputs.clone(),
             saved_revision: snap.config_revision,
             saved_map_revision: snap.sound_map_revision,
+            failed_revision: None,
+            failed_map_revision: None,
             dialogs: spawn_dialogs(dialogs, handle.clone(), Arc::clone(&dialog_open)),
             dialog_open,
             audio_list,
@@ -122,7 +128,6 @@ impl Services {
         }
         self.save();
         self.save_map();
-        self.save_map();
     }
 
     /// Saves the configuration if the conductor changed it since.
@@ -134,7 +139,12 @@ impl Services {
         let backups = snap.config.limits.backup_count as usize;
         match save_config(&self.paths.config_file(), &snap.config, backups) {
             Ok(()) => self.saved_revision = snap.config_revision,
-            Err(e) => tracing::warn!("cannot save the configuration: {e}"),
+            Err(e) => {
+                if self.failed_revision.replace(snap.config_revision) != Some(snap.config_revision)
+                {
+                    tracing::warn!("cannot save the configuration: {e}");
+                }
+            }
         }
     }
 
@@ -147,7 +157,13 @@ impl Services {
         let backups = snap.config.limits.backup_count as usize;
         match save_sound_map(&self.paths.sound_map_file(), &snap.sound_map, backups) {
             Ok(()) => self.saved_map_revision = snap.sound_map_revision,
-            Err(e) => tracing::warn!("cannot save the sound map: {e}"),
+            Err(e) => {
+                if self.failed_map_revision.replace(snap.sound_map_revision)
+                    != Some(snap.sound_map_revision)
+                {
+                    tracing::warn!("cannot save the sound map: {e}");
+                }
+            }
         }
     }
 }
