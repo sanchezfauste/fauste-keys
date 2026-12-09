@@ -95,3 +95,41 @@ volume-master = Master
 volume-of = { $name } volume
 keyboard-name = On-screen keyboard
 keyboard-split = Split point
+
+## Status bar and sound picker.
+
+status-line = Voices { $voices }/{ $max } · CPU { $cpu }% · Latency { $latency } ms · Xruns { $xruns }
+status-substituted = { $n ->
+    [one] 1 sound substituted
+   *[other] { $n } sounds substituted
+}
+status-substitutions-title = Sound substitutions
+status-substitution = Bank { $bank } · Program { $program }: { $level }
+status-notices = Notices
+status-panic = Panic
+fallback-exact = exact
+fallback-same-msb = same bank group
+fallback-general-midi = General MIDI sound
+fallback-first-sound = first sound of a library
+fallback-nothing = silent: no sound found
+picker-title = Sound for { $part }
+picker-search = Search sounds
+picker-no-sources = No sound library loaded. Add one in Settings → Sound.
+picker-no-match = No sound matches the search.
+family-piano = Piano
+family-chromatic = Chromatic percussion
+family-organ = Organ
+family-guitar = Guitar
+family-bass = Bass
+family-strings = Strings
+family-ensemble = Ensemble
+family-brass = Brass
+family-reed = Reed
+family-pipe = Pipe
+family-synth-lead = Synth lead
+family-synth-pad = Synth pad
+family-synth-effects = Synth effects
+family-ethnic = Ethnic
+family-percussive = Percussive
+family-sound-effects = Sound effects
+family-drums = Drum kits

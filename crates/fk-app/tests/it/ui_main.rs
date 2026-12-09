@@ -372,3 +372,174 @@ fn key_positions_cover_the_88_keys() {
     }
     assert_eq!(keyboard::key_at_x(board, -5.0), None);
 }
+
+fn running(fake: &FakeController) {
+    use fk_engine::audio::{AudioReport, AudioStatus};
+    fake.set(|s| {
+        s.audio = Some(AudioReport {
+            status: AudioStatus::Running {
+                rate: 48_000,
+                block: 256,
+            },
+            realtime: Some(true),
+            xruns: 2,
+            contention: 0,
+        })
+    });
+}
+
+#[test]
+fn status_shows_counters_and_substitutions() {
+    use fk_engine::snapshot::Substitution;
+    use fk_model::soundmap::Fallback;
+    let (mut h, fake) = harness();
+    running(&fake);
+    set::voices(&fake.telemetry, 34);
+    set::load_permille(&fake.telemetry, 120);
+    let sub = |program| Substitution {
+        bank: 0,
+        program,
+        level: Fallback::GeneralMidi,
+    };
+    fake.set(|s| s.substitutions = vec![sub(33), sub(48), sub(80)]);
+    h.run_steps(2);
+    assert!(
+        h.query_by_label("Voices 34/256 · CPU 12% · Latency 5.3 ms · Xruns 2")
+            .is_some()
+    );
+    h.get_by_label_contains("3 sounds substituted").click();
+    h.run_steps(2);
+    assert!(h.query_by_label_contains("Bank 0 · Program 34").is_some());
+    h.get_by_label("Panic").click();
+    h.run_steps(1);
+    assert!(matches!(
+        fake.commands().last(),
+        Some(Command::Control(ControlAction::Panic))
+    ));
+}
+
+#[test]
+fn notices_are_localised() {
+    use fk_engine::loader::LoadError;
+    use fk_engine::snapshot::Notice;
+    let (mut h, fake) = crate::fake::harness_in("es-ES");
+    fake.set(|s| {
+        s.messages = vec![Notice {
+            file: "x.txt".into(),
+            error: LoadError::NotASoundFile,
+        }]
+    });
+    h.run_steps(2);
+    assert!(
+        h.query_by_label("x.txt: no es un archivo de sonido (SF2, SF3 o SFZ)")
+            .is_some()
+    );
+}
+
+fn library(fake: &FakeController) {
+    use fk_engine::snapshot::SourceInfo;
+    fake.set(|s| {
+        s.sources = vec![SourceInfo {
+            path: PathBuf::from("/sounds/GM.sf2"),
+            name: "GM".into(),
+            presets: vec![
+                (0, 48, "Strings".into()),
+                (0, 0, "Grand Piano".into()),
+                (120 * 128, 0, "Standard Kit".into()),
+            ],
+            memory: 0,
+            warnings: 0,
+        }]
+    });
+}
+
+#[test]
+fn picker_groups_by_family_and_filters() {
+    use fk_app::ui::picker::{Family, entries, group};
+    let (_, fake) = harness();
+    library(&fake);
+    let snap = fake.snapshot.load_full();
+    let all = entries(&snap.sources);
+    let groups = group(&all, &[120, 126, 127], "");
+    let families: Vec<Family> = groups.iter().map(|(f, _)| *f).collect();
+    assert_eq!(families, vec![Family::Gm(0), Family::Gm(6), Family::Drums]);
+    let strings = group(&all, &[120, 126, 127], "STR");
+    assert_eq!(strings.len(), 1);
+    assert_eq!(strings[0].1[0].name, "Strings");
+    assert!(group(&all, &[120], "nothing like this").is_empty());
+}
+
+#[test]
+fn choosing_a_sound_sends_it_for_the_part() {
+    use fk_model::zones::KeyboardPart;
+    let (mut h, fake) = harness();
+    library(&fake);
+    h.run_steps(2);
+    h.get_by_label("Right 2 sound: none").click();
+    h.run_steps(2);
+    h.get_by_label("049 Strings").click();
+    h.run_steps(2);
+    let sent = fake.commands();
+    match sent.last() {
+        Some(Command::SetKeyboardSound { part, sound }) => {
+            assert_eq!(*part, KeyboardPart::Right2);
+            assert_eq!(
+                (sound.source.as_str(), sound.bank, sound.program),
+                ("GM", 0, 48)
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    // The picker closes after a choice.
+    assert!(h.query_by_label("049 Strings").is_none());
+}
+
+#[test]
+fn shortcuts_map_the_defaults() {
+    use egui::{Key, Modifiers};
+    use fk_app::ui::shortcuts::action_for;
+    use fk_model::control::default_shortcuts;
+    let s = default_shortcuts();
+    assert_eq!(
+        action_for(&s, Key::Space, Modifiers::NONE),
+        Some(ControlAction::StartStop)
+    );
+    assert_eq!(
+        action_for(&s, Key::F5, Modifiers::NONE),
+        Some(ControlAction::Fill)
+    );
+    assert_eq!(
+        action_for(&s, Key::Escape, Modifiers::NONE),
+        Some(ControlAction::Panic)
+    );
+    assert_eq!(action_for(&s, Key::F5, Modifiers::CTRL), None);
+    assert_eq!(action_for(&s, Key::Q, Modifiers::NONE), None);
+    let (mut h, fake) = harness();
+    h.key_press(Key::F5);
+    h.run_steps(1);
+    assert!(matches!(
+        fake.commands().as_slice(),
+        [Command::Control(ControlAction::Fill)]
+    ));
+}
+
+#[test]
+fn shortcuts_wait_while_typing() {
+    let (mut h, fake) = harness();
+    library(&fake);
+    h.run_steps(2);
+    h.get_by_label("Right 1 sound: none").click();
+    h.run_steps(2);
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Search sounds")
+        .type_text(" ");
+    h.key_press(egui::Key::Space);
+    h.key_press(egui::Key::F5);
+    h.run_steps(2);
+    assert!(
+        fake.commands()
+            .iter()
+            .all(|c| !matches!(c, Command::Control(_))),
+        "{:?}",
+        fake.commands()
+    );
+}

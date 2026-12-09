@@ -10,7 +10,9 @@ use fk_engine::snapshot::AppSnapshot;
 use super::controller::Controller;
 use super::keyboard::KeyboardView;
 use super::parts::PartsState;
-use super::{about, fonts, header, parts, sections, theme};
+use super::picker::Picker;
+use super::status::StatusList;
+use super::{about, fonts, header, parts, sections, shortcuts, status, theme};
 use crate::i18n::I18n;
 use crate::session::ServiceRequest;
 
@@ -43,6 +45,8 @@ pub struct AppUi {
     about_open: bool,
     parts: PartsState,
     keyboard: KeyboardView,
+    picker: Option<Picker>,
+    status: StatusList,
     #[cfg(feature = "test-hooks")]
     fail_next_frame: bool,
 }
@@ -56,6 +60,8 @@ impl AppUi {
             about_open: false,
             parts: PartsState::default(),
             keyboard: KeyboardView::default(),
+            picker: None,
+            status: StatusList::None,
             #[cfg(feature = "test-hooks")]
             fail_next_frame: false,
         }
@@ -80,6 +86,8 @@ impl AppUi {
         self.about_open = false;
         self.parts = PartsState::default();
         self.keyboard = KeyboardView::default();
+        self.picker = None;
+        self.status = StatusList::None;
     }
 
     /// The keys the on-screen keyboard drew lit in the last frame.
@@ -107,6 +115,14 @@ impl AppUi {
             c: self.controller.as_ref(),
             snap: self.controller.snapshot(),
         };
+        // Shortcuts first: this frame's key presses, unless a field is
+        // being typed in.
+        for action in shortcuts::pressed(&ctx, &f.snap.config.controls.shortcuts) {
+            f.send(Command::Control(action));
+        }
+        egui::Panel::bottom("status")
+            .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 4)))
+            .show(ui, |ui| status::show(ui, &f, &mut self.status));
         ui.separator();
         header::show(ui, &f);
         ui.separator();
@@ -131,6 +147,14 @@ impl AppUi {
                 split_point: split,
                 ..zones
             }));
+        }
+        if let Some(part) = self.parts.picker.take() {
+            self.picker = Some(Picker::new(part));
+        }
+        if let Some(p) = &mut self.picker
+            && !p.show(&ctx, &f)
+        {
+            self.picker = None;
         }
         if self.about_open && !about::show(&ctx, &self.i18n) {
             self.about_open = false;

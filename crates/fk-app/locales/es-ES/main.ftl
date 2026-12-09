@@ -95,3 +95,41 @@ volume-master = General
 volume-of = Volumen de { $name }
 keyboard-name = Teclado en pantalla
 keyboard-split = Punto de división
+
+## Barra de estado y selector de sonidos.
+
+status-line = Voces { $voices }/{ $max } · CPU { $cpu }% · Latencia { $latency } ms · Cortes { $xruns }
+status-substituted = { $n ->
+    [one] 1 sonido sustituido
+   *[other] { $n } sonidos sustituidos
+}
+status-substitutions-title = Sonidos sustituidos
+status-substitution = Banco { $bank } · Programa { $program }: { $level }
+status-notices = Avisos
+status-panic = Pánico
+fallback-exact = exacto
+fallback-same-msb = mismo grupo de bancos
+fallback-general-midi = sonido General MIDI
+fallback-first-sound = primer sonido de una biblioteca
+fallback-nothing = en silencio: sin sonido
+picker-title = Sonido para { $part }
+picker-search = Buscar sonidos
+picker-no-sources = No hay ninguna biblioteca de sonidos cargada. Añade una en Ajustes → Sonido.
+picker-no-match = Ningún sonido coincide con la búsqueda.
+family-piano = Piano
+family-chromatic = Percusión cromática
+family-organ = Órgano
+family-guitar = Guitarra
+family-bass = Bajo
+family-strings = Cuerda
+family-ensemble = Conjunto
+family-brass = Metales
+family-reed = Lengüeta
+family-pipe = Viento
+family-synth-lead = Sintetizador solista
+family-synth-pad = Sintetizador pad
+family-synth-effects = Efectos de sintetizador
+family-ethnic = Étnicos
+family-percussive = Percusivos
+family-sound-effects = Efectos de sonido
+family-drums = Baterías
