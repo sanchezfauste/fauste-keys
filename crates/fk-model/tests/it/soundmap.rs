@@ -320,3 +320,21 @@ fn apply_zones_does_not_allocate() {
     });
     assert!(sum > 0);
 }
+
+#[test]
+fn closest_prefers_program_then_lsb_then_the_first() {
+    let with = |lsb, program, transpose| MapEntry {
+        transpose,
+        ..entry(8, lsb, program, None)
+    };
+    let m = map(vec![
+        with(None, None, 1),
+        with(None, Some(5), 2),
+        with(None, Some(5), 3),
+        with(Some(0), None, 4),
+    ]);
+    assert_eq!(m.closest(8, 0, 5).map(|e| e.transpose), Some(2));
+    assert_eq!(m.closest(8, 0, 6).map(|e| e.transpose), Some(4));
+    assert_eq!(m.closest(8, 1, 6).map(|e| e.transpose), Some(1));
+    assert!(m.closest(9, 0, 5).is_none());
+}

@@ -149,14 +149,14 @@ impl Picker {
                 },
             }),
             PickFor::MapEntry { bank, program } => {
-                let key = ((bank >> 7) as u8, Some((bank & 0x7F) as u8), Some(program));
-                // Keep what the entry adjusts (transpose, volume, zones).
+                let (msb, lsb) = ((bank >> 7) as u8, (bank & 0x7F) as u8);
+                let key = (msb, Some(lsb), Some(program));
+                // Keep what the rule in effect adjusts (transpose, volume,
+                // zones), even when it is a broader one.
                 let mut entry = f
                     .snap
                     .sound_map
-                    .entries
-                    .iter()
-                    .find(|m| (m.msb, m.lsb, m.program) == key)
+                    .closest(msb, lsb, program)
                     .cloned()
                     .unwrap_or_default();
                 (entry.msb, entry.lsb, entry.program) = key;
