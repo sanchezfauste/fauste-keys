@@ -125,7 +125,7 @@ fn reverb_tail_reaches_zero() {
 #[test]
 fn chorus_delay_stays_in_range() {
     for (ty, base, depth) in [
-        (ChorusType::Chorus, 15.0f32, 5.0f32),
+        (ChorusType::Chorus, 12.0f32, 2.0f32),
         (ChorusType::Flanger, 2.0, 1.5),
     ] {
         let mut ch = Chorus::new(RATE);
@@ -155,6 +155,43 @@ fn chorus_delay_stays_in_range() {
             spread >= depth,
             "{ty:?}: the delay is modulated ({spread} ms)"
         );
+    }
+}
+
+#[test]
+fn chorus_detunes_less_than_15_cents() {
+    // A delay changing at rate d' shifts the pitch by a factor 1 − d':
+    // 15 cents is d' = 0.87 %. Impulses 100 ms apart (past the longest
+    // delay and the flanger's feedback tail) give the delay's slope.
+    let max_slope = 1.0 - 2f32.powf(-15.0 / 1200.0);
+    for ty in [ChorusType::Chorus, ChorusType::Flanger] {
+        let mut ch = Chorus::new(RATE);
+        ch.set_type(ty);
+        let gap = RATE as usize / 10;
+        let n = 100;
+        let mut input = vec![0.0; gap * n];
+        for k in 0..n {
+            input[k * gap] = 1.0;
+        }
+        let (l, _) = run(&input, |a, b, c, d| ch.process(a, b, c, d));
+        // The delay to the peak of each echo, in seconds.
+        let delays: Vec<f32> = (0..n)
+            .map(|k| {
+                let span = &l[k * gap..(k + 1) * gap];
+                let first = span.iter().position(|x| x.abs() > 1e-4).unwrap();
+                // Linear interpolation splits the echo over two samples:
+                // their centroid is the delay.
+                let (w, m) = (first..first + 3).fold((0.0, 0.0), |(w, m), i| {
+                    (w + span[i].abs(), m + span[i].abs() * i as f32)
+                });
+                m / w / RATE as f32
+            })
+            .collect();
+        let slope = delays
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs() / (gap as f32 / RATE as f32))
+            .fold(0.0f32, f32::max);
+        assert!(slope <= max_slope, "{ty:?}: delay slope {slope}");
     }
 }
 

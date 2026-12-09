@@ -398,8 +398,9 @@ at the rack's input.
   −120 dB with silent input for a whole buffer length, they are cleared:
   the tail ends in exact zeros and silence costs nothing.
 - **Chorus.** One modulated delay line per side, sine LFOs 90° apart,
-  linear interpolation. Chorus: base 15 ms, depth 5 ms, 0.8 Hz, no
-  feedback. Flanger: base 2 ms, depth 1.5 ms, 0.25 Hz, feedback 0.5. A
+  linear interpolation. Chorus: base 12 ms, depth 2 ms, 0.5 Hz, no
+  feedback (at most about 11 cents of detune: a deeper or faster sweep
+  sounds out of tune). Flanger: base 2 ms, depth 1.5 ms, 0.25 Hz, feedback 0.5. A
   new type glides the delay there.
 - **Master EQ.** A 200 Hz low shelf, a 1 kHz peak (Q 0.7) and a 5 kHz
   high shelf, in the standard biquad cookbook forms, gains
