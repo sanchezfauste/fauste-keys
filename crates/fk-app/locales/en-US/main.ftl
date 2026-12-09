@@ -143,3 +143,16 @@ family-drums = Drum kits
 
 dialog-style-filter = Styles
 dialog-sound-filter = Sound libraries
+
+## Settings
+settings-open = Settings
+settings-back = Back
+settings-audio = Audio
+settings-midi = MIDI
+settings-arranger = Arranger
+settings-sound = Sound
+settings-interface = Interface
+settings-next-start = Applies at the next start
+settings-language = Language
+settings-language-system = System
+settings-scale = Interface scale

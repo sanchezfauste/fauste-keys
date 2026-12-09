@@ -11,6 +11,7 @@ use super::controller::Controller;
 use super::keyboard::KeyboardView;
 use super::parts::PartsState;
 use super::picker::Picker;
+use super::settings::{self, Outcome, SettingsState};
 use super::status::StatusList;
 use super::{about, fonts, header, parts, sections, shortcuts, status, theme};
 use crate::i18n::I18n;
@@ -38,11 +39,24 @@ impl Frame<'_> {
     }
 }
 
+/// What the central area shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum View {
+    #[default]
+    Main,
+    Settings,
+}
+
 pub struct AppUi {
     controller: Arc<dyn Controller>,
     i18n: I18n,
     themed: bool,
     about_open: bool,
+    view: View,
+    settings: SettingsState,
+    /// The language and scale last applied (`None` before the first
+    /// frame, which takes them as the app started with them).
+    applied: Option<(Option<String>, f32)>,
     parts: PartsState,
     keyboard: KeyboardView,
     picker: Option<Picker>,
@@ -58,6 +72,9 @@ impl AppUi {
             i18n,
             themed: false,
             about_open: false,
+            view: View::Main,
+            settings: SettingsState::default(),
+            applied: None,
             parts: PartsState::default(),
             keyboard: KeyboardView::default(),
             picker: None,
@@ -84,6 +101,8 @@ impl AppUi {
     /// Closes windows and popups: what "Restart interface" starts from.
     pub fn reset_view(&mut self) {
         self.about_open = false;
+        self.view = View::Main;
+        self.settings = SettingsState::default();
         self.parts = PartsState::default();
         self.keyboard = KeyboardView::default();
         self.picker = None;
@@ -109,6 +128,7 @@ impl AppUi {
             theme::apply(&ctx);
             self.themed = true;
         }
+        self.apply_interface(&ctx);
         self.top_bar(ui);
         let f = Frame {
             t: &self.i18n,
@@ -117,7 +137,7 @@ impl AppUi {
         };
         // Shortcuts first: this frame's key presses, unless a field is
         // being typed in or a window is open (Escape closes the window).
-        if !self.about_open {
+        if !self.about_open && self.view == View::Main {
             for action in shortcuts::pressed(&ctx, &f.snap.config.controls.shortcuts) {
                 f.send(Command::Control(action));
             }
@@ -125,6 +145,18 @@ impl AppUi {
         egui::Panel::bottom("status")
             .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 4)))
             .show(ui, |ui| status::show(ui, &f, &mut self.status));
+        if self.view == View::Settings {
+            if settings::show(ui, &f, &mut self.settings) == Outcome::Leave {
+                self.view = View::Main;
+            }
+            ctx.request_repaint_after(std::time::Duration::from_millis(u64::from(
+                f.snap.config.ui.refresh_ms,
+            )));
+            if self.about_open && !about::show(&ctx, &self.i18n) {
+                self.about_open = false;
+            }
+            return;
+        }
         ui.separator();
         header::show(ui, &f);
         ui.separator();
@@ -168,6 +200,27 @@ impl AppUi {
         }
     }
 
+    /// Follows the configured language and scale, so a change in the
+    /// settings shows at once.
+    fn apply_interface(&mut self, ctx: &egui::Context) {
+        let snap = self.controller.snapshot();
+        let now = (snap.config.ui.language.clone(), snap.config.ui.scale);
+        match &self.applied {
+            None => {
+                ctx.set_zoom_factor(now.1);
+            }
+            Some((lang, scale)) => {
+                if *lang != now.0 {
+                    self.i18n = I18n::new(now.0.as_deref());
+                }
+                if (*scale - now.1).abs() > f32::EPSILON {
+                    ctx.set_zoom_factor(now.1);
+                }
+            }
+        }
+        self.applied = Some(now);
+    }
+
     fn top_bar(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.label(
@@ -183,6 +236,17 @@ impl AppUi {
                 button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &about));
                 if button.clicked() {
                     self.about_open = true;
+                }
+                let name = self.i18n.tr("settings-open");
+                let gear = ui
+                    .add(egui::Button::new(egui_phosphor::regular::GEAR_SIX))
+                    .on_hover_text(&name);
+                gear.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
+                if gear.clicked() {
+                    self.view = match self.view {
+                        View::Main => View::Settings,
+                        View::Settings => View::Main,
+                    };
                 }
             });
         });

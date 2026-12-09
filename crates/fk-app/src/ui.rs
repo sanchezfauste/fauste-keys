@@ -11,6 +11,7 @@ pub mod keyboard;
 mod parts;
 pub mod picker;
 mod sections;
+mod settings;
 pub mod shell;
 pub mod shortcuts;
 mod status;

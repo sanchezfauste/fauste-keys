@@ -143,3 +143,16 @@ family-drums = Baterías
 
 dialog-style-filter = Estilos
 dialog-sound-filter = Bibliotecas de sonidos
+
+## Settings
+settings-open = Ajustes
+settings-back = Volver
+settings-audio = Audio
+settings-midi = MIDI
+settings-arranger = Acompañamiento
+settings-sound = Sonido
+settings-interface = Interfaz
+settings-next-start = Se aplica en el próximo arranque
+settings-language = Idioma
+settings-language-system = El del sistema
+settings-scale = Escala de la interfaz

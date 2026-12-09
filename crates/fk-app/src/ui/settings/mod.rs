@@ -1,0 +1,114 @@
+//! The settings (spec §6.3): one tab per area, each reading the snapshot
+//! and sending commands; nothing here blocks.
+
+mod interface;
+
+use egui::{RichText, Ui};
+
+use super::app::Frame;
+use super::theme;
+use super::widgets::{self, Look};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Tab {
+    #[default]
+    Audio,
+    Midi,
+    Arranger,
+    Sound,
+    Interface,
+}
+
+impl Tab {
+    const ALL: [Tab; 5] = [
+        Tab::Audio,
+        Tab::Midi,
+        Tab::Arranger,
+        Tab::Sound,
+        Tab::Interface,
+    ];
+
+    fn key(self) -> &'static str {
+        match self {
+            Tab::Audio => "settings-audio",
+            Tab::Midi => "settings-midi",
+            Tab::Arranger => "settings-arranger",
+            Tab::Sound => "settings-sound",
+            Tab::Interface => "settings-interface",
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct SettingsState {
+    pub tab: Tab,
+    /// The interface scale while its slider is held.
+    pub scale: Option<f32>,
+}
+
+/// What the settings ask of the app after a frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Outcome {
+    Stay,
+    Leave,
+}
+
+pub(crate) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) -> Outcome {
+    let mut outcome = Outcome::Stay;
+    ui.horizontal(|ui| {
+        let back = f.t.tr("settings-back");
+        if widgets::button(ui, &back, &back, true, Look::Plain, egui::vec2(0.0, 0.0)).clicked() {
+            outcome = Outcome::Leave;
+        }
+        ui.add_space(12.0);
+        for tab in Tab::ALL {
+            let name = f.t.tr(tab.key());
+            let look = if state.tab == tab {
+                Look::On
+            } else {
+                Look::Plain
+            };
+            if widgets::button(ui, &name, &name, true, look, egui::vec2(0.0, 0.0)).clicked() {
+                state.tab = tab;
+            }
+        }
+    });
+    ui.separator();
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .show(ui, |ui| match state.tab {
+            Tab::Interface => interface::show(ui, f, state),
+            Tab::Audio | Tab::Midi | Tab::Arranger | Tab::Sound => {}
+        });
+    let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
+    if escape && !ui.ctx().text_edit_focused() {
+        outcome = Outcome::Leave;
+    }
+    outcome
+}
+
+/// A row: a caption on the left, the control on the right.
+pub(crate) fn row(ui: &mut Ui, caption: &str, add: impl FnOnce(&mut Ui)) {
+    ui.horizontal(|ui| {
+        ui.add_sized(
+            egui::vec2(220.0, 20.0),
+            egui::Label::new(RichText::new(caption).color(theme::NEUTRAL_400)).selectable(false),
+        );
+        add(ui);
+    });
+}
+
+/// A combo box named `name` for accessibility, showing `selected`.
+pub(crate) fn combo(
+    ui: &mut Ui,
+    id: &str,
+    name: &str,
+    selected: impl Into<egui::WidgetText>,
+    items: impl FnOnce(&mut Ui),
+) {
+    let r = egui::ComboBox::from_id_salt(id)
+        .selected_text(selected)
+        .show_ui(ui, items);
+    r.response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, name));
+}
