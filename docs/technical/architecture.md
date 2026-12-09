@@ -430,7 +430,7 @@ the sound. `apply_zones` (allocation-free) lets the first zone holding
 the velocity decide: `Play`, `Drop`, or `Remap` linearly with rounding;
 no zone leaves it unchanged. The default map (numbers only) remaps MSB 8
 velocities 1–100 onto 1–127 and drops 101–127, and names the General MIDI
-program of each MSB 8 and MSB 49 program, banks that do not number their
+program of the MSB 8 and MSB 49 programs the reference collection uses, banks that do not number their
 sounds by General MIDI (a bass at MSB 8 program 17 would otherwise play an
 organ). Each MSB 8 entry repeats the bank's zones, because the most specific
 entry's zones apply. `fk-store` reads and
