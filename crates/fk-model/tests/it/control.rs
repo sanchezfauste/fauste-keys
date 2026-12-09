@@ -1,7 +1,8 @@
 use fk_model::config::Config;
 use fk_model::control::{
-    ActionState, Binding, ControlAction, ControlInput, ControlSource, SoundChoice, Switch,
-    default_bindings, default_shortcuts,
+    ActionState, Binding, ControlAction, ControlInput, ControlSource, Shortcut, SoundChoice,
+    Switch, bind_control, bind_key, control_owner, default_bindings, default_control, default_key,
+    default_shortcuts, key_owner,
 };
 use fk_model::section::Variation;
 use fk_model::transport::Request;
@@ -228,4 +229,92 @@ fn open_library_has_a_default_key() {
     let n = keys.len();
     keys.dedup();
     assert_eq!(keys.len(), n, "two default shortcuts share a key");
+}
+
+fn cc(n: u8) -> ControlSource {
+    ControlSource::Cc {
+        channel: None,
+        controller: n,
+    }
+}
+
+#[test]
+fn bind_control_moves_a_control_between_actions() {
+    let mut b = default_bindings();
+    // CC 66 starts and stops; give it to Fill.
+    assert_eq!(
+        control_owner(&b, &cc(66), ControlAction::Fill),
+        Some(ControlAction::StartStop)
+    );
+    bind_control(
+        &mut b,
+        Binding {
+            source: cc(66),
+            action: ControlAction::Fill,
+        },
+    );
+    assert_eq!(b.iter().filter(|x| x.source == cc(66)).count(), 1);
+    assert!(!b.iter().any(|x| x.action == ControlAction::StartStop));
+    // A second control for Fill replaces the first.
+    bind_control(
+        &mut b,
+        Binding {
+            source: cc(80),
+            action: ControlAction::Fill,
+        },
+    );
+    assert_eq!(
+        b.iter()
+            .filter(|x| x.action == ControlAction::Fill)
+            .map(|x| x.source)
+            .collect::<Vec<_>>(),
+        [cc(80)]
+    );
+}
+
+#[test]
+fn bind_key_keeps_one_key_per_action() {
+    let mut s = default_shortcuts();
+    assert_eq!(
+        key_owner(&s, "F5", ControlAction::Break),
+        Some(ControlAction::Fill)
+    );
+    bind_key(
+        &mut s,
+        Shortcut {
+            key: "F5".to_owned(),
+            action: ControlAction::Break,
+        },
+    );
+    assert_eq!(s.iter().filter(|x| x.key == "F5").count(), 1);
+    assert_eq!(
+        s.iter()
+            .filter(|x| x.action == ControlAction::Break)
+            .count(),
+        1
+    );
+    assert!(!s.iter().any(|x| x.action == ControlAction::Fill));
+    assert!(!s.iter().any(|x| x.key == "F6"));
+}
+
+#[test]
+fn owners_ignore_the_action_itself() {
+    let b = default_bindings();
+    assert_eq!(control_owner(&b, &cc(66), ControlAction::StartStop), None);
+    assert_eq!(control_owner(&b, &cc(90), ControlAction::Fill), None);
+    let s = default_shortcuts();
+    assert_eq!(key_owner(&s, "F5", ControlAction::Fill), None);
+    assert_eq!(key_owner(&s, "Q", ControlAction::Fill), None);
+}
+
+#[test]
+fn defaults_per_action() {
+    assert_eq!(
+        default_key(ControlAction::StageMode).as_deref(),
+        Some("F11")
+    );
+    assert_eq!(default_key(ControlAction::Fill).as_deref(), Some("F5"));
+    assert_eq!(default_key(ControlAction::Accompaniment), None);
+    assert_eq!(default_control(ControlAction::StartStop), Some(cc(66)));
+    assert_eq!(default_control(ControlAction::Fill), None);
 }

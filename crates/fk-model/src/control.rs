@@ -276,6 +276,59 @@ pub fn default_bindings() -> Vec<Binding> {
     ]
 }
 
+/// Another action than `action` that `source` is bound to.
+pub fn control_owner(
+    bindings: &[Binding],
+    source: &ControlSource,
+    action: ControlAction,
+) -> Option<ControlAction> {
+    bindings
+        .iter()
+        .find(|b| b.source == *source && b.action != action)
+        .map(|b| b.action)
+}
+
+/// Binds `b`: one control per action and one action per control, so the
+/// action's other control and the control's other action are dropped.
+pub fn bind_control(bindings: &mut Vec<Binding>, b: Binding) {
+    bindings.retain(|x| x.source != b.source && x.action != b.action);
+    bindings.push(b);
+}
+
+/// Another action than `action` that `key` triggers.
+pub fn key_owner(
+    shortcuts: &[Shortcut],
+    key: &str,
+    action: ControlAction,
+) -> Option<ControlAction> {
+    shortcuts
+        .iter()
+        .find(|s| s.key == key && s.action != action)
+        .map(|s| s.action)
+}
+
+/// Binds a key the way [`bind_control`] binds a control.
+pub fn bind_key(shortcuts: &mut Vec<Shortcut>, s: Shortcut) {
+    shortcuts.retain(|x| x.key != s.key && x.action != s.action);
+    shortcuts.push(s);
+}
+
+/// The control `action` has by default.
+pub fn default_control(action: ControlAction) -> Option<ControlSource> {
+    default_bindings()
+        .into_iter()
+        .find(|b| b.action == action)
+        .map(|b| b.source)
+}
+
+/// The key `action` has by default.
+pub fn default_key(action: ControlAction) -> Option<String> {
+    default_shortcuts()
+        .into_iter()
+        .find(|s| s.action == action)
+        .map(|s| s.key)
+}
+
 /// The default computer-keyboard shortcuts.
 /// The configuration schema whose defaults first gave `action` a
 /// shortcut: 1 for the first ones, 2 for the library, registration,

@@ -332,7 +332,7 @@ pub const MAX_STYLE_FOLDERS: usize = 64;
 pub struct ControlsConfig {
     /// Default: soft pedal → next variation, sostenuto → start/stop.
     pub bindings: Vec<Binding>,
-    /// Computer keys (Phase 1: edited in the file only).
+    /// Computer keys, one per action (Settings › Controls).
     pub shortcuts: Vec<Shortcut>,
     /// A CC used as a switch turns on at this value. Default 64; 1..=127.
     pub switch_threshold: u8,
