@@ -332,7 +332,7 @@ egui/eframe like Fauste Player, with its dark theme as the starting point (the s
 ```
 
 - Section buttons show availability (greyed when the style lacks it), the current section (lit), the pending one (blinking) and the fill in progress.
-- The style button opens a file dialog in Phase 1 (on the services thread); Phase 2 replaces it with the library browser.
+- The style button opened a file dialog in Phase 1 (on the services thread); since Phase 2 it opens the library browser, whose **Open file…** keeps the dialog.
 - A sound button opens a sound picker listing the sound sources' sounds by category (GM program families) with search. With no sound library loaded the picker also adds one (a file dialog on the services thread); otherwise libraries are added in the settings.
 - Chord names and tempo are written in plain characters the interface font has (`Bb`, `F#m7b5`, `120 BPM`).
 - The status bar shows sound substitutions ("3 sounds substituted ▸") with a list.

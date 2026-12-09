@@ -78,6 +78,15 @@ the maximum number of voices.
   style, and is kept in `soundmap.json`.
 - **Maximum voices** (next start), **Reverb** and **Chorus** types.
 
+## Library
+
+- The **style folders** the library indexes, each with a button to
+  remove it, and **Add a folder…**. Subfolders are included.
+- **Rescan** reads the folders again now (the library also does it when
+  the list changes and at every start).
+- The status line: how many styles, the indexing progress, and how many
+  files could not be read. See [the style library](library.md).
+
 ## Interface
 
 - **Language**: the system's, or one of the translations. The screen

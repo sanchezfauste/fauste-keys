@@ -831,19 +831,31 @@ split point dragged with one `SetZones` on release), and the status bar
 picker groups every source's presets by General MIDI family, drum kits
 (`sound.drum_bank_msbs`) apart. Computer-keyboard shortcuts come from
 `controls.shortcuts` and are ignored while a text field has the
-keyboard. Buttons carry accessible names with their state ("Main B,
+keyboard or the library browser is open. The **library browser**
+(`ui/library.rs`, a modal window) opens from the style button or when
+the snapshot's `open_library` grows. It sends a `Search` with a new
+`seq` whenever the text, the folder, the favourites filter or the
+library's count or scanning state changes, and shows `view.results` only
+once `results_seq` answers the last `seq` (the rows before stay until
+then). It takes its keys before the search field: ↑/↓ select and leave
+the field, Enter loads (`OpenStyleAt` with a matched song's tempo, else
+`OpenStyle`), Space previews outside the field (`Preview`), Ctrl+D
+toggles a favourite (`ServiceRequest::ToggleFavourite`), Escape closes
+and stops a preview. Buttons carry accessible names with their state ("Main B,
 next"), which the tests query.
 
 **The settings** (`ui/settings/`, spec §6.3) replace the main screen's
 central area when the gear button is pressed: one module per tab (Audio,
-MIDI, Arranger, Sound, Interface), each a function of the frame and a
+MIDI, Arranger, Sound, Library, Interface), each a function of the frame and a
 `SettingsState`. A change is a `SetConfig` built by `edit_config` from the
 snapshot's copy (sliders and drag values send once per gesture), or the
 tab's own command: `RestartAudio` after a host or device change (the
 `AudioOut` drops its stream, hands the choice to `Device::configure`,
 forgets a refused rate and reopens), `SetBindings` and `Learn` (a Learn
 still waiting is cancelled when the tab or the settings close),
-`SetZones`, `AddSource`/`RemoveSource`, and `SetMapEntry`, which the
+`SetZones`, `AddSource`/`RemoveSource`, the library folders
+(`RemoveLibraryFolder`, `ServiceRequest::AddLibraryFolder`, and a
+`LibraryRequest::Rescan` sent straight to the library), and `SetMapEntry`, which the
 sound picker sends for a substituted style sound (the entry with that
 MSB, LSB and program is replaced, keeping the adjustments of the most
 specific rule that matched it, `SoundMap::closest`, even a broader one, and every part

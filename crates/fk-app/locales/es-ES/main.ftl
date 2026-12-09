@@ -151,6 +151,7 @@ settings-audio = Audio
 settings-midi = MIDI
 settings-arranger = Acompañamiento
 settings-sound = Sonido
+settings-library = Biblioteca
 settings-interface = Interfaz
 settings-next-start = Se aplica en el próximo arranque
 settings-language = Idioma
@@ -247,3 +248,31 @@ reverb-plate = Placa
 chorus-chorus = Chorus
 chorus-flanger = Flanger
 picker-sources-in-settings = Las bibliotecas de sonidos están en Ajustes, en Sonido.
+
+## Style library
+library-title = Biblioteca de estilos
+library-search = Buscar estilos
+library-all = Todos
+library-favourites = Favoritos
+library-all-folders = Todas las carpetas
+library-col-name = Nombre
+library-col-folder = Carpeta
+library-col-tempo = Tempo
+library-col-meter = Compás
+library-col-song = Canción
+library-count = { $count ->
+    [one] 1 estilo
+   *[other] { $count } estilos
+}
+library-indexing = Indexando { $done }/{ $total }
+library-failed = { $count ->
+    [one] 1 no se pudo leer
+   *[other] { $count } no se pudieron leer
+}
+library-no-folders = Aún no hay carpetas de estilos. Añade las carpetas donde guardas tus estilos.
+library-add-folder = Añadir una carpeta…
+library-no-match = Ningún estilo coincide
+library-open-file = Abrir archivo…
+library-toggle-favourite = Favorito { $name }
+library-rescan = Volver a explorar
+library-remove-folder = Quitar { $folder }

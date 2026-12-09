@@ -8,6 +8,7 @@ pub mod fonts;
 pub mod format;
 mod header;
 pub mod keyboard;
+mod library;
 mod parts;
 pub mod picker;
 mod sections;

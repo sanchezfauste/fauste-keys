@@ -230,11 +230,8 @@ fn the_header_shows_tempo_bar_and_chord() {
 }
 
 #[test]
-fn the_style_button_asks_the_services_thread() {
+fn the_style_button_shows_the_loaded_style() {
     let (mut h, fake) = harness();
-    h.get_by_label_contains("Style:").click();
-    h.run_steps(1);
-    assert_eq!(fake.requests(), vec![ServiceRequest::OpenStyle]);
     with_style(&fake);
     h.run_steps(2);
     assert!(h.query_by_label("Style: Waltz").is_some());

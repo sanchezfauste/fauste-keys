@@ -4,6 +4,7 @@
 mod arranger;
 mod audio;
 mod interface;
+mod library;
 mod midi;
 mod sound;
 
@@ -20,15 +21,17 @@ pub(crate) enum Tab {
     Midi,
     Arranger,
     Sound,
+    Library,
     Interface,
 }
 
 impl Tab {
-    const ALL: [Tab; 5] = [
+    const ALL: [Tab; 6] = [
         Tab::Audio,
         Tab::Midi,
         Tab::Arranger,
         Tab::Sound,
+        Tab::Library,
         Tab::Interface,
     ];
 
@@ -38,6 +41,7 @@ impl Tab {
             Tab::Midi => "settings-midi",
             Tab::Arranger => "settings-arranger",
             Tab::Sound => "settings-sound",
+            Tab::Library => "settings-library",
             Tab::Interface => "settings-interface",
         }
     }
@@ -121,6 +125,7 @@ pub(crate) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) -> Out
             Tab::Midi => midi::show(ui, f, state),
             Tab::Arranger => arranger::show(ui, f, state),
             Tab::Sound => sound::show(ui, f, state),
+            Tab::Library => library::show(ui, f),
         });
     let ctx = ui.ctx().clone();
     if let Some(p) = &mut state.picker {
