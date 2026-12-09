@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
-exclude = ["fuzz"]
+exclude = ["fuzz", "vendor"]
 
 [workspace.package]
 version = "0.1.0"
@@ -33,6 +33,19 @@ midir = "0.11.2"
 thread-priority = "3.1.1"
 fk-control = { path = "crates/fk-control" }
 cpal = { version = "0.18.2", features = ["realtime"] }
+fk-app = { path = "crates/fk-app" }
+eframe = { version = "0.37.0", default-features = false, features = ["accesskit", "default_fonts", "glow", "wayland", "x11", "persistence"] }
+egui = "0.37.0"
+egui_extras = "0.37.0"
+egui-phosphor = { version = "0.14.0", features = ["regular", "fill"] }
+egui_kittest = "0.37.0"
+rfd = "0.18.0"
+fluent-bundle = "0.16.0"
+unic-langid = "0.9.6"
+sys-locale = "0.3.2"
+tracing-subscriber = { version = "0.3.23", features = ["fmt", "env-filter"] }
+tracing-appender = "0.2.5"
+winit = { version = "0.30", default-features = false }
 symphonia = { version = "0.6.1", default-features = false, features = ["wav", "pcm", "flac", "ogg", "vorbis"] }
 
 [workspace.lints.rust]
@@ -55,3 +68,8 @@ debug = false
 
 [profile.release]
 panic = "unwind"
+
+# `egui-phosphor` 0.14.0 targets egui 0.36. The vendored copy only raises the
+# egui requirement to 0.37 (see vendor/egui-phosphor/VENDORED.md).
+[patch.crates-io]
+egui-phosphor = { path = "vendor/egui-phosphor" }
