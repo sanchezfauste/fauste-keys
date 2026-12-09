@@ -2,5 +2,6 @@
 
 mod casm;
 mod corpus;
+mod mdb;
 mod sections;
 mod support;

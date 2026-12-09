@@ -292,7 +292,7 @@ Each group has its own volume (UI faders: Keyboard, Style, Song) and every chann
 - The parser is **total**: any byte sequence returns either a `Style` or a typed error; it never panics and never allocates more than `limits.max_style_file_bytes` worth of data. A fuzz target covers it.
 - Real files do not always declare the track's length exactly (in the reference collection about 4 % put the following chunks one byte later than declared, a few others up to 6 bytes away): when the bytes at the declared end are not a known chunk tag, the parser looks for `CASM` in a small window around that point and records a warning. Chord-table records measured in the reference collection are 27 bytes (`Ctab`, some 29–37) and 47 bytes (`Ctb2`, some 51–57); `Cntt` is 2 bytes and follows the record it extends.
 - Unknown chunks are skipped. A section listed in `Sdec` but missing in the track, or a track section without a `Ctab`, gets the default chord table (NTR root transposition, NTT bypass for drums / melody otherwise) and a parse warning.
-- `OTSc` and `MDB ` are parsed in Phase 5 (style presets) and Phase 2 (search by song title), respectively; Phase 1 only skips them.
+- `OTSc` is parsed in Phase 5 (style presets). The song titles (search by song title, Phase 2) are in the `FNRc` chunk of `FNRP` records (`parse_mdb`); Phase 1 only skips both.
 
 ### 5.2 MIDI songs (`fk-midi`)
 

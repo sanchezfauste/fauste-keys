@@ -45,7 +45,7 @@ const KNOWN: [&[u8; 4]; 6] = [b"CASM", b"OTSc", b"FNRc", b"MDB ", b"MHhd", b"MHt
 const RESYNC_WINDOW: (usize, usize) = (8, 16);
 
 /// A chunk header: tag and the body, cut to the bytes present.
-fn chunk_at(bytes: &[u8], pos: usize) -> Option<([u8; 4], &[u8], usize)> {
+pub(crate) fn chunk_at(bytes: &[u8], pos: usize) -> Option<([u8; 4], &[u8], usize)> {
     let start = pos.checked_add(8)?;
     let tag: [u8; 4] = bytes.get(pos..pos.checked_add(4)?)?.try_into().ok()?;
     let len: [u8; 4] = bytes.get(pos.checked_add(4)?..start)?.try_into().ok()?;
@@ -55,7 +55,7 @@ fn chunk_at(bytes: &[u8], pos: usize) -> Option<([u8; 4], &[u8], usize)> {
 }
 
 /// Where the first track ends according to its declared length.
-fn track_end(bytes: &[u8]) -> Option<usize> {
+pub(crate) fn track_end(bytes: &[u8]) -> Option<usize> {
     let (tag, _, after_header) = chunk_at(bytes, 0)?;
     if &tag != b"MThd" {
         return None;
@@ -64,7 +64,7 @@ fn track_end(bytes: &[u8]) -> Option<usize> {
     (&tag == b"MTrk").then_some(end)
 }
 
-fn find(bytes: &[u8], from: usize, to: usize, needle: &[u8]) -> Option<usize> {
+pub(crate) fn find(bytes: &[u8], from: usize, to: usize, needle: &[u8]) -> Option<usize> {
     let window = bytes.get(from..to.min(bytes.len()))?;
     window
         .windows(needle.len())
