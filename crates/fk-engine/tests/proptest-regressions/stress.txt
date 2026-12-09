@@ -6,3 +6,4 @@
 # everyone who runs the test benefits from these saved cases.
 cc 397d5959c74c912d528fc34c5ddc526871100d19835465eaf62992c1e541a99b # shrinks to ops = [(1, Down(24))]
 cc aede233cf4d2d3e12295778e94bbf015467373de85dc48caf3f6c58811342902 # shrinks to ops = [(1, Down(85)), (1, Transpose(-3)), (1, Transpose(2)), (1, Down(86))]
+cc 2cdb0ec02a3a46e5fb3621e59e45b4fb0b11a598134aaf03920de1b54eff6040 # shrinks to ops = [(1, Transpose(0)), (17, Down(27)), (10, Request(5)), (21, Down(25)), (23, Tempo(12076)), (16, Down(78)), (29, Up(71)), (27, Request(7)), (18, Up(62)), (38, Octave(3, 2)), (16, Tempo(14758)), (11, Down(72)), (5, Pedal(1)), (20, Down(28)), (24, Tempo(21792)), (21, Up(81)), (30, Down(79)), (10, Octave(2, 1)), (28, Up(68)), (17, Down(38)), (26, Load(false)), (17, Up(31)), (5, Request(5)), (33, Zones(51, 9)), (32, Up(29))]
