@@ -1,7 +1,7 @@
 use assert_no_alloc::assert_no_alloc;
 use fk_model::soundmap::{
-    Fallback, MapEntry, SoundCatalog, SoundMap, SoundRef, SoundRequest, Target, VelocityZone,
-    ZoneAction, apply_zones,
+    Fallback, KeyRange, MapEntry, SoundCatalog, SoundMap, SoundRef, SoundRequest, Target,
+    VelocityZone, ZoneAction, apply_zones,
 };
 
 /// Sources of (bank, program) presets.
@@ -62,6 +62,7 @@ fn entry(msb: u8, lsb: Option<u8>, program: Option<u8>, target: Option<Target>) 
         transpose: 0,
         volume_offset_db: 0.0,
         velocity_zones: Vec::new(),
+        key_range: None,
     }
 }
 
@@ -393,4 +394,27 @@ fn default_map_names_the_articulation_bank_by_family() {
             "program {p}"
         );
     }
+}
+
+#[test]
+fn default_map_drops_the_articulation_noise_keys() {
+    let m = SoundMap::default_map();
+    // Keys from 96 up hold strums and fret noises in the articulation
+    // bank, whatever its program.
+    for (lsb, p) in [(0, 0), (2, 17), (16, 1), (32, 29), (0, 48)] {
+        let r = m.resolve(&req(8, lsb, p), &DRUMS, &full_gm());
+        assert_eq!(r.key_range, Some(KeyRange { lo: 0, hi: 95 }), "{lsb} {p}");
+    }
+    let r = m.resolve(&req(0, 0, 25), &DRUMS, &full_gm());
+    assert_eq!(r.key_range, None);
+}
+
+#[test]
+fn validate_drops_a_reversed_key_range() {
+    let mut e = entry(9, None, None, None);
+    e.key_range = Some(KeyRange { lo: 90, hi: 10 });
+    let mut high = entry(10, None, None, None);
+    high.key_range = Some(KeyRange { lo: 0, hi: 128 });
+    let mut m = map(vec![e, high]);
+    assert_eq!(m.validate().len(), 2);
 }

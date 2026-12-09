@@ -369,6 +369,30 @@ fn adjust_transposes_and_maps_velocity() {
 }
 
 #[test]
+fn adjust_drops_keys_out_of_range() {
+    use fk_model::soundmap::KeyRange;
+    let (mut r, mut h) = render();
+    let adjust =
+        SoundAdjust::from_resolved(0, 0.0, &[]).with_key_range(Some(KeyRange { lo: 0, hi: 95 }));
+    send(&mut h, set_adjusted(&sine(), adjust));
+    send(&mut h, key(true, 95, 90));
+    send(&mut h, key(true, 100, 90));
+    send(&mut h, key(false, 95, 0));
+    send(&mut h, key(false, 100, 0));
+    run(&mut r, BLOCK);
+    let keys: Vec<u8> = r
+        .event_log()
+        .iter()
+        .filter_map(|e| match e.msg {
+            MidiMessage::NoteOn { key, .. } | MidiMessage::NoteOff { key, .. } => Some(key),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(keys, vec![95, 95], "a key out of range plays nothing");
+    assert!((0..128u8).all(|k| SoundAdjust::NEUTRAL.plays_key(k)));
+}
+
+#[test]
 fn adjust_change_with_held_keys_leaves_no_stuck_note() {
     let (mut r, mut h) = render();
     let inst = sine();

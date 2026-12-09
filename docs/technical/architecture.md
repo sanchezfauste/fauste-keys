@@ -423,17 +423,20 @@ entry with equal MSB, LSB and program whose target is loaded (`Exact`);
 loaded (`SameMsbProgram`); (3) General MIDI: a drum request finds bank
 16384 at the program, else program 0 of that bank; otherwise bank 0 at
 the program (`GeneralMidi`); (4) the first sound of the first source
-(`FirstSound`); else `Nothing`. Transpose, volume offset and velocity
-zones come from the most specific matching entry (program counts more
+(`FirstSound`); else `Nothing`. Transpose, volume offset, velocity
+zones and key range come from the most specific matching entry (program counts more
 than LSB; an MSB-only entry matches every program), whatever level found
 the sound. `apply_zones` (allocation-free) lets the first zone holding
 the velocity decide: `Play`, `Drop`, or `Remap` linearly with rounding;
 no zone leaves it unchanged. The default map (numbers only) remaps MSB 8
-velocities 1–100 onto 1–127 and drops 101–127, and names the General MIDI
+velocities 1–100 onto 1–127, drops 101–127 and keys 96 and up (its strum and
+fret-noise keys), and names the General MIDI
 program of the MSB 8 and MSB 49 programs the reference collection uses, banks that do not number their
 sounds by General MIDI (a bass at MSB 8 program 17 would otherwise play an
-organ). Each MSB 8 entry repeats the bank's zones, because the most specific
-entry's zones apply. `fk-store` reads and
+organ). Each MSB 8 entry repeats the bank's zones and key range, because the most
+specific entry's apply. `SoundAdjust::keys` carries the key range to the
+render, where `Output::adjust` drops a note-on out of range (and its
+note-off) like one a velocity zone drops. `fk-store` reads and
 writes it as `soundmap.json` (see [persistence](persistence.md)).
 
 ## The render

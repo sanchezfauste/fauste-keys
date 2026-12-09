@@ -37,6 +37,17 @@ pub struct MapEntry {
     pub volume_offset_db: f32,
     #[serde(default)]
     pub velocity_zones: Vec<VelocityZone>,
+    /// The keys that play; others are dropped (the noise keys of an
+    /// articulation sound mapped to a plain one). `None` plays every key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_range: Option<KeyRange>,
+}
+
+/// Keys `lo..=hi`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyRange {
+    pub lo: u8,
+    pub hi: u8,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -137,6 +148,7 @@ pub struct Resolved {
     pub transpose: i8,
     pub volume_offset_db: f32,
     pub velocity_zones: Vec<VelocityZone>,
+    pub key_range: Option<KeyRange>,
 }
 
 impl SoundMap {
@@ -190,11 +202,12 @@ impl SoundMap {
             velocity_zones: closest
                 .map(|e| e.velocity_zones.clone())
                 .unwrap_or_default(),
+            key_range: closest.and_then(|e| e.key_range),
         }
     }
 
     /// The most specific entry that matches a request, whose adjustments
-    /// (transpose, volume, velocity zones) apply to it: a program beats an
+    /// (transpose, volume, velocity zones, key range) apply to it: a program beats an
     /// LSB, and of equals the first wins.
     pub fn closest(&self, msb: u8, lsb: u8, program: u8) -> Option<&MapEntry> {
         self.entries
@@ -260,6 +273,9 @@ fn problem(e: &MapEntry) -> Option<&'static str> {
     };
     if !target_ok {
         return Some("target program out of range");
+    }
+    if e.key_range.is_some_and(|k| k.lo > k.hi || k.hi > 127) {
+        return Some("key range out of order or out of range");
     }
     if !e.volume_offset_db.is_finite() || !(-48..=48).contains(&e.transpose) {
         return Some("transpose or volume out of range");

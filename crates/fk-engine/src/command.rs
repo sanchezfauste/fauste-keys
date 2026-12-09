@@ -8,7 +8,7 @@ use fk_midi::MidiMessage;
 use fk_model::chord::Chord;
 use fk_model::config::ArrangerConfig;
 use fk_model::section::Section;
-use fk_model::soundmap::{VelocityZone, apply_zones};
+use fk_model::soundmap::{KeyRange, VelocityZone, apply_zones};
 use fk_model::touch::VelocityCurve;
 use fk_model::transport::Request;
 use fk_model::zones::{KeyboardPart, ZoneSettings};
@@ -108,7 +108,8 @@ pub struct LoggedEvent {
 }
 
 /// How a channel plays what it is sent (spec §4.3): the sound map's
-/// transpose, volume offset and velocity zones, ready for the render.
+/// transpose, volume offset, velocity zones and key range, ready for the
+/// render.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SoundAdjust {
     /// Semitones added to every note.
@@ -117,6 +118,9 @@ pub struct SoundAdjust {
     pub gain: f32,
     /// Velocity in → velocity out; 0 drops the note.
     pub velocity: [u8; 128],
+    /// The lowest and highest key that plays (before `transpose`); other
+    /// keys are dropped.
+    pub keys: (u8, u8),
 }
 
 impl SoundAdjust {
@@ -125,6 +129,7 @@ impl SoundAdjust {
         transpose: 0,
         gain: 1.0,
         velocity: identity(),
+        keys: (0, 127),
     };
 
     pub fn from_resolved(
@@ -145,7 +150,21 @@ impl SoundAdjust {
             transpose,
             gain: if gain.is_finite() { gain } else { 1.0 },
             velocity,
+            keys: (0, 127),
         }
+    }
+
+    /// The same adjustment playing only `range` (every key for `None`).
+    pub fn with_key_range(self, range: Option<KeyRange>) -> SoundAdjust {
+        SoundAdjust {
+            keys: range.map_or((0, 127), |k| (k.lo, k.hi)),
+            ..self
+        }
+    }
+
+    /// Whether a note on `key` plays.
+    pub fn plays_key(&self, key: u8) -> bool {
+        (self.keys.0..=self.keys.1).contains(&key)
     }
 }
 
