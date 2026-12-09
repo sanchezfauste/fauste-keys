@@ -877,3 +877,69 @@ fn library_folders_survive_a_stale_config_and_remove_by_command() {
     assert_eq!(snap.config.library.style_folders, ["/b"]);
     assert_eq!(snap.config_revision, before + 1);
 }
+
+/// A style with Main A and Main B.
+fn two_mains_file() -> Vec<u8> {
+    use fk_midi::testing::{SmfWriter, meta};
+    let bar: u32 = 480 * 4;
+    let events: Vec<(u32, Vec<u8>)> = vec![
+        (0, meta(0x51, &[0x07, 0xA1, 0x20])),
+        (0, meta(0x58, &[4, 2, 24, 8])),
+        (0, meta(0x06, b"SFF1")),
+        (0, meta(0x06, b"SInt")),
+        (bar, meta(0x06, b"Main A")),
+        (0, vec![0x99, 36, 100]),
+        (240, vec![0x89, 36, 0]),
+        (bar - 240, meta(0x06, b"Main B")),
+        (0, vec![0x99, 38, 100]),
+        (240, vec![0x89, 38, 0]),
+        (bar - 240, meta(0x01, b"")),
+    ];
+    SmfWriter::new(0, 480).track(&events).build()
+}
+
+#[test]
+fn a_failed_second_preview_restores_the_first_style() {
+    let mut rig = Rig::new(Config::default());
+    let r = rig.file("R.sty", &style_file());
+    let a = rig.file("A.sty", &style_file());
+    let b = rig.file("B.sty", b"not a style at all");
+    rig.send(Command::OpenStyle(r.clone()));
+    rig.tick(10);
+    rig.send(Command::Preview(Some(a)));
+    rig.tick(10);
+    rig.tick(10);
+    assert!(running(&rig));
+    rig.send(Command::Preview(Some(b)));
+    rig.tick(10);
+    rig.tick(10);
+    rig.tick(10);
+    let snap = rig.snap();
+    assert_eq!(snap.preview, None);
+    assert_eq!(snap.style.as_ref().map(|s| s.path.clone()), Some(r));
+    assert!(!running(&rig));
+    assert_eq!(rig.h.telemetry.chord(), 0);
+}
+
+#[test]
+fn ending_a_preview_restores_tempo_and_variation() {
+    let mut rig = Rig::new(Config::default());
+    let r = rig.file("R.sty", &two_mains_file());
+    let a = rig.file("A.sty", &style_file());
+    rig.send(Command::OpenStyle(r.clone()));
+    rig.tick(10);
+    rig.send(Command::Transport(Request::SetTempo(14_000)));
+    rig.send(Command::Transport(Request::Variation(Variation::B)));
+    rig.tick(10);
+    assert_eq!(rig.snap().transport.variation, Variation::B.index());
+    rig.send(Command::Preview(Some(a)));
+    rig.tick(10);
+    rig.tick(10);
+    rig.send(Command::Preview(None));
+    rig.tick(10);
+    rig.tick(10);
+    let snap = rig.snap();
+    assert_eq!(snap.style.as_ref().map(|s| s.path.clone()), Some(r));
+    assert_eq!(rig.h.telemetry.tempo(), 14_000);
+    assert_eq!(snap.transport.variation, Variation::B.index());
+}

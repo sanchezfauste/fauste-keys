@@ -135,3 +135,32 @@ fn empty_query_lists_by_name() {
         index_of(&[("b.sty", plain()), ("A.sty", plain()), ("c.sty", plain())]).unwrap();
     assert_eq!(names(&index, &q("  ")), ["A", "b", "c"]);
 }
+
+#[test]
+fn name_matches_come_before_folder_matches() {
+    let (_d, index) = index_of(&[
+        ("Swing/Alpha.sty", plain()),
+        ("Pop/Big Swing.sty", plain()),
+        ("Pop/Swing Two.sty", plain()),
+    ])
+    .unwrap();
+    assert_eq!(
+        names(&index, &q("swing")),
+        ["Swing Two", "Big Swing", "Alpha"]
+    );
+}
+
+#[test]
+fn missing_favourites_are_listed_as_failed() {
+    let (d, index) = index_of(&[("A.sty", plain())]).unwrap();
+    let here = d.path().join("A.sty").to_string_lossy().into_owned();
+    let mut query = q("");
+    query.favourites = Some(vec![here, "/gone/Lost Ballad.sty".to_owned()]);
+    let hits = index.search(&query);
+    let got: Vec<(&str, bool)> = hits.iter().map(|h| (h.name.as_str(), h.ok)).collect();
+    assert_eq!(got, [("A", true), ("Lost Ballad", false)]);
+    query.text = "ballad".to_owned();
+    assert_eq!(index.search(&query).len(), 1);
+    query.text = "zzz".to_owned();
+    assert!(index.search(&query).is_empty());
+}

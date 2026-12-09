@@ -94,12 +94,12 @@ Fauste Keys follows the architecture of Fauste Player: a Cargo workspace of smal
 | `fk-engine` | The audio graph and the conductor: the **render** (sequencers + synth + effects) that the backend calls, the command/event queues, the loader thread, telemetry. | `forbid` | 1 |
 | `fk-backends` | `AudioCallback` trait (what a backend drives); cpal backend (ALSA/PulseAudio/PipeWire through cpal, WASAPI, Core Audio), `Null` and `Offline` (test) backends; real-time priority. | `forbid` (as long as no backend needs FFI; a backend that does gets an isolated module with an explicit exception, like Fauste Player's) | 1 |
 | `fk-control` | MIDI input and output ports (`midir`), the MIDI input thread, timestamping, controller bindings ("learn"), pedal-as-switch handling, computer-keyboard shortcut map. | `forbid` | 1 |
-| `fk-store` | Persistence: lenient config, registrations, setlists, sound maps, atomic writes, backups, schema migrations; the library index database (Phase 2). | `forbid` | 1 |
+| `fk-store` | Persistence: lenient config, registrations, setlists, sound maps, atomic writes, backups, schema migrations; the favourite styles (Phase 2). | `forbid` | 1 |
 | `fk-library` | Scanning and indexing styles, MIDI songs and sound libraries on helper threads (Phase 2). | `forbid` | 2 |
 | `fk-plugins` | CLAP plugin hosting (Phase 4), VST3 (Phase 7). The **only crate allowed `unsafe`**, each use with `#[allow(unsafe_code)]` and a `// SAFETY:` comment; a script checks no other crate uses `unsafe` and that only `fk-engine` depends on it. | isolated exception | 4 |
 | `fk-app` | egui UI, services thread, session start-up, logging, crash reports, locales; produces the `fauste-keys` binary. | `forbid` | 1 |
 
-Dependency direction: `fk-app → fk-engine → {fk-synth, fk-style, fk-midi, fk-backends, fk-model}`; `fk-app → {fk-store, fk-control, fk-library} → fk-model`; `fk-style → {fk-midi, fk-model}`; `fk-synth → {fk-midi, fk-model}`. `fk-model` depends on nothing internal. Rust stable, edition 2024, the same toolchain pin and lint set as Fauste Player.
+Dependency direction: `fk-app → fk-engine → {fk-synth, fk-style, fk-midi, fk-backends, fk-model}`; `fk-app → {fk-store, fk-control, fk-library} → fk-model`; `fk-library → fk-style`; `fk-style → {fk-midi, fk-model}`; `fk-synth → {fk-midi, fk-model}`. `fk-model` depends on nothing internal. Rust stable, edition 2024, the same toolchain pin and lint set as Fauste Player.
 
 ### 2.2 Threads
 
@@ -300,7 +300,7 @@ SMF formats 0 and 1, `.mid`/`.midi`/`.kar`, running status, all meta events (tem
 
 ### 5.3 App data (`fk-store`)
 
-In the platform data dir (`directories`), overridable with `FAUSTE_KEYS_HOME`: `config.json`, `soundmap.json`, `registrations/*.json` (Phase 2), `setlists/*.json` (Phase 2), `library.sqlite` (Phase 2), `logs/`. Atomic writes (temp + rename), rotating backups, lenient loading, `schema_version` migrations — the Fauste Player store patterns.
+In the platform data dir (`directories`), overridable with `FAUSTE_KEYS_HOME`: `config.json`, `soundmap.json`, `registrations/*.json` (Phase 2), `setlists/*.json` (Phase 2), `library.sqlite` (Phase 2, the style library's index in `fk-library`, a rebuildable cache), `favourites.json` (Phase 2), `logs/`. Atomic writes (temp + rename), rotating backups, lenient loading, `schema_version` migrations — the Fauste Player store patterns.
 
 ---
 

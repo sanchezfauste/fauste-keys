@@ -206,7 +206,7 @@ assert_eq!(fold("Straße_100%"), "strasse 100");
 - [ ] **Step 3: Implement `fold.rs`, `index.rs`, `scan.rs` and `search.rs`**
 
 - **Scan.** Walk with `std::fs::read_dir` recursively, without following symbolic links. An unreadable directory is logged once per scan and skipped. Compare `(size, mtime as unix seconds)` with the stored row. Read files up to `max_bytes` (the `limits.max_style_file_bytes` value, which the caller passes). Store `parse_style` and `parse_mdb` results, writing in transactions of 500 files. Delete rows under the scanned roots whose files were not seen; rows under roots no longer listed are deleted too. Rows under a root that cannot be read at all are kept. Report progress at most every 100 files and at the end.
-- **Search.** Fold the query and split it into words. Match each word with `instr(name_f || ' ' || folder_f, ?) > 0` OR an `EXISTS` over `songs.text_f`, so nothing goes through `LIKE`. Order by: name begins with the folded query (0), name contains it (1), else (2), then `name`. For the hit's `song`, take the first song whose `text_f` holds every word.
+- **Search.** Fold the query and split it into words. Match each word with `instr(name_f || ' ' || folder_f, ?) > 0` OR an `EXISTS` over `songs.text_f`, so nothing goes through `LIKE`. Order by: name begins with the first folded word (0), name holds every word (1), folder matches (2), song matches (3), then `name`. *(As built, after the final review.)* For the hit's `song`, take the first song whose `text_f` holds every word.
 
 - [ ] **Step 4: Run** `cargo test -p fk-library`; expect every test to pass. Then run `cargo deny check`; expect it to pass (libsqlite3-sys is MIT, SQLite is public domain; if `deny` asks, add the exact SPDX id it reports to the allow list with a comment).
 
@@ -261,7 +261,7 @@ The thread owns the `Index`. Drain the channel before each job: keep the last `S
 **Interfaces:**
 - Consumes: `ControlAction::OpenLibrary` (Task 2).
 - Produces:
-  - `Command::Preview(Option<PathBuf>)`, `Command::OpenStyleAt { path: PathBuf, tempo: u32 }` (tempo is BPM × 100), and `Command::AddLibraryFolder(PathBuf)`.
+  - `Command::Preview(Option<PathBuf>)`, `Command::OpenStyleAt { path: PathBuf, tempo: u32 }` (tempo is BPM × 100), and `Command::AddLibraryFolder(PathBuf)`; *(as built)* `Command::RemoveLibraryFolder(PathBuf)`, with `SetConfig` keeping `library.style_folders` (conductor-owned).
   - `AppSnapshot.preview: Option<PathBuf>`: the style being previewed, set once it has loaded.
   - `AppSnapshot.open_library: u64`, which grows each time `ControlAction::OpenLibrary` runs.
 
@@ -270,7 +270,7 @@ Behaviour:
   - Remember the current style path, but only if no preview is active.
   - Load `p` the way `OpenStyle` does.
   - When it loads, send `LoadStyle`, then `SetChord(Some(C major))`, then `Transport(StartStop)`. C major is `Chord` root 0 and type major.
-- **Ending a preview.** `Preview(None)` sends `Transport(Panic)`, then `SetChord(None)`, then reloads the remembered style if there was one.
+- **Ending a preview.** `Preview(None)` sends `Transport(Panic)`, then `SetChord(None)`, then reloads the remembered style if there was one *(as built: and sets back its tempo and Main variation; a preview that fails to load ends the same way)*.
 - **Loading during a preview.** `OpenStyle` or `OpenStyleAt` during a preview first ends it as above, but without reloading the old style.
 - **Opening at a tempo.** `OpenStyleAt` loads the style and sends `Transport(SetTempo(tempo))` right after its `LoadStyle`.
 - **Adding a folder.** `AddLibraryFolder(p)` adds `p` to `config.library.style_folders` if it is not already there, and bumps the config revision.
@@ -371,7 +371,7 @@ Browser behaviour (spec §2.1 "Library browser"):
   - With no folders, the window says so and offers "Add a folder…", which sends `ServiceRequest::AddLibraryFolder`.
   - With folders but no results, it says "No style matches".
 
-Settings › Library: the list of folders, each with a Remove button, which sends `Command::SetConfig` with the folder taken out. It also has "Add a folder…", "Rescan" (a `LibraryRequest::Rescan` with the current folders) and the status line.
+Settings › Library: the list of folders, each with a Remove button, which sends `Command::RemoveLibraryFolder` (the folders are conductor-owned: `SetConfig` keeps them; see the Task 5 ruling). It also has "Add a folder…", "Rescan" (a `LibraryRequest::Rescan` with the current folders) and the status line.
 
 New Fluent messages, each in `en-US` and `es-ES`:
 - `library-title`

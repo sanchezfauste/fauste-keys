@@ -65,13 +65,15 @@ Four plans, in this order, each merged before the next:
   empty; up to 64 folders) *(call)*. Settings › Library adds (folder dialog
   on the services thread) and removes folders and starts a rescan.
 - **Database:** `library.sqlite` in the data dir through `rusqlite`
-  (bundled SQLite). It is a cache: a `schema_version` mismatch, a damaged
-  file or an open error deletes and rebuilds it with a log line.
-- **Tables:** `styles` (path unique, root folder, relative folder, name,
-  extension, size, modified time, ok, error text, tempo, time signature,
-  generation, section names) and `songs` (style id, title, genre, keywords,
-  tempo, time signature). Each text column has a search twin: lowercase,
-  Latin accents folded to ASCII, runs of spaces and punctuation collapsed.
+  (bundled SQLite). It is a cache: a layout mismatch (`PRAGMA
+  user_version`, 1), a damaged file or an open error deletes and rebuilds
+  it with a log line; if even that fails it lives in memory.
+- **Tables:** `styles` (path unique, root folder, first-level folder,
+  name, size, modified time, ok, error text, tempo, time signature, and
+  folded twins of the name and folder) and `songs` (style id, title,
+  genre, tempo, and one folded text of title, genre and keywords). Folded:
+  lowercase, Latin accents folded to ASCII, runs of spaces and punctuation
+  collapsed.
 - **Scan:** on its own thread (`library` thread, normal priority) at start
   (after the audio is running), when the folders change and on demand.
   Walks the folders (symbolic links not followed), takes the style
@@ -85,7 +87,9 @@ Four plans, in this order, each merged before the next:
 - **Search:** the query is folded like the twins and split into words;
   a style matches when every word appears in its name or folder, or in one
   of its songs' title, genre or keywords. Order: name starts with the
-  query, then name contains it, then a song title matches; ties by name.
+  first word, then names holding every word, then folder matches, then
+  song matches;
+  ties by name.
   At most `library.max_results` rows (default 500) *(call)*. An empty query
   lists the current folder filter. Searches run on the library thread; the
   UI shows the last answer and never waits.
@@ -94,7 +98,8 @@ Four plans, in this order, each merged before the next:
 
 `favourites.json` in the data dir: a list of style paths, written
 atomically with backups like `config.json`, loaded leniently. A favourite
-whose file is gone stays listed, greyed. *(call: user data lives outside
+whose file is gone stays listed (after the others, when its file name
+matches), greyed. *(call: user data lives outside
 the index so a rebuild never loses it)*
 
 ### Library browser (`fk-app`)
@@ -107,7 +112,9 @@ the index so a rebuild never loses it)*
   results table (star, name, folder, tempo, time signature, and the
   matching song title and genre when a song matched), index status line.
 - Keyboard: type to search, ↑/↓ move, Enter loads and closes, Space
-  previews, `Ctrl+D` toggles the favourite, Esc closes. Double click loads.
+  previews (outside the search field, which takes Space as text; ↑/↓
+  leave the field), `Ctrl+D` (Cmd+D on macOS) toggles the favourite, Esc
+  closes. Double click loads.
   While the browser is open the computer shortcuts are suspended (Space,
   the arrows and Esc belong to it); MIDI bindings and pedals keep working.
 - **Loading a song row** loads its style and sets the song's tempo

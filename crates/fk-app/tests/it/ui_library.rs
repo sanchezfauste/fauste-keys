@@ -273,3 +273,30 @@ fn the_open_library_action_opens_the_browser() {
     assert!(browser_open(&h));
     let _ = ControlAction::OpenLibrary;
 }
+
+#[test]
+fn the_selection_follows_the_style_when_rows_move() {
+    let (mut h, fake) = harness();
+    with_folders(&fake);
+    open(&mut h);
+    answer(&fake, vec![hit("Alpha", None), hit("Beta", None)]);
+    h.run_steps(2);
+    h.key_press(Key::ArrowDown);
+    h.key_press(Key::ArrowDown);
+    h.run_steps(1);
+    // A rescan answers the same search with the rows in another order.
+    answer(
+        &fake,
+        vec![hit("Beta", None), hit("Gamma", None), hit("Alpha", None)],
+    );
+    h.run_steps(2);
+    h.key_press(Key::Enter);
+    h.run_steps(2);
+    assert!(
+        fake.commands()
+            .iter()
+            .any(|c| matches!(c, Command::OpenStyle(p) if p == &PathBuf::from("/styles/Beta.sty"))),
+        "{:?}",
+        fake.commands()
+    );
+}

@@ -97,6 +97,12 @@ impl LibraryBrowser {
         if self.asked.as_ref() == Some(&asked) {
             return;
         }
+        // A new question starts with no selection.
+        if self.asked.as_ref().is_some_and(|a| {
+            (&a.text, &a.folder, &a.favourites) != (&asked.text, &asked.folder, &asked.favourites)
+        }) {
+            self.selected = None;
+        }
         self.seq += 1;
         let query = Query {
             text: self.text.clone(),
@@ -144,8 +150,16 @@ impl LibraryBrowser {
             return;
         }
         let view = f.c.library_view();
-        if self.seq > 0 && view.results_seq == self.seq {
+        let fresh = self
+            .shown
+            .as_ref()
+            .is_none_or(|s| !Arc::ptr_eq(s, &view.results));
+        if self.seq > 0 && view.results_seq == self.seq && fresh {
+            // The selection follows its style when the rows move (a scan
+            // answers the search again).
+            let keep = self.selected_hit().map(|h| h.path.clone());
             self.shown = Some(Arc::clone(&view.results));
+            self.selected = keep.and_then(|p| self.rows().iter().position(|h| h.path == p));
         }
         let no_folders = f.snap.config.library.style_folders.is_empty();
         if !no_folders {

@@ -106,8 +106,10 @@ window or the library is open (Escape closes it) or in the settings (Escape goes
 | Windows | `%APPDATA%\fauste-keys\data` |
 | macOS | `~/Library/Application Support/fauste-keys` |
 
-The folder holds `config.json` (every setting) and `soundmap.json` (the
-sound substitutions), each with a few backups, `window.ron` (the window's size and place) and `logs/`
+The folder holds `config.json` (every setting), `soundmap.json` (the
+sound substitutions) and `favourites.json` (the favourite styles), each
+with a few backups, `library.sqlite` (the style library's index, rebuilt
+if deleted), `window.ron` (the window's size and place) and `logs/`
 (the log, and a crash report if the interface ever fails). Setting the
 environment variable `FAUSTE_KEYS_HOME` to another folder starts the app
 with a separate state there.

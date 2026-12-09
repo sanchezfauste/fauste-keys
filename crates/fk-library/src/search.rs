@@ -95,12 +95,13 @@ impl Index {
                 "SELECT path, name, folder, tempo, beats, unit, ok, error, title, genre, stempo FROM (
                    SELECT s.path, s.name, s.folder, s.tempo, s.beats, s.unit, s.ok, s.error,
                      NULL AS title, NULL AS genre, NULL AS stempo,
-                     CASE WHEN substr(s.name_f, 1, length(?)) = ? THEN 0 ELSE 1 END AS rank,
+                     CASE WHEN substr(s.name_f, 1, length(?)) = ? THEN 0
+                          WHEN {name_match} THEN 1 ELSE 2 END AS rank,
                      s.name_f AS key
                    FROM styles s WHERE {style_match}{filters}
                    UNION ALL
                    SELECT s.path, s.name, s.folder, s.tempo, s.beats, s.unit, s.ok, s.error,
-                     g.title, g.genre, g.tempo, 2, s.name_f
+                     g.title, g.genre, g.tempo, 3, s.name_f
                    FROM styles s JOIN songs g ON g.style_id = s.id
                    WHERE {song_match}{filters}
                      AND NOT ({style_match})
@@ -108,9 +109,15 @@ impl Index {
                                     WHERE g2.style_id = s.id AND {song_match2})
                  ) ORDER BY rank, key, name LIMIT ?",
                 song_match2 = song_match.replace("g.text_f", "g2.text_f"),
+                name_match = words
+                    .iter()
+                    .map(|_| "instr(s.name_f, ?) > 0")
+                    .collect::<Vec<_>>()
+                    .join(" AND "),
             );
             let first = words.first().cloned().unwrap_or_default();
             let mut all = vec![Value::Text(first.clone()), Value::Text(first)];
+            all.extend(words.iter().map(|w| Value::Text(w.clone())));
             for w in &words {
                 all.push(Value::Text(w.clone()));
                 all.push(Value::Text(w.clone()));
@@ -134,13 +141,17 @@ impl Index {
             return Vec::new();
         };
         let rows = st.query_map(params_from_iter(args), hit);
-        match rows {
+        let mut hits: Vec<StyleHit> = match rows {
             Ok(rows) => rows.flatten().collect(),
             Err(e) => {
                 tracing::warn!("library search: {e}");
                 Vec::new()
             }
+        };
+        if let Some(favs) = &q.favourites {
+            missing_favourites(conn, favs, &words, q.limit, &mut hits);
         }
+        hits
     }
 
     /// The first-level folders, sorted ("" for files at a root).
@@ -154,6 +165,46 @@ impl Index {
         st.query_map([], |r| r.get::<_, String>(0))
             .map(|rows| rows.flatten().collect())
             .unwrap_or_default()
+    }
+}
+
+/// Favourites the index does not hold (a file gone, a folder removed)
+/// stay listed, failed, after the others, when their name matches.
+fn missing_favourites(
+    conn: &rusqlite::Connection,
+    favs: &[String],
+    words: &[String],
+    limit: usize,
+    hits: &mut Vec<StyleHit>,
+) {
+    for path in favs {
+        if hits.len() >= limit {
+            return;
+        }
+        let known = conn
+            .query_row("SELECT 1 FROM styles WHERE path = ?1", [path], |_| Ok(()))
+            .is_ok();
+        if known || hits.iter().any(|h| h.path.as_os_str() == path.as_str()) {
+            continue;
+        }
+        let path = PathBuf::from(path);
+        let name = path
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let folded = fold(&name);
+        if words.iter().all(|w| folded.contains(w.as_str())) {
+            hits.push(StyleHit {
+                path,
+                name,
+                folder: String::new(),
+                tempo_bpm: None,
+                time_signature: None,
+                ok: false,
+                error: Some("not in the library (the file or its folder is gone)".to_owned()),
+                song: None,
+            });
+        }
     }
 }
 

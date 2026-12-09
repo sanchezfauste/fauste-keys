@@ -18,6 +18,7 @@ use fk_model::chord::{Chord, ChordType};
 use fk_model::config::Config;
 use fk_model::control::{ActionState, Binding, ControlAction, ControlEvent, SoundChoice};
 use fk_model::note::PitchClass;
+use fk_model::section::Variation;
 use fk_model::soundmap::{Fallback, MapEntry, SoundMap, SoundRequest};
 use fk_model::tap::TapTempo;
 use fk_model::transport::Request;
@@ -184,10 +185,12 @@ pub struct Conductor {
     preview_loading: Option<PathBuf>,
     /// The style being previewed, once loaded.
     preview: Option<PathBuf>,
-    /// The style loaded before the preview began.
-    preview_restore: Option<PathBuf>,
-    /// The tempo to set when this style has loaded.
-    tempo_on_load: Option<(PathBuf, u32)>,
+    /// The style loaded before the preview began, with its tempo and
+    /// Main variation.
+    preview_restore: Option<(PathBuf, u32, Variation)>,
+    /// Transport requests to send once this style has loaded (a song's
+    /// tempo; the state a preview put aside).
+    on_load: Option<(PathBuf, Vec<Request>)>,
     /// How many times `OpenLibrary` ran.
     open_library: u64,
     /// Sound sources waiting to load, one at a time: each gets the memory
@@ -270,7 +273,7 @@ impl Conductor {
             preview_loading: None,
             preview: None,
             preview_restore: None,
-            tempo_on_load: None,
+            on_load: None,
             open_library: 0,
             source_queue: VecDeque::new(),
             source_busy: false,
@@ -379,7 +382,7 @@ impl Conductor {
             }
             Command::OpenStyleAt { path, tempo } => {
                 self.end_preview(false);
-                self.tempo_on_load = Some((path.clone(), tempo));
+                self.on_load = Some((path.clone(), vec![Request::SetTempo(tempo)]));
                 self.open_style(path);
             }
             Command::Preview(Some(path)) => self.start_preview(path),
@@ -616,7 +619,13 @@ impl Conductor {
             self.send(RenderCommand::SetChord(None));
             self.preview = None;
         } else {
-            self.preview_restore = self.style.as_ref().map(|s| s.path.clone());
+            let tempo = self.link.telemetry.tempo();
+            let variation =
+                Variation::from_index(self.transport().variation).unwrap_or(Variation::A);
+            self.preview_restore = self
+                .style
+                .as_ref()
+                .map(|s| (s.path.clone(), tempo, variation));
         }
         self.preview_loading = Some(path.clone());
         self.open_style(path);
@@ -633,7 +642,11 @@ impl Conductor {
         self.preview = None;
         self.preview_loading = None;
         let before = self.preview_restore.take();
-        if restore && let Some(p) = before {
+        if restore && let Some((p, tempo, variation)) = before {
+            self.on_load = Some((
+                p.clone(),
+                vec![Request::SetTempo(tempo), Request::Variation(variation)],
+            ));
             self.open_style(p);
         }
     }
@@ -655,8 +668,10 @@ impl Conductor {
                         self.substitutions.clear();
                         self.reported.clear();
                         self.send(RenderCommand::LoadStyle(style));
-                        if let Some((_, tempo)) = self.tempo_on_load.take_if(|(p, _)| *p == path) {
-                            self.request(Request::SetTempo(tempo));
+                        if let Some((_, requests)) = self.on_load.take_if(|(p, _)| *p == path) {
+                            for r in requests {
+                                self.request(r);
+                            }
                         }
                         if self.preview_loading.as_ref() == Some(&path) {
                             self.preview_loading = None;
@@ -667,13 +682,12 @@ impl Conductor {
                     }
                     Err(e) => {
                         if self.preview_loading.as_ref() == Some(&path) {
-                            self.preview_loading = None;
-                            if self.preview.is_none() {
-                                self.preview_restore = None;
-                            }
+                            // The preview cannot play: end it and put back
+                            // the style from before it.
+                            self.end_preview(true);
                         }
-                        if self.tempo_on_load.as_ref().is_some_and(|(p, _)| *p == path) {
-                            self.tempo_on_load = None;
+                        if self.on_load.as_ref().is_some_and(|(p, _)| *p == path) {
+                            self.on_load = None;
                         }
                         self.message(&path, &e);
                     }

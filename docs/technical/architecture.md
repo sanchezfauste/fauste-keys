@@ -7,16 +7,17 @@ Fauste Keys is a Cargo workspace (spec §2.1). Implemented so far:
 | `fk-model` | partial | `config` (every user value with default and range), `control` (`ControlAction`, bindings, `Switch`, default shortcuts), `note` (`KeySet`, `PitchClass`), `chord` (the 34-type chord dictionary, `Chord`), `recognize` (fingered and single-finger chord recognition, R6–R8, R10), `touch` (`VelocityCurve`, R5), `zones` (`KeyboardRouter`, R1–R3), `section` (`Section`, `SectionSet` with the R20/R22 fallbacks), `transport` (the section state machine, R13–R28), `tap` (`TapTempo`, R24), `transpose` (`transpose_note`, `ChannelRules`, `retrigger`, R29–R31), `soundmap` (`SoundMap`, request resolution, velocity zones) |
 | `fk-midi` | done for Phase 1 | `MidiMessage` (live input parsing, wire bytes), `parse_smf` (format 0 and 1, total, with warnings for damaged tracks), `trailing_chunks` (the chunks after the tracks, used for style files); `testing::SmfWriter` behind the `testing` feature |
 | `fk-library` | Phase 2 | `Index` (SQLite, never fails to open: rebuilt when damaged or of another layout, in memory as the last resort), `scan` (incremental, cancellable, with progress), `search` and `folders`, `fold`; the `fk-library` thread (`spawn_library`, `LibraryRequest`, `LibraryView`) |
-| `fk-store` | partial | `AppPaths` (`FAUSTE_KEYS_HOME`), `write_atomic` with backups, `load_config`/`save_config` (lenient, quarantine, newer-version protection), `load_sound_map`/`save_sound_map` |
+| `fk-store` | partial | `AppPaths` (`FAUSTE_KEYS_HOME`), `write_atomic` with backups, `load_config`/`save_config` (lenient, quarantine, newer-version protection), `load_sound_map`/`save_sound_map`, `load_favourites`/`save_favourites`, `AppPaths::favourites_file` and `library_file` |
 | `fk-style` | done for Phase 1; Phase 2: song titles | `parse_mdb` (total): the song records of the `FNRc` chunk (`SongEntry`: title, genre, keywords, tempo, meter, Latin-1 text). `parse_style` (total): the track split into sections, the setup events, tempo, time signature, generation, the `CASM` chord-table records (`RawChordTable`, `decode` into `ChannelRules`) and each section's routing per source channel (`SectionData::channels`, `default_channels`) |
 | `fk-synth` | partial | the instrument model (`Instrument`, `Region`, `Sample` in `f32` or `i16`), DSP units (`dsp`: envelope, low-pass filter, LFO), `Voice`, `ChannelState`, `Synth` (voice pool, channel groups, pedals, stealing, retire list), `sf2` (`read_sf2` raw records, total; `load_sf2` into a `SoundBank`, SF3 included), `decode` (WAV, FLAC, Ogg Vorbis), `sfz` (`parse_sfz`, `load_sfz` through a `FileSource`), `fx` (reverb, chorus, master EQ, compressor, limiter, the `Effects` rack), `LoadOptions`; `testing::{Sf2Writer, WavWriter, MemFiles}` behind the `testing` feature |
 | `fk-engine` | done for Phase 1 | the render (`Render`, `RenderSettings`, `RenderHandle`, `RenderLink`): the command, input, event and garbage queues (`RenderCommand`, `InputEvent`, `RenderEvent`, `Garbage`), sound-map adjustments per channel (`SoundAdjust`), the keyboard path, the style sequencer with the parts' sounding-note tables and the chord tables' routing, transposition and retrigger rules, Panic, `Telemetry`, the event log; `audio` (`AudioOut` with `restart`, `Device` with `configure`, `DeviceCallback`, `CpalDevice`, the virtual clock); `loader` (`Loader`, `LoadError`); `sounds` (`Sources`, `resolve_sound`); `conductor` (`Conductor`, `ConductorHandle`, `Command`); `snapshot` (`AppSnapshot`, `Notice`, `AudioHost`); the `testing` feature re-exports the telemetry setters (`telemetry_set`) for interface tests |
 | `fk-backends` | done for Phase 1 | `AudioCallback`, `Offline` (renders into memory, for tests), `Null` (a thread that keeps time without a device), `CpalBackend` (`hosts`, `output_devices`, `plan`, `start`), `CpalStream` (errors, xruns, loss, real-time refusal), `classify` |
 | `fk-control` | done for Phase 1 | `InputHub` (bindings, switches, learn, held notes, pedals and pitch bend per port, released on port loss; `retry_pending`), `Ports` (open, rescan, reconnect) over a `MidiSystem`, `MidirSystem` |
-| `fk-app` | done for Phase 1 | `cli`, `session` (`Session`, `Devices`, `Dialogs`, `AudioList`, `ServiceRequest`, the services thread), `first_start`, `start_app`, `logging` (`RotatingFile`), `crash` (`Reports`, the panic hook), `i18n` (Fluent, `notice_text`), `dialogs` (`RfdDialogs`), `ui` (`Controller`, `Shell`, `AppUi`, the header, sections, parts, on-screen keyboard, status bar, sound picker, shortcuts, About, `settings` with its five tabs) |
+| `fk-app` | done for Phase 1 | `cli`, `session` (`Session`, `Devices`, `Dialogs`, `AudioList`, `ServiceRequest`, the services thread), `first_start`, `start_app`, `logging` (`RotatingFile`), `crash` (`Reports`, the panic hook), `i18n` (Fluent, `notice_text`), `dialogs` (`RfdDialogs`), `ui` (`Controller`, `Shell`, `AppUi`, the header, sections, parts, on-screen keyboard, status bar, sound picker, shortcuts, About, the library browser (`ui/library.rs`), `settings` with its six tabs) |
 
 Dependency direction: `fk-app → every other crate`; `fk-engine → fk-synth, fk-style, fk-midi, fk-model,
 fk-backends`; `fk-backends → fk-model`; `fk-control → fk-midi, fk-model`; `fk-store → fk-model`;
+`fk-library → fk-style, fk-model`;
 `fk-style → fk-midi, fk-model`;
 `fk-synth → fk-midi, fk-model`;
 `fk-midi` depends on nothing internal; `fk-model` depends on nothing internal.
@@ -35,17 +36,23 @@ is not a database, or has another layout.
 - **Scan.** Walks the roots (symbolic links not followed) for the style
   extensions (`STYLE_EXTENSIONS`, case-insensitive) and parses only files
   whose size or modified time changed, 500 per transaction, reporting
-  progress every 100. Rows under a root no longer listed go; rows under a
-  root that cannot be read stay (an unplugged disk keeps its styles). A
-  cancelled scan removes nothing.
+  progress every 100 entries, while walking too (`done` 0, so a search
+  is answered and a cancel is seen during a long walk). Rows under a root
+  no longer listed go; rows under a root that cannot be read, or one of
+  whose folders cannot be read, stay (an unplugged disk keeps its
+  styles; logged once per root). A file that cannot be read (as opposed
+  to parsed) is not written and is tried again next scan. A cancelled
+  scan removes nothing.
 - **Search.** The query is folded (`fold`: lowercase, Latin accents to
   ASCII, other characters to one space) and split into words; every word
   must appear (`instr`, so `%`, `_` and quotes are plain text) in the
   name or the folder, or else in one song. Order: names starting with
-  the first word, then the other style matches, then song matches (with
-  the song shown), by name within each; at most `library.max_results`.
-  An empty query lists by name. Filters: one first-level folder, or a
-  list of favourite paths.
+  the first word, then names holding every word, then folder matches,
+  then song matches (with the song shown), by name within each; at most
+  `library.max_results`. An empty query lists by name. Filters: one
+  first-level folder, or a list of favourite paths; a favourite the index
+  does not hold (file or folder gone) is listed after the others, failed,
+  when its file name matches.
 - **Thread.** `spawn_library` starts `fk-library`, which owns the index
   and takes `LibraryRequest`s (`Rescan`, `Search { seq, .. }`,
   `Shutdown`). Waiting requests are merged: the last search, the last
@@ -730,7 +737,9 @@ and publishes an `AppSnapshot` through `ArcSwap` when something changed.
   shows `preview` once it plays. It is refused (logged) while the
   transport runs, unless a preview is what runs: a second preview replaces
   the first and keeps the style to go back to. `Preview(None)` sends
-  Panic and `SetChord(None)` and loads the remembered style again.
+  Panic and `SetChord(None)` and loads the remembered style again, then
+  sets back its tempo and Main variation (`TransportView::variation`).
+  A preview whose style fails to load ends the same way.
   `OpenStyle` during a preview ends it the same way but keeps the new
   style.
 - **Opening at a song's tempo**: `Command::OpenStyleAt { path, tempo }`

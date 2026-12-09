@@ -48,7 +48,11 @@ impl Index {
     /// Brings the index up to date with the style files under `roots`
     /// (files above `max_bytes` are indexed as failed). Rows under roots
     /// no longer listed go; rows under a root that cannot be read stay.
-    /// `cancel` stops between files and removes nothing.
+    /// A file that cannot be read (as opposed to parsed) keeps its row
+    /// and is tried again next time; a root with a folder that cannot be
+    /// read keeps all its rows. `progress` is called while the folders
+    /// are walked too (`done` 0) and `cancel` stops there or between
+    /// files, removing nothing.
     pub fn scan(
         &self,
         roots: &[PathBuf],
@@ -69,7 +73,35 @@ impl Index {
                 unreadable.insert(key);
                 continue;
             }
-            walk(root, root, &key, &mut found);
+            let mut w = Walk {
+                root,
+                root_key: &key,
+                out: &mut found,
+                visited: 0,
+                broken: None,
+                stop: false,
+                tick: &mut |total| {
+                    progress(ScanProgress {
+                        done: 0,
+                        total,
+                        failed: 0,
+                    });
+                    cancel.load(Ordering::Relaxed)
+                },
+            };
+            w.dir(root);
+            let (broken, stop) = (w.broken.take(), w.stop);
+            if let Some(e) = broken {
+                tracing::warn!(
+                    "library folder {}: {e}; its styles are kept until it can be read",
+                    root.display()
+                );
+                unreadable.insert(key);
+            }
+            if stop {
+                report.cancelled = true;
+                return report;
+            }
         }
         let known = known_rows(conn);
         let mut p = ScanProgress {
@@ -92,18 +124,22 @@ impl Index {
                 let key = f.path.to_string_lossy().into_owned();
                 match known.get(&key) {
                     Some(&(size, mtime)) if size == f.size && mtime == f.mtime => {}
-                    old => {
-                        let ok = index_file(&tx, f, &key, max_bytes);
-                        if !ok {
-                            report.failed += 1;
-                            p.failed += 1;
+                    old => match index_file(&tx, f, &key, max_bytes) {
+                        // Not read: the row stays as it was, and the file
+                        // is tried again next time.
+                        Indexed::Unread => {}
+                        indexed => {
+                            if indexed == Indexed::Failed {
+                                report.failed += 1;
+                                p.failed += 1;
+                            }
+                            if old.is_some() {
+                                report.updated += 1;
+                            } else {
+                                report.added += 1;
+                            }
                         }
-                        if old.is_some() {
-                            report.updated += 1;
-                        } else {
-                            report.added += 1;
-                        }
-                    }
+                    },
                 }
                 seen.insert(key);
                 p.done += 1;
@@ -119,59 +155,99 @@ impl Index {
                 return report;
             }
         }
+        // A disk unplugged during the scan keeps its styles.
+        for root in roots {
+            if !root.is_dir() {
+                unreadable.insert(root.to_string_lossy().into_owned());
+            }
+        }
         report.removed = remove_unseen(conn, &seen, &unreadable);
         progress(p);
         report
     }
 }
 
-/// Collects the style files under `dir` (symbolic links not followed).
-fn walk(root: &Path, dir: &Path, root_key: &str, out: &mut Vec<Found>) {
-    let entries = match std::fs::read_dir(dir) {
-        Ok(e) => e,
-        Err(e) => {
-            tracing::warn!("library folder {}: {e}", dir.display());
-            return;
-        }
-    };
-    for entry in entries.flatten() {
-        let Ok(kind) = entry.file_type() else {
-            continue;
+/// A walk of one root: the style files found, the first folder that could
+/// not be read, and whether `tick` (called every `REPORT_EVERY` entries
+/// with the files found so far) asked to stop.
+struct Walk<'a> {
+    root: &'a Path,
+    root_key: &'a str,
+    out: &'a mut Vec<Found>,
+    visited: usize,
+    broken: Option<String>,
+    stop: bool,
+    tick: &'a mut dyn FnMut(usize) -> bool,
+}
+
+impl Walk<'_> {
+    /// Collects the style files under `dir` (symbolic links not followed).
+    fn dir(&mut self, dir: &Path) {
+        let entries = match std::fs::read_dir(dir) {
+            Ok(e) => e,
+            Err(e) => {
+                if self.broken.is_none() {
+                    self.broken = Some(format!("{}: {e}", dir.display()));
+                }
+                return;
+            }
         };
-        let path = entry.path();
-        if kind.is_dir() {
-            walk(root, &path, root_key, out);
-            continue;
+        for entry in entries {
+            if self.stop {
+                return;
+            }
+            self.visited += 1;
+            if self.visited.is_multiple_of(REPORT_EVERY) && (self.tick)(self.out.len()) {
+                self.stop = true;
+                return;
+            }
+            let entry = match entry {
+                Ok(e) => e,
+                Err(e) => {
+                    if self.broken.is_none() {
+                        self.broken = Some(format!("{}: {e}", dir.display()));
+                    }
+                    continue;
+                }
+            };
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            let path = entry.path();
+            if kind.is_dir() {
+                self.dir(&path);
+                continue;
+            }
+            if !kind.is_file() || !is_style(&path) {
+                continue;
+            }
+            let Ok(meta) = entry.metadata() else {
+                continue;
+            };
+            let mtime = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map_or(0, |d| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX));
+            let folder = path
+                .strip_prefix(self.root)
+                .ok()
+                .and_then(|rel| {
+                    let mut parts = rel.components();
+                    let first = parts.next()?;
+                    parts
+                        .next()
+                        .map(|_| first.as_os_str().to_string_lossy().into_owned())
+                })
+                .unwrap_or_default();
+            self.out.push(Found {
+                path,
+                root: self.root_key.to_owned(),
+                folder,
+                size: i64::try_from(meta.len()).unwrap_or(i64::MAX),
+                mtime,
+            });
         }
-        if !kind.is_file() || !is_style(&path) {
-            continue;
-        }
-        let Ok(meta) = entry.metadata() else {
-            continue;
-        };
-        let mtime = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map_or(0, |d| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX));
-        let folder = path
-            .strip_prefix(root)
-            .ok()
-            .and_then(|rel| {
-                let mut parts = rel.components();
-                let first = parts.next()?;
-                parts
-                    .next()
-                    .map(|_| first.as_os_str().to_string_lossy().into_owned())
-            })
-            .unwrap_or_default();
-        out.push(Found {
-            path,
-            root: root_key.to_owned(),
-            folder,
-            size: i64::try_from(meta.len()).unwrap_or(i64::MAX),
-            mtime,
-        });
     }
 }
 
@@ -199,8 +275,18 @@ fn known_rows(conn: &Connection) -> HashMap<String, (i64, i64)> {
     out
 }
 
-/// Parses `f` and writes its row and songs; whether it parsed.
-fn index_file(conn: &Connection, f: &Found, key: &str, max_bytes: usize) -> bool {
+/// What indexing one file did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Indexed {
+    Parsed,
+    /// Written as failed (not a style, too large).
+    Failed,
+    /// Could not be read: nothing written.
+    Unread,
+}
+
+/// Parses `f` and writes its row and songs.
+fn index_file(conn: &Connection, f: &Found, key: &str, max_bytes: usize) -> Indexed {
     let name = f
         .path
         .file_stem()
@@ -209,7 +295,10 @@ fn index_file(conn: &Connection, f: &Found, key: &str, max_bytes: usize) -> bool
     let bytes = match std::fs::read(&f.path) {
         Ok(b) if b.len() <= max_bytes => Ok(b),
         Ok(_) => Err(format!("larger than {max_bytes} bytes")),
-        Err(e) => Err(e.to_string()),
+        Err(e) => {
+            tracing::debug!("library: {} not read: {e}", f.path.display());
+            return Indexed::Unread;
+        }
     };
     let parsed = bytes.and_then(|b| {
         fk_style::parse_style(&b, max_bytes)
@@ -251,7 +340,7 @@ fn index_file(conn: &Connection, f: &Found, key: &str, max_bytes: usize) -> bool
     );
     if let Err(e) = written {
         tracing::warn!("library index, {}: {e}", f.path.display());
-        return ok;
+        return if ok { Indexed::Parsed } else { Indexed::Failed };
     }
     let id: Option<i64> = conn
         .query_row("SELECT id FROM styles WHERE path = ?1", [key], |r| r.get(0))
@@ -269,7 +358,7 @@ fn index_file(conn: &Connection, f: &Found, key: &str, max_bytes: usize) -> bool
             );
         }
     }
-    ok
+    if ok { Indexed::Parsed } else { Indexed::Failed }
 }
 
 /// Deletes the rows not seen, except those under unreadable roots; how

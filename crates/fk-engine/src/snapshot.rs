@@ -147,6 +147,8 @@ pub struct TransportView {
     pub mutes: u8,
     /// Semitones.
     pub transpose: i8,
+    /// The Main variation selected (`Variation::index`, 0–3).
+    pub variation: u8,
 }
 
 impl TransportView {
@@ -158,15 +160,17 @@ impl TransportView {
             sync_stop: t.sync_stop(),
             mutes: t.mutes(),
             transpose: t.transpose(),
+            variation: t.selected_variation().index(),
         }
     }
 
-    /// Packed for the render's telemetry: bits 0–2 the switches, 8–15 the
-    /// mutes, 16–23 the transpose.
+    /// Packed for the render's telemetry: bits 0–2 the switches, 3–4 the
+    /// variation, 8–15 the mutes, 16–23 the transpose.
     pub fn bits(self) -> u32 {
         u32::from(self.accompaniment)
             | u32::from(self.sync_start) << 1
             | u32::from(self.sync_stop) << 2
+            | u32::from(self.variation & 3) << 3
             | u32::from(self.mutes) << 8
             | u32::from(self.transpose as u8) << 16
     }
@@ -176,6 +180,7 @@ impl TransportView {
             accompaniment: b & 1 != 0,
             sync_start: b & 2 != 0,
             sync_stop: b & 4 != 0,
+            variation: ((b >> 3) & 3) as u8,
             mutes: (b >> 8) as u8,
             transpose: (b >> 16) as u8 as i8,
         }
@@ -190,6 +195,7 @@ impl Default for TransportView {
             sync_stop: false,
             mutes: 0,
             transpose: 0,
+            variation: 0,
         }
     }
 }

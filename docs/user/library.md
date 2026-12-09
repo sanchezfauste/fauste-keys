@@ -23,10 +23,13 @@ it is built again.
 Type in the search field: every word must appear in the style's name or
 folder, or in one of its songs. Case and accents do not matter, so
 "cafe" finds "Café". Styles whose name starts with the first word come
-first, then the other matches, then the styles found by a song: the
+first, then the other names that hold every word, then styles found by
+their folder, then the styles found by a song: the
 **Song** column then shows the song's title and genre.
 
-- **All / Favourites** shows every style or only your favourites.
+- **All / Favourites** shows every style or only your favourites. A
+  favourite whose file is gone (or whose folder was removed) stays
+  listed, greyed out.
 - The **folder** list limits the search to one folder of the collection.
 - The status line shows how many styles there are, the indexing progress,
   and how many files could not be read (greyed out; hover to see why).
@@ -39,7 +42,7 @@ first, then the other matches, then the styles found by a song: the
 | ↑ / ↓ | Move the selection (and leave the search field) |
 | Enter | Load the selected style; a style found by a song loads at the song's tempo |
 | Space | Preview the selected style, or stop the preview (outside the search field) |
-| Ctrl+D | Mark or unmark the selected style as a favourite |
+| Ctrl+D (Cmd+D on macOS) | Mark or unmark the selected style as a favourite |
 | Escape | Close the library (and stop a preview) |
 
 A double click also loads a style, and the star in front of a row marks
@@ -51,7 +54,7 @@ shortcuts wait.
 Preview plays the selected style over a held C major chord, so you can
 hear it without touching the keyboard. A play mark shows which one plays.
 Stopping the preview, or closing the library, puts back the style that
-was loaded before; loading a style keeps the new one. A preview is not
+was loaded before, at its tempo and Main variation; loading a style keeps the new one. A preview is not
 started while a style is already playing.
 
 Favourites are kept in `favourites.json`.

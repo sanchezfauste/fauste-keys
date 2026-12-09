@@ -126,3 +126,63 @@ fn progress_reaches_the_total() {
     let last = seen.last().unwrap();
     assert_eq!((last.done, last.total), (5, 5));
 }
+
+#[cfg(unix)]
+fn chmod(p: &std::path::Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    // A failure shows up as the test's assertion failing.
+    let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode));
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unreadable_file_is_tried_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().to_path_buf();
+    let a = put(&root, "a.sty", &plain());
+    chmod(&a, 0o000);
+    let index = Index::open_in_memory();
+    scan(&index, std::slice::from_ref(&root));
+    // Readable again (a disk plugged back in): same size and time.
+    chmod(&a, 0o644);
+    scan(&index, &[root]);
+    let hits = all(&index);
+    assert_eq!(hits.len(), 1);
+    assert!(hits[0].ok, "{:?}", hits[0].error);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unreadable_subfolder_keeps_its_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().to_path_buf();
+    put(&root, "Jazz/a.sty", &plain());
+    put(&root, "b.sty", &plain());
+    let index = Index::open_in_memory();
+    scan(&index, std::slice::from_ref(&root));
+    chmod(&root.join("Jazz"), 0o000);
+    let r = scan(&index, std::slice::from_ref(&root));
+    chmod(&root.join("Jazz"), 0o755);
+    assert_eq!((r.removed, index.count()), (0, 2));
+}
+
+#[test]
+fn progress_and_cancel_reach_the_walk() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().to_path_buf();
+    for i in 0..250 {
+        put(&root, &format!("s{i}.sty"), &plain());
+    }
+    let index = Index::open_in_memory();
+    let cancel = AtomicBool::new(false);
+    let mut walking = 0;
+    let r = index.scan(&[root], 1 << 20, &cancel, &mut |p| {
+        if p.done == 0 && p.total > 0 {
+            walking += 1;
+            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    });
+    assert!(walking > 0, "no progress while walking");
+    assert!(r.cancelled);
+    assert_eq!(index.count(), 0);
+}
