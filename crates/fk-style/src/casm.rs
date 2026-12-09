@@ -1,7 +1,11 @@
 //! The `CASM` chunk: chord tables per section group (spec §3.5, §5.1).
-//! Records are kept raw here; their fields are decoded in Plan 2b.
+//! The records are kept whole and decoded into [`ChannelRules`]; the byte
+//! layout follows the style-format guide (§4.6.3).
 
+use fk_model::chord::{Chord, ChordType};
+use fk_model::note::PitchClass;
 use fk_model::section::{Section, SectionSet};
+use fk_model::transpose::{ChannelRules, NoteRules, Ntr, Ntt, Rtr};
 
 use crate::error::{StyleWarning, quoted};
 
@@ -176,10 +180,21 @@ fn read_cseg(
                     .push(table);
             }
             b"Cntt" => {
-                let last = group.as_mut().and_then(|g| g.tables.last_mut());
-                match (last, sub.get(..2)) {
-                    (Some(t), Some([a, b])) => t.cntt = Some([*a, *b]),
-                    _ => warnings.push(StyleWarning::OrphanCntt),
+                // Cntt records follow the group's last table, one per
+                // source channel (format guide §4.6.3.8): each belongs to
+                // the table of its channel.
+                let found = match (group.as_mut(), sub.get(..2)) {
+                    (Some(g), Some([a, b])) => g
+                        .tables
+                        .iter_mut()
+                        .rev()
+                        .find(|t| t.source_channel == *a & 0x0F)
+                        .map(|t| t.cntt = Some([*a, *b]))
+                        .is_some(),
+                    _ => false,
+                };
+                if !found {
+                    warnings.push(StyleWarning::OrphanCntt);
                 }
             }
             _ => warnings.push(StyleWarning::UnknownChunk(tag)),
@@ -228,4 +243,247 @@ fn sections_of(
         }
     }
     out
+}
+
+/// Bytes a generation-1 record needs: the shared part and NTR … RTR.
+const CTAB_LEN: usize = 26;
+/// Bytes a generation-2 record needs: the shared part, the middle range
+/// and three sub-structures.
+const CTB2_LEN: usize = 40;
+
+/// Records a warning once per style.
+fn warn(warnings: &mut Vec<StyleWarning>, w: StyleWarning) {
+    if !warnings.contains(&w) {
+        warnings.push(w);
+    }
+}
+
+fn odd(warnings: &mut Vec<StyleWarning>, field: &'static str, value: u8) {
+    warn(warnings, StyleWarning::ChordTableValue { field, value });
+}
+
+fn ntr(b: u8, generation2: bool, warnings: &mut Vec<StyleWarning>) -> Ntr {
+    match b {
+        0 => Ntr::RootTransposition,
+        1 => Ntr::RootFixed,
+        2 if generation2 => Ntr::Guitar,
+        _ => {
+            odd(warnings, "NTR", b);
+            Ntr::RootTransposition
+        }
+    }
+}
+
+/// The NTT a value outside the format's range falls back to.
+fn fallback_ntt(part: u8) -> Ntt {
+    if part < 2 { Ntt::Bypass } else { Ntt::Melody }
+}
+
+/// A generation-1 NTT byte: 0 bypass, 1 melody, 2 chord, 3 bass (melody
+/// with the bass note), 4 melodic minor, 5 harmonic minor.
+fn ctab_ntt(b: u8, part: u8, warnings: &mut Vec<StyleWarning>) -> (Ntt, bool) {
+    match b {
+        0 => (Ntt::Bypass, false),
+        1 => (Ntt::Melody, false),
+        2 => (Ntt::Chord, false),
+        3 => (Ntt::Melody, true),
+        4 => (Ntt::MelodicMinor, false),
+        5 => (Ntt::HarmonicMinor, false),
+        _ => {
+            odd(warnings, "NTT", b);
+            (fallback_ntt(part), false)
+        }
+    }
+}
+
+/// A generation-2 (and `Cntt`) NTT byte: bit 7 is "bass on"; the rest
+/// counts bypass, melody, chord, melodic minor, its 5th variation,
+/// harmonic minor, its 5th variation, natural minor, its 5th variation,
+/// dorian, its 5th variation; under the guitar rule all-purpose, stroke,
+/// arpeggio.
+fn ctb2_ntt(b: u8, rule: Ntr, part: u8, warnings: &mut Vec<StyleWarning>) -> (Ntt, bool) {
+    let bass = b & 0x80 != 0;
+    let ntt = match (rule, b & 0x7F) {
+        (Ntr::Guitar, 0) => Ntt::GuitarAllPurpose,
+        (Ntr::Guitar, 1) => Ntt::GuitarStroke,
+        (Ntr::Guitar, 2) => Ntt::GuitarArpeggio,
+        (Ntr::Guitar, _) => {
+            odd(warnings, "NTT", b);
+            Ntt::GuitarAllPurpose
+        }
+        (_, 0) => Ntt::Bypass,
+        (_, 1) => Ntt::Melody,
+        (_, 2) => Ntt::Chord,
+        (_, 3) => Ntt::MelodicMinor,
+        (_, 4) => Ntt::MelodicMinor5,
+        (_, 5) => Ntt::HarmonicMinor,
+        (_, 6) => Ntt::HarmonicMinor5,
+        (_, 7) => Ntt::NaturalMinor,
+        (_, 8) => Ntt::NaturalMinor5,
+        (_, 9) => Ntt::Dorian,
+        (_, 10) => Ntt::Dorian5,
+        _ => {
+            odd(warnings, "NTT", b);
+            fallback_ntt(part)
+        }
+    };
+    (ntt, bass)
+}
+
+fn rtr(b: u8, warnings: &mut Vec<StyleWarning>) -> Rtr {
+    match b {
+        0 => Rtr::Stop,
+        1 => Rtr::PitchShift,
+        2 => Rtr::PitchShiftToRoot,
+        3 => Rtr::Retrigger,
+        4 => Rtr::RetriggerToRoot,
+        5 => Rtr::NoteGenerator,
+        _ => {
+            odd(warnings, "RTR", b);
+            Rtr::PitchShift
+        }
+    }
+}
+
+fn pitch_class(b: u8, field: &'static str, warnings: &mut Vec<StyleWarning>) -> PitchClass {
+    if b > 11 {
+        odd(warnings, field, b);
+    }
+    PitchClass::new(b)
+}
+
+fn limit(b: u8, field: &'static str, warnings: &mut Vec<StyleWarning>) -> u8 {
+    if b > 127 {
+        odd(warnings, field, b);
+    }
+    b & 0x7F
+}
+
+/// The bytes `at..at + N` of `body`.
+fn bytes<const N: usize>(body: &[u8], at: usize) -> Option<[u8; N]> {
+    body.get(at..at.checked_add(N)?)?.try_into().ok()
+}
+
+/// A sub-structure: NTR, NTT, high key, low limit, high limit, RTR. The
+/// generation-1 NTT encoding differs; `cntt` overrides it.
+fn note_rules(
+    b: [u8; 6],
+    generation2: bool,
+    cntt: Option<u8>,
+    part: u8,
+    warnings: &mut Vec<StyleWarning>,
+) -> NoteRules {
+    let [r, t, hk, lo, hi, rt] = b;
+    let rule = ntr(r, generation2, warnings);
+    let (ntt, bass_on) = match (generation2, cntt) {
+        (true, _) => ctb2_ntt(t, rule, part, warnings),
+        (false, Some(c)) => ctb2_ntt(c, rule, part, warnings),
+        (false, None) => ctab_ntt(t, part, warnings),
+    };
+    NoteRules {
+        ntr: rule,
+        ntt,
+        bass_on,
+        high_key: pitch_class(hk, "high key", warnings),
+        low: limit(lo, "low limit", warnings),
+        high: limit(hi, "high limit", warnings),
+        rtr: rtr(rt, warnings),
+    }
+}
+
+impl RawChordTable {
+    /// The record's rules; `None` when it is too short or sends its channel
+    /// outside the parts. Values the format does not define fall back with
+    /// a warning.
+    pub fn decode(&self, warnings: &mut Vec<StyleWarning>) -> Option<ChannelRules> {
+        let generation2 = self.kind == TableKind::Ctb2;
+        let body = &self.body;
+        if body.len() < if generation2 { CTB2_LEN } else { CTAB_LEN } {
+            warn(warnings, StyleWarning::ShortChordTable);
+            return None;
+        }
+        let [dest, _editable, n1, n2, c1, c2, c3, c4, c5, root, kind] = bytes::<11>(body, 9)?;
+        if !(8..=15).contains(&dest) {
+            warn(warnings, StyleWarning::ChordTableDestination(dest));
+            return None;
+        }
+        let part = dest - 8;
+        let kind = match ChordType::ALL.get(usize::from(kind)) {
+            Some(k) => *k,
+            None => {
+                odd(warnings, "source chord type", kind);
+                ChordType::Maj7
+            }
+        };
+        let source_chord = Chord {
+            root: pitch_class(root, "source root", warnings),
+            kind,
+            bass: None,
+        };
+        let (middle, rules) = if generation2 {
+            let [lo, hi] = bytes::<2>(body, 20)?;
+            let sets = [0usize, 6, 12].map(|off| {
+                bytes::<6>(body, 22 + off).map(|b| note_rules(b, true, None, part, warnings))
+            });
+            let [Some(a), Some(b), Some(c)] = sets else {
+                return None;
+            };
+            ((lo & 0x7F, hi & 0x7F), [a, b, c])
+        } else {
+            let cntt = self.cntt.map(|[_, ntt]| ntt);
+            let one = note_rules(bytes::<6>(body, 20)?, false, cntt, part, warnings);
+            ((0, 127), [one; 3])
+        };
+        Some(ChannelRules {
+            part,
+            source_chord,
+            note_mute: u16::from_be_bytes([n1, n2]) & 0x0FFF,
+            chord_mute: u64::from_be_bytes([0, 0, 0, c1, c2, c3, c4, c5]),
+            middle,
+            rules,
+        })
+    }
+}
+
+/// The default rules for a style without chord tables: channels 9–16 are
+/// the parts (format guide §5.2.1).
+pub fn default_channels() -> [Option<ChannelRules>; 16] {
+    std::array::from_fn(|c| {
+        u8::try_from(c)
+            .ok()
+            .and_then(|c| c.checked_sub(8))
+            .map(ChannelRules::default_for_part)
+    })
+}
+
+/// Each section's routing: the first table per source channel among the
+/// groups that name it; a section no group names (or a style without
+/// tables) gets the defaults.
+pub(crate) fn route(
+    sections: &mut [crate::SectionData],
+    groups: &[ChordTableGroup],
+    warnings: &mut Vec<StyleWarning>,
+) {
+    let decoded: Vec<Vec<Option<ChannelRules>>> = groups
+        .iter()
+        .map(|g| g.tables.iter().map(|t| t.decode(warnings)).collect())
+        .collect();
+    for s in sections {
+        let mut channels = [None; 16];
+        let mut named = false;
+        for (g, rules) in groups.iter().zip(&decoded) {
+            if !g.sections.contains(&s.section) {
+                continue;
+            }
+            named = true;
+            for (t, r) in g.tables.iter().zip(rules) {
+                if let Some(slot) = channels.get_mut(usize::from(t.source_channel))
+                    && slot.is_none()
+                {
+                    *slot = *r;
+                }
+            }
+        }
+        s.channels = if named { channels } else { default_channels() };
+    }
 }

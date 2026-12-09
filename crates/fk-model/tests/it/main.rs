@@ -11,4 +11,5 @@ mod recognize;
 mod section;
 mod soundmap;
 mod transport;
+mod transpose;
 mod zones;

@@ -40,10 +40,16 @@
   `FK_TEST_STYLES` (default `test-data/styles`),
   `cargo test --release -p fk-style --test it corpus:: -- --ignored --nocapture`
   parses every `.sty`/`.prs`/`.bcs`/`.sst`/`.pst`/`.pcs` file and prints
-  the outcomes, the warning counts and the chord-table record lengths. It
-  fails only on a panic. On the reference collection (28,212 files):
-  27,931 parse, 101 are not MIDI files, 180 have no section marker; no
-  panic.
+  the outcomes, the warning counts, the chord-table record lengths and
+  how many records decode (and how many without a fallback). It fails only
+  on a panic. On the reference collection (28,212 files): 27,931 parse,
+  101 are not MIDI files, 180 have no section marker; 1,608,021 of
+  1,612,543 chord tables decode, 1,606,805 without a fallback; no panic.
+- **Golden table.** `fk-model`'s `r30_golden_table_cm7` compares note
+  transposition with `tests/it/golden/transpose_cm7.txt`. After a deliberate
+  change to the transposition tables, rewrite it with
+  `FK_BLESS=1 cargo test -p fk-model --test it transpose::r30_golden`, then
+  read the diff before committing it.
 - **SoundFont corpus** (ignored, never in CI): with SoundFonts in
   `FK_TEST_SF2` (default `/usr/share/sounds/sf2`),
   `cargo test --release -p fk-synth --test it sf2_corpus -- --ignored --nocapture`

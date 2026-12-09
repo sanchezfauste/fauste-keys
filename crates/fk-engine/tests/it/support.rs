@@ -91,6 +91,20 @@ pub fn style(
     style_with_setup(Vec::new(), sections)
 }
 
+/// [`style`] with every section's chord tables changed by `edit` (index =
+/// source channel; the defaults route channels 9–16 to the parts).
+pub fn routed(
+    setup: Vec<fk_style::StyleEvent>,
+    sections: Vec<(fk_model::section::Section, u32, Vec<fk_style::StyleEvent>)>,
+    edit: impl Fn(&mut [Option<fk_model::transpose::ChannelRules>; 16]),
+) -> Arc<fk_style::Style> {
+    let mut s = (*style_with_setup(setup, sections)).clone();
+    for d in &mut s.sections {
+        edit(&mut d.channels);
+    }
+    Arc::new(s)
+}
+
 /// [`style`] with setup events (the bar before the first section).
 pub fn style_with_setup(
     setup: Vec<fk_style::StyleEvent>,
@@ -106,6 +120,7 @@ pub fn style_with_setup(
                 section,
                 length_ticks,
                 events,
+                channels: fk_style::default_channels(),
             }
         })
         .collect();

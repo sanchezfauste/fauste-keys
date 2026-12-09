@@ -95,6 +95,8 @@ pub struct Voice {
     loop_mode: LoopMode,
     /// Pitch without channel changes, in cents.
     base_cents: f32,
+    /// Cents per key of the region, for shifts.
+    keytrack: f32,
     rate_ratio: f64,
     gain: f32,
     pan: f32,
@@ -145,6 +147,7 @@ impl Default for Voice {
             looping: false,
             loop_mode: LoopMode::NoLoop,
             base_cents: 0.0,
+            keytrack: 100.0,
             rate_ratio: 1.0,
             gain: 0.0,
             pan: 0.0,
@@ -305,9 +308,9 @@ impl Voice {
         };
         self.rate_ratio = f64::from(sample.rate.max(1)) / f64::from(self.out_rate);
         // A future loader's non-finite values must not reach the buses.
-        self.base_cents = (f32::from(key) - f32::from(r.root_key))
-            * finite(r.keytrack_cents, 100.0)
-            + finite(r.tune_cents, 0.0);
+        self.keytrack = finite(r.keytrack_cents, 100.0);
+        self.base_cents =
+            (f32::from(key) - f32::from(r.root_key)) * self.keytrack + finite(r.tune_cents, 0.0);
         let gain =
             db_to_gain(finite(r.gain_db, 0.0)) * velocity_gain(&r.velocity_gain, vel) * p.gain;
         self.gain = if gain.is_finite() { gain.max(0.0) } else { 0.0 };
@@ -342,6 +345,13 @@ impl Voice {
         self.loop_mode = LoopMode::OneShot;
         self.looping = false;
         self.key_up = true;
+    }
+
+    /// Plays on as `key`: the pitch moves by the key difference, without a
+    /// new attack (the sample, its position and the envelopes go on).
+    pub(crate) fn shift(&mut self, key: u8) {
+        self.base_cents += (f32::from(key) - f32::from(self.key)) * self.keytrack;
+        self.key = key;
     }
 
     /// The key went up (or the pedal let it go): starts the release.

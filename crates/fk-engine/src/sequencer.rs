@@ -5,15 +5,17 @@
 use std::sync::Arc;
 
 use fk_midi::MidiMessage;
+use fk_model::chord::Chord;
 use fk_model::config::ArrangerConfig;
 use fk_model::section::Section;
 use fk_model::transport::{Action, BarLine, Transport};
+use fk_model::transpose::{ChannelRules, Retrigger, retrigger, transpose_note};
 use fk_style::{SectionData, Style, StyleEvent, StyleEventKind};
 
 use crate::ACCOMPANIMENT;
 use crate::command::{Garbage, RenderEvent};
 use crate::output::Output;
-use crate::parts::{FIRST_CHANNEL, Feel, PARTS, Sounding, is_rhythm, stand_in_transpose};
+use crate::parts::{FIRST_CHANNEL, Feel, PARTS, Sounding, is_rhythm};
 
 /// The section being played.
 #[derive(Clone, Copy, Debug)]
@@ -89,8 +91,10 @@ impl Sequencer {
     }
 
     /// Sends the style's setup bar to the accompaniment channels (R33):
-    /// bank and program changes and controllers; notes are skipped and
-    /// SysEx is counted, not applied.
+    /// bank and program changes and controllers, each source channel to
+    /// the part the first section that routes it names (channels 9–16
+    /// without one keep their part); notes are skipped and SysEx is
+    /// counted, not applied.
     fn setup(&mut self, frame: usize, out: &mut Output) {
         let Some(style) = self.style.as_deref() else {
             return;
@@ -99,16 +103,66 @@ impl Sequencer {
             match &ev.kind {
                 StyleEventKind::SysEx(_) => out.counters.sysex_ignored += 1,
                 StyleEventKind::Channel(msg) => {
-                    if usize::from(msg_channel(msg).wrapping_sub(FIRST_CHANNEL)) >= PARTS {
-                        out.counters.foreign_channel_events += 1;
-                    } else if !matches!(
+                    if matches!(
                         msg,
                         MidiMessage::NoteOn { .. } | MidiMessage::NoteOff { .. }
                     ) {
-                        out.emit(frame, ACCOMPANIMENT, *msg);
+                        continue;
+                    }
+                    let src = msg_channel(msg);
+                    let routed = style
+                        .sections
+                        .iter()
+                        .find_map(|d| d.channels.get(usize::from(src)).copied().flatten())
+                        .map(|r| r.part)
+                        .or_else(|| src.checked_sub(FIRST_CHANNEL));
+                    match routed {
+                        Some(part) if usize::from(part) < PARTS => out.emit(
+                            frame,
+                            ACCOMPANIMENT,
+                            with_channel(*msg, FIRST_CHANNEL + part),
+                        ),
+                        _ => out.counters.foreign_channel_events += 1,
                     }
                 }
             }
+        }
+    }
+
+    /// The chord changed (R29, R31): each sounding note of the playing
+    /// section follows its chord table's mutes and retrigger rule. Clearing
+    /// the chord changes nothing (left hold and accompaniment off take
+    /// care of it).
+    pub fn chord_changed(&mut self, chord: Option<Chord>, frame: usize, out: &mut Output) {
+        let Some(chord) = chord else {
+            return;
+        };
+        let channels = self
+            .playing
+            .and_then(|p| p.data)
+            .and_then(|i| self.style.as_deref()?.sections.get(i))
+            .map(|d| &d.channels);
+        for part in 0..PARTS {
+            self.sounding.retune(part, frame, out, |e| {
+                let Some(rules) =
+                    channels.and_then(|c| c.get(usize::from(e.src)).copied().flatten())
+                else {
+                    return Retrigger::Release;
+                };
+                if !rules.plays(Some(chord)) {
+                    Retrigger::Release
+                } else if is_rhythm(part) {
+                    Retrigger::Keep
+                } else {
+                    retrigger(
+                        e.played,
+                        e.source,
+                        rules.source_chord,
+                        chord,
+                        rules.rules_for(e.source),
+                    )
+                }
+            });
         }
     }
 
@@ -320,12 +374,19 @@ fn walk(
             break;
         }
         let at = frame + ((tick - p.pos) / tpf).ceil().max(0.0) as usize;
-        play(ev, at, feel, sounding, out);
+        play(ev, &data.channels, at, feel, sounding, out);
         p.next += 1;
     }
 }
 
-fn play(ev: &StyleEvent, frame: usize, feel: Feel, sounding: &mut Sounding, out: &mut Output) {
+fn play(
+    ev: &StyleEvent,
+    channels: &[Option<ChannelRules>; 16],
+    frame: usize,
+    feel: Feel,
+    sounding: &mut Sounding,
+    out: &mut Output,
+) {
     let msg = match &ev.kind {
         StyleEventKind::Channel(m) => *m,
         StyleEventKind::SysEx(_) => {
@@ -333,15 +394,21 @@ fn play(ev: &StyleEvent, frame: usize, feel: Feel, sounding: &mut Sounding, out:
             return;
         }
     };
-    let ch = msg_channel(&msg);
-    let part = usize::from(ch.wrapping_sub(FIRST_CHANNEL));
+    let src = msg_channel(&msg);
+    // The section's chord table says which part a source channel plays
+    // on; a channel it does not route is not played.
+    let Some(rules) = channels.get(usize::from(src)).copied().flatten() else {
+        out.counters.foreign_channel_events += 1;
+        return;
+    };
+    let part = usize::from(rules.part);
     if part >= PARTS {
         out.counters.foreign_channel_events += 1;
         return;
     }
     match msg {
         MidiMessage::NoteOn { key, vel, .. } if vel > 0 => {
-            if feel.mutes & (1 << part) != 0 {
+            if feel.mutes & (1 << part) != 0 || !rules.plays(feel.chord) {
                 return;
             }
             let played = if is_rhythm(part) {
@@ -352,14 +419,39 @@ fn play(ev: &StyleEvent, frame: usize, feel: Feel, sounding: &mut Sounding, out:
                 let (true, Some(chord)) = (feel.accompaniment, feel.chord) else {
                     return;
                 };
-                stand_in_transpose(part, key, chord)
+                let Some(k) = transpose_note(key, rules.source_chord, chord, rules.rules_for(key))
+                else {
+                    return;
+                };
+                k
             };
-            sounding.note_on(part, key, played, vel, frame, out);
+            sounding.note_on(part, src, key, played, vel, frame, out);
         }
         MidiMessage::NoteOn { key, .. } | MidiMessage::NoteOff { key, .. } => {
-            sounding.note_off(part, key, frame, out);
+            sounding.note_off(part, src, key, frame, out);
         }
-        other => out.emit(frame, ACCOMPANIMENT, other),
+        other => out.emit(
+            frame,
+            ACCOMPANIMENT,
+            with_channel(other, FIRST_CHANNEL + rules.part),
+        ),
+    }
+}
+
+/// `msg` on channel `ch`.
+fn with_channel(msg: MidiMessage, ch: u8) -> MidiMessage {
+    match msg {
+        MidiMessage::NoteOff { key, vel, .. } => MidiMessage::NoteOff { ch, key, vel },
+        MidiMessage::NoteOn { key, vel, .. } => MidiMessage::NoteOn { ch, key, vel },
+        MidiMessage::PolyPressure { key, value, .. } => {
+            MidiMessage::PolyPressure { ch, key, value }
+        }
+        MidiMessage::ControlChange { cc, value, .. } => {
+            MidiMessage::ControlChange { ch, cc, value }
+        }
+        MidiMessage::ProgramChange { program, .. } => MidiMessage::ProgramChange { ch, program },
+        MidiMessage::ChannelPressure { value, .. } => MidiMessage::ChannelPressure { ch, value },
+        MidiMessage::PitchBend { value, .. } => MidiMessage::PitchBend { ch, value },
     }
 }
 

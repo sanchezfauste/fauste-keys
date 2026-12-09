@@ -4,12 +4,12 @@ Fauste Keys is a Cargo workspace (spec §2.1). Implemented so far:
 
 | Crate | Status | Content |
 |---|---|---|
-| `fk-model` | partial | `config` (every user value with default and range), `control` (`ControlAction`, bindings, `Switch`, default shortcuts), `note` (`KeySet`, `PitchClass`), `chord` (the 34-type chord dictionary, `Chord`), `recognize` (fingered and single-finger chord recognition, R6–R8, R10), `touch` (`VelocityCurve`, R5), `zones` (`KeyboardRouter`, R1–R3), `section` (`Section`, `SectionSet` with the R20/R22 fallbacks), `transport` (the section state machine, R13–R28), `tap` (`TapTempo`, R24), `soundmap` (`SoundMap`, request resolution, velocity zones) |
+| `fk-model` | partial | `config` (every user value with default and range), `control` (`ControlAction`, bindings, `Switch`, default shortcuts), `note` (`KeySet`, `PitchClass`), `chord` (the 34-type chord dictionary, `Chord`), `recognize` (fingered and single-finger chord recognition, R6–R8, R10), `touch` (`VelocityCurve`, R5), `zones` (`KeyboardRouter`, R1–R3), `section` (`Section`, `SectionSet` with the R20/R22 fallbacks), `transport` (the section state machine, R13–R28), `tap` (`TapTempo`, R24), `transpose` (`transpose_note`, `ChannelRules`, `retrigger`, R29–R31), `soundmap` (`SoundMap`, request resolution, velocity zones) |
 | `fk-midi` | done for Phase 1 | `MidiMessage` (live input parsing, wire bytes), `parse_smf` (format 0 and 1, total, with warnings for damaged tracks), `trailing_chunks` (the chunks after the tracks, used for style files); `testing::SmfWriter` behind the `testing` feature |
 | `fk-store` | partial | `AppPaths` (`FAUSTE_KEYS_HOME`), `write_atomic` with backups, `load_config`/`save_config` (lenient, quarantine, newer-version protection), `load_sound_map`/`save_sound_map` |
-| `fk-style` | partial | `parse_style` (total): the track split into sections, the setup events, tempo, time signature, generation, and the `CASM` chord-table records kept raw (decoded in Plan 2b) |
+| `fk-style` | done for Phase 1 | `parse_style` (total): the track split into sections, the setup events, tempo, time signature, generation, the `CASM` chord-table records (`RawChordTable`, `decode` into `ChannelRules`) and each section's routing per source channel (`SectionData::channels`, `default_channels`) |
 | `fk-synth` | partial | the instrument model (`Instrument`, `Region`, `Sample` in `f32` or `i16`), DSP units (`dsp`: envelope, low-pass filter, LFO), `Voice`, `ChannelState`, `Synth` (voice pool, channel groups, pedals, stealing, retire list), `sf2` (`read_sf2` raw records, total; `load_sf2` into a `SoundBank`, SF3 included), `decode` (WAV, FLAC, Ogg Vorbis), `sfz` (`parse_sfz`, `load_sfz` through a `FileSource`), `fx` (reverb, chorus, master EQ, compressor, limiter, the `Effects` rack), `LoadOptions`; `testing::{Sf2Writer, WavWriter, MemFiles}` behind the `testing` feature |
-| `fk-engine` | done for Phase 1 apart from plan 2b's transposition | the render (`Render`, `RenderSettings`, `RenderHandle`, `RenderLink`): the command, input, event and garbage queues (`RenderCommand`, `InputEvent`, `RenderEvent`, `Garbage`), sound-map adjustments per channel (`SoundAdjust`), the keyboard path, the style sequencer with the parts' sounding-note tables and a stand-in transposition, Panic, `Telemetry`, the event log; `audio` (`AudioOut` with `restart`, `Device` with `configure`, `DeviceCallback`, `CpalDevice`, the virtual clock); `loader` (`Loader`, `LoadError`); `sounds` (`Sources`, `resolve_sound`); `conductor` (`Conductor`, `ConductorHandle`, `Command`); `snapshot` (`AppSnapshot`, `Notice`, `AudioHost`); the `testing` feature re-exports the telemetry setters (`telemetry_set`) for interface tests |
+| `fk-engine` | done for Phase 1 | the render (`Render`, `RenderSettings`, `RenderHandle`, `RenderLink`): the command, input, event and garbage queues (`RenderCommand`, `InputEvent`, `RenderEvent`, `Garbage`), sound-map adjustments per channel (`SoundAdjust`), the keyboard path, the style sequencer with the parts' sounding-note tables and the chord tables' routing, transposition and retrigger rules, Panic, `Telemetry`, the event log; `audio` (`AudioOut` with `restart`, `Device` with `configure`, `DeviceCallback`, `CpalDevice`, the virtual clock); `loader` (`Loader`, `LoadError`); `sounds` (`Sources`, `resolve_sound`); `conductor` (`Conductor`, `ConductorHandle`, `Command`); `snapshot` (`AppSnapshot`, `Notice`, `AudioHost`); the `testing` feature re-exports the telemetry setters (`telemetry_set`) for interface tests |
 | `fk-backends` | done for Phase 1 | `AudioCallback`, `Offline` (renders into memory, for tests), `Null` (a thread that keeps time without a device), `CpalBackend` (`hosts`, `output_devices`, `plan`, `start`), `CpalStream` (errors, xruns, loss, real-time refusal), `classify` |
 | `fk-control` | done for Phase 1 | `InputHub` (bindings, switches, learn, held notes, pedals and pitch bend per port, released on port loss; `retry_pending`), `Ports` (open, rescan, reconnect) over a `MidiSystem`, `MidirSystem` |
 | `fk-app` | done for Phase 1 | `cli`, `session` (`Session`, `Devices`, `Dialogs`, `AudioList`, `ServiceRequest`, the services thread), `first_start`, `start_app`, `logging` (`RotatingFile`), `crash` (`Reports`, the panic hook), `i18n` (Fluent, `notice_text`), `dialogs` (`RfdDialogs`), `ui` (`Controller`, `Shell`, `AppUi`, the header, sections, parts, on-screen keyboard, status bar, sound picker, shortcuts, About, `settings` with its five tabs) |
@@ -23,8 +23,10 @@ fk-backends`; `fk-backends → fk-model`; `fk-control → fk-midi, fk-model`; `f
 ## Real-time functions
 
 The [render](#the-render) runs on the audio thread, and with it
-`recognize`, `VelocityCurve::apply`, `KeyboardRouter`, `KeySet` and
-`Transport` (`TapTempo` runs on the conductor), and `fk-synth`'s `Synth::handle`,
+`recognize`, `VelocityCurve::apply`, `KeyboardRouter`, `KeySet`,
+`Transport` (`TapTempo` runs on the conductor) and `fk_model::transpose`
+(`transpose_note`, `ChannelRules::plays` and `rules_for`, `retrigger`),
+and `fk-synth`'s `Synth::handle`, `shift_note`,
 `set_instrument`, `render`, `retire_into` and `keep`, `Voice`, `ChannelState` and the `dsp` units
 (see [Synth](#synth)). They use fixed-size data (`KeySet` is two `u64`s, the
 router a 128-entry array) and never allocate; tests check this with
@@ -74,15 +76,97 @@ end are not a known chunk tag, `CASM` is searched for 8 bytes before to
 16 bytes after that point. Inside `CASM`, every `CSEG` holds an `Sdec`
 (the comma-separated sections it applies to) and the `Ctab` (generation 1)
 or `Ctb2` (generation 2) records, each optionally followed by a 2-byte
-`Cntt`. Records keep their source channel (byte 0) and part name
-(bytes 1–8) and their whole body; the other fields are decoded in Plan 2b.
+`Cntt` (all of a group's `Cntt` records follow its last table; each belongs to the table of its source channel). Records keep their source channel (byte 0) and part name
+(bytes 1–8) and their whole body.
+
+`RawChordTable::decode` turns a record into `ChannelRules` (byte layout
+from the community style-format guide, §4.6.3):
+
+- **Shared part.** The destination part (byte 9; outside 9–16 the
+  channel is dropped with `ChordTableDestination`), the note mute (bytes
+  11–12, bit *i* = root pitch class *i*), the chord mute (bytes 13–17
+  big-endian, bit *i* = `ChordType::ALL[i]`, the format's order), and the
+  source chord (bytes 18–19).
+- **`Ctab` (generation 1).** One set of NTR, NTT, high key, limits and
+  RTR (bytes 20–25), used for every source note. NTT 3 ("bass") reads as
+  melody with `bass_on`. A following `Cntt` replaces the NTT, in the
+  generation-2 encoding.
+- **`Ctb2` (generation 2).** The middle range's lowest and highest
+  source note (bytes 20–21) and three sets, for the source notes below,
+  inside and above it (bytes 22–39). Bit 7 of each NTT byte is "bass on",
+  and NTR 2 is the guitar rule. Bytes 40–46 are unknown and ignored.
+- **Fallbacks.** A value the guide does not define gets one: NTR becomes
+  root transposition; NTT becomes melody, or bypass on the rhythm parts;
+  RTR becomes pitch shift; a source type becomes CM7; pitch classes wrap
+  mod 12. Each fallback warns once per style (`ChordTableValue`).
+- **Routing.** Each section's `channels[source channel]` holds the first
+  table of the groups whose `Sdec` names it. A channel those groups do
+  not route is not played. A section no group names, or a style without
+  `CASM`, uses `default_channels()`: channels 9–16 on their own parts,
+  written in CM7, with each part role's usual rules.
+
+On the reference collection, 1,606,805 of 1,612,543 records decode
+without a fallback.
+
+## Note transposition
+
+`fk_model::transpose` holds the rules (spec §3.5); the render calls them,
+so they are pure and allocation-free. The style-format guide describes
+each value in words and gives a few worked examples, but no note tables;
+the tables here are this program's reading of those words:
+
+- **Chord scales and voice slots.** Every chord type has a seven-note
+  scale (`SCALES`, for melodic lines) and a row of seven chord functions,
+  [root, third, fifth, seventh, ninth, eleventh, thirteenth] (`VOICES`).
+  A function the type lacks gets a tone it has.
+- **NTT.**
+  - Bypass returns the note.
+  - Melody maps the note's scale degree in the source chord to the same
+    degree in the played chord.
+  - Chord maps chord functions; a note outside the chord falls back to
+    the scale.
+  - The minor tables move only the third, and depending on the table the
+    sixth, the seventh and the fifth, between major and minor.
+  - With `bass_on`, the source root plays the chord's bass note.
+- **NTR.**
+  - Root transposition moves the whole voicing by the root interval. Roots
+    above the high key sit an octave down.
+  - Root fixed with the chord table puts each note at the nearest pitch of
+    its target class; with any other table the root makes one nearest move
+    and the line keeps its shape. With the chord table, the source's three most important tones map onto the
+    played chord's in the rotation that moves them least (the guide's C → F
+    example: C3 E3 G3 → C3 F3 A3).
+  - The guitar rule maps source notes to strings. B, A, G, F, E and D pick
+    the strings from high to low, C plays the root and C# the fifth. The
+    note's octave picks the fret position, and each string plays its lowest
+    chord tone in that position.
+- **Limits.** The result folds into the low and high limits by octaves. A
+  range narrower than an octave can drop a note (`None`).
+- **Mutes (R29).** `ChannelRules::plays` checks the chord's root and type
+  against the masks.
+- **Retrigger (R31).** `retrigger` says what a sounding note does on a
+  chord change:
+  - `Keep` when its key does not change.
+  - `Release` for stop, or when no octave fits.
+  - `Shift` for the pitch-shift rules: the synth moves the voice without a
+    new attack.
+  - `Restrike` for the retrigger rules, and for the note generator, which
+    is not implemented.
+  - The "to root" variants aim at the new root nearest to the sounding key.
+  - `Sounding::retune` applies a part's decisions together: every note-off
+    first (releases and the keys restrikes leave), then all shifts in one
+    `Output::shift`, then the restrikes' note-ons.
+
+The guide's worked examples are tests (`r30_…`), and
+`tests/it/golden/transpose_cm7.txt` pins every (NTR, NTT) pair × chord type
+× root C, F#, B for the notes of one octave over CM7.
 
 ## Synth
 
 `Synth::new` allocates everything the render uses: `max_voices` voices,
 `max_voices` fade slots, `groups × 16` channels, and a retire list
 with room for every voice, every fade slot and every channel's
-instrument. After that, `handle`, `set_instrument` and
+instrument. After that, `handle`, `shift_note`, `set_instrument` and
 `render` never allocate (checked with `assert_no_alloc`).
 
 - **Voices.** A `Voice` plays one region of one instrument: 4-point
@@ -115,6 +199,14 @@ instrument. After that, `handle`, `set_instrument` and
 - **Per-key state.** Each channel keeps, from `Synth::new`, every key's
   note-on velocity and time, a round-robin counter and its last key
   switch.
+- **Shift (R31).** `shift_notes(group, ch, pairs)` (and `shift_note` for
+  one pair) moves every voice of
+  the channel playing a `from` to its `to` without a new attack, all
+  pairs at once by each voice's key before the move (so chains and swaps
+  keep their notes apart). The sample,
+  envelopes and position go on, and the pitch moves by the region's key
+  tracking. The key's record moves too, so a note-off of `to` releases
+  the voice and one of `from` does nothing.
 - **Key index and layers.** `Instrument::new` (and both loaders) list
   each key's regions, so a note-on looks only at those; an instrument
   built without it scans every region. One note starts at most
@@ -400,7 +492,8 @@ the synth up to the message's frame, so style events are sample-accurate.
   as stopped (section and pending at `u32::MAX`) until the first block.
 - **Event log.** `RenderSettings::event_log` pre-allocates a log of the
   messages sent to the synth (`LoggedEvent`: frame since the first frame,
-  group, message), kept while it has room. Tests read it with
+  group, message, and `shifted_to` for a note moved without a new attack,
+  R31), kept while it has room. Tests read it with
   `event_log()`.
 
 ## Style sequencer
@@ -423,20 +516,32 @@ stop (an early fill still plays from the style that is playing). A
 transpose change moves the chord the accompaniment follows (R25).
 
 Each accompaniment part keeps a table of `tuning.sounding_notes_per_part`
-sounding notes (the key the style wrote and the key that plays); a full
-table releases its oldest note. Stop, section changes, a part's mute
-(R26) and accompaniment off (R2b) release from it; a style note-off
-releases the key the note-on played.
+sounding notes, each with its source channel, the key the style wrote, the
+key that plays and the velocity. A full table releases its oldest note.
+Stop, section changes, a part's mute (R26) and accompaniment off (R2b)
+release from it. A style note-off releases the note of the same source
+channel and key, at the key it plays.
 
-- **Rhythm parts** (channels 9 and 10) play as written and without a
-  chord. The other parts play only with accompaniment on and a chord,
-  through a stand-in transposition (the nearer way to the chord's root:
-  up to six semitones up, otherwise down) until the chord tables' note
-  transposition (Plan 2b) replaces it.
+- **Routing.** An event on source channel *c* follows the playing
+  section's `channels[c]`. Its notes play on that table's part, and its
+  other messages go to that part's channel. An unrouted channel counts as
+  a foreign channel event.
+- **Rhythm parts** (destination channels 9 and 10) play as written and
+  without a chord. The other parts play only with accompaniment on and a
+  chord, at `transpose_note`'s key; a `None` drops the note. A note-on
+  whose chord table mutes the current chord does not play (R29).
+- **Chord changes (R29, R31).** The render calls `Sequencer::chord_changed`
+  whenever it reports a new chord. Every sounding note is then released,
+  kept, shifted or struck again as its table's mutes and `retrigger` say.
+  A shift goes through `Output::shift`, which maps both keys through the
+  channel's sound-map transpose, moves the synth voice
+  (`Synth::shift_note`) and logs a note-off of the old key with
+  `shifted_to` set.
 - **Setup (R33).** The style's setup bar (controllers, banks and programs)
   reaches the accompaniment channels when the style loads (or takes over)
-  and at every start; notes in it are skipped, SysEx is counted, not
-  applied.
+  and at every start. Each source channel goes to the part of the first
+  section that routes it (channels 9–16 without one keep their part).
+  Notes in the setup bar are skipped; SysEx is counted, not applied.
 
 ## Backends
 

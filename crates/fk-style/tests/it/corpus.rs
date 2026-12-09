@@ -55,6 +55,7 @@ fn corpus_parses_without_panic() {
     let mut outcomes: BTreeMap<String, usize> = BTreeMap::new();
     let mut warnings: BTreeMap<String, usize> = BTreeMap::new();
     let mut lengths: BTreeMap<(String, usize), usize> = BTreeMap::new();
+    let (mut decoded, mut clean) = (0usize, 0usize);
     let mut panics = Vec::new();
     let mut errors = Vec::new();
     for path in &files {
@@ -81,6 +82,13 @@ fn corpus_parses_without_panic() {
                         TableKind::Ctb2 => "Ctb2",
                     };
                     *lengths.entry((k.to_owned(), t.body.len())).or_default() += 1;
+                    let mut w = Vec::new();
+                    if t.decode(&mut w).is_some() {
+                        decoded += 1;
+                        if w.is_empty() {
+                            clean += 1;
+                        }
+                    }
                 }
                 format!("ok {:?}", style.generation)
             }
@@ -99,6 +107,7 @@ fn corpus_parses_without_panic() {
     for ((k, len), n) in &lengths {
         println!("{n:9}  {k} {len}");
     }
+    println!("chord tables decoded: {decoded}, without a fallback: {clean}");
     for e in errors.iter().take(15) {
         println!("ERROR {e}");
     }

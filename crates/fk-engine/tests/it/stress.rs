@@ -266,6 +266,14 @@ fn apply(op: &Op, h: &mut RenderHandle, held: &mut [bool; 128], styles: &[Arc<St
 fn unmatched(r: &Render) -> Vec<(u8, u8, u8)> {
     let mut open: HashMap<(u8, u8, u8), u32> = HashMap::new();
     for e in r.event_log() {
+        if let (Some(to), MidiMessage::NoteOff { ch, key, .. }) = (e.shifted_to, e.msg) {
+            // A shift: the note left `key` and plays `to`.
+            if let Some(n) = open.get_mut(&(e.group, ch, key)) {
+                *n = n.saturating_sub(1);
+            }
+            *open.entry((e.group, ch, to)).or_default() += 1;
+            continue;
+        }
         match e.msg {
             MidiMessage::NoteOn { ch, key, vel } if vel > 0 => {
                 *open.entry((e.group, ch, key)).or_default() += 1

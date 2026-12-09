@@ -7,6 +7,6 @@ mod casm;
 mod error;
 mod style;
 
-pub use casm::{ChordTableGroup, RawChordTable, TableKind};
+pub use casm::{ChordTableGroup, RawChordTable, TableKind, default_channels};
 pub use error::{StyleError, StyleWarning};
 pub use style::{Generation, SectionData, Style, StyleEvent, StyleEventKind, parse_style};

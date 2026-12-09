@@ -3,7 +3,9 @@
 use fk_midi::{Division, EventKind, MetaEvent, MidiMessage, parse_smf};
 use fk_model::section::{Section, SectionSet};
 
-use crate::casm::{ChordTableGroup, read_chord_tables};
+use fk_model::transpose::ChannelRules;
+
+use crate::casm::{ChordTableGroup, default_channels, read_chord_tables, route};
 use crate::error::{StyleError, StyleWarning, quoted};
 
 /// Which generation of the format a style declares.
@@ -37,6 +39,9 @@ pub struct SectionData {
     pub length_ticks: u32,
     /// Tick-sorted.
     pub events: Vec<StyleEvent>,
+    /// Per source channel: the chord table its events follow; `None` is
+    /// not played.
+    pub channels: [Option<ChannelRules>; 16],
 }
 
 /// A parsed style. Immutable once built.
@@ -124,6 +129,7 @@ pub fn parse_style(bytes: &[u8], max_bytes: usize) -> Result<Style, StyleError> 
                                 section: s,
                                 length_ticks: 0,
                                 events: Vec::new(),
+                                channels: default_channels(),
                             });
                             Target::Section(sections.len() - 1)
                         }
@@ -176,6 +182,7 @@ pub fn parse_style(bytes: &[u8], max_bytes: usize) -> Result<Style, StyleError> 
         }
     }
     let chord_tables = read_chord_tables(bytes, available, &mut warnings);
+    route(&mut sections, &chord_tables, &mut warnings);
     Ok(Style {
         generation,
         ticks_per_quarter: tpq,
