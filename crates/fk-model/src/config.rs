@@ -601,6 +601,18 @@ impl Config {
             "controls.switch_hysteresis",
             &mut w,
         );
+        // A switch that is on must be able to turn off.
+        let most = c.switch_threshold.saturating_sub(1);
+        if c.switch_hysteresis > most {
+            w.push(ConfigWarning {
+                field: "controls.switch_hysteresis",
+                message: format!(
+                    "{} leaves the switch on forever at threshold {}; using {most}",
+                    c.switch_hysteresis, c.switch_threshold
+                ),
+            });
+            c.switch_hysteresis = most;
+        }
         clamp_to(
             &mut c.switch_debounce_ms,
             0,

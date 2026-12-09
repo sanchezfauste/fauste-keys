@@ -166,3 +166,16 @@ fn the_interface_refresh_has_a_default_and_a_range() {
     assert!(w.iter().any(|x| x.field == "ui.refresh_ms"));
     assert_eq!(c.ui.refresh_ms, 10);
 }
+
+#[test]
+fn hysteresis_stays_below_the_threshold() {
+    let mut c = Config::default();
+    c.controls.switch_threshold = 10;
+    c.controls.switch_hysteresis = 30;
+    let w = c.validate();
+    assert_eq!(c.controls.switch_hysteresis, 9);
+    assert!(
+        w.iter().any(|w| w.field == "controls.switch_hysteresis"),
+        "{w:?}"
+    );
+}

@@ -94,6 +94,8 @@ impl Ports {
     /// Opens what appeared and closes what vanished, at most once per
     /// interval; whether anything changed.
     pub fn rescan(&mut self, now: Instant) -> bool {
+        // Releases the render refused at a port loss go out as it drains.
+        self.hub.retry_pending();
         if self
             .last
             .is_some_and(|t| now.duration_since(t) < self.rescan)
