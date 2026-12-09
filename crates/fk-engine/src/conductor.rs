@@ -20,6 +20,7 @@ use fk_model::control::{ActionState, Binding, ControlAction, ControlEvent, Sound
 use fk_model::note::PitchClass;
 use fk_model::registration::{Bank, FreezeGroup, PartSettings, Registration, bank_file_name};
 use fk_model::section::Variation;
+use fk_model::setlist::{Setlist, SetlistEntry, setlist_file_name};
 use fk_model::soundmap::{Fallback, MapEntry, SoundMap, SoundRequest};
 use fk_model::tap::TapTempo;
 use fk_model::transport::Request;
@@ -90,6 +91,15 @@ pub enum Command {
     AddBank,
     /// Store mode on or off (the name window's Cancel).
     SetStoreMode(bool),
+    /// The setlists as loaded at start; the one in use is found by
+    /// `setlists.active`. Not a change to save.
+    SetSetlists(Vec<Setlist>),
+    /// Adds an empty setlist (`Setlist N`) and makes it the one in use.
+    AddSetlist,
+    /// The setlist in use as edited (name and entries; its file stays).
+    EditSetlist(Setlist),
+    /// Makes setlist `n` the one in use.
+    SelectSetlist(usize),
     SetOctave {
         part: KeyboardPart,
         octave: i8,
@@ -217,6 +227,14 @@ pub struct Conductor {
     bank: usize,
     memory: bool,
     banks_revision: u64,
+    /// The bank name and slot last recalled.
+    recalled: Option<(String, u8)>,
+    setlists: Vec<Setlist>,
+    /// The setlists as the snapshot shows them; replaced on every change.
+    shown_setlists: Arc<Vec<Setlist>>,
+    setlist: usize,
+    setlist_entry: Option<usize>,
+    setlists_revision: u64,
     /// Sound sources waiting to load, one at a time: each gets the memory
     /// the ones before it left, in the configured order.
     source_queue: VecDeque<PathBuf>,
@@ -306,6 +324,12 @@ impl Conductor {
             bank: 0,
             memory: false,
             banks_revision: 0,
+            recalled: None,
+            setlists: Vec::new(),
+            shown_setlists: Arc::new(Vec::new()),
+            setlist: 0,
+            setlist_entry: None,
+            setlists_revision: 0,
             source_queue: VecDeque::new(),
             source_busy: false,
             messages: VecDeque::new(),
@@ -463,6 +487,47 @@ impl Conductor {
             }
             Command::StoreRegistration { slot, name } => self.store(slot, name),
             Command::SetStoreMode(on) => self.memory = on,
+            Command::SetSetlists(lists) => {
+                let active = &self.config.setlists.active;
+                self.setlist = lists.iter().position(|l| l.name == *active).unwrap_or(0);
+                self.setlists = lists;
+                self.setlist_entry = None;
+                self.shown_setlists = Arc::new(self.setlists.clone());
+            }
+            Command::AddSetlist => {
+                let used = |n: &str, lists: &[Setlist]| {
+                    let file = setlist_file_name(n).to_lowercase();
+                    lists.iter().any(|l| {
+                        l.name.to_lowercase() == n.to_lowercase() || l.file.to_lowercase() == file
+                    })
+                };
+                let name = (1..)
+                    .map(|n| format!("Setlist {n}"))
+                    .find(|n| !used(n, &self.setlists))
+                    .unwrap_or_default();
+                self.setlists.push(Setlist::new(name));
+                self.select_setlist(self.setlists.len() - 1);
+                self.setlist_entry = None;
+                self.setlists_changed();
+            }
+            Command::EditSetlist(edited) => {
+                if let Some(l) = self.setlists.get_mut(self.setlist) {
+                    l.name = edited.name;
+                    l.entries = edited.entries;
+                    let len = l.entries.len();
+                    self.setlist_entry = self
+                        .setlist_entry
+                        .and_then(|e| len.checked_sub(1).map(|last| e.min(last)));
+                    self.select_setlist(self.setlist);
+                    self.setlists_changed();
+                }
+            }
+            Command::SelectSetlist(n) => {
+                if n < self.setlists.len() {
+                    self.select_setlist(n);
+                    self.setlist_entry = None;
+                }
+            }
             Command::AddBank => {
                 let used = |n: &str, banks: &[Bank]| {
                     let file = bank_file_name(n).to_lowercase();
@@ -570,6 +635,36 @@ impl Conductor {
             ControlAction::PreviousBank => {
                 let n = self.banks.len().max(1);
                 self.bank = (self.bank + n - 1) % n;
+                return;
+            }
+            ControlAction::SetlistNext => {
+                let from = self.setlist_entry.map_or(0, |e| e + 1);
+                let len = self.active_entries().len();
+                if let Some(n) = (from..len).find(|n| self.usable(*n)) {
+                    self.go_to_entry(n);
+                }
+                return;
+            }
+            ControlAction::SetlistPrevious => {
+                if let Some(e) = self.setlist_entry
+                    && let Some(n) = (0..e).rev().find(|n| self.usable(*n))
+                {
+                    self.go_to_entry(n);
+                }
+                return;
+            }
+            ControlAction::SetlistSelect(n) => {
+                let n = usize::from(n);
+                if self.usable(n) {
+                    self.go_to_entry(n);
+                } else {
+                    tracing::info!("setlist entry {} cannot be played", n + 1);
+                }
+                return;
+            }
+            ControlAction::StageMode => {
+                self.config.ui.stage_mode = !self.config.ui.stage_mode;
+                self.revision += 1;
                 return;
             }
             ControlAction::StoreMode => {
@@ -766,6 +861,59 @@ impl Conductor {
         }
     }
 
+    fn setlists_changed(&mut self) {
+        if let Some(l) = self.setlists.get_mut(self.setlist) {
+            l.revision += 1;
+        }
+        self.setlists_revision += 1;
+        self.shown_setlists = Arc::new(self.setlists.clone());
+    }
+
+    /// Makes setlist `n` the one in use, remembered by name.
+    fn select_setlist(&mut self, n: usize) {
+        self.setlist = n;
+        if let Some(name) = self.setlists.get(n).map(|l| l.name.clone())
+            && self.config.setlists.active != name
+        {
+            self.config.setlists.active = name;
+            self.revision += 1;
+        }
+    }
+
+    fn active_entries(&self) -> &[SetlistEntry] {
+        self.setlists
+            .get(self.setlist)
+            .map_or(&[], |l| l.entries.as_slice())
+    }
+
+    /// Where entry `n` of the setlist in use points: a bank index and a
+    /// slot holding a registration.
+    fn entry_target(&self, n: usize) -> Option<(usize, usize)> {
+        let e = self.active_entries().get(n)?;
+        let bank = self.banks.iter().position(|b| b.name == e.bank)?;
+        let slot = usize::from(e.slot);
+        let held = self
+            .banks
+            .get(bank)
+            .and_then(|b| b.slots.get(slot))
+            .is_some_and(Option::is_some);
+        (held && slot < self.config.registration.slots_per_bank as usize).then_some((bank, slot))
+    }
+
+    fn usable(&self, n: usize) -> bool {
+        self.entry_target(n).is_some()
+    }
+
+    /// Goes to entry `n`: selects its bank and recalls its slot.
+    fn go_to_entry(&mut self, n: usize) {
+        let Some((bank, slot)) = self.entry_target(n) else {
+            return;
+        };
+        self.setlist_entry = Some(n);
+        self.bank = bank;
+        self.recall(slot);
+    }
+
     /// Applies `slot` of the selected bank, leaving the frozen groups
     /// alone. Never starts or stops the style.
     fn recall(&mut self, slot: usize) {
@@ -782,6 +930,10 @@ impl Conductor {
             tracing::info!("registration slot {} is empty", slot + 1);
             return;
         };
+        self.recalled = self
+            .banks
+            .get(self.bank)
+            .map(|b| (b.name.clone(), u8::try_from(slot).unwrap_or(u8::MAX)));
         let freeze = self.config.registration.freeze.clone();
         let frozen = |g: FreezeGroup| freeze.contains(&g);
         // The registration's style replaces a previewed one; with none to
@@ -1242,6 +1394,11 @@ impl Conductor {
             bank: self.bank,
             memory: self.memory,
             banks_revision: self.banks_revision,
+            recalled: self.recalled.clone(),
+            setlists: Arc::clone(&self.shown_setlists),
+            setlist: self.setlist,
+            setlist_entry: self.setlist_entry,
+            setlists_revision: self.setlists_revision,
             messages: self.messages.iter().cloned().collect(),
             zones: self.zones,
             part_volumes: self.part_volumes,

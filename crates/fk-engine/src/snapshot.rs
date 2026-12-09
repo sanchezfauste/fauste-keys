@@ -9,6 +9,7 @@ use fk_model::config::{ArrangerConfig, Config};
 use fk_model::control::ControlAction;
 use fk_model::registration::Bank;
 use fk_model::section::Section;
+use fk_model::setlist::Setlist;
 use fk_model::soundmap::{Fallback, SoundMap};
 
 use fk_model::zones::ZoneSettings;
@@ -68,6 +69,15 @@ pub struct AppSnapshot {
     /// Grows with every change to the banks, so the services thread knows
     /// when to save them.
     pub banks_revision: u64,
+    /// The bank name and slot last recalled.
+    pub recalled: Option<(String, u8)>,
+    /// The setlists, and the one in use.
+    pub setlists: Arc<Vec<Setlist>>,
+    pub setlist: usize,
+    /// The entry of the setlist in use last gone to.
+    pub setlist_entry: Option<usize>,
+    /// Grows with every change to the setlists (to save them).
+    pub setlists_revision: u64,
 }
 
 impl Default for AppSnapshot {
@@ -100,6 +110,11 @@ impl Default for AppSnapshot {
             bank: 0,
             memory: false,
             banks_revision: 0,
+            recalled: None,
+            setlists: Arc::new(Vec::new()),
+            setlist: 0,
+            setlist_entry: None,
+            setlists_revision: 0,
         }
     }
 }
