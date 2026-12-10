@@ -6,8 +6,10 @@ use std::sync::Arc;
 
 use fk_midi::MidiMessage;
 use fk_model::config::Config;
+use fk_model::insert::InsertSettings;
 
 use crate::channel::{ChannelChange, ChannelState};
+use crate::fx::Insert;
 use crate::instrument::{Instrument, Trigger};
 use crate::stream::Rings;
 use crate::voice::{BusSlices, StartParams, Voice};
@@ -32,6 +34,9 @@ pub struct SynthSettings {
     pub release_tail_limit_ms: u32,
     /// Frames of each voice's streaming ring; 0 builds no rings.
     pub stream_buffer_frames: usize,
+    /// Group 0's first channels that get an insert effect (the keyboard
+    /// parts); 0 builds none.
+    pub insert_channels: usize,
 }
 
 impl SynthSettings {
@@ -49,6 +54,7 @@ impl SynthSettings {
             steal_fade_ms: cfg.tuning.voice_steal_fade_ms,
             release_tail_limit_ms: cfg.tuning.release_tail_limit_ms,
             stream_buffer_frames: cfg.sound.stream_buffer_frames as usize,
+            insert_channels: cfg.sound.inserts.len(),
         }
     }
 }
@@ -157,6 +163,8 @@ pub struct Synth {
     tail_limit: u64,
     /// One streaming ring per voice slot, when streaming is on.
     rings: Option<Arc<Rings>>,
+    inserts: Vec<InsertSlot>,
+    rotary_fast: bool,
     /// Scratch for finding a free ring.
     ring_busy: Vec<bool>,
 }
@@ -195,6 +203,10 @@ impl Synth {
             age: 0,
             steal_fade: ms_to_frames(s.steal_fade_ms),
             tail_limit: u64::from(s.release_tail_limit_ms) * u64::from(s.sample_rate) / 1000,
+            inserts: (0..s.insert_channels.min(CHANNELS))
+                .map(|_| InsertSlot::new(s.sample_rate, s.max_block))
+                .collect(),
+            rotary_fast: false,
             rings: (s.stream_buffer_frames > 0)
                 .then(|| Rings::new(voices, s.stream_buffer_frames))
                 .flatten()
@@ -208,6 +220,20 @@ impl Synth {
                 }
             ],
         }
+    }
+
+    /// The insert effect of group 0's `channel` (ignored past the
+    /// configured insert channels).
+    pub fn set_insert(&mut self, channel: u8, s: &InsertSettings) {
+        if let Some(slot) = self.inserts.get_mut(usize::from(channel)) {
+            slot.fx.set(s);
+        }
+    }
+
+    /// The rotary inserts' shared speed switch (the modulation wheel at
+    /// 64 or above also makes a part's rotary fast).
+    pub fn set_rotary_fast(&mut self, fast: bool) {
+        self.rotary_fast = fast;
     }
 
     /// The streaming rings, for the reader thread.
@@ -888,8 +914,13 @@ impl Synth {
             steal_fade,
             tail_limit,
             rings,
+            inserts,
+            rotary_fast,
             ..
         } = self;
+        for slot in inserts.iter_mut().filter(|s| s.fx.is_active()) {
+            slot.clear(frames);
+        }
         for v in voices.iter_mut().chain(fading.iter_mut()) {
             if !v.is_active() {
                 continue;
@@ -901,10 +932,20 @@ impl Synth {
             let mut mods = channels.get(ci).map(ChannelState::mods).unwrap_or_default();
             mods.gain *= group_gain.get(v.group).copied().unwrap_or(1.0)
                 * channel_gain.get(ci).copied().unwrap_or(1.0);
-            let mut bus = BusSlices {
-                dry: [&mut *dl, &mut *dr],
-                reverb: [&mut *rl, &mut *rr],
-                chorus: [&mut *cl, &mut *cr],
+            let slot = if v.group == 0 {
+                inserts
+                    .get_mut(usize::from(v.channel))
+                    .filter(|s| s.fx.is_active())
+            } else {
+                None
+            };
+            let mut bus = match slot.and_then(|s| s.slices(frames)) {
+                Some(b) => b,
+                None => BusSlices {
+                    dry: [&mut *dl, &mut *dr],
+                    reverb: [&mut *rl, &mut *rr],
+                    chorus: [&mut *cl, &mut *cr],
+                },
             };
             v.render_streamed(&mut bus, &mods, rings.as_deref());
             if !v.is_active()
@@ -913,6 +954,81 @@ impl Synth {
                 retire(retired, retire_overflows, old);
             }
         }
+        for (ch, slot) in inserts.iter_mut().enumerate() {
+            if !slot.fx.is_active() {
+                continue;
+            }
+            let state = channels.get(ch);
+            let mods = state.map(ChannelState::mods).unwrap_or_default();
+            let fast = *rotary_fast || state.is_some_and(|c| c.controller(1) >= 64);
+            let [sl, sr] = &mut slot.dry;
+            let (Some(sl), Some(sr)) = (sl.get_mut(..frames), sr.get_mut(..frames)) else {
+                continue;
+            };
+            slot.fx.process(sl, sr, fast);
+            for (bus, gain) in [
+                ([&mut *dl, &mut *dr], 1.0),
+                ([&mut *rl, &mut *rr], mods.reverb),
+                ([&mut *cl, &mut *cr], mods.chorus),
+            ] {
+                if gain <= 0.0 {
+                    continue;
+                }
+                let [bl, br] = bus;
+                for (o, x) in bl.iter_mut().zip(sl.iter()) {
+                    *o += x * gain;
+                }
+                for (o, x) in br.iter_mut().zip(sr.iter()) {
+                    *o += x * gain;
+                }
+            }
+        }
+    }
+}
+
+/// One insert effect with the buffers its channel's voices render into.
+struct InsertSlot {
+    fx: Insert,
+    dry: [Vec<f32>; 2],
+    /// The voices' own sends, unused: the channel's levels apply after
+    /// the effect.
+    reverb: [Vec<f32>; 2],
+    chorus: [Vec<f32>; 2],
+}
+
+impl InsertSlot {
+    fn new(rate: u32, max_block: usize) -> InsertSlot {
+        let buf = || [vec![0.0; max_block], vec![0.0; max_block]];
+        InsertSlot {
+            fx: Insert::new(rate, max_block),
+            dry: buf(),
+            reverb: buf(),
+            chorus: buf(),
+        }
+    }
+
+    fn clear(&mut self, frames: usize) {
+        for b in self
+            .dry
+            .iter_mut()
+            .chain(&mut self.reverb)
+            .chain(&mut self.chorus)
+        {
+            if let Some(b) = b.get_mut(..frames) {
+                b.fill(0.0);
+            }
+        }
+    }
+
+    fn slices(&mut self, frames: usize) -> Option<BusSlices<'_>> {
+        let [dl, dr] = &mut self.dry;
+        let [rl, rr] = &mut self.reverb;
+        let [cl, cr] = &mut self.chorus;
+        Some(BusSlices {
+            dry: [dl.get_mut(..frames)?, dr.get_mut(..frames)?],
+            reverb: [rl.get_mut(..frames)?, rr.get_mut(..frames)?],
+            chorus: [cl.get_mut(..frames)?, cr.get_mut(..frames)?],
+        })
     }
 }
 

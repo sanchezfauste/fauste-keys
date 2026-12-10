@@ -56,6 +56,7 @@ fn sf2_corpus_loads_system_soundfonts() {
             steal_fade_ms: 2.0,
             release_tail_limit_ms: 10_000,
             stream_buffer_frames: 0,
+            insert_channels: 0,
         });
         synth.set_instrument(0, 0, Some(Arc::clone(&piano.instrument)));
         synth.handle(
