@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use crate::sfz::FileSource;
@@ -214,4 +214,182 @@ pub fn decode_pcm(bytes: &[u8], format: PcmFormat, channels: u8, out: &mut [f32]
         };
     }
     frames
+}
+
+/// Frames the reader reads into one ring per pass.
+const CHUNK_FRAMES: usize = 4096;
+
+/// One voice's streaming buffer: the render asks, the reader fills. All
+/// fields are atomics; neither side waits on the other.
+#[derive(Debug)]
+pub struct Ring {
+    /// Two values per frame (the second unused for mono), as `f32` bits.
+    data: Box<[AtomicU32]>,
+    capacity: usize,
+    /// The request: written by the render, `request` last.
+    source: AtomicU64,
+    start: AtomicU64,
+    end: AtomicU64,
+    request: AtomicU32,
+    /// Frames from `start` the render no longer needs.
+    read: AtomicU64,
+    /// The request the reader serves, and the frames from `start` it has
+    /// written for it.
+    served: AtomicU32,
+    filled: AtomicU64,
+    /// The request whose file failed to read.
+    failed: AtomicU32,
+}
+
+impl Ring {
+    fn new(capacity: usize) -> Ring {
+        Ring {
+            data: (0..capacity * 2).map(|_| AtomicU32::new(0)).collect(),
+            capacity,
+            source: AtomicU64::new(0),
+            start: AtomicU64::new(0),
+            end: AtomicU64::new(0),
+            request: AtomicU32::new(0),
+            read: AtomicU64::new(0),
+            served: AtomicU32::new(0),
+            filled: AtomicU64::new(0),
+            failed: AtomicU32::new(0),
+        }
+    }
+
+    /// Asks for frames `start..end` of `source`; returns the request's
+    /// generation. Render side.
+    pub(crate) fn ask(&self, source: u64, start: u64, end: u64) -> u32 {
+        let generation = self.request.load(Ordering::Relaxed).wrapping_add(1).max(1);
+        self.source.store(source, Ordering::Relaxed);
+        self.start.store(start, Ordering::Relaxed);
+        self.end.store(end, Ordering::Relaxed);
+        self.read.store(0, Ordering::Relaxed);
+        self.request.store(generation, Ordering::Release);
+        generation
+    }
+
+    /// Value `ch` of frame `frame` for request `generation`, if the reader
+    /// has written it. Render side.
+    #[inline]
+    pub(crate) fn frame(&self, generation: u32, start: u64, frame: u64, ch: usize) -> Option<f32> {
+        if self.served.load(Ordering::Acquire) != generation {
+            return None;
+        }
+        let rel = frame.checked_sub(start)?;
+        if rel >= self.filled.load(Ordering::Acquire) {
+            return None;
+        }
+        let slot = usize::try_from(rel % self.capacity as u64).ok()? * 2 + ch.min(1);
+        Some(f32::from_bits(self.data.get(slot)?.load(Ordering::Relaxed)))
+    }
+
+    /// The render no longer needs frames before `start + done`.
+    pub(crate) fn release_to(&self, done: u64) {
+        self.read.store(done, Ordering::Release);
+    }
+}
+
+/// The rings of every voice slot, built with the synth.
+#[derive(Debug)]
+pub struct Rings {
+    rings: Box<[Ring]>,
+    underruns: AtomicU64,
+}
+
+impl Rings {
+    pub fn new(count: usize, capacity: usize) -> Rings {
+        let capacity = capacity.max(CHUNK_FRAMES);
+        Rings {
+            rings: (0..count).map(|_| Ring::new(capacity)).collect(),
+            underruns: AtomicU64::new(0),
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.rings.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.rings.is_empty()
+    }
+
+    pub(crate) fn get(&self, i: usize) -> Option<&Ring> {
+        self.rings.get(i)
+    }
+
+    /// Blocks in which a voice wanted frames the reader had not written.
+    pub fn underruns(&self) -> u64 {
+        self.underruns.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn underrun(&self) {
+        self.underruns.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// One reader pass: each ring with a request gets at most one chunk of
+/// frames. Paths that failed to read are added to `failed` once per
+/// request. Returns whether any frame was read. Runs on the reader
+/// thread, never the render.
+pub fn serve(rings: &Rings, files: &(impl FileSource + ?Sized), failed: &mut Vec<PathBuf>) -> bool {
+    let mut busy = false;
+    let mut buf: Vec<f32> = Vec::new();
+    for ring in rings.rings.iter() {
+        let generation = ring.request.load(Ordering::Acquire);
+        if generation == 0 {
+            continue;
+        }
+        if ring.served.load(Ordering::Relaxed) != generation {
+            ring.filled.store(0, Ordering::Relaxed);
+            ring.served.store(generation, Ordering::Release);
+        }
+        if ring.failed.load(Ordering::Relaxed) == generation {
+            continue;
+        }
+        let start = ring.start.load(Ordering::Relaxed);
+        let end = ring.end.load(Ordering::Relaxed);
+        let filled = ring.filled.load(Ordering::Relaxed);
+        let read = ring.read.load(Ordering::Acquire);
+        let total = end.saturating_sub(start);
+        let room = (read + ring.capacity as u64).saturating_sub(filled);
+        let want = room
+            .min(total.saturating_sub(filled))
+            .min(CHUNK_FRAMES as u64) as usize;
+        if want == 0 {
+            continue;
+        }
+        let Some(src) = lookup(ring.source.load(Ordering::Relaxed)) else {
+            ring.failed.store(generation, Ordering::Relaxed);
+            continue;
+        };
+        let l = src.layout;
+        let ch = usize::from(l.channels);
+        let frame_bytes = ch * l.format.bytes();
+        let offset = l.data_offset + (start + filled) * frame_bytes as u64;
+        let bytes = files
+            .read_range(&src.path, offset, want * frame_bytes)
+            .unwrap_or_default();
+        buf.clear();
+        buf.resize(want * ch, 0.0);
+        let got = decode_pcm(&bytes, l.format, l.channels, &mut buf);
+        for (f, frame) in buf.chunks_exact(ch).take(got).enumerate() {
+            let slot = ((filled + f as u64) % ring.capacity as u64) as usize * 2;
+            for (c, v) in frame.iter().enumerate() {
+                if let Some(cell) = ring.data.get(slot + c) {
+                    cell.store(v.to_bits(), Ordering::Relaxed);
+                }
+            }
+        }
+        // A request that changed meanwhile gets its frames from scratch.
+        if ring.request.load(Ordering::Acquire) == generation {
+            ring.filled.store(filled + got as u64, Ordering::Release);
+        }
+        if got < want {
+            ring.failed.store(generation, Ordering::Relaxed);
+            failed.push(src.path.clone());
+        }
+        busy |= got > 0;
+    }
+    busy
 }
