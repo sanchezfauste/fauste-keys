@@ -4,6 +4,7 @@
 //! publishes snapshots. `step` does one round of work at the time it is
 //! given, so tests drive it; `spawn` runs it on its own thread.
 
+use fk_model::insert::InsertSettings;
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -143,6 +144,17 @@ pub enum Command {
         part: KeyboardPart,
         octave: i8,
     },
+    /// A keyboard part's insert effect.
+    SetInsert {
+        part: KeyboardPart,
+        settings: InsertSettings,
+    },
+    /// A keyboard part's insert effect while a control is being dragged:
+    /// heard and shown, saved by the `SetInsert` that ends the gesture.
+    PreviewInsert {
+        part: KeyboardPart,
+        settings: InsertSettings,
+    },
     /// CC7 of a keyboard part, 0–127.
     SetPartVolume {
         part: KeyboardPart,
@@ -154,7 +166,8 @@ pub enum Command {
     },
     /// A new configuration; what the render can change live is applied.
     /// The fields the conductor owns (the sound sources, the keyboard
-    /// sounds, the bindings and the split point) are kept: they change
+    /// sounds and their insert effects, the bindings and the split point)
+    /// are kept: they change
     /// through their own commands, and the settings screen's copy may be
     /// older than the conductor's.
     SetConfig(Box<Config>),
@@ -318,6 +331,9 @@ pub struct Conductor {
     song_mutes: u16,
     song_solos: u16,
     front: Front,
+    rotary_fast: bool,
+    /// An insert previewed during a drag and not saved yet.
+    insert_unsaved: bool,
 }
 
 impl Conductor {
@@ -416,6 +432,8 @@ impl Conductor {
             song_mutes: 0,
             song_solos: 0,
             front: Front::Style,
+            rotary_fast: false,
+            insert_unsaved: false,
         };
         let sources: Vec<PathBuf> = c.config.sound.sources.iter().map(PathBuf::from).collect();
         for path in sources {
@@ -703,6 +721,8 @@ impl Conductor {
             }
             Command::SetOctave { part, octave } => self.set_octave(part, octave),
             Command::SetPartVolume { part, value } => self.set_part_volume(part, value),
+            Command::SetInsert { part, settings } => self.set_insert(part, settings),
+            Command::PreviewInsert { part, settings } => self.preview_insert(part, settings),
             Command::SetGroupVolume { group, gain } => {
                 if let Some(g) = self.group_volumes.get_mut(usize::from(group)) {
                     *g = gain;
@@ -882,6 +902,12 @@ impl Conductor {
                 } else {
                     tracing::info!("setlist entry {} cannot be played", n + 1);
                 }
+                return;
+            }
+            ControlAction::RotarySpeed => {
+                self.rotary_fast = !self.rotary_fast;
+                self.send(RenderCommand::SetRotaryFast(self.rotary_fast));
+                self.changed = true;
                 return;
             }
             ControlAction::StageMode => {
@@ -1072,6 +1098,7 @@ impl Conductor {
         let old = &self.config;
         cfg.sound.sources.clone_from(&old.sound.sources);
         cfg.sound.keyboard.clone_from(&old.sound.keyboard);
+        cfg.sound.inserts = old.sound.inserts;
         cfg.controls.bindings.clone_from(&old.controls.bindings);
         cfg.controls.shortcuts.clone_from(&old.controls.shortcuts);
         cfg.setlists.active.clone_from(&old.setlists.active);
@@ -1130,6 +1157,35 @@ impl Conductor {
             *o = octave;
         }
         self.send(RenderCommand::SetOctave { part, octave });
+    }
+
+    fn set_insert(&mut self, part: KeyboardPart, settings: InsertSettings) {
+        let changed = self.apply_insert(part, settings);
+        // A gesture's previews already changed it: save now.
+        if changed || std::mem::take(&mut self.insert_unsaved) {
+            self.revision += 1;
+        }
+    }
+
+    /// Sets the insert without saving the configuration (a drag).
+    fn preview_insert(&mut self, part: KeyboardPart, settings: InsertSettings) {
+        if self.apply_insert(part, settings) {
+            self.insert_unsaved = true;
+            self.changed = true;
+        }
+    }
+
+    /// Stores and sends a part's insert; whether it changed.
+    fn apply_insert(&mut self, part: KeyboardPart, mut settings: InsertSettings) -> bool {
+        settings.sanitize();
+        match self.config.sound.inserts.get_mut(part_index(part)) {
+            Some(i) if *i != settings => {
+                *i = settings;
+                self.send(RenderCommand::SetInsert { part, settings });
+                true
+            }
+            _ => false,
+        }
     }
 
     fn set_part_volume(&mut self, part: KeyboardPart, value: u8) {
@@ -1199,6 +1255,13 @@ impl Conductor {
             on: KeyboardPart::ALL
                 .get(i)
                 .is_some_and(|p| self.zones.enabled.contains(*p)),
+            insert: self
+                .config
+                .sound
+                .inserts
+                .get(i)
+                .copied()
+                .unwrap_or_default(),
         });
         let s = &self.config.sound;
         Registration {
@@ -1402,6 +1465,7 @@ impl Conductor {
                 }
                 self.set_part_volume(part, p.volume);
                 self.set_octave(part, p.octave);
+                self.set_insert(part, p.insert);
                 if p.on {
                     zones.enabled.insert(part);
                 } else {
@@ -1867,6 +1931,7 @@ impl Conductor {
             song_mutes: self.song_mutes,
             song_solos: self.song_solos,
             front: self.front,
+            rotary_fast: self.rotary_fast,
             messages: self.messages.iter().cloned().collect(),
             zones: self.zones,
             part_volumes: self.part_volumes,

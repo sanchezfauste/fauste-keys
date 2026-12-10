@@ -12,7 +12,7 @@ In the platform data directory (`FAUSTE_KEYS_HOME` overrides it):
 | `config.json.tmp` | A write in progress; a leftover one (after a crash) is ignored and replaced by the next write |
 | `soundmap.json` | The sound map (`fk_model::soundmap::SoundMap`, spec §4.3), written when a sound is chosen for a substitution in Settings › Sound; backups, quarantine and temporary files as for `config.json` |
 | `favourites.json` | The favourite styles and songs: `{"schema_version": 1, "paths": [...]}`, saved on every toggle; backups, quarantine and temporary files as for `config.json`; entries that are not strings are dropped, repeats kept once |
-| `registrations/<bank>.json` | One registration bank: `{"schema_version": 1, "name", "slots": [null or a registration]}` (a registration may hold `song`, `song_tempo_ratio`, `song_mutes`, `song_solos`; older files have none), written by `save_bank` to the file it was loaded from when it changes (only that bank); a new bank's file name is the bank name made safe (`bank_file_name`: letters, digits, spaces, `-` and `_` kept, others `_`, empty gives `bank.json`); backups, quarantine and temporary files as for `config.json`; a slot that does not parse loads empty with a warning, values out of range are brought in (`Registration::sanitize`), files over 16 MiB are refused; two files holding the same bank name load as two banks, the one not in its name's own file renamed `Name (2)` with a warning |
+| `registrations/<bank>.json` | One registration bank: `{"schema_version": 1, "name", "slots": [null or a registration]}` (a registration may hold `song`, `song_tempo_ratio`, `song_mutes`, `song_solos`, and each part an `insert`; older files have none), written by `save_bank` to the file it was loaded from when it changes (only that bank); a new bank's file name is the bank name made safe (`bank_file_name`: letters, digits, spaces, `-` and `_` kept, others `_`, empty gives `bank.json`); backups, quarantine and temporary files as for `config.json`; a slot that does not parse loads empty with a warning, values out of range are brought in (`Registration::sanitize`), files over 16 MiB are refused; two files holding the same bank name load as two banks, the one not in its name's own file renamed `Name (2)` with a warning |
 | `setlists/<setlist>.json` | One setlist: `{"schema_version": 1, "name", "entries": [{"bank", "slot", "note", "song"}]}` (`song`: a MIDI file path or null; older files have none), kept and saved like a registration bank (its own file, only when it changed, the same safe-name rule with `setlist.json` for an empty name, the same backups, set-aside and `Name (2)` rule); an entry that does not parse is dropped with a warning |
 | `library.sqlite` | The library's index (styles and MIDI songs; layout 2): a cache of the library folders, never user data. Deleted and rebuilt when it does not open, is not a database or has another layout (`PRAGMA user_version` 2); in memory if it cannot be written |
 | `logs/fauste-keys.log`, `.1`…`.N` | The log, rotated at `limits.log_file_mb`, keeping `limits.log_files` files |
@@ -30,7 +30,8 @@ keys: `shortcut_schema`) whose action has no shortcut and whose key is
 free; from then on it is saved as the current schema and nothing is
 added again. Schema 3 renamed `library.style_folders` to
 `library.folders` (the folders hold styles and MIDI songs): an older file
-has it renamed when it loads. Each field is read on its own: a bad value falls back to
+has it renamed when it loads. Schema 4 added the rotary-speed key `R`
+(added to older files like the schema 2 keys). Each field is read on its own: a bad value falls back to
 its default with a warning, numbers are rounded and saturated into integer
 fields, unknown fields are ignored with a warning, and then
 `Config::validate` clamps every value into its range.
@@ -39,7 +40,7 @@ fields, unknown fields are ignored with a warning, and then
 
 | Field | Default | Range |
 |---|---|---|
-| `schema_version` | 3 | — |
+| `schema_version` | 4 | — |
 | `audio.host`, `audio.device` | none (system default) | — |
 | `audio.sample_rate` | 48000 | 22050..=192000 |
 | `audio.buffer_frames` | 128 | 16..=4096 |
@@ -72,6 +73,7 @@ fields, unknown fields are ignored with a warning, and then
 | `sound.eq_low_db`, `sound.eq_mid_db`, `sound.eq_high_db` | 0.0 | −12.0..=12.0 (dB at 200 Hz, 1 kHz, 5 kHz) |
 | `sound.limiter_ceiling_db` | −0.3 | −6.0..=0.0 (dBFS) |
 | `sound.keyboard` | `[null, null, null, null]` | per part (Right 1, Right 2, Right 3, Left): `null` (the General MIDI default) or `{ source, bank, program }` |
+| `sound.inserts` | four `{ "kind": "None", "params": [0, 0, 0, 0], "mix": 0 }` | per part: `kind` one of `None`, `Rotary`, `Amp`, `Delay`, `Distortion`, `Phaser`; `params` and `mix` 0–1 (a value out of range is clamped, one that is not a number takes the kind's default) |
 | `ui.language` | none (follow the system) | — |
 | `ui.scale` | 1.0 | 0.5..=3.0 |
 | `ui.refresh_ms` | 33 | 10..=1000 |
@@ -79,7 +81,7 @@ fields, unknown fields are ignored with a warning, and then
 | `ui.stage_mode` | off | on or off |
 | `ui.lyrics_scale` | 2.0 | 1.0..=4.0 |
 | `controls.bindings` | CC67 → `NextVariation`, CC66 → `StartStop` (any channel) | a list of `{ source, action }` |
-| `controls.shortcuts` | Space, F1–F9, arrows, Escape, L, 1–8, Page Up/Page Down, S, Period, Comma, F11 (see the technical architecture); edited in Settings › Controls, one key per action and one action per key | a list of `{ key, action }` |
+| `controls.shortcuts` | Space, F1–F9, arrows, Escape, L, 1–8, Page Up/Page Down, S, Period, Comma, F11, Home, J, K, M, R (see the technical architecture); edited in Settings › Controls, one key per action and one action per key | a list of `{ key, action }` |
 | `controls.switch_threshold` | 64 | 1..=127 |
 | `controls.switch_hysteresis` | 8 | 0..=32, and below `controls.switch_threshold` |
 | `controls.switch_debounce_ms` | 40 | 0..=500 |

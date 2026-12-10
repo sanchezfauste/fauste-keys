@@ -6,6 +6,9 @@ pub(crate) struct DelayLine {
     buf: Vec<f32>,
     /// Where the next value goes.
     pos: usize,
+    /// Values written since the last clear (at most the length): older
+    /// slots read as silence, so a clear costs nothing.
+    fresh: usize,
 }
 
 impl DelayLine {
@@ -14,6 +17,7 @@ impl DelayLine {
         DelayLine {
             buf: vec![0.0; max + 3],
             pos: 0,
+            fresh: 0,
         }
     }
 
@@ -31,6 +35,7 @@ impl DelayLine {
             *slot = x;
         }
         self.pos = (self.pos + 1) % self.buf.len().max(1);
+        self.fresh = (self.fresh + 1).min(self.buf.len());
     }
 
     /// The value written `delay` samples ago (at least 1), interpolated.
@@ -40,6 +45,9 @@ impl DelayLine {
         let whole = d as usize;
         let frac = d - whole as f32;
         let at = |back: usize| {
+            if back > self.fresh {
+                return 0.0;
+            }
             self.buf
                 .get((self.pos + n - back) % n)
                 .copied()
@@ -49,7 +57,8 @@ impl DelayLine {
         a + (b - a) * frac
     }
 
+    /// Forgets every value, in constant time.
     pub(crate) fn clear(&mut self) {
-        self.buf.fill(0.0);
+        self.fresh = 0;
     }
 }

@@ -246,6 +246,7 @@ fn synth(rings: usize, inst: &Arc<Instrument>) -> Synth {
         steal_fade_ms: 2.0,
         release_tail_limit_ms: 60_000,
         stream_buffer_frames: 8192,
+        insert_channels: 0,
     });
     s.set_instrument(0, 0, Some(inst.clone()));
     s

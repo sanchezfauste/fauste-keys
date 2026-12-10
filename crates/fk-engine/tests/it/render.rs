@@ -483,3 +483,41 @@ fn a_streamed_sample_plays_through_the_reader_thread() {
     drop(h);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn render_set_insert_distorts_right_1() {
+    use fk_model::insert::{InsertKind, InsertSettings};
+    use fk_model::zones::KeyboardPart;
+    let plain = {
+        let (mut r, mut h) = render();
+        send(&mut h, set(KEYBOARD, 0, &sine()));
+        send(&mut h, note_on(60));
+        run(&mut r, 4800)
+    };
+    let (mut r, mut h) = render();
+    send(&mut h, set(KEYBOARD, 0, &sine()));
+    send(
+        &mut h,
+        RenderCommand::SetInsert {
+            part: KeyboardPart::Right1,
+            settings: InsertSettings::for_kind(InsertKind::Distortion),
+        },
+    );
+    send(&mut h, note_on(60));
+    let out = run(&mut r, 4800);
+    assert!(peak(&out) > 0.1);
+    assert_ne!(out, plain);
+    // Back to none: the part plays as before.
+    let (mut r, mut h) = render();
+    send(&mut h, set(KEYBOARD, 0, &sine()));
+    send(
+        &mut h,
+        RenderCommand::SetInsert {
+            part: KeyboardPart::Right1,
+            settings: InsertSettings::default(),
+        },
+    );
+    send(&mut h, RenderCommand::SetRotaryFast(true));
+    send(&mut h, note_on(60));
+    assert_eq!(run(&mut r, 4800), plain);
+}

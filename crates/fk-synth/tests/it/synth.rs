@@ -21,6 +21,7 @@ fn settings(max_voices: usize) -> SynthSettings {
         steal_fade_ms: 2.0,
         release_tail_limit_ms: 10_000,
         stream_buffer_frames: 0,
+        insert_channels: 0,
     }
 }
 
@@ -1308,4 +1309,151 @@ fn damper_gated_releases_fire_at_note_off() {
         vec![1, 3],
         "the ungated release waited; the pedal-up set does not stack at the lift"
     );
+}
+
+mod inserts {
+    use super::*;
+    use fk_model::insert::{InsertKind, InsertSettings};
+
+    fn with_inserts(n: usize, inst: &Arc<Instrument>) -> Synth {
+        let mut s = Synth::new(&SynthSettings {
+            insert_channels: n,
+            ..settings(16)
+        });
+        for ch in 0..16 {
+            s.set_instrument(0, ch, Some(inst.clone()));
+        }
+        s
+    }
+
+    fn note(s: &mut Synth, ch: u8, key: u8) {
+        s.handle(0, &MidiMessage::NoteOn { ch, key, vel: 100 });
+    }
+
+    fn render_both(s: &mut Synth, frames: usize) -> (Vec<f32>, Vec<f32>, Vec<f32>) {
+        let mut b = Buses::new(BLOCK);
+        let mut dry = vec![0.0; frames];
+        let mut rev = vec![0.0; frames];
+        let mut cho = vec![0.0; frames];
+        assert_no_alloc(|| {
+            let mut done = 0;
+            while done < frames {
+                let n = BLOCK.min(frames - done);
+                b.clear(n);
+                s.render(&mut b, 0, n);
+                dry[done..done + n].copy_from_slice(&b.dry[0][..n]);
+                rev[done..done + n].copy_from_slice(&b.reverb[0][..n]);
+                cho[done..done + n].copy_from_slice(&b.chorus[0][..n]);
+                done += n;
+            }
+        });
+        (dry, rev, cho)
+    }
+
+    #[test]
+    fn no_insert_renders_as_before() {
+        let inst = instrument(0.05, |_| {});
+        let mut a = with_inserts(4, &inst);
+        let mut b = with_inserts(0, &inst);
+        for s in [&mut a, &mut b] {
+            note(s, 0, 60);
+            note(s, 5, 64);
+        }
+        assert_eq!(render_both(&mut a, 4800), render_both(&mut b, 4800));
+    }
+
+    #[test]
+    fn an_insert_changes_only_its_channel() {
+        let inst = instrument(0.05, |_| {});
+        let dist = InsertSettings::for_kind(InsertKind::Distortion);
+        let mut a = with_inserts(4, &inst);
+        let mut b = with_inserts(0, &inst);
+        a.set_insert(0, &dist);
+        note(&mut a, 1, 60);
+        note(&mut b, 1, 60);
+        assert_eq!(render_both(&mut a, 4800), render_both(&mut b, 4800));
+        let mut a = with_inserts(4, &inst);
+        let mut b = with_inserts(0, &inst);
+        a.set_insert(0, &dist);
+        note(&mut a, 0, 60);
+        note(&mut b, 0, 60);
+        assert_ne!(render_both(&mut a, 4800).0, render_both(&mut b, 4800).0);
+    }
+
+    #[test]
+    fn insert_sends_follow_the_channel_levels() {
+        let inst = instrument(0.05, |_| {});
+        let mut delay = InsertSettings::for_kind(InsertKind::Delay);
+        delay.mix = 1.0;
+        for (level, wet) in [(0u8, false), (127, true)] {
+            let mut s = with_inserts(4, &inst);
+            s.set_insert(0, &delay);
+            s.handle(
+                0,
+                &MidiMessage::ControlChange {
+                    ch: 0,
+                    cc: 91,
+                    value: level,
+                },
+            );
+            note(&mut s, 0, 60);
+            let (dry, rev, _) = render_both(&mut s, 48_000);
+            assert!(peak(&dry) > 0.01);
+            assert_eq!(peak(&rev) > 0.0, wet, "CC91 {level}");
+        }
+    }
+
+    #[test]
+    fn the_mod_wheel_speeds_up_the_rotary() {
+        let inst = instrument(0.05, |_| {});
+        let rotary = InsertSettings::for_kind(InsertKind::Rotary);
+        let mut out = Vec::new();
+        for wheel in [0u8, 127] {
+            let mut s = with_inserts(4, &inst);
+            s.set_insert(0, &rotary);
+            s.handle(
+                0,
+                &MidiMessage::ControlChange {
+                    ch: 0,
+                    cc: 1,
+                    value: wheel,
+                },
+            );
+            note(&mut s, 0, 72);
+            out.push(render_both(&mut s, 48_000).0);
+        }
+        assert_ne!(out[0], out[1]);
+        // The shared toggle does the same as the wheel.
+        let mut s = with_inserts(4, &inst);
+        s.set_insert(0, &rotary);
+        s.set_rotary_fast(true);
+        note(&mut s, 0, 72);
+        let toggled = render_both(&mut s, 48_000).0;
+        assert_ne!(toggled, out[0]);
+    }
+
+    #[test]
+    fn sound_off_silences_the_insert_tail() {
+        let inst = instrument(0.05, |_| {});
+        let mut s = with_inserts(4, &inst);
+        let mut delay = InsertSettings::for_kind(InsertKind::Delay);
+        delay.params[1] = 1.0;
+        s.set_insert(0, &delay);
+        note(&mut s, 0, 60);
+        render_both(&mut s, 24_000);
+        s.handle(
+            0,
+            &MidiMessage::ControlChange {
+                ch: 0,
+                cc: 120,
+                value: 0,
+            },
+        );
+        let (dry, _, _) = render_both(&mut s, 24_000);
+        assert!(
+            dry[4800..].iter().all(|x| *x == 0.0),
+            "{}",
+            peak(&dry[4800..])
+        );
+    }
 }

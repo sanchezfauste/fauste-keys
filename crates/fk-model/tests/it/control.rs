@@ -318,3 +318,14 @@ fn defaults_per_action() {
     assert_eq!(default_control(ControlAction::StartStop), Some(cc(66)));
     assert_eq!(default_control(ControlAction::Fill), None);
 }
+
+#[test]
+fn rotary_speed_is_bound_to_r() {
+    use fk_model::control::{ControlAction, default_key, shortcut_schema};
+    assert_eq!(
+        default_key(ControlAction::RotarySpeed).as_deref(),
+        Some("R")
+    );
+    assert_eq!(shortcut_schema(ControlAction::RotarySpeed), 4);
+    assert_eq!(fk_model::config::Config::SCHEMA_VERSION, 4);
+}

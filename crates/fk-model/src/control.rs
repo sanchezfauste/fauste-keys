@@ -55,6 +55,8 @@ pub enum ControlAction {
     SongTempoDown,
     /// Opens the library browser on songs (the UI acts on it).
     OpenSongs,
+    /// The rotary-speaker inserts slow or fast (Phase 4).
+    RotarySpeed,
 }
 
 /// The state the toggles and steps start from.
@@ -101,7 +103,8 @@ impl ControlAction {
             | Self::SongBarForward
             | Self::SongTempoUp
             | Self::SongTempoDown
-            | Self::OpenSongs => return None,
+            | Self::OpenSongs
+            | Self::RotarySpeed => return None,
             Self::TempoUp => Request::SetTempo(
                 s.tempo
                     .saturating_add(TEMPO_STEP)
@@ -349,7 +352,7 @@ pub fn default_key(action: ControlAction) -> Option<String> {
 /// The default computer-keyboard shortcuts.
 /// The configuration schema whose defaults first gave `action` a
 /// shortcut: 1 for the first ones, 2 for the library, registration,
-/// setlist and stage keys, 3 for the song keys. A configuration written before that schema
+/// setlist and stage keys, 3 for the song keys, 4 for the rotary key. A configuration written before that schema
 /// gains the shortcut when it loads (if its key is free).
 pub fn shortcut_schema(action: ControlAction) -> u32 {
     use ControlAction as A;
@@ -363,6 +366,7 @@ pub fn shortcut_schema(action: ControlAction) -> u32 {
         | A::SetlistPrevious
         | A::StageMode => 2,
         A::SongStop | A::SongBarBack | A::SongBarForward | A::OpenSongs => 3,
+        A::RotarySpeed => 4,
         _ => 1,
     }
 }
@@ -404,6 +408,7 @@ pub fn default_shortcuts() -> Vec<Shortcut> {
         ("J", A::SongBarBack),
         ("K", A::SongBarForward),
         ("M", A::OpenSongs),
+        ("R", A::RotarySpeed),
     ];
     list.into_iter()
         .map(|(key, action)| Shortcut {

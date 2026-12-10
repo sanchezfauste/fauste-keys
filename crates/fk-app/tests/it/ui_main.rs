@@ -593,3 +593,148 @@ fn the_picker_adds_libraries_only_when_there_are_none() {
             .is_some()
     );
 }
+
+fn inserts_sent(
+    fake: &FakeController,
+) -> Vec<(
+    fk_model::zones::KeyboardPart,
+    fk_model::insert::InsertSettings,
+)> {
+    fake.commands()
+        .into_iter()
+        .filter_map(|c| match c {
+            Command::SetInsert { part, settings } => Some((part, settings)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn fx_button_opens_the_panel_and_sets_a_kind() {
+    use fk_model::insert::InsertKind;
+    use fk_model::zones::KeyboardPart;
+    let (mut h, fake) = harness();
+    h.run_steps(2);
+    h.get_by_label("Right 1 effect: none").click();
+    h.run_steps(2);
+    h.get_by_label("Delay").click();
+    h.run_steps(2);
+    let sent = inserts_sent(&fake);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].0, KeyboardPart::Right1);
+    assert_eq!(
+        sent[0].1,
+        fk_model::insert::InsertSettings::for_kind(InsertKind::Delay)
+    );
+    // The button shows the effect the snapshot holds.
+    fake.set(|s| {
+        let mut cfg = (*s.config).clone();
+        cfg.sound.inserts[3].kind = InsertKind::Phaser;
+        s.config = std::sync::Arc::new(cfg);
+    });
+    h.run_steps(2);
+    assert!(h.query_by_label("Left effect: Phaser").is_some());
+}
+
+#[test]
+fn fx_sliders_send_the_settings() {
+    use fk_model::insert::{InsertKind, InsertSettings};
+    let (mut h, fake) = harness();
+    fake.set(|s| {
+        let mut cfg = (*s.config).clone();
+        cfg.sound.inserts[1] = InsertSettings::for_kind(InsertKind::Rotary);
+        s.config = std::sync::Arc::new(cfg);
+    });
+    h.run_steps(2);
+    h.get_by_label("Right 2 effect: Rotary speaker").click();
+    h.run_steps(2);
+    use egui::accesskit::Role;
+    assert!(
+        h.query_by_role_and_label(Role::Slider, "Horn/drum")
+            .is_some()
+    );
+    assert!(
+        h.query_by_role_and_label(Role::Slider, "Delay time")
+            .is_none()
+    );
+    h.get_by_role_and_label(Role::Slider, "Mix").focus();
+    h.run_steps(1);
+    h.key_press(egui::Key::ArrowLeft);
+    h.run_steps(2);
+    let sent = inserts_sent(&fake);
+    let last = sent.last().expect("a SetInsert");
+    assert_eq!(last.1.kind, InsertKind::Rotary);
+    assert!(last.1.mix < 1.0, "{}", last.1.mix);
+    // The speed switch sends the shared action.
+    h.get_by_role_and_label(Role::Button, "Fast").click();
+    h.run_steps(2);
+    assert!(
+        fake.commands()
+            .iter()
+            .any(|c| matches!(c, Command::Control(ControlAction::RotarySpeed)))
+    );
+}
+
+#[test]
+fn dragging_an_fx_slider_saves_once() {
+    use egui::accesskit::Role;
+    use fk_model::insert::{InsertKind, InsertSettings};
+    let (mut h, fake) = harness();
+    fake.set(|s| {
+        let mut cfg = (*s.config).clone();
+        cfg.sound.inserts[0] = InsertSettings::for_kind(InsertKind::Delay);
+        s.config = std::sync::Arc::new(cfg);
+    });
+    h.run_steps(2);
+    h.get_by_label("Right 1 effect: Delay").click();
+    h.run_steps(2);
+    let r = h
+        .get_by_role_and_label(Role::Slider, "Mix")
+        .accesskit_node()
+        .bounding_box()
+        .unwrap();
+    let at = |x: f64| egui::pos2(x as f32, ((r.y0 + r.y1) / 2.0) as f32);
+    let button = |pressed| egui::Event::PointerButton {
+        pos: at(r.x0 + 10.0),
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let before = fake.commands().len();
+    h.event(egui::Event::PointerMoved(at(r.x0 + 10.0)));
+    h.event(button(true));
+    h.run_steps(1);
+    for x in [20.0, 40.0, 60.0] {
+        h.event(egui::Event::PointerMoved(at(r.x0 + x)));
+        h.run_steps(1);
+    }
+    let during: Vec<_> = fake.commands().into_iter().skip(before).collect();
+    assert!(
+        during
+            .iter()
+            .any(|c| matches!(c, Command::PreviewInsert { .. }))
+    );
+    assert!(
+        !during
+            .iter()
+            .any(|c| matches!(c, Command::SetInsert { .. }))
+    );
+    h.event(egui::Event::PointerButton {
+        pos: at(r.x0 + 60.0),
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    h.run_steps(2);
+    let sets: Vec<_> = inserts_sent(&fake);
+    let last = sets.last().expect("one SetInsert at the end");
+    assert!(last.1.mix > 0.3, "{}", last.1.mix);
+    assert_eq!(
+        fake.commands()
+            .into_iter()
+            .skip(before)
+            .filter(|c| matches!(c, Command::SetInsert { .. }))
+            .count(),
+        1
+    );
+}

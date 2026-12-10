@@ -12,16 +12,16 @@ const MID_Q: f32 = 0.7;
 const HIGH_HZ: f32 = 5000.0;
 
 #[derive(Clone, Copy)]
-enum Kind {
+pub(crate) enum Kind {
     LowShelf,
     Peak,
     HighShelf,
 }
 
 /// Normalised coefficients `[b0, b1, b2, a1, a2]`.
-type Coeffs = [f32; 5];
+pub(crate) type Coeffs = [f32; 5];
 
-fn coeffs(kind: Kind, hz: f32, gain_db: f32, rate: f32) -> Coeffs {
+pub(crate) fn coeffs(kind: Kind, hz: f32, gain_db: f32, rate: f32) -> Coeffs {
     let a = 10f32.powf(gain_db / 40.0);
     let w = TAU * (hz / rate).min(0.49);
     let (sin, cos) = w.sin_cos();
@@ -67,13 +67,13 @@ fn coeffs(kind: Kind, hz: f32, gain_db: f32, rate: f32) -> Coeffs {
 
 /// One biquad's state per side (transposed direct form II).
 #[derive(Clone, Copy, Default)]
-struct State {
+pub(crate) struct State {
     s1: f32,
     s2: f32,
 }
 
 impl State {
-    fn run(&mut self, c: &Coeffs, x: f32) -> f32 {
+    pub(crate) fn run(&mut self, c: &Coeffs, x: f32) -> f32 {
         let [b0, b1, b2, a1, a2] = *c;
         let y = b0 * x + self.s1;
         self.s1 = b1 * x - a1 * y + self.s2;

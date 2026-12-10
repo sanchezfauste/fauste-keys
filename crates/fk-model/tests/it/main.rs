@@ -7,6 +7,7 @@ static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 mod chord;
 mod config;
 mod control;
+mod insert;
 mod recognize;
 mod registration;
 mod section;

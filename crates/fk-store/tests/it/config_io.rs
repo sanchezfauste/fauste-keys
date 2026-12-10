@@ -192,7 +192,7 @@ fn old_configs_get_the_new_default_shortcuts() {
     assert_eq!(key(A::Registration(0)), None);
     // Old actions the user unbound stay unbound.
     assert_eq!(key(A::Fill), None);
-    assert_eq!(loaded.config.schema_version, 3);
+    assert_eq!(loaded.config.schema_version, 4);
     // A current file is not changed.
     let mut c = loaded.config.clone();
     c.controls.shortcuts.retain(|x| x.action != A::StageMode);
@@ -222,7 +222,7 @@ fn old_style_folders_load_as_folders() {
     save_config(&path, &loaded.config, 3).unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.contains("\"folders\"") && !text.contains("style_folders"));
-    assert!(text.contains("\"schema_version\": 3"));
+    assert!(text.contains("\"schema_version\": 4"));
 }
 
 #[test]
@@ -245,4 +245,14 @@ fn schema_2_gains_the_song_keys() {
     assert_eq!(key(A::OpenSongs), None, "M is taken");
     assert_eq!(key(A::Panic), Some("M"));
     assert_eq!(key(A::Fill), None, "older keys are not added again");
+}
+
+#[test]
+fn schema_3_gains_the_rotary_key() {
+    use fk_model::control::ControlAction as A;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    std::fs::write(&path, r#"{"schema_version": 3}"#).unwrap();
+    let s = load_config(&path, 0).config.controls.shortcuts;
+    assert!(s.iter().any(|x| x.action == A::RotarySpeed && x.key == "R"));
 }

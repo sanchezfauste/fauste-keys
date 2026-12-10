@@ -2,7 +2,7 @@
 
 | Page | Content |
 |---|---|
-| [Getting started](getting-started.md) | Building and running, the first start, adding a sound library, opening a style, playing, pedals, shortcuts, where the app keeps its files |
+| [Getting started](getting-started.md) | Building and running, the first start, adding a sound library, opening a style, playing, the parts' insert effects, pedals, shortcuts, where the app keeps its files |
 | [The library](library.md) | Adding folders, styles and MIDI songs, searching by name, folder or title, favourites, preview, the library's keys |
 | [Registrations](registrations.md) | Storing the panel set-up in a slot, recalling it, banks, freezing parts of it, the keys |
 | [Setlists and stage mode](setlists.md) | Ordering registrations and MIDI songs for a gig, notes, walking through the songs with a pedal, the full-screen stage view |

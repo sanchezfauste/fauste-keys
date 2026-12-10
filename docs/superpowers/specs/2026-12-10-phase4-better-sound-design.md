@@ -214,6 +214,24 @@ unknown value is reported once per file, as today.
   with the type, the four named parameters, mix, and (for Rotary) the
   speed.
 
+### As built (plan 4.3)
+
+- The type is `InsertKind`. `RenderCommand::SetInsert { part, settings }`
+  and `RenderCommand::SetRotaryFast(bool)` carry the changes.
+- The delay time is linear over 10–2000 ms (0.15 ≈ 310 ms); syncing it
+  to the tempo is deferred (the synth does not know the tempo).
+- The rotary is fast while the part's channel has CC 1 at 64 or above,
+  or while the shared `RotarySpeed` toggle (key `R`) is on; it is not a
+  per-part binding.
+- On a part with an insert, the reverb and chorus sends come after the
+  effect at the channel's CC 91/CC 93 levels; a region's own send
+  amounts do not apply there.
+- The delay's and the phaser's feedback loops pass a soft clipper, and
+  the amp's tone stack sits before its gain stage: every type stays
+  bounded at its maximum settings.
+- Ping-pong, hard clip and 8 stages are on/off switches (on at 0.5).
+- The config schema moves to 4 (the `R` key is added to older files).
+
 ## 4.4 Sound guide (docs, `fk-app`)
 
 - **`docs/user/sounds.md`** covers:

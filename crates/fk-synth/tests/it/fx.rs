@@ -505,3 +505,311 @@ mod master {
         );
     }
 }
+
+mod insert {
+    use assert_no_alloc::assert_no_alloc;
+    use fk_model::insert::{InsertKind, InsertSettings};
+    use fk_synth::fx::Insert;
+
+    const RATE: u32 = 48_000;
+    const BLOCK: usize = 256;
+    const KINDS: [InsertKind; 5] = [
+        InsertKind::Rotary,
+        InsertKind::Amp,
+        InsertKind::Delay,
+        InsertKind::Distortion,
+        InsertKind::Phaser,
+    ];
+
+    fn sine(hz: f32, n: usize, amp: f32) -> Vec<f32> {
+        (0..n)
+            .map(|i| amp * (std::f32::consts::TAU * hz * i as f32 / RATE as f32).sin())
+            .collect()
+    }
+
+    /// `input` into both sides, block by block, with `fast` per block.
+    fn run(fx: &mut Insert, input: &[f32], fast: impl Fn(usize) -> bool) -> (Vec<f32>, Vec<f32>) {
+        let mut l = input.to_vec();
+        let mut r = input.to_vec();
+        for (n, (bl, br)) in l.chunks_mut(BLOCK).zip(r.chunks_mut(BLOCK)).enumerate() {
+            fx.process(bl, br, fast(n * BLOCK));
+        }
+        (l, r)
+    }
+
+    fn with(kind: InsertKind, f: impl FnOnce(&mut InsertSettings)) -> Insert {
+        let mut s = InsertSettings::for_kind(kind);
+        f(&mut s);
+        let mut fx = Insert::new(RATE, BLOCK);
+        fx.set(&s);
+        fx
+    }
+
+    #[test]
+    fn none_and_zero_mix_pass_the_dry_signal() {
+        let x = sine(440.0, 48_000, 0.5);
+        let mut none = with(InsertKind::None, |_| {});
+        assert!(!none.is_active());
+        assert_eq!(run(&mut none, &x, |_| false).0, x);
+        for k in KINDS {
+            let mut fx = with(k, |s| s.mix = 0.0);
+            assert!(fx.is_active());
+            let (l, r) = run(&mut fx, &x, |_| false);
+            assert_eq!(l, x, "{k:?}");
+            assert_eq!(r, x, "{k:?}");
+        }
+    }
+
+    #[test]
+    fn silence_in_silence_out() {
+        for k in KINDS {
+            let mut fx = with(k, |_| {});
+            let (l, r) = run(&mut fx, &vec![0.0; 48_000], |_| false);
+            assert!(l.iter().chain(&r).all(|x| x.abs() < 1e-9), "{k:?}");
+        }
+        let mut d = with(InsertKind::Delay, |s| s.params[1] = 0.5);
+        let mut burst = sine(440.0, 4800, 1.0);
+        burst.resize(48_000 * 20, 0.0);
+        let (l, r) = run(&mut d, &burst, |_| false);
+        let tail = l[l.len() - 4800..].iter().chain(&r[r.len() - 4800..]);
+        assert!(tail.fold(0f32, |m, x| m.max(x.abs())) < 1e-6);
+    }
+
+    #[test]
+    fn output_is_bounded() {
+        let square: Vec<f32> = (0..48_000 * 10)
+            .map(|i| if (i / 100) % 2 == 0 { 1.0 } else { -1.0 })
+            .collect();
+        for k in KINDS {
+            let mut fx = with(k, |s| {
+                s.params = [1.0; 4];
+                s.mix = 1.0;
+            });
+            let (l, r) = run(&mut fx, &square, |i| i > 48_000 * 5);
+            let peak = l.iter().chain(&r).fold(0f32, |m, x| {
+                assert!(x.is_finite(), "{k:?}");
+                m.max(x.abs())
+            });
+            assert!(peak <= 4.0, "{k:?}: {peak}");
+        }
+    }
+
+    #[test]
+    fn delay_echoes_at_its_time() {
+        let mut fx = with(InsertKind::Delay, |s| {
+            s.mix = 1.0;
+            s.params[1] = 0.0;
+            s.params[3] = 1.0;
+        });
+        // The impulse comes after the 10 ms fade-in of the new effect.
+        let at = 1024;
+        let mut x = vec![0.0; 48_000];
+        x[at] = 1.0;
+        let (l, _) = run(&mut fx, &x, |_| false);
+        let peak = l
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
+            .unwrap()
+            .0;
+        let ms = (peak - at) as f32 * 1000.0 / RATE as f32;
+        assert!((ms - 310.0).abs() <= 2.0, "{ms} ms");
+    }
+
+    /// Dominant modulation rate (Hz) of `y`'s envelope over `window`.
+    fn mod_rate(y: &[f32]) -> f32 {
+        // Envelope: RMS over 2 ms hops, then count mean crossings.
+        let hop = 96;
+        let env: Vec<f32> = y
+            .chunks(hop)
+            .map(|c| (c.iter().map(|x| x * x).sum::<f32>() / c.len() as f32).sqrt())
+            .collect();
+        let mean = env.iter().sum::<f32>() / env.len() as f32;
+        let (lo, hi) = env
+            .iter()
+            .fold((f32::MAX, 0f32), |(a, b), &x| (a.min(x), b.max(x)));
+        // Crossings with hysteresis (a fifth of the swing either side).
+        let band = (hi - lo) * 0.2;
+        let mut above = env.first().is_some_and(|&x| x > mean);
+        let mut crossings = 0;
+        for &x in &env {
+            if above && x < mean - band {
+                above = false;
+                crossings += 1;
+            } else if !above && x > mean + band {
+                above = true;
+                crossings += 1;
+            }
+        }
+        let secs = y.len() as f32 / RATE as f32;
+        crossings as f32 / 2.0 / secs
+    }
+
+    #[test]
+    fn rotary_fast_modulates_faster() {
+        let x = sine(2000.0, 48_000 * 8, 0.5);
+        let mut fx = with(InsertKind::Rotary, |s| s.params[1] = 1.0);
+        let (l, _) = run(&mut fx, &x, |_| true);
+        let fast = mod_rate(&l[48_000 * 3..48_000 * 5]);
+        assert!(fast > 4.0, "fast {fast} Hz");
+        let mut fx = with(InsertKind::Rotary, |s| s.params[1] = 1.0);
+        let (l, _) = run(&mut fx, &x, |_| false);
+        let slow = mod_rate(&l[48_000 * 3..48_000 * 8]);
+        assert!(slow < 2.0, "slow {slow} Hz");
+    }
+
+    #[test]
+    fn phaser_notches_move() {
+        // White-ish noise through the phaser; the energy of a 1 kHz band
+        // changes as the notches sweep.
+        let mut seed = 1u32;
+        let noise: Vec<f32> = (0..48_000 * 4)
+            .map(|_| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (seed >> 8) as f32 / (1 << 24) as f32 - 0.5
+            })
+            .collect();
+        let mut fx = with(InsertKind::Phaser, |s| {
+            s.params[0] = 0.3;
+            s.mix = 0.5;
+        });
+        let (l, _) = run(&mut fx, &noise, |_| false);
+        // A 1 kHz band-pass (one biquad) over 100 ms windows.
+        let w = std::f32::consts::TAU * 1000.0 / RATE as f32;
+        let alpha = w.sin() / (2.0 * 4.0);
+        let (b0, a0, a1, a2) = (alpha, 1.0 + alpha, -2.0 * w.cos(), 1.0 - alpha);
+        let (mut x1, mut x2, mut y1, mut y2) = (0f32, 0f32, 0f32, 0f32);
+        let band: Vec<f32> = l
+            .iter()
+            .map(|&x| {
+                let y = (b0 * x - b0 * x2 - a1 * y1 - a2 * y2) / a0;
+                (x2, x1, y2, y1) = (x1, x, y1, y);
+                y
+            })
+            .collect();
+        let rms: Vec<f32> = band
+            .chunks(4800)
+            .map(|c| (c.iter().map(|x| x * x).sum::<f32>() / c.len() as f32).sqrt())
+            .collect();
+        let (lo, hi) = rms[2..]
+            .iter()
+            .fold((f32::MAX, 0f32), |(lo, hi), &x| (lo.min(x), hi.max(x)));
+        assert!(hi > lo * 2.0, "band RMS {lo}..{hi}");
+    }
+
+    #[test]
+    fn kind_change_does_not_allocate() {
+        let mut fx = Insert::new(RATE, BLOCK);
+        let mut l = vec![0.1; BLOCK];
+        let mut r = vec![0.1; BLOCK];
+        assert_no_alloc(|| {
+            for k in KINDS.into_iter().chain([InsertKind::None]) {
+                fx.set(&InsertSettings::for_kind(k));
+                fx.process(&mut l, &mut r, true);
+            }
+        });
+    }
+
+    #[test]
+    fn a_kind_change_starts_clean() {
+        // A delay full of echoes, then distortion, then the delay again:
+        // the second delay starts silent.
+        let mut fx = with(InsertKind::Delay, |s| s.params[1] = 0.9);
+        run(&mut fx, &sine(440.0, 48_000, 1.0), |_| false);
+        fx.set(&InsertSettings::for_kind(InsertKind::Distortion));
+        fx.set(&InsertSettings::for_kind(InsertKind::Delay));
+        let (l, _) = run(&mut fx, &vec![0.0; 48_000], |_| false);
+        assert!(l.iter().all(|x| x.abs() < 1e-9));
+    }
+
+    const SWITCH: usize = 188 * BLOCK;
+
+    /// The largest step between neighbouring samples in `y[from..to]`.
+    fn max_step(y: &[f32], from: usize, to: usize) -> f32 {
+        y[from..to]
+            .windows(2)
+            .fold(0f32, |m, w| m.max((w[1] - w[0]).abs()))
+    }
+
+    /// A 440 Hz sine (amplitude 0.5) through `a`, switched to `b` at
+    /// frame 48 128 (block 188, away from a zero crossing).
+    fn switch(a: InsertSettings, b: InsertSettings) -> Vec<f32> {
+        let x = sine(440.0, 96_000, 0.5);
+        let mut fx = Insert::new(RATE, BLOCK);
+        fx.set(&a);
+        let mut out = Vec::new();
+        for (n, c) in x.chunks(BLOCK).enumerate() {
+            if n * BLOCK == SWITCH {
+                fx.set(&b);
+            }
+            let (mut l, mut r) = (c.to_vec(), c.to_vec());
+            fx.process(&mut l, &mut r, false);
+            out.extend_from_slice(&l);
+        }
+        out
+    }
+
+    #[test]
+    fn a_kind_change_while_playing_does_not_click() {
+        let slope = max_step(&sine(440.0, 4800, 0.5), 0, 4800);
+        let mut delay = InsertSettings::for_kind(InsertKind::Delay);
+        delay.params[1] = 0.8;
+        for (a, b) in [
+            (
+                InsertSettings::default(),
+                InsertSettings::for_kind(InsertKind::Rotary),
+            ),
+            (delay, InsertSettings::default()),
+            (
+                InsertSettings::for_kind(InsertKind::Rotary),
+                InsertSettings::for_kind(InsertKind::Phaser),
+            ),
+        ] {
+            let y = switch(a, b);
+            let around = max_step(&y, SWITCH - 100, SWITCH + 1000);
+            assert!(
+                around < slope * 3.0,
+                "{:?}→{:?}: {around} vs {slope}",
+                a.kind,
+                b.kind
+            );
+        }
+    }
+
+    #[test]
+    fn moving_the_delay_time_glides() {
+        let slope = max_step(&sine(440.0, 4800, 0.5), 0, 4800);
+        let mut a = InsertSettings::for_kind(InsertKind::Delay);
+        a.mix = 1.0;
+        a.params[1] = 0.0;
+        a.params[3] = 1.0;
+        let mut b = a;
+        b.params[0] = 0.5;
+        let y = switch(a, b);
+        let after = max_step(&y, SWITCH - 100, 96_000);
+        assert!(after < slope * 2.5, "{after} vs {slope}");
+    }
+
+    #[test]
+    fn silence_fades_the_tail_out() {
+        let mut fx = with(InsertKind::Delay, |s| s.params[1] = 1.0);
+        run(&mut fx, &sine(440.0, 48_000, 1.0), |_| false);
+        fx.silence();
+        let (l, r) = run(&mut fx, &vec![0.0; 48_000], |_| false);
+        // About 10 ms of fade, then nothing.
+        assert!(l[960..].iter().chain(&r[960..]).all(|x| *x == 0.0));
+        assert!(max_step(&l, 0, 960) < 0.1);
+    }
+
+    #[test]
+    fn a_kind_change_costs_little() {
+        let mut fx = Insert::new(192_000, BLOCK);
+        let start = std::time::Instant::now();
+        for _ in 0..500 {
+            fx.set(&InsertSettings::for_kind(InsertKind::Delay));
+            fx.set(&InsertSettings::default());
+        }
+        let ms = start.elapsed().as_millis();
+        assert!(ms < 100, "{ms} ms");
+    }
+}

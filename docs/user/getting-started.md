@@ -66,6 +66,11 @@ no sound library either:
   **Transpose** `−`/`+` move everything by a semitone.
 - The volumes of the keyboard parts, the style and the whole output are
   in the middle band.
+- **FX** on a keyboard part opens its insert effect: a **rotary
+  speaker**, an **amp**, a **delay**, a **distortion** or a **phaser**,
+  with its own controls and a **mix**. The button is lit when the part
+  has an effect. The rotary speaker turns fast while the modulation
+  wheel is past halfway, or with **Fast** in the panel or the `R` key.
 - **PANIC** silences everything at once.
 
 The status bar shows the voices playing, the processing load, the
@@ -102,6 +107,7 @@ these and binds any other pedal, key or controller.
 | S | Store mode (the next slot stores) |
 | . / , | Next / previous setlist song |
 | F11 | Stage mode on or off |
+| R | Rotary speaker slow / fast |
 
 Shortcuts do nothing while you type in a text field, while the About
 window, the library or the registration name window is open (Escape closes it), while the Setlists window is open (close it with its ✕), or in the settings (Escape goes back). Change them in

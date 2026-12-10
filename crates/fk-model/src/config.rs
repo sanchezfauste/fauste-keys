@@ -2,6 +2,7 @@
 //! here with a documented default and a valid range enforced by
 //! [`Config::validate`]; out-of-range values are clamped with a warning.
 
+use crate::insert::InsertSettings;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -227,6 +228,9 @@ pub struct SoundConfig {
     /// The sound of each keyboard part (Right 1, Right 2, Right 3, Left);
     /// `None` = the General MIDI default for the part.
     pub keyboard: [Option<SoundChoice>; 4],
+    /// The insert effect of each keyboard part (Right 1, Right 2, Right 3,
+    /// Left). Default none; parameters and mix 0–1.
+    pub inserts: [InsertSettings; 4],
     /// A PCM WAV sample larger than this once decoded streams from disk.
     /// Default 2 MiB; 0 (never) or 64 KiB..=1 GiB.
     pub stream_threshold_bytes: u64,
@@ -253,6 +257,7 @@ impl Default for SoundConfig {
             eq_high_db: 0.0,
             limiter_ceiling_db: -0.3,
             keyboard: [None, None, None, None],
+            inserts: [InsertSettings::default(); 4],
             stream_threshold_bytes: 2 << 20,
             stream_preload_frames: 65_536,
             stream_buffer_frames: 16_384,
@@ -473,7 +478,7 @@ pub const MAX_STREAM_RING_BYTES: u64 = 256 << 20;
 impl Config {
     /// The layout version this build writes.
     /// 2: default shortcuts added since 1 are merged into older files.
-    pub const SCHEMA_VERSION: u32 = 3;
+    pub const SCHEMA_VERSION: u32 = 4;
 
     /// Clamps every value into its range and returns what changed.
     pub fn validate(&mut self) -> Vec<ConfigWarning> {
@@ -574,6 +579,15 @@ impl Config {
             "sound.stream_buffer_frames",
             &mut w,
         );
+        if s.inserts
+            .iter_mut()
+            .fold(false, |any, i| i.sanitize() | any)
+        {
+            w.push(ConfigWarning {
+                field: "sound.inserts",
+                message: "insert values out of 0–1 were brought into range".to_owned(),
+            });
+        }
         // The rings take max_voices · frames · 8 bytes, allocated at start.
         let ring_frames = (MAX_STREAM_RING_BYTES / (u64::from(s.max_voices.max(1)) * 8)) as u32;
         if s.stream_buffer_frames > ring_frames {

@@ -1,5 +1,6 @@
 //! The render (spec §4.1), called by the audio backend once per block.
 
+use fk_model::insert::InsertSettings;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -16,7 +17,7 @@ use rtrb::{Consumer, Producer, RingBuffer};
 
 use crate::GROUPS;
 use crate::command::{Garbage, InputEvent, LoggedEvent, RenderCommand, RenderEvent};
-use crate::keyboard::{Context, KeyNews, Keyboard};
+use crate::keyboard::{self, Context, KeyNews, Keyboard};
 use crate::output::Output;
 use crate::parts::Feel;
 use crate::sequencer::Sequencer;
@@ -24,6 +25,7 @@ use crate::snapshot::TransportView;
 use crate::song::{SongSequencer, SongState};
 use crate::stream::StreamReader;
 use crate::telemetry::{Telemetry, set};
+use fk_model::zones::KeyboardPart;
 
 const ALL_SOUND_OFF: u8 = 120;
 const RESET_CONTROLLERS: u8 = 121;
@@ -41,6 +43,8 @@ pub struct RenderSettings {
     pub max_block: usize,
     pub synth: SynthSettings,
     pub effects: EffectSettings,
+    /// The keyboard parts' insert effects (Right 1, Right 2, Right 3, Left).
+    pub inserts: [InsertSettings; 4],
     pub arranger: ArrangerConfig,
     pub touch: VelocityCurve,
     /// Semitones added to every incoming key.
@@ -63,6 +67,7 @@ impl RenderSettings {
             max_block,
             synth: SynthSettings::from_config(cfg, sample_rate, max_block, GROUPS),
             effects: EffectSettings::from_config(cfg),
+            inserts: cfg.sound.inserts,
             arranger: cfg.arranger.clone(),
             touch: cfg.midi.touch.clone(),
             input_transpose: cfg.midi.input_transpose,
@@ -174,13 +179,11 @@ impl Render {
         set::pending(&telemetry, u32::MAX);
         let mut synth_settings = s.synth.clone();
         synth_settings.max_block = max_block;
-        let out = Output::new(
-            Synth::new(&synth_settings),
-            Buses::new(max_block),
-            s.event_log,
-            ev_tx,
-            gb_tx,
-        );
+        let mut synth = Synth::new(&synth_settings);
+        for (part, insert) in KeyboardPart::ALL.into_iter().zip(&s.inserts) {
+            synth.set_insert(keyboard::channel(part), insert);
+        }
+        let out = Output::new(synth, Buses::new(max_block), s.event_log, ev_tx, gb_tx);
         let render = Render {
             out,
             effects: Effects::new(&s.effects, s.sample_rate, max_block),
@@ -353,6 +356,12 @@ impl Render {
                 .set_instrument(usize::from(group), channel, instrument, &adjust),
             RenderCommand::Channel { group, msg } => self.out.emit(0, usize::from(group), msg),
             RenderCommand::SetEffects(e) => self.effects.set(&e),
+            RenderCommand::SetInsert { part, settings } => {
+                self.out
+                    .synth
+                    .set_insert(keyboard::channel(part), &settings);
+            }
+            RenderCommand::SetRotaryFast(fast) => self.out.synth.set_rotary_fast(fast),
             RenderCommand::SetGroupVolume { group, gain } => {
                 self.out.synth.set_group_gain(usize::from(group), gain);
             }
