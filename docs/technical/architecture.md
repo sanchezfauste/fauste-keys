@@ -545,6 +545,47 @@ at the rack's input.
 The dynamics constants are engine tuning, not user settings.
 `EffectSettings::from_config` gathers the user's values.
 
+### Insert effects
+
+`fx::Insert` is one keyboard part's insert (`fk_model::insert`:
+`InsertKind`, `InsertSettings { kind, params: [f32; 4], mix }`). `new`
+allocates every kind's state (2 s delay lines, 4 ms Doppler lines, 8
+all-pass stages per side); `set` clears the new kind's state when the
+kind changes and never allocates; `process(l, r, fast)` writes
+`dry·(1−mix) + wet·mix` in place, flushing denormals and non-finite
+values.
+
+- **Rotary.** A drive stage (`tanh`), an 800 Hz one-pole crossover, then
+  the horn (highs) and the drum (lows) each modulate amplitude and a
+  short Doppler delay; slow/fast 0.8/6.7 Hz (horn) and 0.7/5.8 Hz (drum),
+  easing over time constants of 1 s and 3 s; the right side is a quarter
+  turn later. Parameters: drive, horn/drum balance, depth.
+- **Amp.** Bass shelf (200 Hz) and treble shelf (3 kHz), ±12 dB, then a
+  1–40× gain into `tanh`, a 5 kHz cabinet low-pass and an output level up
+  to 1.5×.
+- **Delay.** 10–2000 ms (linear), feedback up to 0.95 through a soft
+  clipper, a one-pole tone low-pass (1–12 kHz) in the loop, optional
+  ping-pong.
+- **Distortion.** 1–100× drive into `tanh`, or a hard clip at ±1, a
+  one-pole tone low-pass (1–12 kHz) and a level.
+- **Phaser.** 4 or 8 first-order all-pass stages swept between 200 Hz
+  and 4 kHz by a 0.05–5 Hz LFO (right side a quarter turn later),
+  feedback up to 0.9 through a soft clipper; the mix adds the swept copy
+  to the input.
+
+**Routing.** `SynthSettings::insert_channels` (4 from the config) gives
+group 0's first channels an `InsertSlot`: the insert and stereo dry,
+reverb and chorus buffers of `max_block`. In `render`, a voice on a
+channel whose slot is active renders into the slot's buffers; after
+every voice, each active slot runs its insert (fast when
+`set_rotary_fast` is on or the channel's CC 1 is 64 or above) and adds
+the result to the dry bus and, at the channel's CC 91/CC 93 levels, to
+the reverb and chorus buses (the voices' own sends on that channel are
+dropped). A channel without an insert renders exactly as before.
+`Synth::set_insert(channel, settings)` and `set_rotary_fast` change
+them; the render applies `RenderCommand::SetInsert { part, settings }`
+and `SetRotaryFast` and starts with `RenderSettings::inserts`.
+
 ## Sound map
 
 `fk_model::soundmap` resolves a `SoundRequest { msb, lsb, program, drum }`
