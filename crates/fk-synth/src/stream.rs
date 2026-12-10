@@ -2,9 +2,70 @@
 //! WAV layout, PCM decoding of byte ranges, the streamed sources and the
 //! per-voice rings the reader fills.
 
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use crate::sfz::FileSource;
+
+/// One streamed sample file: where its frames are, and how many of them
+/// stay in memory. Registered under `id` for the reader while it lives.
+#[derive(Debug)]
+pub struct StreamSource {
+    pub id: u64,
+    pub path: PathBuf,
+    pub layout: WavLayout,
+    /// Frames kept in memory (the sample's data).
+    pub preload: usize,
+}
+
+impl PartialEq for StreamSource {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+
+type Registry = Mutex<HashMap<u64, Weak<StreamSource>>>;
+
+fn registry() -> &'static Registry {
+    static REGISTRY: OnceLock<Registry> = OnceLock::new();
+    REGISTRY.get_or_init(Registry::default)
+}
+
+/// Registers a streamed file under a new id. Never called by the render.
+pub fn register(path: PathBuf, layout: WavLayout, preload: usize) -> Arc<StreamSource> {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let source = Arc::new(StreamSource {
+        id: NEXT.fetch_add(1, Ordering::Relaxed),
+        path,
+        layout,
+        preload,
+    });
+    registry()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(source.id, Arc::downgrade(&source));
+    source
+}
+
+/// The streamed file registered as `id`, while a sample still holds it.
+pub fn lookup(id: u64) -> Option<Arc<StreamSource>> {
+    registry()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&id)
+        .and_then(Weak::upgrade)
+}
+
+impl Drop for StreamSource {
+    fn drop(&mut self) {
+        registry()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&self.id);
+    }
+}
 
 /// How a WAV file stores its values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,7 +120,7 @@ fn u32_at(b: &[u8], i: usize) -> Option<u32> {
 /// The layout of a PCM WAV file read through `files`, reading only its
 /// headers; `None` for anything else (compressed, more than two
 /// channels, malformed).
-pub fn wav_layout(files: &impl FileSource, path: &Path) -> Option<WavLayout> {
+pub fn wav_layout(files: &(impl FileSource + ?Sized), path: &Path) -> Option<WavLayout> {
     let head = files.read_range(path, 0, 12).ok()?;
     if head.get(0..4)? != b"RIFF" || head.get(8..12)? != b"WAVE" {
         return None;

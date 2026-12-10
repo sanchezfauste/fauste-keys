@@ -3,10 +3,12 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use fk_model::config::SampleStorage;
 use fk_synth::decode::decode_audio;
-use fk_synth::sfz::{DiskFiles, FileSource};
-use fk_synth::stream::{PcmFormat, decode_pcm, wav_layout};
+use fk_synth::sfz::{DiskFiles, FileSource, load_sfz};
+use fk_synth::stream::{PcmFormat, decode_pcm, lookup, wav_layout};
 use fk_synth::testing::{MemFiles, WavWriter};
+use fk_synth::{Instrument, LoadOptions, SoundBank};
 
 /// A ramp-and-sine mix, so every frame differs.
 fn values(frames: usize, channels: usize) -> Vec<f32> {
@@ -65,7 +67,11 @@ fn decode_pcm_matches_the_decoder() {
         let l = wav_layout(&f, Path::new("/a.wav")).unwrap();
         let frame_bytes = usize::from(l.channels) * format.bytes();
         let raw = f
-            .read_range(Path::new("/a.wav"), l.data_offset, l.frames as usize * frame_bytes)
+            .read_range(
+                Path::new("/a.wav"),
+                l.data_offset,
+                l.frames as usize * frame_bytes,
+            )
             .unwrap();
         let mut out = vec![0.0; d.samples.len()];
         let n = decode_pcm(&raw, format, l.channels, &mut out);
@@ -85,7 +91,14 @@ fn bad_headers_give_none() {
     let three = WavWriter::new(44_100, 3).samples(&values(100, 3)).build();
     for (name, bytes) in [
         ("truncated", good[..30].to_vec()),
-        ("not riff", b"RIFX".iter().copied().chain(good[4..].iter().copied()).collect()),
+        (
+            "not riff",
+            b"RIFX"
+                .iter()
+                .copied()
+                .chain(good[4..].iter().copied())
+                .collect(),
+        ),
         ("compressed", adpcm),
         ("three channels", three),
         ("empty", Vec::new()),
@@ -103,10 +116,118 @@ fn read_range_slices() {
     let path = dir.join("r.bin");
     std::fs::write(&path, &bytes).unwrap();
     let m = mem("/r.bin", bytes.clone());
-    assert_eq!(m.read_range(Path::new("/r.bin"), 10, 5).unwrap(), &bytes[10..15]);
+    assert_eq!(
+        m.read_range(Path::new("/r.bin"), 10, 5).unwrap(),
+        &bytes[10..15]
+    );
     assert_eq!(DiskFiles.read_range(&path, 10, 5).unwrap(), &bytes[10..15]);
     assert_eq!(DiskFiles.read_range(&path, 250, 50).unwrap(), &bytes[250..]);
-    assert_eq!(m.read_range(Path::new("/r.bin"), 250, 50).unwrap(), &bytes[250..]);
-    assert!(m.read_range(Path::new("/r.bin"), 300, 5).unwrap().is_empty());
+    assert_eq!(
+        m.read_range(Path::new("/r.bin"), 250, 50).unwrap(),
+        &bytes[250..]
+    );
+    assert!(
+        m.read_range(Path::new("/r.bin"), 300, 5)
+            .unwrap()
+            .is_empty()
+    );
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+const BIG: usize = 100_000;
+
+fn stream_opts(threshold: u64) -> LoadOptions {
+    LoadOptions {
+        storage: SampleStorage::F32,
+        max_sample_bytes: 1 << 30,
+        max_regions: 1000,
+        max_sfz_text_bytes: 1 << 20,
+        stream_threshold_bytes: threshold,
+        preload_frames: 4096,
+    }
+}
+
+/// An SFZ playing `big.wav` (100 000 mono frames) and `small.wav`.
+fn library(sfz: &str) -> MemFiles {
+    MemFiles(HashMap::from([
+        (PathBuf::from("/l/i.sfz"), sfz.as_bytes().to_vec()),
+        (
+            PathBuf::from("/l/big.wav"),
+            WavWriter::new(48_000, 1).samples(&values(BIG, 1)).build(),
+        ),
+        (
+            PathBuf::from("/l/small.wav"),
+            WavWriter::new(48_000, 1).samples(&values(1000, 1)).build(),
+        ),
+    ]))
+}
+
+#[allow(clippy::unwrap_used)]
+fn load(f: &MemFiles, threshold: u64) -> SoundBank {
+    load_sfz(Path::new("/l/i.sfz"), f, &stream_opts(threshold)).unwrap()
+}
+
+fn inst(b: &SoundBank) -> &Instrument {
+    &b.presets[0].instrument
+}
+
+#[test]
+fn large_wav_streams_with_a_preload() {
+    let b = load(&library("<region> sample=big.wav"), 64 << 10);
+    let s = &inst(&b).samples[0];
+    assert_eq!(s.frames(), BIG);
+    assert!(s.stream.is_some());
+    assert_eq!(s.bytes(), 4096 * 4, "only the preload is in memory");
+    assert_eq!(inst(&b).sample_bytes(), 4096 * 4);
+    let full = decode_audio(
+        &WavWriter::new(48_000, 1).samples(&values(BIG, 1)).build(),
+        "wav",
+        1 << 30,
+    )
+    .unwrap();
+    assert_eq!(s.value(4095, 0), full.samples[4095]);
+    assert_eq!(s.value(4096, 0), 0.0, "past the preload is not resident");
+}
+
+#[test]
+fn small_and_compressed_samples_load_fully() {
+    let b = load(&library("<region> sample=small.wav"), 64 << 10);
+    assert!(inst(&b).samples[0].stream.is_none());
+}
+
+#[test]
+fn a_loop_past_the_preload_loads_fully() {
+    let b = load(
+        &library(
+            "<region> sample=big.wav loop_mode=loop_continuous loop_start=50000 loop_end=90000",
+        ),
+        64 << 10,
+    );
+    let s = &inst(&b).samples[0];
+    assert!(s.stream.is_none());
+    assert_eq!(s.bytes(), BIG * 4);
+    let b = load(
+        &library("<region> sample=big.wav loop_mode=loop_continuous loop_start=100 loop_end=4000"),
+        64 << 10,
+    );
+    assert!(
+        inst(&b).samples[0].stream.is_some(),
+        "a loop inside the preload streams"
+    );
+}
+
+#[test]
+fn zero_threshold_never_streams() {
+    let b = load(&library("<region> sample=big.wav"), 0);
+    assert!(inst(&b).samples[0].stream.is_none());
+    assert_eq!(inst(&b).samples[0].bytes(), BIG * 4);
+}
+
+#[test]
+fn registry_forgets_dropped_sources() {
+    let b = load(&library("<region> sample=big.wav"), 64 << 10);
+    let id = inst(&b).samples[0].stream.as_ref().unwrap().id;
+    assert!(lookup(id).is_some());
+    drop(b);
+    assert!(lookup(id).is_none());
 }
