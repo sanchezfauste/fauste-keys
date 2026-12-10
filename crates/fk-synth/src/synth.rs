@@ -465,7 +465,7 @@ impl Synth {
                 let since = keys.since.get(k).copied().unwrap_or(0);
                 let up = keys.up_at.get(k).copied().unwrap_or(since);
                 let held = up.saturating_sub(since) as f32 / self.rate;
-                self.fire_release(group, ch, i, key, vel, held);
+                self.fire_release(group, ch, i, key, vel, held, Fire::Waiting);
             }
         }
         let scale = Self::damper_scale(damper);
@@ -529,20 +529,33 @@ impl Synth {
         if let Some(v) = keys.vel.get_mut(k) {
             *v = 0;
         }
+        let held = clock.saturating_sub(since) as f32 / self.rate;
         if wait {
             if let (Some(p), Some(u)) = (keys.pending.get_mut(k), keys.up_at.get_mut(k)) {
                 *p = vel;
                 *u = clock;
             }
+            // Regions gated on the damper handle the pedal themselves:
+            // judged now, at key-up.
+            self.fire_release(group, ch, i, key, vel, held, Fire::DamperGated);
             return;
         }
-        let held = clock.saturating_sub(since) as f32 / self.rate;
-        self.fire_release(group, ch, i, key, vel, held);
+        self.fire_release(group, ch, i, key, vel, held, Fire::All);
     }
 
-    /// Starts the release regions of `key`, struck at `vel` and held
-    /// `held` seconds.
-    fn fire_release(&mut self, group: usize, ch: u8, i: usize, key: u8, vel: u8, held: f32) {
+    /// Starts the release regions of `key` that `fire` selects, struck at
+    /// `vel` and held `held` seconds.
+    #[allow(clippy::too_many_arguments)]
+    fn fire_release(
+        &mut self,
+        group: usize,
+        ch: u8,
+        i: usize,
+        key: u8,
+        vel: u8,
+        held: f32,
+        fire: Fire,
+    ) {
         let Some(Some(inst)) = self.instruments.get(i).cloned() else {
             return;
         };
@@ -557,7 +570,14 @@ impl Synth {
             if started >= self.voices.len() {
                 break;
             }
+            let gated = reg.cc_ranges.iter().any(|&(n, _, _)| n == DAMPER_CC);
+            let selected = match fire {
+                Fire::All => true,
+                Fire::DamperGated => gated,
+                Fire::Waiting => !gated,
+            };
             if reg.trigger != Trigger::Release
+                || !selected
                 || !rand_ok(reg.rand, r)
                 || !switch_ok(reg.sw_last, switch)
                 || !cc_ok(&reg.cc_ranges, &state)
@@ -837,6 +857,21 @@ impl Synth {
 /// A region's random range holds `r` (`hi = 1` includes 1).
 fn rand_ok((lo, hi): (f32, f32), r: f32) -> bool {
     r >= lo && (r < hi || hi >= 1.0)
+}
+
+/// The damper pedal's controller.
+const DAMPER_CC: u8 = 64;
+
+/// Which release regions of a key to start.
+#[derive(Clone, Copy)]
+enum Fire {
+    /// Every one: the key went up with the damper up.
+    All,
+    /// Those gated on the damper (`loccN`/`hiccN` with N = 64): at key-up
+    /// under the damper.
+    DamperGated,
+    /// The others, which waited for the damper to lift.
+    Waiting,
 }
 
 /// Every controller condition of a region holds on the channel.

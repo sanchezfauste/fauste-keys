@@ -271,8 +271,12 @@ impl Voice {
             v.release(scale);
         };
         match (time, mode) {
-            (Some(t), _) if release > 0.0 => release_with(self, t / release),
-            (Some(t), _) => self.fade_out((t * self.out_rate) as u32),
+            // A voice already releasing ignores a new release: it fades.
+            (Some(t), _) if release > 0.0 && t > 0.0 && !self.is_released() => {
+                release_with(self, t / release);
+            }
+            // Never a hard cut: at least the steal fade.
+            (Some(t), _) => self.fade_out(((t * self.out_rate) as u32).max(fade).max(1)),
             (None, OffMode::Normal) => release_with(self, 1.0),
             (None, OffMode::Fast) => self.fade_out(fade),
         }

@@ -1238,3 +1238,73 @@ fn a_new_instrument_drops_waiting_releases() {
         "the waiting release was the old sound's"
     );
 }
+
+#[test]
+fn off_time_chokes_a_voice_already_released() {
+    let mut s = ready(
+        16,
+        &choked(|r| {
+            r.amp_env.release = 2.0;
+            r.off_time = Some(0.05);
+        }),
+    );
+    on(&mut s, 60, 100);
+    render(&mut s, 100);
+    off(&mut s, 60);
+    on(&mut s, 70, 100);
+    render(&mut s, 4800);
+    assert_eq!(keys(&s), vec![70], "the open hat stops within off_time");
+}
+
+#[test]
+fn off_time_zero_fades_instead_of_cutting() {
+    let mut s = ready(
+        16,
+        &choked(|r| {
+            r.amp_env.release = 0.0;
+            r.off_time = Some(0.0);
+        }),
+    );
+    on(&mut s, 60, 100);
+    render(&mut s, 100);
+    on(&mut s, 70, 100);
+    assert_eq!(s.active_voices(), 2, "60 fades out, it is not cut");
+    render(&mut s, 480);
+    assert_eq!(s.active_voices(), 1);
+}
+
+#[test]
+fn damper_gated_releases_fire_at_note_off() {
+    let inst = layered(&[
+        &|r| r.keys = (0, 0),
+        &|r| {
+            r.trigger = Trigger::Release;
+            r.loop_mode = LoopMode::NoLoop;
+            r.cc_ranges = vec![(64, 64, 127)];
+        },
+        &|r| {
+            r.trigger = Trigger::Release;
+            r.loop_mode = LoopMode::NoLoop;
+            r.cc_ranges = vec![(64, 0, 63)];
+        },
+        &|r| {
+            r.trigger = Trigger::Release;
+            r.loop_mode = LoopMode::NoLoop;
+        },
+    ]);
+    let mut s = ready(16, &inst);
+    cc(&mut s, 64, 127);
+    on(&mut s, 60, 100);
+    off(&mut s, 60);
+    assert_eq!(
+        regions_playing(&s),
+        vec![1],
+        "the pedal-down set plays at key-up"
+    );
+    cc(&mut s, 64, 0);
+    assert_eq!(
+        regions_playing(&s),
+        vec![1, 3],
+        "the ungated release waited; the pedal-up set does not stack at the lift"
+    );
+}

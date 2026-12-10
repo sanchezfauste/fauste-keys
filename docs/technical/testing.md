@@ -19,7 +19,8 @@
   `sf2` and `sfz` cargo-fuzz targets run nightly in CI (`style` runs
   `parse_style` and `parse_mdb`; `sf2` runs both
   `read_sf2` and `load_sf2`; `sfz` answers every include with the input
-  itself, so includes nest to their limit).
+  itself, so includes nest to their limit, then loads the input with one
+  sample and plays a few notes under the damper through the synth).
 - **Library.** `fk-library`'s tests build style folders in temporary
   directories: folding, the index rebuilt when damaged or of another
   layout, the incremental scan (changed, removed, unreadable roots,
@@ -79,7 +80,8 @@
   `FK_TEST_SFZ` (default `test-data/sfz`, searched recursively),
   `cargo test --release -p fk-synth --test it sfz_corpus -- --ignored --nocapture`
   loads every `.sfz` file from disk and prints its region, sample and
-  warning counts (the first 20 warnings each). It fails only on a panic,
+  warning counts (the first 20 warnings each), then the unknown opcodes
+  summed over all files (top 40, most used first). It fails only on a panic,
   and passes with a note when the folder is empty.
 - **Engine tests** drive the render on the `Offline` backend with time
   advanced explicitly (never sleeps) and read the render's event log:

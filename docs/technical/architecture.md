@@ -9,7 +9,7 @@ Fauste Keys is a Cargo workspace (spec §2.1). Implemented so far:
 | `fk-library` | Phase 2; Phase 3: songs | `FileKind`, `ScanLimits`, `Index` (SQLite, never fails to open: rebuilt when damaged or of another layout, in memory as the last resort), `scan` (incremental, cancellable, with progress), `search` and `folders`, `fold`; the `fk-library` thread (`spawn_library`, `LibraryRequest`, `LibraryView`) |
 | `fk-store` | partial | `AppPaths` (`FAUSTE_KEYS_HOME`), `write_atomic` with backups, `load_config`/`save_config` (lenient, quarantine, newer-version protection), `load_sound_map`/`save_sound_map`, `load_favourites`/`save_favourites`, `load_banks`/`save_bank`/`bank_file_name`, `load_setlists`/`save_setlist` (both on `named_files`: listing, backups, set-aside, names kept apart), `AppPaths::favourites_file`, `library_file`, `registrations_dir` and `setlists_dir` |
 | `fk-style` | done for Phase 1; Phase 2: song titles | `parse_mdb` (total): the song records of the `FNRc` chunk (`SongEntry`: title, genre, keywords, tempo, meter, Latin-1 text). `parse_style` (total): the track split into sections, the setup events, tempo, time signature, generation, the `CASM` chord-table records (`RawChordTable`, `decode` into `ChannelRules`) and each section's routing per source channel (`SectionData::channels`, `default_channels`) |
-| `fk-synth` | partial | the instrument model (`Instrument`, `Region`, `Sample` in `f32` or `i16`), DSP units (`dsp`: envelope, low-pass filter, LFO), `Voice`, `ChannelState`, `Synth` (voice pool, channel groups, pedals, stealing, retire list), `sf2` (`read_sf2` raw records, total; `load_sf2` into a `SoundBank`, SF3 included), `decode` (WAV, FLAC, Ogg Vorbis), `sfz` (`parse_sfz`, `load_sfz` through a `FileSource`), `fx` (reverb, chorus, master EQ, compressor, limiter, the `Effects` rack), `LoadOptions`; `testing::{Sf2Writer, WavWriter, MemFiles}` behind the `testing` feature |
+| `fk-synth` | partial | the instrument model (`Instrument`, `Region`, `Sample` in `f32` or `i16`), DSP units (`dsp`: envelope, low-pass filter, LFO), `Crossfade`, `OffMode`, `Voice`, `ChannelState` (with `controller`), `Synth` (voice pool, channel groups, pedals, stealing, retire list), `sf2` (`read_sf2` raw records, total; `load_sf2` into a `SoundBank`, SF3 included), `decode` (WAV, FLAC, Ogg Vorbis), `sfz` (`parse_sfz`, `load_sfz` through a `FileSource`), `fx` (reverb, chorus, master EQ, compressor, limiter, the `Effects` rack), `LoadOptions`; `testing::{Sf2Writer, WavWriter, MemFiles}` behind the `testing` feature |
 | `fk-engine` | done for Phases 1 and 2: preview, registrations (banks, capture and recall, `SetBanks`, `StoreRegistration`, `AddBank`), setlists (`SetSetlists`, `AddSetlist`, `SelectSetlist`, the edits by file, navigation), stage mode, the bindings editor's `SetShortcuts`, `ConfirmLearn` and `learn_offer` | the render (`Render`, `RenderSettings`, `RenderHandle`, `RenderLink`): the command, input, event and garbage queues (`RenderCommand`, `InputEvent`, `RenderEvent`, `Garbage`), sound-map adjustments per channel (`SoundAdjust`), the keyboard path, the style sequencer with the parts' sounding-note tables and the chord tables' routing, transposition and retrigger rules, Panic, `Telemetry`, the event log; `audio` (`AudioOut` with `restart`, `Device` with `configure`, `DeviceCallback`, `CpalDevice`, the virtual clock); `loader` (`Loader`, `LoadError`, `SongFile`); `song` (`SongSequencer`, `SongSounds`, `SongRequest`, `SongState`); `sounds` (`Sources`, `resolve_sound`); `conductor` (`Conductor`, `ConductorHandle`, `Command`); `snapshot` (`AppSnapshot`, `Notice`, `AudioHost`, `SongInfo`, `Front`); the `testing` feature re-exports the telemetry setters (`telemetry_set`) for interface tests |
 | `fk-backends` | done for Phase 1 | `AudioCallback`, `Offline` (renders into memory, for tests), `Null` (a thread that keeps time without a device), `CpalBackend` (`hosts`, `output_devices`, `plan`, `start`), `CpalStream` (errors, xruns, loss, real-time refusal), `classify` |
 | `fk-control` | done for Phase 1 | `InputHub` (bindings, switches, learn, held notes, pedals and pitch bend per port, released on port loss; `retry_pending`), `Ports` (open, rescan, reconnect) over a `MidiSystem`, `MidirSystem` |
@@ -248,13 +248,14 @@ instrument. After that, `handle`, `shift_note`, `set_instrument` and
   pressed. The soft pedal lowers new notes by 3 dB. Held notes release
   even after their channel's instrument was swapped.
 - **Groups and "off by".** A region has a `group` and an `off_by` (0 =
-  none). A starting region of group G fades out the same channel's voices
+  none). A starting region of group G chokes the same channel's voices
   whose region is off by G (hi-hat choke), but not the other layers of
-  the same note (a stereo pair). An SF2 exclusive class c is group c, off
+  the same note (a stereo pair), as their `off_mode`/`off_time` say (see
+  Polyphony and note-off modes). An SF2 exclusive class c is group c, off
   by c.
 - **Per-key state.** Each channel keeps, from `Synth::new`, every key's
-  note-on velocity and time, a round-robin counter and its last key
-  switch.
+  note-on velocity and time, the velocity and key-up time of a release
+  waiting for the damper, a round-robin counter and its last key switch.
 - **Shift (R31).** `shift_notes(group, ch, pairs)` (and `shift_note` for
   one pair) moves every voice of
   the channel playing a `from` to its `to` without a new attack, all
@@ -273,6 +274,9 @@ instrument. After that, `handle`, `shift_note`, `set_instrument` and
   note-on to note-off). A key released while the damper is down waits:
   its release regions start when the damper lifts (or controllers are
   reset), and a new strike of the key meanwhile drops the earlier one's.
+  Release regions gated on the damper itself (`loccN`/`hiccN` with
+  N = 64) never wait: they are judged and started at key-up, since such a
+  library handles the pedal on its own.
   They play out like a one-shot, since no note-off will end them. CC120,
   CC123–127 and setting a different instrument forget the held and
   waiting keys, so no release sample plays for a note another sound
@@ -289,9 +293,12 @@ instrument. After that, `handle`, `shift_note`, `set_instrument` and
 - **Polyphony and note-off modes.** Before a region starts, the oldest
   voices of its `group` on the channel (of its key, for
   `note_polyphony`), released or not, fade with the steal fade until
-  fewer than `polyphony` (`note_polyphony`) remain. A voice choked by
+  fewer than `polyphony` (`note_polyphony`) remain. Regions without a
+  `group` share group 0, so a limit on one of them counts them all. A voice choked by
   `off_by` stops over `off_time` when its region gives one (its release
-  scaled to it, or a fade when it has no release), else with its own
+  scaled to it while it is not yet released; a fade of at least the
+  steal fade when it has no release, is already releasing or
+  `off_time` is 0), else with its own
   release (`off_mode=normal`, one-shots included) or the steal fade
   (`fast`).
 - **Round robin and random.** A region with `seq = (n, p)`, n > 1, plays

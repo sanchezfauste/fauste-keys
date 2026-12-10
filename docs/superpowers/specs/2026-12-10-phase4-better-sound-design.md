@@ -102,7 +102,7 @@ unknown value is reported once per file, as today.
   - `off_time` overrides the release time.
 - **Pitch:** `pitch_veltrack` (cents at velocity 127, ±9600).
 - **Fuzzing:** the `sfz` fuzz target covers the new opcodes. A corpus
-  run (`FK_TEST_SFZ`) prints the opcodes each library leaves unsupported,
+  run (`FK_TEST_SFZ`) prints the opcodes the libraries leave unsupported,
   so the next gaps are visible.
 
 ### As built (plan 4.1)
@@ -114,6 +114,17 @@ unknown value is reported once per file, as today.
 - `off_time` applies whatever `off_mode` says.
 - Waiting release regions are also dropped when the channel's instrument
   changes, like held keys.
+- `loccN`/`hiccN` are checked when a region starts: at note-on, and for
+  release regions when they fire. Release regions gated on CC64 do not
+  wait for the damper: they fire at key-up (the library handles the
+  pedal itself); only ungated release regions wait.
+- `rt_decay` counts the time the key was held (note-on to note-off), not
+  to the pedal lift.
+- `off_time` 0, or a choke of a voice already releasing, fades over at
+  least the steal fade: never a hard cut.
+- The `sfz` fuzz target now also loads the text (with one sample) and
+  plays notes under the pedals through the synth. The corpus run prints
+  the unknown opcodes summed over all files.
 
 ## 4.2 Disk streaming (`fk-synth`, `fk-engine`)
 
