@@ -13,4 +13,6 @@ pub use smf::{
     Division, EventKind, MetaEvent, Smf, Track, TrackEvent, TrailingChunks, parse_smf,
     trailing_chunks,
 };
-pub use song::{ChannelInfo, Chase, MeterChange, Song, SongEvent, TempoChange, Timebase};
+pub use song::{
+    CHASE_STRIDE, ChannelInfo, Chase, MeterChange, Song, SongEvent, TempoChange, Timebase,
+};

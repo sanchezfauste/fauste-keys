@@ -274,3 +274,31 @@ fn chase_ignores_notes_and_mode_messages() {
     });
     assert!(replay(&c, 0).is_empty());
 }
+
+#[test]
+fn chase_checkpoints_bound_a_seek() {
+    let mut events = Vec::new();
+    for i in 0..3000u32 {
+        events.push((
+            1,
+            vec![0xB0 | (i % 3) as u8, (i % 100) as u8, (i % 128) as u8],
+        ));
+    }
+    let s = song(&SmfWriter::new(0, 480).track(&events).build());
+    let target = 2500;
+    let (start, cp) = s.chase_before(target);
+    assert!(start <= target && target - start <= fk_midi::CHASE_STRIDE);
+    let mut fast = cp.clone();
+    for e in &s.events[start..target] {
+        fast.apply(&e.msg);
+    }
+    let mut slow = Chase::default();
+    for e in &s.events[..target] {
+        slow.apply(&e.msg);
+    }
+    for ch in 0..3 {
+        assert_eq!(replay(&fast, ch), replay(&slow, ch));
+    }
+    assert_eq!(s.chase_before(0).0, 0);
+    assert!(s.chase_before(usize::MAX).0 <= s.events.len());
+}

@@ -117,6 +117,9 @@ pub(crate) struct SongSequencer {
     banks: [(u8, u8); CHANNELS],
     programs: [u8; CHANNELS],
     drums: [bool; CHANNELS],
+    /// Channels whose new sound waits for room in the garbage queue (the
+    /// sound it replaces leaves through it), bit n = channel n.
+    pending: u16,
     chase: Chase,
     notes: Vec<Note>,
     lens: [usize; CHANNELS],
@@ -139,6 +142,7 @@ impl SongSequencer {
             banks: [(0, 0); CHANNELS],
             programs: [0; CHANNELS],
             drums: [false; CHANNELS],
+            pending: 0,
             chase: Chase::default(),
             notes: vec![Note::default(); per_channel * CHANNELS],
             lens: [0; CHANNELS],
@@ -239,7 +243,28 @@ impl SongSequencer {
         if let Some(d) = self.drums.get_mut(i) {
             *d = sound.drum;
         }
+        let bit = 1u16 << (ch & 15);
+        if out.garbage_room() == 0 {
+            // Never dropped here: the swap waits for the conductor to
+            // empty the queue.
+            self.pending |= bit;
+            return;
+        }
+        self.pending &= !bit;
         out.set_instrument(SONG, ch, sound.instrument.clone(), &sound.adjust);
+    }
+
+    /// Installs the sounds that waited for garbage room, while there is
+    /// room.
+    fn flush_pending(&mut self, out: &mut Output) {
+        for ch in 0..CHANNELS as u8 {
+            if self.pending == 0 || out.garbage_room() == 0 {
+                return;
+            }
+            if self.pending & (1 << ch) != 0 {
+                self.install(ch, out);
+            }
+        }
     }
 
     /// Carries out a request. `true` when the song starts playing (the
@@ -323,10 +348,12 @@ impl SongSequencer {
         let bar = bar.clamp(1, song.bars());
         let target = song.bar_start(bar - 1);
         self.silence(0, out);
-        // The controllers in force at the target.
-        self.chase.clear();
+        // The controllers in force at the target: from the checkpoint
+        // before it, at most `CHASE_STRIDE` events.
         let next = song.events.partition_point(|e| e.tick < target);
-        for e in song.events.get(..next).unwrap_or(&[]) {
+        let (from, checkpoint) = song.chase_before(next);
+        self.chase.clone_from(checkpoint);
+        for e in song.events.get(from..next).unwrap_or(&[]) {
             self.chase.apply(&e.msg);
         }
         self.next = next;
@@ -585,6 +612,7 @@ impl SongSequencer {
 
     /// Plays `len` frames.
     pub fn advance(&mut self, len: usize, transpose: i8, out: &mut Output) {
+        self.flush_pending(out);
         if self.state != SongState::Playing {
             return;
         }

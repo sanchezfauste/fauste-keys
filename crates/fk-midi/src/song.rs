@@ -11,6 +11,10 @@ const DEFAULT_US_PER_QUARTER: u32 = 500_000;
 /// Ticks counted as a quarter for bars and beats under an SMPTE time base.
 const SMPTE_QUARTER: u64 = 480;
 
+/// Events between two chase checkpoints: a seek replays at most this
+/// many.
+pub const CHASE_STRIDE: usize = 1024;
+
 /// A channel event at an absolute tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SongEvent {
@@ -63,6 +67,8 @@ pub struct Song {
     /// The last tick of any track event, end of track included.
     pub length: u64,
     pub channels: [ChannelInfo; 16],
+    /// The chase state before event `k · CHASE_STRIDE`, for each `k`.
+    checkpoints: Vec<Chase>,
 }
 
 fn is_note_off(msg: &MidiMessage) -> bool {
@@ -137,7 +143,16 @@ impl Song {
         };
         let meters = meter_map(&meters, quarter);
         let channels = channel_info(&events);
+        let mut checkpoints = Vec::with_capacity(events.len() / CHASE_STRIDE + 1);
+        let mut chase = Chase::default();
+        for (i, e) in events.iter().enumerate() {
+            if i % CHASE_STRIDE == 0 {
+                checkpoints.push(chase.clone());
+            }
+            chase.apply(&e.msg);
+        }
         Song {
+            checkpoints,
             timebase,
             events,
             tempos,
@@ -156,21 +171,32 @@ impl Song {
 
     /// The meter in force at bar `bar` (from 0).
     fn meter_of_bar(&self, bar: u32) -> MeterChange {
+        let i = self.meters.partition_point(|m| m.bar <= bar);
         self.meters
-            .iter()
-            .rev()
-            .find(|m| m.bar <= bar)
+            .get(i.saturating_sub(1))
             .copied()
             .unwrap_or(FOUR_FOUR)
     }
 
     fn meter_at(&self, tick: u64) -> MeterChange {
+        let i = self.meters.partition_point(|m| m.tick <= tick);
         self.meters
-            .iter()
-            .rev()
-            .find(|m| m.tick <= tick)
+            .get(i.saturating_sub(1))
             .copied()
             .unwrap_or(FOUR_FOUR)
+    }
+
+    /// The chase state at the checkpoint at or before event `index`, and
+    /// that checkpoint's event index: applying the events from there to
+    /// `index` gives the state before `index` (at most
+    /// [`CHASE_STRIDE`] of them).
+    pub fn chase_before(&self, index: usize) -> (usize, &Chase) {
+        let index = index.min(self.events.len());
+        let k = (index / CHASE_STRIDE).min(self.checkpoints.len().saturating_sub(1));
+        match self.checkpoints.get(k) {
+            Some(c) => (k * CHASE_STRIDE, c),
+            None => (0, &EMPTY_CHASE),
+        }
     }
 
     /// Bars in the song, at least 1.
@@ -326,6 +352,10 @@ fn channel_info(events: &[SongEvent]) -> [ChannelInfo; 16] {
 
 /// No value seen.
 const UNSET: u8 = 0xFF;
+
+static EMPTY_CHASE: Chase = Chase {
+    channels: [ChannelChase::EMPTY; 16],
+};
 /// Controllers chased: 0–119 (120–127 are channel mode messages).
 const CONTROLLERS: usize = 120;
 /// Registered parameters chased: pitch-bend range, fine and coarse tuning.
@@ -338,7 +368,7 @@ const NRPN_MSB: u8 = 99;
 const RPN_LSB: u8 = 100;
 const RPN_MSB: u8 = 101;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct ChannelChase {
     cc: [u8; CONTROLLERS],
     program: u8,
@@ -350,23 +380,27 @@ struct ChannelChase {
     rpn_data: [(u8, u8); RPNS],
 }
 
+impl ChannelChase {
+    const EMPTY: ChannelChase = ChannelChase {
+        cc: [UNSET; CONTROLLERS],
+        program: UNSET,
+        bend: None,
+        pressure: UNSET,
+        rpn: (127, 127),
+        rpn_data: [(UNSET, UNSET); RPNS],
+    };
+}
+
 impl Default for ChannelChase {
     fn default() -> Self {
-        ChannelChase {
-            cc: [UNSET; CONTROLLERS],
-            program: UNSET,
-            bend: None,
-            pressure: UNSET,
-            rpn: (127, 127),
-            rpn_data: [(UNSET, UNSET); RPNS],
-        }
+        ChannelChase::EMPTY
     }
 }
 
 /// The controllers, program, pitch bend and pressure in force per channel
 /// at a point of a song, to restore them after a seek. Fixed size: applying
 /// and replaying never allocate.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Chase {
     channels: [ChannelChase; 16],
 }
