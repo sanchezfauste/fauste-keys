@@ -88,8 +88,11 @@ Pedals, controls and computer keys are set in **Controls**.
 
 - **Sound libraries**: each loaded file with its number of sounds, the
   memory its samples take and its warnings, and a button to remove it.
-  **Add sound libraries…** adds `.sf2`, `.sf3` or `.sfz` files. The
-  sample memory line shows how much of the limit
+  **Add sound libraries…** adds `.sf2`, `.sf3` or `.sfz` files. SFZ
+  instruments play their articulations: velocity and key crossfades,
+  release samples (which wait for the sustain pedal, as on a piano),
+  pedal-down samples, legato and first-note samples, and voice limits.
+  The sample memory line shows how much of the limit
   (`limits.max_sample_memory_bytes`) is used.
 - **Substituted style sounds**: the sounds a style asked for that no
   library has, and what plays instead. **Choose sound…** opens the sound

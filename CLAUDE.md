@@ -76,7 +76,7 @@ cargo run --release -p fk-engine --example render_style -- STYLE SF2 OUT.wav    
 cargo +nightly fuzz run --fuzz-dir fuzz smf                                    # fuzz the SMF reader (cargo-fuzz)
 cargo +nightly fuzz run --fuzz-dir fuzz style                                  # fuzz the style parser
 cargo +nightly fuzz run --fuzz-dir fuzz sf2                                    # fuzz the SoundFont reader and loader
-cargo +nightly fuzz run --fuzz-dir fuzz sfz                                    # fuzz the SFZ text parser
+cargo +nightly fuzz run --fuzz-dir fuzz sfz                                    # fuzz the SFZ parser, loader and articulation rules
 scripts/check-commits.sh origin/master                                         # commit subjects vs Conventional Commits
 ```
 

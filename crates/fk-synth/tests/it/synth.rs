@@ -4,11 +4,11 @@ use assert_no_alloc::assert_no_alloc;
 use fk_midi::MidiMessage;
 use fk_model::config::SampleStorage;
 use fk_synth::{
-    Buses, Instrument, KeySwitch, LoopMode, Region, Sample, Synth, SynthEvent, SynthSettings,
-    Trigger, VelocityGain,
+    Buses, Instrument, KeySwitch, LoopMode, OffMode, Region, Sample, Synth, SynthEvent,
+    SynthSettings, Trigger, VelocityGain,
 };
 
-use crate::support::{SR, rms, sine_values};
+use crate::support::{SR, rising_crossings, rms, sine_values};
 
 const BLOCK: usize = 128;
 
@@ -627,12 +627,13 @@ fn release_trigger_needs_a_note_on() {
     on(&mut s, 62, 100);
     off(&mut s, 62);
     off(&mut s, 62);
-    assert_eq!(
-        regions_playing(&s),
-        vec![0, 1],
-        "one release sample per note-on, attack held"
-    );
+    assert_eq!(regions_playing(&s), vec![0], "the damper keeps it waiting");
     cc(&mut s, 64, 0);
+    assert_eq!(
+        s.sounding_regions().filter(|(_, r)| *r == 1).count(),
+        1,
+        "one release sample per note-on"
+    );
     render(&mut s, 48_000);
     assert_eq!(s.active_voices(), 0);
 }
@@ -944,4 +945,366 @@ fn shifted_note_ends_by_its_new_key() {
     off(&mut s, 67);
     render(&mut s, 2400);
     assert_eq!(s.active_voices(), 0);
+}
+
+#[test]
+fn first_plays_only_without_other_keys() {
+    let inst = layered(&[&|r| r.trigger = Trigger::First, &|r| {
+        r.trigger = Trigger::Legato
+    }]);
+    let mut s = ready(16, &inst);
+    on(&mut s, 60, 100);
+    assert_eq!(regions_playing(&s), vec![0]);
+    on(&mut s, 62, 100);
+    assert_eq!(
+        regions_playing(&s),
+        vec![0, 1],
+        "62 plays the legato region"
+    );
+    assert_eq!(s.active_voices(), 2, "62 did not play the first region");
+}
+
+#[test]
+fn legato_needs_another_key_down() {
+    let inst = layered(&[&|r| r.trigger = Trigger::First, &|r| {
+        r.trigger = Trigger::Legato
+    }]);
+    let mut s = ready(16, &inst);
+    on(&mut s, 60, 100);
+    on(&mut s, 62, 100);
+    off(&mut s, 60);
+    off(&mut s, 62);
+    render(&mut s, 4800);
+    on(&mut s, 64, 100);
+    assert_eq!(regions_playing(&s), vec![0], "no key down: first again");
+}
+
+#[test]
+fn cc_ranges_gate_regions_at_note_on() {
+    let inst = layered(&[&|r| r.cc_ranges = vec![(64, 0, 63)], &|r| {
+        r.cc_ranges = vec![(64, 64, 127)]
+    }]);
+    let mut s = ready(16, &inst);
+    on(&mut s, 60, 100);
+    assert_eq!(regions_playing(&s), vec![0]);
+    off(&mut s, 60);
+    render(&mut s, 4800);
+    cc(&mut s, 64, 127);
+    on(&mut s, 61, 100);
+    assert_eq!(regions_playing(&s), vec![1]);
+}
+
+#[test]
+fn cc_ranges_gate_release_regions_when_they_fire() {
+    let inst = layered(&[
+        &|r| r.keys = (0, 0),
+        &|r| {
+            r.trigger = Trigger::Release;
+            r.cc_ranges = vec![(64, 0, 63)];
+        },
+        &|r| {
+            r.trigger = Trigger::Release;
+            r.cc_ranges = vec![(64, 64, 127)];
+        },
+    ]);
+    let mut s = ready(16, &inst);
+    on(&mut s, 60, 100);
+    off(&mut s, 60);
+    assert_eq!(regions_playing(&s), vec![1]);
+}
+
+#[test]
+fn crossfade_scales_the_voice() {
+    let inst = instrument(0.05, |r| {
+        r.velocity_gain = VelocityGain::Track(0.0);
+        r.xf.vel_in = (0, 127);
+        r.xf.vel_power = false;
+    });
+    let level = |vel: u8| {
+        let mut s = ready(16, &inst);
+        on(&mut s, 60, vel);
+        peak(&render(&mut s, 480))
+    };
+    let ratio = level(127) / level(64);
+    assert!((ratio / (127.0 / 64.0) - 1.0).abs() < 0.02, "{ratio}");
+}
+
+#[test]
+fn amp_keytrack_changes_gain_per_key() {
+    let inst = instrument(0.05, |r| {
+        r.amp_keytrack_db = -6.0;
+        r.amp_keycenter = 60;
+    });
+    let level = |key: u8| {
+        let mut s = ready(16, &inst);
+        on(&mut s, key, 127);
+        rms(&render(&mut s, 4800))
+    };
+    let db = 20.0 * (level(61) / level(60)).log10();
+    assert!((db + 6.0).abs() < 0.3, "{db}");
+}
+
+#[test]
+fn pitch_veltrack_raises_pitch_with_velocity() {
+    let inst = instrument(0.05, |r| {
+        r.velocity_gain = VelocityGain::Track(0.0);
+        r.pitch_veltrack_cents = 1200.0;
+    });
+    let crossings = |vel: u8| {
+        let mut s = ready(16, &inst);
+        on(&mut s, 60, vel);
+        rising_crossings(&render(&mut s, 48_000)) as f32
+    };
+    let ratio = crossings(127) / crossings(1);
+    let want = 2.0 * 2f32.powf(-1200.0 / 127.0 / 1200.0);
+    assert!((ratio / want - 1.0).abs() < 0.02, "{ratio} vs {want}");
+}
+
+/// Region 0 plays the note (key 60 and up), region 1 is its release
+/// sample.
+fn with_release(edit: impl Fn(&mut Region)) -> Arc<Instrument> {
+    let base = instrument(0.05, |_| {});
+    let mut inst = (*base).clone();
+    let mut rel = base.regions[0].clone();
+    rel.trigger = Trigger::Release;
+    rel.loop_mode = LoopMode::NoLoop;
+    edit(&mut rel);
+    inst.regions.push(rel);
+    Arc::new(inst)
+}
+
+fn release_voices(s: &Synth) -> usize {
+    s.sounding_regions().filter(|(_, r)| *r == 1).count()
+}
+
+#[test]
+fn release_regions_wait_for_the_damper() {
+    let mut s = ready(16, &with_release(|_| {}));
+    cc(&mut s, 64, 127);
+    on(&mut s, 60, 100);
+    off(&mut s, 60);
+    assert_eq!(release_voices(&s), 0, "the damper holds the release sample");
+    cc(&mut s, 64, 0);
+    assert_eq!(release_voices(&s), 1);
+}
+
+#[test]
+fn held_keys_start_no_release_when_the_damper_lifts() {
+    let mut s = ready(16, &with_release(|_| {}));
+    cc(&mut s, 64, 127);
+    on(&mut s, 60, 100);
+    on(&mut s, 62, 100);
+    off(&mut s, 60);
+    cc(&mut s, 64, 0);
+    let keys: Vec<u8> = s
+        .sounding()
+        .zip(s.sounding_regions())
+        .filter(|(_, (_, r))| *r == 1)
+        .map(|((_, _, k), _)| k)
+        .collect();
+    assert_eq!(keys, vec![60]);
+}
+
+#[test]
+fn restruck_key_drops_the_earlier_release() {
+    let mut s = ready(16, &with_release(|_| {}));
+    cc(&mut s, 64, 127);
+    on(&mut s, 60, 100);
+    off(&mut s, 60);
+    on(&mut s, 60, 100);
+    cc(&mut s, 64, 0);
+    assert_eq!(release_voices(&s), 0, "the key is down again");
+    off(&mut s, 60);
+    assert_eq!(release_voices(&s), 1, "one release for the last strike");
+}
+
+#[test]
+fn rt_decay_counts_from_the_key_release() {
+    // The attack region sounds on key 0 only: the peak is the release
+    // sample's.
+    let base = with_release(|r| r.rt_decay_db = 6.0);
+    let mut inst = (*base).clone();
+    inst.regions[0].keys = (0, 0);
+    let inst = Arc::new(inst);
+    let level = |pedal: bool| {
+        let mut s = ready(16, &inst);
+        if pedal {
+            cc(&mut s, 64, 127);
+        }
+        on(&mut s, 60, 127);
+        render(&mut s, 480);
+        off(&mut s, 60);
+        if pedal {
+            render(&mut s, SR as usize);
+            cc(&mut s, 64, 0);
+        }
+        peak(&render(&mut s, 480))
+    };
+    let db = 20.0 * (level(true) / level(false)).log10();
+    assert!(db.abs() < 0.3, "{db} dB");
+}
+
+#[test]
+fn polyphony_limits_a_group() {
+    let inst = instrument(0.05, |r| {
+        r.group = 1;
+        r.polyphony = Some(1);
+    });
+    let mut s = ready(16, &inst);
+    on(&mut s, 60, 100);
+    on(&mut s, 62, 100);
+    on(&mut s, 64, 100);
+    render(&mut s, 200);
+    assert_eq!(keys(&s), vec![64]);
+}
+
+#[test]
+fn note_polyphony_limits_one_key() {
+    let inst = instrument(0.05, |r| {
+        r.loop_mode = LoopMode::OneShot;
+        r.note_polyphony = Some(1);
+    });
+    let mut s = ready(16, &inst);
+    for _ in 0..3 {
+        on(&mut s, 60, 100);
+        render(&mut s, 10);
+    }
+    on(&mut s, 62, 100);
+    render(&mut s, 200);
+    assert_eq!(keys(&s), vec![60, 62], "one voice of 60 left, 62 untouched");
+}
+
+/// Region 0 (keys up to 69) is turned off by group 2, which region 1
+/// (keys 70 and up) belongs to.
+fn choked(edit: impl Fn(&mut Region)) -> Arc<Instrument> {
+    layered(&[
+        &|r| {
+            r.keys = (0, 69);
+            r.off_by = 2;
+            r.amp_env.release = 0.5;
+            edit(r);
+        },
+        &|r| {
+            r.keys = (70, 127);
+            r.group = 2;
+        },
+    ])
+}
+
+#[test]
+fn off_mode_normal_releases_with_the_region_release() {
+    let mut s = ready(16, &choked(|r| r.off_mode = OffMode::Normal));
+    on(&mut s, 60, 100);
+    on(&mut s, 70, 100);
+    render(&mut s, 2400);
+    assert_eq!(keys(&s), vec![60, 70], "60 releases over 0.5 s");
+    let mut fast = ready(16, &choked(|_| {}));
+    on(&mut fast, 60, 100);
+    on(&mut fast, 70, 100);
+    render(&mut fast, 2400);
+    assert_eq!(keys(&fast), vec![70], "fast mode fades at once");
+}
+
+#[test]
+fn off_time_sets_the_choke_time() {
+    let mut s = ready(
+        16,
+        &choked(|r| {
+            r.off_mode = OffMode::Normal;
+            r.off_time = Some(0.01);
+        }),
+    );
+    on(&mut s, 60, 100);
+    on(&mut s, 70, 100);
+    render(&mut s, 240);
+    assert_eq!(keys(&s), vec![60, 70], "not cut at once");
+    render(&mut s, 1200);
+    assert_eq!(keys(&s), vec![70]);
+}
+
+#[test]
+fn a_new_instrument_drops_waiting_releases() {
+    let inst = with_release(|_| {});
+    let mut s = ready(16, &inst);
+    cc(&mut s, 64, 127);
+    on(&mut s, 60, 100);
+    off(&mut s, 60);
+    let other = with_release(|_| {});
+    s.set_instrument(0, 0, Some(other));
+    cc(&mut s, 64, 0);
+    assert_eq!(
+        release_voices(&s),
+        0,
+        "the waiting release was the old sound's"
+    );
+}
+
+#[test]
+fn off_time_chokes_a_voice_already_released() {
+    let mut s = ready(
+        16,
+        &choked(|r| {
+            r.amp_env.release = 2.0;
+            r.off_time = Some(0.05);
+        }),
+    );
+    on(&mut s, 60, 100);
+    render(&mut s, 100);
+    off(&mut s, 60);
+    on(&mut s, 70, 100);
+    render(&mut s, 4800);
+    assert_eq!(keys(&s), vec![70], "the open hat stops within off_time");
+}
+
+#[test]
+fn off_time_zero_fades_instead_of_cutting() {
+    let mut s = ready(
+        16,
+        &choked(|r| {
+            r.amp_env.release = 0.0;
+            r.off_time = Some(0.0);
+        }),
+    );
+    on(&mut s, 60, 100);
+    render(&mut s, 100);
+    on(&mut s, 70, 100);
+    assert_eq!(s.active_voices(), 2, "60 fades out, it is not cut");
+    render(&mut s, 480);
+    assert_eq!(s.active_voices(), 1);
+}
+
+#[test]
+fn damper_gated_releases_fire_at_note_off() {
+    let inst = layered(&[
+        &|r| r.keys = (0, 0),
+        &|r| {
+            r.trigger = Trigger::Release;
+            r.loop_mode = LoopMode::NoLoop;
+            r.cc_ranges = vec![(64, 64, 127)];
+        },
+        &|r| {
+            r.trigger = Trigger::Release;
+            r.loop_mode = LoopMode::NoLoop;
+            r.cc_ranges = vec![(64, 0, 63)];
+        },
+        &|r| {
+            r.trigger = Trigger::Release;
+            r.loop_mode = LoopMode::NoLoop;
+        },
+    ]);
+    let mut s = ready(16, &inst);
+    cc(&mut s, 64, 127);
+    on(&mut s, 60, 100);
+    off(&mut s, 60);
+    assert_eq!(
+        regions_playing(&s),
+        vec![1],
+        "the pedal-down set plays at key-up"
+    );
+    cc(&mut s, 64, 0);
+    assert_eq!(
+        regions_playing(&s),
+        vec![1, 3],
+        "the ungated release waited; the pedal-up set does not stack at the lift"
+    );
 }

@@ -153,8 +153,79 @@ pub enum LoopMode {
 pub enum Trigger {
     #[default]
     Attack,
-    /// On the key's note-off, with the note-on velocity.
+    /// On the key's note-off (once the damper lets it go), with the
+    /// note-on velocity.
     Release,
+    /// Like `Attack`, only when no other key of the channel is down.
+    First,
+    /// Like `Attack`, only when another key of the channel is down.
+    Legato,
+}
+
+/// How a voice stops when a region of its `off_by` group starts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OffMode {
+    /// A short fade (the voice-steal fade).
+    #[default]
+    Fast,
+    /// The region's own release.
+    Normal,
+}
+
+/// Gain ramps over keys and velocities (SFZ `xfin_*` / `xfout_*`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Crossfade {
+    /// Fades in from `lo` (silent) to `hi` (full).
+    pub key_in: (u8, u8),
+    /// Fades out from `lo` (full) to `hi` (silent).
+    pub key_out: (u8, u8),
+    pub vel_in: (u8, u8),
+    pub vel_out: (u8, u8),
+    /// Equal-power curve (`sqrt`) rather than linear gain.
+    pub key_power: bool,
+    pub vel_power: bool,
+}
+
+impl Default for Crossfade {
+    fn default() -> Self {
+        Crossfade {
+            key_in: (0, 0),
+            key_out: (127, 127),
+            vel_in: (0, 0),
+            vel_out: (127, 127),
+            key_power: true,
+            vel_power: true,
+        }
+    }
+}
+
+impl Crossfade {
+    /// The product of the four ramps at `key` and `vel`.
+    pub fn gain(&self, key: u8, vel: u8) -> f32 {
+        let shape = |t: f32, power: bool| if power { t.sqrt() } else { t };
+        let fade_in = |(lo, hi): (u8, u8), x: u8, power: bool| {
+            if x >= hi {
+                1.0
+            } else if x <= lo {
+                0.0
+            } else {
+                shape(f32::from(x - lo) / f32::from(hi - lo), power)
+            }
+        };
+        let fade_out = |(lo, hi): (u8, u8), x: u8, power: bool| {
+            if x <= lo {
+                1.0
+            } else if x >= hi {
+                0.0
+            } else {
+                shape(f32::from(hi - x) / f32::from(hi - lo), power)
+            }
+        };
+        fade_in(self.key_in, key, self.key_power)
+            * fade_out(self.key_out, key, self.key_power)
+            * fade_in(self.vel_in, vel, self.vel_power)
+            * fade_out(self.vel_out, vel, self.vel_power)
+    }
 }
 
 /// Keys that select which regions play instead of sounding.
@@ -239,6 +310,22 @@ pub struct Region {
     /// Send levels 0–1.
     pub reverb_send: f32,
     pub chorus_send: f32,
+    /// Plays only while each listed controller (number, lo, hi) is in
+    /// range when the region starts.
+    pub cc_ranges: Vec<(u8, u8, u8)>,
+    pub xf: Crossfade,
+    /// Gain change per key from `amp_keycenter`, in dB.
+    pub amp_keytrack_db: f32,
+    pub amp_keycenter: u8,
+    /// Pitch shift at velocity 127, in cents (scaled linearly below).
+    pub pitch_veltrack_cents: f32,
+    /// At most this many voices of the region's `group` on the channel.
+    pub polyphony: Option<u32>,
+    /// At most this many voices per key within the group.
+    pub note_polyphony: Option<u32>,
+    pub off_mode: OffMode,
+    /// Seconds a voice takes to stop when its `off_by` group starts.
+    pub off_time: Option<f32>,
 }
 
 impl Region {
@@ -272,6 +359,15 @@ impl Region {
             sw_last: None,
             reverb_send: 0.0,
             chorus_send: 0.0,
+            cc_ranges: Vec::new(),
+            xf: Crossfade::default(),
+            amp_keytrack_db: 0.0,
+            amp_keycenter: 60,
+            pitch_veltrack_cents: 0.0,
+            polyphony: None,
+            note_polyphony: None,
+            off_mode: OffMode::Fast,
+            off_time: None,
         }
     }
 

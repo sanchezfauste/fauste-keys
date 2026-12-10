@@ -107,6 +107,11 @@ struct Keys {
     seq: u32,
     /// The last key switch pressed.
     switch: Option<u8>,
+    /// Note-on velocity of each key released under the damper, whose
+    /// release regions wait for it to lift; 0 when none waits.
+    pending: [u8; 128],
+    /// Frame each waiting key went up.
+    up_at: [u64; 128],
 }
 
 impl Default for Keys {
@@ -116,6 +121,8 @@ impl Default for Keys {
             since: [0; 128],
             seq: 0,
             switch: None,
+            pending: [0; 128],
+            up_at: [0; 128],
         }
     }
 }
@@ -216,6 +223,7 @@ impl Synth {
             // the new one.
             if !same {
                 k.vel = [0; 128];
+                k.pending = [0; 128];
             }
             k.switch = instrument
                 .as_ref()
@@ -401,6 +409,7 @@ impl Synth {
                     ChannelChange::SoundOff => {
                         if let Some(k) = self.keys.get_mut(i) {
                             k.vel = [0; 128];
+                            k.pending = [0; 128];
                         }
                         let fade = self.steal_fade;
                         for v in self
@@ -435,8 +444,30 @@ impl Synth {
         1.0 + 8.0 * f32::from(damper.min(DAMPER_HOLD)) / 64.0
     }
 
-    /// Lets go the held notes of a channel the pedals no longer hold.
+    /// Lets go the held notes of a channel the pedals no longer hold, and
+    /// starts the release regions that waited for the damper.
     fn release_held(&mut self, group: usize, ch: u8, damper: u8, sostenuto: bool) {
+        if damper < DAMPER_HOLD
+            && let Some(i) = self.index(group, ch)
+        {
+            for key in 0..128u8 {
+                let k = usize::from(key);
+                let Some(keys) = self.keys.get_mut(i) else {
+                    break;
+                };
+                let vel = keys.pending.get(k).copied().unwrap_or(0);
+                if vel == 0 {
+                    continue;
+                }
+                if let Some(p) = keys.pending.get_mut(k) {
+                    *p = 0;
+                }
+                let since = keys.since.get(k).copied().unwrap_or(0);
+                let up = keys.up_at.get(k).copied().unwrap_or(since);
+                let held = up.saturating_sub(since) as f32 / self.rate;
+                self.fire_release(group, ch, i, key, vel, held, Fire::Waiting);
+            }
+        }
         let scale = Self::damper_scale(damper);
         for v in self
             .voices
@@ -453,18 +484,19 @@ impl Synth {
     }
 
     fn note_off(&mut self, group: usize, ch: u8, i: usize, key: Option<u8>) {
-        match key {
-            Some(k) => self.release_trigger(group, ch, i, k),
-            None => {
-                if let Some(keys) = self.keys.get_mut(i) {
-                    keys.vel = [0; 128];
-                }
-            }
-        }
         let Some(state) = self.channels.get(i) else {
             return;
         };
         let (damper, sostenuto) = (state.damper(), state.sostenuto());
+        match key {
+            Some(k) => self.release_trigger(group, ch, i, k, damper >= DAMPER_HOLD),
+            None => {
+                if let Some(keys) = self.keys.get_mut(i) {
+                    keys.vel = [0; 128];
+                    keys.pending = [0; 128];
+                }
+            }
+        }
         for v in self.voices.iter_mut().filter(|v| {
             v.is_active()
                 && v.group == group
@@ -481,8 +513,9 @@ impl Synth {
         }
     }
 
-    /// Starts the release regions of a key that had a note-on.
-    fn release_trigger(&mut self, group: usize, ch: u8, i: usize, key: u8) {
+    /// A key that had a note-on went up: starts its release regions, or,
+    /// under the damper (`wait`), keeps them for when it lifts.
+    fn release_trigger(&mut self, group: usize, ch: u8, i: usize, key: u8, wait: bool) {
         let clock = self.clock;
         let Some(keys) = self.keys.get_mut(i) else {
             return;
@@ -497,12 +530,39 @@ impl Synth {
             *v = 0;
         }
         let held = clock.saturating_sub(since) as f32 / self.rate;
+        if wait {
+            if let (Some(p), Some(u)) = (keys.pending.get_mut(k), keys.up_at.get_mut(k)) {
+                *p = vel;
+                *u = clock;
+            }
+            // Regions gated on the damper handle the pedal themselves:
+            // judged now, at key-up.
+            self.fire_release(group, ch, i, key, vel, held, Fire::DamperGated);
+            return;
+        }
+        self.fire_release(group, ch, i, key, vel, held, Fire::All);
+    }
+
+    /// Starts the release regions of `key` that `fire` selects, struck at
+    /// `vel` and held `held` seconds.
+    #[allow(clippy::too_many_arguments)]
+    fn fire_release(
+        &mut self,
+        group: usize,
+        ch: u8,
+        i: usize,
+        key: u8,
+        vel: u8,
+        held: f32,
+        fire: Fire,
+    ) {
         let Some(Some(inst)) = self.instruments.get(i).cloned() else {
             return;
         };
         let switch = self.keys.get(i).and_then(|k| k.switch);
         let r = self.next_random();
         let first = self.age;
+        let state = self.channels.get(i).copied().unwrap_or_default();
         // At most a pool's worth of layers per note: more would only
         // steal this note's own voices.
         let mut started = 0;
@@ -510,9 +570,17 @@ impl Synth {
             if started >= self.voices.len() {
                 break;
             }
+            let gated = reg.cc_ranges.iter().any(|&(n, _, _)| n == DAMPER_CC);
+            let selected = match fire {
+                Fire::All => true,
+                Fire::DamperGated => gated,
+                Fire::Waiting => !gated,
+            };
             if reg.trigger != Trigger::Release
+                || !selected
                 || !rand_ok(reg.rand, r)
                 || !switch_ok(reg.sw_last, switch)
+                || !cc_ok(&reg.cc_ranges, &state)
             {
                 continue;
             }
@@ -548,6 +616,12 @@ impl Synth {
             keys.switch = Some(key);
         }
         let k = usize::from(key.min(127));
+        // Struck again: the earlier strike's release no longer waits.
+        if let Some(p) = keys.pending.get_mut(k) {
+            *p = 0;
+        }
+        // Other keys of the channel down, for first and legato regions.
+        let others = keys.vel.iter().enumerate().any(|(j, v)| *v > 0 && j != k);
         if let (Some(v), Some(t)) = (keys.vel.get_mut(k), keys.since.get_mut(k)) {
             *v = vel;
             *t = clock;
@@ -558,6 +632,7 @@ impl Synth {
         let r = self.next_random();
         // Voices newer than this belong to this note: its own layers.
         let first = self.age;
+        let state = self.channels.get(i).copied().unwrap_or_default();
         // At most a pool's worth of layers per note: more would only
         // steal this note's own voices.
         let mut started = 0;
@@ -567,8 +642,15 @@ impl Synth {
             }
             let (len, pos) = reg.seq;
             let seq_ok = len <= 1 || seq % len + 1 == pos;
-            if reg.trigger != Trigger::Attack
+            let trigger_ok = match reg.trigger {
+                Trigger::Attack => true,
+                Trigger::First => !others,
+                Trigger::Legato => others,
+                Trigger::Release => false,
+            };
+            if !trigger_ok
                 || !seq_ok
+                || !cc_ok(&reg.cc_ranges, &state)
                 || !rand_ok(reg.rand, r)
                 || !switch_ok(reg.sw_last, switch)
             {
@@ -607,8 +689,14 @@ impl Synth {
                     && v.channel == ch
                     && v.off_by() == r.group
             }) {
-                v.fade_out(fade);
+                v.choke(fade);
             }
+        }
+        if let Some(n) = r.polyphony {
+            self.limit(group, ch, r.group, None, n);
+        }
+        if let Some(n) = r.note_polyphony {
+            self.limit(group, ch, r.group, Some(key), n);
         }
         let soft = self.channels.get(i).is_some_and(ChannelState::soft);
         let params = StartParams {
@@ -625,6 +713,31 @@ impl Synth {
         self.age += 1;
         v.age = self.age;
         Some(v)
+    }
+
+    /// Fades the oldest voices of region group `region_group` on the channel
+    /// (of `key` only, when given) until fewer than `max` sound, leaving
+    /// room for one more.
+    fn limit(&mut self, group: usize, ch: u8, region_group: u32, key: Option<u8>, max: u32) {
+        let fade = self.steal_fade;
+        loop {
+            let mine = |v: &&mut Voice| {
+                v.is_active()
+                    && !v.is_fading()
+                    && v.group == group
+                    && v.channel == ch
+                    && v.region_group() == region_group
+                    && key.is_none_or(|k| v.key == k)
+            };
+            let count = self.voices.iter_mut().filter(mine).count();
+            if count < max as usize {
+                return;
+            }
+            match self.voices.iter_mut().filter(mine).min_by_key(|v| v.age) {
+                Some(v) => v.fade_out(fade.max(1)),
+                None => return,
+            }
+        }
     }
 
     /// A slot for a new voice: a free one, else a stolen one moved to a
@@ -744,6 +857,28 @@ impl Synth {
 /// A region's random range holds `r` (`hi = 1` includes 1).
 fn rand_ok((lo, hi): (f32, f32), r: f32) -> bool {
     r >= lo && (r < hi || hi >= 1.0)
+}
+
+/// The damper pedal's controller.
+const DAMPER_CC: u8 = 64;
+
+/// Which release regions of a key to start.
+#[derive(Clone, Copy)]
+enum Fire {
+    /// Every one: the key went up with the damper up.
+    All,
+    /// Those gated on the damper (`loccN`/`hiccN` with N = 64): at key-up
+    /// under the damper.
+    DamperGated,
+    /// The others, which waited for the damper to lift.
+    Waiting,
+}
+
+/// Every controller condition of a region holds on the channel.
+fn cc_ok(ranges: &[(u8, u8, u8)], state: &ChannelState) -> bool {
+    ranges
+        .iter()
+        .all(|&(n, lo, hi)| (lo..=hi).contains(&state.controller(n)))
 }
 
 /// A region's key-switch condition holds for the channel's last switch.

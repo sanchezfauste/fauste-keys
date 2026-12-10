@@ -152,3 +152,20 @@ fn data_entry_msb_alone_sets_whole_semitones() {
     cc(&mut c, 6, 12);
     assert_eq!(c.bend_range_cents(), 1200.0);
 }
+
+#[test]
+fn controller_values_are_kept() {
+    let mut c = ChannelState::default();
+    assert_eq!(c.controller(64), 0);
+    assert_eq!(c.controller(7), 100);
+    assert_eq!(c.controller(11), 127);
+    assert_eq!(c.controller(10), 64);
+    cc(&mut c, 64, 100);
+    assert_eq!(c.controller(64), 100);
+    cc(&mut c, 20, 33);
+    assert_eq!(c.controller(20), 33);
+    cc(&mut c, 121, 0);
+    assert_eq!(c.controller(64), 0);
+    assert_eq!(c.controller(11), 127);
+    assert_eq!(c.controller(20), 33, "121 resets only its own list");
+}

@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use crate::dsp::{EnvelopeState, Lfo, LowPass, Stage};
-use crate::instrument::{Envelope, Instrument, LoopMode, Region, Sample, VelocityGain};
+use crate::instrument::{Envelope, Instrument, LoopMode, OffMode, Region, Sample, VelocityGain};
 
 /// Frames between pitch and filter updates.
 const CONTROL_FRAMES: usize = 16;
@@ -249,6 +249,39 @@ impl Voice {
         self.region_ref().map_or(0, |r| r.off_by)
     }
 
+    /// The `group` of the region this voice plays.
+    pub(crate) fn region_group(&self) -> u32 {
+        self.region_ref().map_or(0, |r| r.group)
+    }
+
+    /// Stops the voice because a region of its `off_by` group started:
+    /// over `off_time` when the region gives one, else with its own
+    /// release (`off_mode=normal`) or a `fade`-frame fade (fast).
+    pub(crate) fn choke(&mut self, fade: u32) {
+        let Some(r) = self.region_ref() else {
+            self.fade_out(fade);
+            return;
+        };
+        let (mode, time, release) = (r.off_mode, r.off_time, r.amp_env.release);
+        let release_with = |v: &mut Voice, scale: f32| {
+            // A one-shot ignores note-offs; a choke still releases it.
+            if v.loop_mode == LoopMode::OneShot {
+                v.loop_mode = LoopMode::NoLoop;
+            }
+            v.release(scale);
+        };
+        match (time, mode) {
+            // A voice already releasing ignores a new release: it fades.
+            (Some(t), _) if release > 0.0 && t > 0.0 && !self.is_released() => {
+                release_with(self, t / release);
+            }
+            // Never a hard cut: at least the steal fade.
+            (Some(t), _) => self.fade_out(((t * self.out_rate) as u32).max(fade).max(1)),
+            (None, OffMode::Normal) => release_with(self, 1.0),
+            (None, OffMode::Fast) => self.fade_out(fade),
+        }
+    }
+
     fn region_ref(&self) -> Option<&Region> {
         self.instrument.as_ref()?.regions.get(self.region)
     }
@@ -309,10 +342,15 @@ impl Voice {
         self.rate_ratio = f64::from(sample.rate.max(1)) / f64::from(self.out_rate);
         // A future loader's non-finite values must not reach the buses.
         self.keytrack = finite(r.keytrack_cents, 100.0);
-        self.base_cents =
-            (f32::from(key) - f32::from(r.root_key)) * self.keytrack + finite(r.tune_cents, 0.0);
-        let gain =
-            db_to_gain(finite(r.gain_db, 0.0)) * velocity_gain(&r.velocity_gain, vel) * p.gain;
+        let vel_cents = finite(r.pitch_veltrack_cents, 0.0) * f32::from(vel.min(127)) / 127.0;
+        self.base_cents = (f32::from(key) - f32::from(r.root_key)) * self.keytrack
+            + finite(r.tune_cents, 0.0)
+            + vel_cents;
+        let key_db = (f32::from(key) - f32::from(r.amp_keycenter)) * finite(r.amp_keytrack_db, 0.0);
+        let gain = db_to_gain(finite(r.gain_db, 0.0) + key_db)
+            * velocity_gain(&r.velocity_gain, vel)
+            * r.xf.gain(key, vel)
+            * p.gain;
         self.gain = if gain.is_finite() { gain.max(0.0) } else { 0.0 };
         self.pan = finite(r.pan, 0.0).clamp(-1.0, 1.0);
         self.env = EnvelopeState::new(&r.amp_env, self.out_rate);

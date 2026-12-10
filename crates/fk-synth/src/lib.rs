@@ -16,8 +16,8 @@ pub mod testing;
 pub mod voice;
 
 pub use instrument::{
-    Envelope, FilterParams, Instrument, KeySwitch, LoadWarning, LoopMode, Preset, Region, Sample,
-    SampleData, SoundBank, Trigger, VelocityGain, Vibrato,
+    Crossfade, Envelope, FilterParams, Instrument, KeySwitch, LoadWarning, LoopMode, OffMode,
+    Preset, Region, Sample, SampleData, SoundBank, Trigger, VelocityGain, Vibrato,
 };
 pub use options::LoadOptions;
 pub use sfz::SfzWarning;

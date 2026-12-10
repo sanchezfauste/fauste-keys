@@ -12,8 +12,8 @@ use super::{SfzRegion, parse_sfz};
 use crate::LoadOptions;
 use crate::decode::{DecodeError, decode_audio};
 use crate::instrument::{
-    Envelope, FilterParams, Instrument, KeySwitch, LoadWarning, LoopMode, Preset, Region, Sample,
-    SoundBank, Trigger, VelocityGain,
+    Envelope, FilterParams, Instrument, KeySwitch, LoadWarning, LoopMode, OffMode, Preset, Region,
+    Sample, SoundBank, Trigger, VelocityGain,
 };
 
 /// Where an instrument's text and samples come from.
@@ -258,15 +258,11 @@ impl Loader<'_> {
                 .map(|(_, v)| v.as_str())
         };
         // Regions this version cannot play right are skipped before their
-        // sample is loaded: kept off the keyboard (key -1), started by a
-        // controller, or legato-only.
+        // sample is loaded: kept off the keyboard (key -1), or started by a
+        // controller.
         for (name, value) in &r.opcodes {
             match name.as_str() {
                 "key" | "hikey" if int(value) == Some(-1) => return None,
-                "trigger" if value == "legato" => {
-                    self.unsupported(name, value);
-                    return None;
-                }
                 n if n.starts_with("on_locc") || n.starts_with("on_hicc") => {
                     self.unsupported(name, value);
                     return None;
@@ -372,7 +368,9 @@ impl Loader<'_> {
             "loop_end" => return set(frame(v), |x| m.loop_end = Some(x.saturating_add(1))),
             "offset" => return set(frame(v), |x| r.start = x),
             "trigger" => match v {
-                "attack" | "first" => r.trigger = Trigger::Attack,
+                "attack" => r.trigger = Trigger::Attack,
+                "first" => r.trigger = Trigger::First,
+                "legato" => r.trigger = Trigger::Legato,
                 "release" | "release_key" => r.trigger = Trigger::Release,
                 _ => return false,
             },
@@ -394,6 +392,39 @@ impl Loader<'_> {
             "sw_lokey" => return set(note(v), |k| self.switch.lo = Some(k)),
             "sw_hikey" => return set(note(v), |k| self.switch.hi = Some(k)),
             "sw_default" => return set(note(v), |k| self.switch.default = Some(k)),
+            "xfin_lokey" => return set(note(v), |k| r.xf.key_in.0 = k),
+            "xfin_hikey" => return set(note(v), |k| r.xf.key_in.1 = k),
+            "xfout_lokey" => return set(note(v), |k| r.xf.key_out.0 = k),
+            "xfout_hikey" => return set(note(v), |k| r.xf.key_out.1 = k),
+            "xfin_lovel" => return set(byte(v), |x| r.xf.vel_in.0 = x),
+            "xfin_hivel" => return set(byte(v), |x| r.xf.vel_in.1 = x),
+            "xfout_lovel" => return set(byte(v), |x| r.xf.vel_out.0 = x),
+            "xfout_hivel" => return set(byte(v), |x| r.xf.vel_out.1 = x),
+            "xf_keycurve" => return set(curve_kind(v), |p| r.xf.key_power = p),
+            "xf_velcurve" => return set(curve_kind(v), |p| r.xf.vel_power = p),
+            "amp_keytrack" => return set(num(v, -96.0, 96.0), |x| r.amp_keytrack_db = x),
+            "amp_keycenter" => return set(note(v), |k| r.amp_keycenter = k),
+            "pitch_veltrack" => {
+                return set(num(v, -9600.0, 9600.0), |x| r.pitch_veltrack_cents = x);
+            }
+            "polyphony" => return set(voices(v), |n| r.polyphony = Some(n)),
+            "note_polyphony" => return set(voices(v), |n| r.note_polyphony = Some(n)),
+            "off_mode" => match v {
+                "fast" => r.off_mode = OffMode::Fast,
+                "normal" => r.off_mode = OffMode::Normal,
+                _ => return false,
+            },
+            "off_time" => return set(num(v, 0.0, 100.0), |x| r.off_time = Some(x)),
+            other if other.starts_with("locc") || other.starts_with("hicc") => {
+                let (Some(cc), Some(x)) = (other.get(4..).and_then(byte), byte(v)) else {
+                    return false;
+                };
+                let lo = other.starts_with("locc");
+                match r.cc_ranges.iter_mut().find(|(n, _, _)| *n == cc) {
+                    Some((_, l, h)) => *(if lo { l } else { h }) = x,
+                    None => r.cc_ranges.push(if lo { (cc, x, 127) } else { (cc, 0, x) }),
+                }
+            }
             other => match other
                 .strip_prefix("amp_velcurve_")
                 .map(|n| (byte(n), num(v, 0.0, 1.0)))
@@ -464,6 +495,20 @@ fn byte(v: &str) -> Option<u8> {
 
 fn frame(v: &str) -> Option<usize> {
     int(v).and_then(|x| usize::try_from(x).ok())
+}
+
+/// `power` (true) or `gain` (false).
+fn curve_kind(v: &str) -> Option<bool> {
+    match v {
+        "power" => Some(true),
+        "gain" => Some(false),
+        _ => None,
+    }
+}
+
+/// A voice limit, 1–256.
+fn voices(v: &str) -> Option<u32> {
+    count(v).map(|n| n.min(256))
 }
 
 fn count(v: &str) -> Option<u32> {

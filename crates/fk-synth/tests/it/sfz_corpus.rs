@@ -4,8 +4,8 @@
 use std::path::{Path, PathBuf};
 
 use fk_model::config::SampleStorage;
-use fk_synth::LoadOptions;
 use fk_synth::sfz::{DiskFiles, load_sfz};
+use fk_synth::{LoadOptions, LoadWarning};
 
 fn sfz_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
@@ -36,10 +36,20 @@ fn sfz_corpus_loads_local_instruments() {
         max_regions: 100_000,
         max_sfz_text_bytes: 16 << 20,
     };
+    // Unknown opcodes over every file: the next gaps to close.
+    let mut unknown: Vec<(String, usize)> = Vec::new();
     for path in files {
         let t = std::time::Instant::now();
         match load_sfz(&path, &DiskFiles, &opts) {
             Ok(bank) => {
+                for w in &bank.warnings {
+                    if let LoadWarning::UnknownOpcode { name, count } = w {
+                        match unknown.iter_mut().find(|(n, _)| n == name) {
+                            Some((_, c)) => *c += count,
+                            None => unknown.push((name.clone(), *count)),
+                        }
+                    }
+                }
                 let i = &bank.presets[0].instrument;
                 println!(
                     "{}: {} regions, {} samples, {} warnings, {:?}",
@@ -55,5 +65,10 @@ fn sfz_corpus_loads_local_instruments() {
             }
             Err(e) => println!("{}: {e}", path.display()),
         }
+    }
+    unknown.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    println!("unknown opcodes over all files (regions using them):");
+    for (name, count) in unknown.iter().take(40) {
+        println!("  {name}: {count}");
     }
 }
