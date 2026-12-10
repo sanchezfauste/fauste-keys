@@ -7,4 +7,4 @@
 | [Registrations](registrations.md) | Storing the panel set-up in a slot, recalling it, banks, freezing parts of it, the keys |
 | [Setlists and stage mode](setlists.md) | Ordering registrations for a gig, notes, walking through the songs with a pedal, the full-screen stage view |
 | [MIDI songs](songs.md) | Opening a song, play, pause, bar seek, tempo ratio, transpose, mute and solo per channel, lyrics, the song and the style |
-| [Settings](settings.md) | Audio device and restart, MIDI inputs, touch response, pedals, MIDI controls and computer keys (learn, remove, reset), arranger options, sound libraries and the sound map, style library folders, language, scale and stage mode |
+| [Settings](settings.md) | Audio device and restart, MIDI inputs, touch response, pedals, MIDI controls and computer keys (learn, remove, reset), arranger options, sound libraries and the sound map, style library folders, language, scale, stage mode and the lyrics size on stage |

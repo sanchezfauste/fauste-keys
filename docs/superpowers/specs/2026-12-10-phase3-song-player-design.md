@@ -252,12 +252,20 @@ Three plans, in this order, each merged before the next:
 - Text events give lyrics only from a track with at least 8 non-blank
   ones; the collection had single text events (an instrument name, a
   code, a whole untimed lyric block) that would otherwise show.
+- The source is one track (lyric or text events, whichever holds more
+  sung events); lines past 48 characters split at a word boundary; at
+  most 20 000 syllables per file.
 - `@T` headers are read from every text and lyric event, not only the
   lyric source: files keep them in text events beside lyric events.
 - No DOS code page detection: the one file with a DOS-encoded `é` mixes
   it with Windows-1252 ones.
 - The stage view shows the song's transport and position row (plan 3.1)
   with the lyrics under it.
+- The file's title replaces the file name on the song panel; the
+  tooltip lists the artist, the credits and the file name. `SongInfo`
+  gains `title` and `lyrics`.
+- Before any syllable is reached the current line is dimmed
+  (`NEUTRAL_500`); the next line is dimmer (`NEUTRAL_600`).
 
 ## 3.3 Songs everywhere
 

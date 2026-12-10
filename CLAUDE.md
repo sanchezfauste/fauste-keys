@@ -178,7 +178,7 @@ locale file.
 | Path | Content |
 |---|---|
 | `crates/fk-model` | Config, domain types, pure arranger logic (chords, sections, transposition, zones, velocity curves), the sound map and its resolution |
-| `crates/fk-midi` | MIDI messages, Standard MIDI File reading, and the `Song` a file plays as (tempo and meter maps, chase state) |
+| `crates/fk-midi` | MIDI messages, Standard MIDI File reading, the `Song` a file plays as (tempo and meter maps, chase state) and its `Lyrics` |
 | `crates/fk-style` | Style file parsing (SMF + `CASM` chord tables) into an immutable `Style` |
 | `crates/fk-synth` | Sampler: SF2/SF3 and SFZ loaders, instrument model, voices, effects |
 | `crates/fk-engine` | The render (sequencers + synth), the audio device and virtual clock, conductor, loader, sound sources, snapshots, telemetry |

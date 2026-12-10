@@ -58,8 +58,7 @@ impl Lyrics {
         let source = source(smf);
         let mut b = Builder::default();
         headers(smf, &mut out);
-        for (tick, bytes) in source {
-            let text = decode_text(bytes);
+        for (tick, text) in source {
             if !text.starts_with('@') {
                 b.event(tick, &text);
             }
@@ -94,34 +93,36 @@ impl Lyrics {
 /// non-blank ones: fewer are a name, a code or a block of untimed text.
 const MIN_TEXT_EVENTS: usize = 8;
 
-/// The lyric events of every track when one of them has text; else the
-/// text events of the track with the most of them. In tick order.
-fn source(smf: &Smf) -> Vec<(u64, &[u8])> {
-    let blank = |b: &[u8]| decode_text(b).trim().is_empty();
-    let mut lyrics: Vec<(u64, &[u8])> = Vec::new();
+/// The events of the track whose lyric events (meta `05`) hold the most
+/// sung text, or of the track whose text events (meta `01`) hold more,
+/// with at least [`MIN_TEXT_EVENTS`] of them; decoded, in tick order.
+/// One track only: files that copy the lyrics to a second track would
+/// otherwise show every syllable twice.
+fn source(smf: &Smf) -> Vec<(u64, String)> {
+    let sung = |v: &[(u64, String)]| {
+        v.iter()
+            .filter(|(_, t)| !t.trim().is_empty() && !t.starts_with('@'))
+            .count()
+    };
+    let mut lyric: (usize, Vec<(u64, String)>) = (0, Vec::new());
+    let mut text: (usize, Vec<(u64, String)>) = (MIN_TEXT_EVENTS - 1, Vec::new());
     for t in &smf.tracks {
-        for e in &t.events {
-            if let EventKind::Meta(MetaEvent::Lyric(b)) = &e.kind {
-                lyrics.push((e.tick, b));
-            }
+        let l = events(t, true);
+        let n = sung(&l);
+        if n > lyric.0 {
+            lyric = (n, l);
+        }
+        let x = events(t, false);
+        let n = sung(&x);
+        if n > text.0 {
+            text = (n, x);
         }
     }
-    if lyrics.iter().any(|(_, b)| !blank(b)) {
-        lyrics.sort_by_key(|(t, _)| *t);
-        return lyrics;
+    if lyric.0 > 0 && (text.1.is_empty() || lyric.0 >= text.0) {
+        lyric.1
+    } else {
+        text.1
     }
-    let mut best: Vec<(u64, &[u8])> = Vec::new();
-    let mut most = MIN_TEXT_EVENTS - 1;
-    for t in &smf.tracks {
-        let v = texts(t);
-        let n = v.iter().filter(|(_, b)| !blank(b)).count();
-        if n > most {
-            most = n;
-            best = v;
-        }
-    }
-    best.sort_by_key(|(t, _)| *t);
-    best
 }
 
 /// `@T` headers, from the text and lyric events of every track: the
@@ -171,7 +172,19 @@ struct Builder {
     newlines: u32,
     breaks: bool,
     paragraph: bool,
+    /// Characters in the line so far.
+    width: usize,
+    /// Syllables kept so far.
+    count: usize,
 }
+
+/// The longest line, in characters, before a line that never breaks is
+/// split.
+const LINE_CHARS: usize = 48;
+
+/// Syllables kept from one file (a long song has a few thousand); a file
+/// made of tiny events cannot make the display slow.
+const MAX_SYLLABLES: usize = 20_000;
 
 impl Builder {
     fn event(&mut self, tick: u64, text: &str) {
@@ -200,8 +213,24 @@ impl Builder {
     }
 
     fn syllable(&mut self, tick: u64, word: &mut String) {
-        if word.is_empty() {
+        if word.is_empty() || self.count >= MAX_SYLLABLES {
+            word.clear();
             return;
+        }
+        // A file that never breaks its lines (it leaves wrapping to the
+        // display) is split at a word boundary past LINE_CHARS, or anywhere
+        // past twice that.
+        let width = self.width + word.chars().count();
+        let boundary = word.starts_with(' ')
+            || self
+                .line
+                .syllables
+                .last()
+                .is_some_and(|s| s.text.ends_with(' '));
+        if !self.line.syllables.is_empty()
+            && ((width > LINE_CHARS && boundary) || width > 2 * LINE_CHARS)
+        {
+            self.breaks = true;
         }
         if self.breaks {
             let paragraph = self.paragraph || self.newlines >= 2;
@@ -211,6 +240,8 @@ impl Builder {
         self.newlines = 0;
         self.breaks = false;
         self.paragraph = false;
+        self.width += word.chars().count();
+        self.count += 1;
         self.line.syllables.push(Syllable {
             tick,
             text: std::mem::take(word),
@@ -218,6 +249,7 @@ impl Builder {
     }
 
     fn end_line(&mut self) {
+        self.width = 0;
         if self.line.is_blank() {
             // Nothing sung: the next line keeps its paragraph mark.
             self.line.syllables.clear();
@@ -258,11 +290,15 @@ fn cp1252(b: u8) -> Option<char> {
     }
 }
 
-fn texts(t: &Track) -> Vec<(u64, &[u8])> {
+/// A track's lyric (or text) events, decoded.
+fn events(t: &Track, lyric: bool) -> Vec<(u64, String)> {
     t.events
         .iter()
         .filter_map(|e| match &e.kind {
-            EventKind::Meta(MetaEvent::Text { kind: 1, bytes }) => Some((e.tick, bytes.as_slice())),
+            EventKind::Meta(MetaEvent::Lyric(b)) if lyric => Some((e.tick, decode_text(b))),
+            EventKind::Meta(MetaEvent::Text { kind: 1, bytes }) if !lyric => {
+                Some((e.tick, decode_text(bytes)))
+            }
             _ => None,
         })
         .collect()

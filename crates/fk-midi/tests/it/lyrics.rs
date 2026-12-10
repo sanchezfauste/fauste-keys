@@ -98,6 +98,8 @@ fn credits_headers_and_blank_tracks_are_not_sung() {
             (10, txt(b"words ")),
             (10, txt(b"of ")),
             (10, txt(b"the ")),
+            (10, txt(b"whole ")),
+            (10, txt(b"long ")),
             (10, txt(b"song")),
         ])
         .track(&[
@@ -112,7 +114,7 @@ fn credits_headers_and_blank_tracks_are_not_sung() {
     assert_eq!(l.title.as_deref(), Some("Song"));
     assert_eq!(l.artist.as_deref(), Some("Artist"));
     assert_eq!(l.credits, vec!["Sequenced by X".to_string()]);
-    assert_eq!(texts(&l), vec!["Sung words of the song"]);
+    assert_eq!(texts(&l), vec!["Sung words of the whole long song"]);
 }
 
 #[test]
@@ -191,4 +193,36 @@ fn headers_are_read_from_any_text_event() {
     assert_eq!(l.title.as_deref(), Some("Title"));
     assert_eq!(l.artist.as_deref(), Some("Artist"));
     assert_eq!(texts(&l), vec!["sung"]);
+}
+
+#[test]
+fn a_song_without_breaks_is_split_into_short_lines() {
+    let words: Vec<(u32, Vec<u8>)> = (0..60).map(|_| (10, lyr(b"word "))).collect();
+    let l = lyrics(&file(&words));
+    assert!(l.lines.len() > 3, "{}", l.lines.len());
+    assert!(l.lines.iter().all(|l| l.text().chars().count() <= 48));
+    let total: usize = l.lines.iter().map(|l| l.syllables.len()).sum();
+    assert_eq!(total, 60);
+}
+
+#[test]
+fn a_stray_lyric_does_not_hide_the_text_track() {
+    let mut text: Vec<(u32, Vec<u8>)> = vec![(0, note())];
+    text.extend((0..8).map(|i| (10, txt(format!("w{i} ").as_bytes()))));
+    let bytes = SmfWriter::new(1, 480)
+        .track(&[(0, lyr(b"@TTitle")), (0, lyr(b"Intro"))])
+        .track(&text)
+        .build();
+    let l = lyrics(&bytes);
+    assert_eq!(texts(&l), vec!["w0 w1 w2 w3 w4 w5 w6 w7"]);
+    assert_eq!(l.title.as_deref(), Some("Title"));
+}
+
+#[test]
+fn lyrics_on_two_tracks_are_not_merged() {
+    let sung = [(0, lyr(b"Hel")), (10, lyr(b"lo"))];
+    let mut first = vec![(0, note())];
+    first.extend_from_slice(&sung);
+    let bytes = SmfWriter::new(1, 480).track(&first).track(&sung).build();
+    assert_eq!(texts(&lyrics(&bytes)), vec!["Hello"]);
 }
