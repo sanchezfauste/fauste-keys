@@ -263,6 +263,9 @@ pub struct UiConfig {
     pub max_messages: u32,
     /// The full-screen stage view. Default off.
     pub stage_mode: bool,
+    /// The size of the lyrics on the stage view, times the main screen's.
+    /// Default 2.0; 1.0..=4.0.
+    pub lyrics_scale: f32,
 }
 
 impl Default for UiConfig {
@@ -273,6 +276,7 @@ impl Default for UiConfig {
             refresh_ms: 33,
             max_messages: 20,
             stage_mode: false,
+            lyrics_scale: 2.0,
         }
     }
 }
@@ -566,6 +570,12 @@ impl Config {
             &mut w,
         );
         clamp_to(&mut self.ui.refresh_ms, 10, 1000, "ui.refresh_ms", &mut w);
+        clamp_finite(
+            &mut self.ui.lyrics_scale,
+            (1.0, 4.0, d.ui.lyrics_scale),
+            "ui.lyrics_scale",
+            &mut w,
+        );
 
         let l = &mut self.limits;
         clamp_to(

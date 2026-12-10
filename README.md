@@ -14,7 +14,8 @@ in banks of slots and recall it in one press), setlists with a
 full-screen stage mode, and a bindings editor (every action on a MIDI
 control and a computer key). Phase 3 (MIDI songs) is in progress: songs
 open from a file and play through your sound libraries with tempo,
-transpose, mute and solo. See the
+transpose, mute and solo, and their lyrics show on the main and stage
+screens. See the
 [design spec](docs/superpowers/specs/2026-12-08-fauste-keys-design.md).
 
 ## Roadmap

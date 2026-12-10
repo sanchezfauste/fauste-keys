@@ -87,6 +87,7 @@ pub fn show(ui: &mut Ui, f: &Frame<'_>) {
     let song_front = f.snap.front == fk_engine::snapshot::Front::Song && f.snap.song.is_some();
     if song_front {
         super::song::stage(ui, f, BIG);
+        super::lyrics::show(ui, f, f.snap.config.ui.lyrics_scale);
     }
     ui.horizontal(|ui| {
         if song_front {

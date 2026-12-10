@@ -9,6 +9,7 @@ pub mod format;
 mod header;
 pub mod keyboard;
 mod library;
+mod lyrics;
 mod parts;
 pub mod picker;
 mod registrations;

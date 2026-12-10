@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use fk_midi::{Song, parse_smf};
+use fk_midi::{Lyrics, Song, parse_smf};
 
 fn corpus_dir() -> PathBuf {
     std::env::var_os("FK_TEST_MIDI")
@@ -64,6 +64,16 @@ fn corpus_parses_without_panic() {
                 song.events.len(),
                 song.tempos.len()
             ));
+            let lyrics = Lyrics::from_smf(smf);
+            if !lyrics.is_empty() || !lyrics.credits.is_empty() || lyrics.title.is_some() {
+                let first: Vec<String> = lyrics.lines.iter().take(2).map(|l| l.text()).collect();
+                songs.push(format!(
+                    "  lyrics: {} lines, {} credits, title {:?}, first {first:?}",
+                    lyrics.lines.len(),
+                    lyrics.credits.len(),
+                    lyrics.title
+                ));
+            }
         }
         let outcome = match parsed {
             Ok(smf) if smf.warnings.is_empty() => "ok".to_owned(),

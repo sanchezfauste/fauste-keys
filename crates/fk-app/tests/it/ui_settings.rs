@@ -121,6 +121,23 @@ fn scale_sends_once_per_gesture() {
     assert!(sent[0].ui.scale > 1.0);
 }
 
+#[test]
+fn lyrics_size_slider_sends_config() {
+    let (mut h, fake) = harness();
+    open(&mut h, "Interface");
+    let slider = h.get_by_role_and_label(egui::accesskit::Role::Slider, "Lyrics size on stage");
+    let rect = slider.rect();
+    h.drag_at(rect.left_center() + egui::vec2(4.0, 0.0));
+    h.run_steps(1);
+    h.hover_at(rect.right_center() - egui::vec2(4.0, 0.0));
+    h.run_steps(1);
+    h.drop_at(rect.right_center() - egui::vec2(4.0, 0.0));
+    h.run_steps(2);
+    let sent = configs(&fake);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert!(sent[0].ui.lyrics_scale > 3.0);
+}
+
 fn combo_pick(h: &mut H, combo: &str, item: &str) {
     h.get_by_role_and_label(egui::accesskit::Role::ComboBox, combo)
         .click();

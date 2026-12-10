@@ -40,6 +40,7 @@ fn with_song(fake: &FakeController) {
             name: "Ballad".to_owned(),
             bars: 12,
             channels,
+            ..SongInfo::default()
         });
         s.front = Front::Song;
         s.song_ratio = 100;

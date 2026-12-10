@@ -78,11 +78,21 @@ pub fn show(ui: &mut Ui, f: &Frame<'_>) {
     let t = f.t;
     ui.horizontal(|ui| {
         caption(ui, t.tr("song-group"));
+        let shown = song.title.as_deref().unwrap_or(&song.name);
+        let about: Vec<&str> = song
+            .lyrics
+            .artist
+            .iter()
+            .chain(song.lyrics.credits.iter())
+            .map(String::as_str)
+            .chain(std::iter::once(song.name.as_str()))
+            .collect();
         ui.label(
-            RichText::new(&song.name)
+            RichText::new(shown)
                 .font(fonts::semibold(16.0))
                 .color(theme::TEXT),
-        );
+        )
+        .on_hover_text(about.join("\n"));
         ui.add_space(12.0);
         transport(ui, f, STEP);
         ui.add_space(12.0);

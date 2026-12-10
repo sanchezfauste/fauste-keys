@@ -13,7 +13,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender};
-use fk_midi::{Song, parse_smf};
+use fk_midi::{Lyrics, Song, parse_smf};
 use fk_style::{Style, parse_style};
 use fk_synth::sfz::{DiskFiles, load_sfz};
 use fk_synth::{LoadOptions, SoundBank};
@@ -81,8 +81,15 @@ pub enum Loaded {
     },
     Song {
         path: PathBuf,
-        result: Result<Arc<Song>, LoadError>,
+        result: Result<SongFile, LoadError>,
     },
+}
+
+/// A song file made ready to play, with its lyrics.
+#[derive(Clone, Debug)]
+pub struct SongFile {
+    pub song: Arc<Song>,
+    pub lyrics: Arc<Lyrics>,
 }
 
 /// Reads at most `max` bytes of `path`; a longer file is refused.
@@ -116,11 +123,14 @@ pub fn load_style_file(path: &Path, max_bytes: u64) -> Result<Arc<Style>, LoadEr
 }
 
 /// A Standard MIDI File made ready to play.
-pub fn load_song_file(path: &Path, max_bytes: u64) -> Result<Arc<Song>, LoadError> {
+pub fn load_song_file(path: &Path, max_bytes: u64) -> Result<SongFile, LoadError> {
     let bytes = read_limited(path, max_bytes)?;
     let max = usize::try_from(max_bytes).unwrap_or(usize::MAX);
     parse_smf(&bytes, max)
-        .map(|smf| Arc::new(Song::from_smf(&smf)))
+        .map(|smf| SongFile {
+            song: Arc::new(Song::from_smf(&smf)),
+            lyrics: Arc::new(Lyrics::from_smf(&smf)),
+        })
         .map_err(|e| LoadError::Invalid(e.to_string()))
 }
 
