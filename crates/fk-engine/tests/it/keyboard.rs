@@ -631,7 +631,8 @@ fn r37_harmony_ends_with_its_melody_key_whatever_changed() {
     harmony(&mut h, HarmonyType::Duet);
     c_major_held(&mut r, &mut h);
     down(&mut h, 76);
-    run(&mut r, BLOCK);
+    // Past the chord window: a new chord no longer revoices the key.
+    run(&mut r, 48_000 / 5);
     played(&mut r);
     // The chord becomes F, the transpose moves, harmony goes off.
     for k in [36, 40, 43] {
@@ -739,4 +740,90 @@ fn r36_echo_never_delays_the_style() {
         style_frames_with(Some(fk_model::harmony::HarmonyType::Echo)),
         plain
     );
+}
+
+#[test]
+fn r37_a_note_two_keys_share_ends_with_the_last_of_them() {
+    use fk_model::harmony::HarmonyType;
+    let (mut r, mut h) = render();
+    harmony(&mut h, HarmonyType::Duet);
+    c_major_held(&mut r, &mut h);
+    // C5 held; E5's harmony would be C5 too: not struck again.
+    down(&mut h, 72);
+    down(&mut h, 76);
+    run(&mut r, BLOCK);
+    assert_eq!(played(&mut r), vec![on(72, 100), on(67, 80), on(76, 100)]);
+    // Letting E5 go keeps the C5 still held.
+    up(&mut h, 76);
+    run(&mut r, BLOCK);
+    assert_eq!(played(&mut r), vec![off(76)]);
+    up(&mut h, 72);
+    run(&mut r, BLOCK);
+    assert_eq!(played(&mut r), vec![off(67), off(72)]);
+}
+
+#[test]
+fn r37_a_melody_key_on_a_harmony_note_outlasts_it() {
+    use fk_model::harmony::HarmonyType;
+    let (mut r, mut h) = render();
+    harmony(&mut h, HarmonyType::Duet);
+    c_major_held(&mut r, &mut h);
+    down(&mut h, 76);
+    run(&mut r, BLOCK);
+    played(&mut r);
+    // C5 struck as a melody key while it sounds as E5's harmony.
+    down(&mut h, 72);
+    run(&mut r, BLOCK);
+    played(&mut r);
+    up(&mut h, 76);
+    run(&mut r, BLOCK);
+    assert_eq!(played(&mut r), vec![off(76)]);
+    up(&mut h, 72);
+    run(&mut r, BLOCK);
+    assert!(played(&mut r).contains(&off(72)));
+}
+
+#[test]
+fn r35_harmony_follows_a_chord_struck_with_the_melody() {
+    use fk_model::config::ChordMode;
+    use fk_model::harmony::HarmonyType;
+    let (mut r, mut h) = render();
+    let mut a = settings().arranger;
+    a.chord_mode = ChordMode::SingleFinger;
+    a.harmony.enabled = true;
+    a.harmony.kind = HarmonyType::Duet;
+    send(&mut h, RenderCommand::SetArranger(a));
+    send(&mut h, zones(54, &[KeyboardPart::Right1]));
+    accompaniment(&mut h, true);
+    // The melody lands first, the chord a moment later in its window.
+    down(&mut h, 76);
+    run(&mut r, BLOCK);
+    for k in [36, 40, 43] {
+        down(&mut h, k);
+    }
+    run(&mut r, 48_000 / 5);
+    assert_eq!(played(&mut r), vec![on(76, 100), on(72, 80)]);
+}
+
+#[test]
+fn r35_full_keyboard_harmonizes_only_above_the_split() {
+    use fk_model::config::ChordMode;
+    use fk_model::harmony::HarmonyType;
+    let (mut r, mut h) = render();
+    let mut a = settings().arranger;
+    a.chord_mode = ChordMode::FullKeyboard;
+    a.harmony.enabled = true;
+    a.harmony.kind = HarmonyType::Octave;
+    send(&mut h, RenderCommand::SetArranger(a));
+    send(&mut h, zones(54, &[KeyboardPart::Right1]));
+    accompaniment(&mut h, true);
+    for k in [36, 40, 43] {
+        down(&mut h, k);
+    }
+    run(&mut r, 48_000 / 5);
+    // The chord keys sound on Right 1, with no harmony under them.
+    assert_eq!(played(&mut r), vec![on(36, 100), on(40, 100), on(43, 100)]);
+    down(&mut h, 76);
+    run(&mut r, BLOCK);
+    assert_eq!(played(&mut r), vec![on(76, 100), on(64, 80)]);
 }

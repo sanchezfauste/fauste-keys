@@ -88,6 +88,8 @@ Pedals, controls and computer keys are set in **Controls**.
   (the chord closed under the melody, up to three notes), **Octave** (the
   note an octave down) or **Echo** (each note repeats while held, softer
   each time, at the style's tempo; it needs no chord).
+  In full-keyboard mode only the keys from the split point up get
+  harmony.
 - **Harmony volume (%)**: how loud the added notes are against the melody
   (0–100, default 80).
 - **Echo repeats** and **Echo spacing**: with Echo, how many repeats

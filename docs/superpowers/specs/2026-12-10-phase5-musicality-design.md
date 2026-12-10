@@ -162,6 +162,17 @@ Right3`, channel 2); the roadmap item needs no more work.
 - A repeat sounds at the start of the audio pass in which it falls due
   (at most one pass, a few milliseconds, early), as live input does, so
   it never holds back the style's events in that pass.
+- A Right 1 key pressed up to two chord windows before a chord is read
+  takes that chord's harmony when it is read, so melody and chord
+  struck together harmonize at once. *(call: revoicing instead of
+  holding the harmony back, which would be heard as a flam.)*
+- A harmony note already sounding on Right 1 (another key's melody or
+  harmony) is not struck again, and a note two keys share ends with the
+  last of them. A note that would fall off the keyboard is left out.
+  Harmony volume 0 adds no notes.
+- In full-keyboard mode only keys at or above the split point get
+  harmony: the keys below make the chord. *(call.)*
+- At most one echo repeat sounds per audio pass.
 - The HARMONY switch sits in the transport row; registrations keep the
   switch and type and recall them with the `Sounds` group.
 

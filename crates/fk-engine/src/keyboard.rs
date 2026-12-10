@@ -64,6 +64,10 @@ pub(crate) struct Keyboard {
     harmony: [[u8; 3]; 128],
     /// The echo of each held Right 1 key (R36).
     echo: [Echo; 128],
+    /// Each held Right 1 key's velocity and frames since its press: a key
+    /// pressed within a chord window is voiced again when the chord the
+    /// hands struck with it is read (R35).
+    melody: [(u8, u32); 128],
 }
 
 /// The repeats a held key has left (R36).
@@ -88,6 +92,7 @@ impl Keyboard {
             zone_pending: false,
             harmony: [[NONE; 3]; 128],
             echo: [Echo::default(); 128],
+            melody: [(0, u32::MAX); 128],
         }
     }
 
@@ -189,12 +194,53 @@ impl Keyboard {
             ctx.out
                 .emit(frame, KEYBOARD, MidiMessage::NoteOn { ch, key: out, vel });
         }
-        if parts.contains(KeyboardPart::Right1) {
+        // In full-keyboard mode the keys below the split make the chord:
+        // they get no harmony.
+        if parts.contains(KeyboardPart::Right1) && !(full && key < self.zones.split_point) {
+            if let Some(m) = self.melody.get_mut(usize::from(key)) {
+                *m = (vel, 0);
+            }
             self.add_harmony(key, vel, frame, ctx);
         }
         let mut news = self.chord_zone(before, Some(key), ctx);
         news.key_pressed = true;
+        if news.chord_changed {
+            self.revoice(frame, ctx);
+        }
         news
+    }
+
+    /// The chord changed: keys pressed within the last chord window take
+    /// the new chord's harmony (R35).
+    fn revoice(&mut self, frame: usize, ctx: &mut Context<'_>) {
+        if ctx.arranger.harmony.kind == HarmonyType::Echo {
+            return;
+        }
+        for key in 0..=127u8 {
+            let Some(&(vel, age)) = self.melody.get(usize::from(key)) else {
+                continue;
+            };
+            // The chord is read a window after its last key, and the hands
+            // land up to a window apart.
+            if age <= ctx.window_frames.saturating_mul(2) && self.right1_sounds(key) {
+                self.add_harmony(key, vel, frame, ctx);
+            }
+        }
+    }
+
+    /// Right 1 sounds a melody note for `key`.
+    fn right1_sounds(&self, key: u8) -> bool {
+        self.sounding
+            .first()
+            .and_then(|s| s.get(usize::from(key)))
+            .is_some_and(|k| *k != NONE)
+    }
+
+    /// Some held key sounds `out` on Right 1's channel: as its melody note
+    /// or as one of its harmony notes.
+    fn on_right1(&self, out: u8) -> bool {
+        self.sounding.first().is_some_and(|s| s.contains(&out))
+            || self.harmony.iter().any(|h| h.contains(&out))
     }
 
     /// Harmony or echo for Right 1's `key` (R35, R36).
@@ -217,25 +263,35 @@ impl Keyboard {
         let Some(chord) = self.chord else {
             return;
         };
+        if h.volume == 0 {
+            return;
+        }
         // The chord follows the transpose; the octave shift comes after.
-        let octave = self.octave.first().copied().unwrap_or(0);
+        let octave = i16::from(self.octave.first().copied().unwrap_or(0)) * 12;
         let notes = harmony_notes(offset(key, ctx.transpose), chord, h.kind);
         let vel = harmony_velocity(vel, h.volume);
-        let Some(slots) = self.harmony.get_mut(usize::from(key)) else {
-            return;
-        };
-        for (slot, n) in slots.iter_mut().zip(notes.iter()) {
-            let out = offset(n, octave.saturating_mul(12));
+        let ch = channel(KeyboardPart::Right1);
+        let mut i = 0;
+        for n in notes.iter() {
+            // A note off the keyboard is left out, not folded onto another;
+            // one already sounding on Right 1 is not struck again (R37).
+            let Ok(out) = u8::try_from(i16::from(n) + octave) else {
+                continue;
+            };
+            if out > 127 || self.on_right1(out) {
+                continue;
+            }
+            let Some(slot) = self
+                .harmony
+                .get_mut(usize::from(key))
+                .and_then(|s| s.get_mut(i))
+            else {
+                break;
+            };
             *slot = out;
-            ctx.out.emit(
-                frame,
-                KEYBOARD,
-                MidiMessage::NoteOn {
-                    ch: 0,
-                    key: out,
-                    vel,
-                },
-            );
+            i += 1;
+            ctx.out
+                .emit(frame, KEYBOARD, MidiMessage::NoteOn { ch, key: out, vel });
         }
     }
 
@@ -245,10 +301,24 @@ impl Keyboard {
             e.left = 0;
         }
         let ch = channel(KeyboardPart::Right1);
-        if let Some(slots) = self.harmony.get_mut(usize::from(key)) {
-            for slot in slots.iter_mut().filter(|s| **s != NONE) {
-                let key = std::mem::replace(slot, NONE);
-                out.emit(frame, KEYBOARD, MidiMessage::NoteOff { ch, key, vel: 0 });
+        let Some(&slots) = self.harmony.get(usize::from(key)) else {
+            return;
+        };
+        if let Some(s) = self.harmony.get_mut(usize::from(key)) {
+            *s = [NONE; 3];
+        }
+        for note in slots.into_iter().filter(|s| *s != NONE) {
+            // Another key still sounding this note keeps it (R37).
+            if !self.on_right1(note) {
+                out.emit(
+                    frame,
+                    KEYBOARD,
+                    MidiMessage::NoteOff {
+                        ch,
+                        key: note,
+                        vel: 0,
+                    },
+                );
             }
         }
     }
@@ -259,7 +329,8 @@ impl Keyboard {
         let ch = channel(KeyboardPart::Right1);
         let sounding = self.sounding.first();
         for (key, e) in self.echo.iter_mut().enumerate() {
-            while e.left > 0 && e.wait < frames {
+            // One repeat a pass: two at the same frame would cut each other.
+            if e.left > 0 && e.wait < frames {
                 let out = sounding.and_then(|s| s.get(key)).copied().unwrap_or(NONE);
                 if out == NONE {
                     e.left = 0;
@@ -289,7 +360,7 @@ impl Keyboard {
                     },
                 );
                 e.left -= 1;
-                e.wait = e.wait.saturating_add(ctx.echo_frames.max(1));
+                e.wait = e.wait.saturating_add(ctx.echo_frames.max(1)).max(frames);
             }
             if e.left > 0 {
                 e.wait -= frames;
@@ -313,15 +384,20 @@ impl Keyboard {
             };
             if *slot != NONE {
                 let out = std::mem::replace(slot, NONE);
-                ctx.out.emit(
-                    frame,
-                    KEYBOARD,
-                    MidiMessage::NoteOff {
-                        ch,
-                        key: out,
-                        vel: 0,
-                    },
-                );
+                // A note another key's harmony still sounds goes on (R37).
+                let kept =
+                    part == KeyboardPart::Right1 && self.harmony.iter().any(|h| h.contains(&out));
+                if !kept {
+                    ctx.out.emit(
+                        frame,
+                        KEYBOARD,
+                        MidiMessage::NoteOff {
+                            ch,
+                            key: out,
+                            vel: 0,
+                        },
+                    );
+                }
             }
         }
         self.chord_zone(before, None, ctx)
@@ -381,6 +457,9 @@ impl Keyboard {
     /// window ends (R9).
     pub fn tick(&mut self, frames: u32, ctx: &mut Context<'_>) -> KeyNews {
         self.echo_repeats(frames, ctx);
+        for m in &mut self.melody {
+            m.1 = m.1.saturating_add(frames);
+        }
         let mut news = KeyNews::default();
         if let Some(fresh) = self.window.advance(frames) {
             let keys = self.router.chord_keys();
@@ -391,6 +470,9 @@ impl Keyboard {
             };
             if let Recognition::Chord(c) = read {
                 news.chord_changed = self.take_chord(c, ctx);
+            }
+            if news.chord_changed {
+                self.revoice(0, ctx);
             }
             news.chord_zone_pressed = std::mem::take(&mut self.zone_pending);
         }
