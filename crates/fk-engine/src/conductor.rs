@@ -91,6 +91,10 @@ pub enum Command {
         part: KeyboardPart,
         sound: SoundChoice,
     },
+    /// Adds a folder to the plugin folders (once).
+    AddPluginFolder(PathBuf),
+    /// Takes a folder out of the plugin folders.
+    RemovePluginFolder(PathBuf),
     /// A keyboard part plays a CLAP instrument (`None`: its sampler sound).
     SetKeyboardPlugin {
         part: KeyboardPart,
@@ -592,6 +596,22 @@ impl Conductor {
             Command::RemoveLibraryFolder(path) => {
                 let p = path.to_string_lossy();
                 let folders = &mut self.config.library.folders;
+                let before = folders.len();
+                folders.retain(|f| *f != p);
+                if folders.len() != before {
+                    self.revision += 1;
+                }
+            }
+            Command::AddPluginFolder(path) => {
+                let p = path.to_string_lossy().into_owned();
+                if !self.config.plugins.folders.contains(&p) {
+                    self.config.plugins.folders.push(p);
+                    self.revision += 1;
+                }
+            }
+            Command::RemovePluginFolder(path) => {
+                let p = path.to_string_lossy();
+                let folders = &mut self.config.plugins.folders;
                 let before = folders.len();
                 folders.retain(|f| *f != p);
                 if folders.len() != before {
@@ -1145,6 +1165,7 @@ impl Conductor {
         cfg.setlists.active.clone_from(&old.setlists.active);
         cfg.arranger.split_point = old.arranger.split_point;
         cfg.library.folders.clone_from(&old.library.folders);
+        cfg.plugins.folders.clone_from(&old.plugins.folders);
         for w in cfg.validate() {
             tracing::warn!("{}: {}", w.field, w.message);
         }

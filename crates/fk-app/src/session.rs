@@ -46,6 +46,8 @@ pub enum ServiceRequest {
     ListAudioDevices,
     /// Asks for a folder and adds it to the style library.
     AddLibraryFolder,
+    /// Asks for a folder and adds it to the plugin folders.
+    AddPluginFolder,
     /// Marks a style path as a favourite, or unmarks it, and saves the list.
     ToggleFavourite(String),
 }
@@ -198,6 +200,10 @@ impl Session {
         }
         if !handle.send(Command::SetBanks(banks)) {
             tracing::warn!("the registration banks could not reach the conductor");
+        }
+        let plugins = fk_engine::plugins::read_list(&paths.plugins_file());
+        if !plugins.is_empty() && !handle.send(Command::SetPluginList(plugins)) {
+            tracing::warn!("the plugin list could not reach the conductor");
         }
         let (lists, warnings) =
             load_setlists(&paths.setlists_dir(), config.limits.backup_count as usize);

@@ -43,6 +43,7 @@ pub(crate) struct Services {
     failed_revision: Option<u64>,
     failed_map_revision: Option<u64>,
     saved_banks_revision: u64,
+    saved_plugins_revision: u64,
     /// Each bank file's revision as last saved (or loaded, 0).
     saved_banks: std::collections::HashMap<String, u64>,
     /// The bank files whose save failed at that revision (logged once).
@@ -90,6 +91,7 @@ impl Services {
             failed_revision: None,
             failed_map_revision: None,
             saved_banks_revision: snap.banks_revision,
+            saved_plugins_revision: snap.plugins_revision,
             saved_banks: std::collections::HashMap::new(),
             failed_banks: std::collections::HashMap::new(),
             saved_setlists_revision: snap.setlists_revision,
@@ -126,6 +128,7 @@ impl Services {
                 self.save_map();
                 self.save_banks();
                 self.save_setlists();
+                self.save_plugins();
             })
     }
 
@@ -185,6 +188,19 @@ impl Services {
         self.save_map();
         self.save_banks();
         self.save_setlists();
+        self.save_plugins();
+    }
+
+    /// Keeps the plugin list when a scan changed it.
+    fn save_plugins(&mut self) {
+        let snap = self.handle.snapshot.load_full();
+        if snap.plugins_revision == self.saved_plugins_revision {
+            return;
+        }
+        self.saved_plugins_revision = snap.plugins_revision;
+        if let Err(e) = fk_engine::plugins::write_list(&self.paths.plugins_file(), &snap.plugins) {
+            tracing::warn!("cannot keep the plugin list: {e}");
+        }
     }
 
     /// Adds `path` to the favourites or takes it out, publishes the list
@@ -337,6 +353,11 @@ fn spawn_dialogs(
                     ServiceRequest::AddLibraryFolder => dialogs
                         .pick_folder()
                         .map(Command::AddLibraryFolder)
+                        .into_iter()
+                        .collect(),
+                    ServiceRequest::AddPluginFolder => dialogs
+                        .pick_folder()
+                        .map(Command::AddPluginFolder)
                         .into_iter()
                         .collect(),
                     ServiceRequest::AddSources => dialogs

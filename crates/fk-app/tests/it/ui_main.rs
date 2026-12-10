@@ -738,3 +738,111 @@ fn dragging_an_fx_slider_saves_once() {
         1
     );
 }
+
+fn plugin_list(fake: &crate::fake::FakeController) {
+    use fk_engine::plugins::PluginEntry;
+    fake.set(|s| {
+        s.plugins = std::sync::Arc::new(vec![PluginEntry {
+            id: "x.sine".into(),
+            name: "Sine Synth".into(),
+            vendor: "Maker".into(),
+            path: "/clap/sine.clap".into(),
+        }]);
+    });
+}
+
+#[test]
+fn choosing_a_plugin_sends_it_for_the_part() {
+    use fk_model::control::PluginSound;
+    use fk_model::zones::KeyboardPart;
+    let (mut h, fake) = harness();
+    library(&fake);
+    plugin_list(&fake);
+    h.run_steps(2);
+    h.get_by_label("Right 2 sound: none").click();
+    h.run_steps(2);
+    // The search finds plugins by name.
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Search sounds")
+        .type_text("sine");
+    h.run_steps(2);
+    assert!(h.query_by_label("049 Strings").is_none());
+    h.get_by_label("Sine Synth").click();
+    h.run_steps(2);
+    match fake.commands().last() {
+        Some(Command::SetKeyboardPlugin { part, plugin }) => {
+            assert_eq!(*part, KeyboardPart::Right2);
+            assert_eq!(
+                plugin.as_ref(),
+                Some(&PluginSound {
+                    id: "x.sine".into(),
+                    path: "/clap/sine.clap".into(),
+                    name: "Sine Synth".into(),
+                    state: None,
+                })
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(
+        h.query_by_label("Sine Synth").is_none(),
+        "the picker closes"
+    );
+}
+
+#[test]
+fn a_sampler_sound_takes_over_from_the_plugin() {
+    use fk_model::control::PluginSound;
+    use fk_model::zones::KeyboardPart;
+    let (mut h, fake) = harness();
+    library(&fake);
+    fake.set(|s| {
+        let mut c = (*s.config).clone();
+        c.sound.keyboard_plugins[0] = Some(PluginSound {
+            id: "x.sine".into(),
+            path: "/clap/sine.clap".into(),
+            name: "Sine Synth".into(),
+            state: None,
+        });
+        s.config = std::sync::Arc::new(c);
+    });
+    h.run_steps(2);
+    h.get_by_label("Right 1 sound: Sine Synth (starting)")
+        .click();
+    h.run_steps(2);
+    h.get_by_label("049 Strings").click();
+    h.run_steps(2);
+    let sent = fake.commands();
+    assert!(
+        sent.iter().any(|c| matches!(
+            c,
+            Command::SetKeyboardPlugin {
+                part: KeyboardPart::Right1,
+                plugin: None
+            }
+        )),
+        "{sent:?}"
+    );
+    assert!(matches!(
+        sent.last(),
+        Some(Command::SetKeyboardSound { .. })
+    ));
+}
+
+#[test]
+fn the_part_shows_its_plugin() {
+    use fk_model::control::PluginSound;
+    let (mut h, fake) = harness();
+    fake.set(|s| {
+        let mut c = (*s.config).clone();
+        c.sound.keyboard_plugins[3] = Some(PluginSound {
+            id: "x.pad".into(),
+            path: "/clap/pad.clap".into(),
+            name: "Warm Pad".into(),
+            state: None,
+        });
+        s.config = std::sync::Arc::new(c);
+        s.keyboard_plugins_live[3] = true;
+    });
+    h.run_steps(2);
+    assert!(h.query_by_label("Left sound: Warm Pad").is_some());
+}

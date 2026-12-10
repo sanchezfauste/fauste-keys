@@ -73,6 +73,7 @@ part-right2 = Derecha 2
 part-right3 = Derecha 3
 part-left = Izquierda
 part-sound = Sonido de { $part }: { $name }
+part-plugin-starting = { $name } (iniciándose)
 part-no-sound = ninguno
 part-on = SÍ
 part-off = NO
@@ -121,6 +122,7 @@ fallback-nothing = en silencio: sin sonido
 picker-title = Sonido para { $part }
 picker-add-sources = Añadir bibliotecas de sonidos…
 picker-search = Buscar sonidos
+picker-plugins = Plugins
 picker-no-sources = Todavía no hay ninguna biblioteca de sonidos cargada.
 picker-no-match = Ningún sonido coincide con la búsqueda.
 family-piano = Piano
@@ -256,6 +258,16 @@ settings-bass-inversion = Inversión del bajo
 settings-tap-starts = Marcar el tempo con el estilo parado lo inicia
 settings-stop-with-ending = Parar toca el final
 settings-sources = Bibliotecas de sonidos
+settings-plugins = Instrumentos plugin (CLAP)
+settings-plugins-add-folder = Añadir carpeta de plugins…
+settings-plugins-remove-folder = Quitar la carpeta de plugins { $folder }
+settings-plugins-rescan = Volver a buscar plugins
+settings-plugins-scanning = Buscando plugins…
+settings-plugins-none = Todavía no se ha encontrado ningún instrumento plugin.
+settings-plugins-found = { $count ->
+    [one] Se ha encontrado un instrumento plugin.
+   *[other] Se han encontrado { $count } instrumentos plugin.
+}
 settings-sounds-guide = Dónde encontrar sonidos
 settings-source-detail = { $sounds } sonidos · { $memory } · { $warnings } avisos
 settings-remove-source = Quitar { $name }

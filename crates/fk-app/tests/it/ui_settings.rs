@@ -552,3 +552,36 @@ fn sound_tab_links_the_sounds_guide() {
         "{url}"
     );
 }
+
+#[test]
+fn plugin_folders_and_rescan() {
+    use fk_app::session::ServiceRequest;
+    let (mut h, fake) = harness();
+    fake.set(|s| {
+        let mut c = (*s.config).clone();
+        c.plugins.folders = vec!["/my/clap".into()];
+        s.config = Arc::new(c);
+    });
+    open(&mut h, "Sound");
+    assert!(h.query_by_label("/my/clap").is_some());
+    assert!(
+        h.query_by_label("No plugin instruments found yet.")
+            .is_some()
+    );
+    h.get_by_label("Add plugin folder…").click();
+    h.run_steps(2);
+    assert!(fake.requests().contains(&ServiceRequest::AddPluginFolder));
+    h.get_by_label("Remove plugin folder /my/clap").click();
+    h.run_steps(2);
+    assert!(
+        fake.commands()
+            .iter()
+            .any(|c| matches!(c, Command::RemovePluginFolder(p) if p.as_os_str() == "/my/clap"))
+    );
+    h.get_by_label("Rescan plugins").click();
+    h.run_steps(2);
+    assert!(matches!(fake.commands().last(), Some(Command::ScanPlugins)));
+    fake.set(|s| s.plugin_scan_running = true);
+    h.run_steps(2);
+    assert!(h.query_by_label("Looking for plugins…").is_some());
+}

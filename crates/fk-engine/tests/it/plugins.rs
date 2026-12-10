@@ -350,3 +350,46 @@ fn scan_lists_the_test_sine() {
     );
     assert_eq!(snap.plugins_revision, before + 1);
 }
+
+#[test]
+fn plugin_folders_are_added_once_and_removed() {
+    let mut rig = PluginRig::new(Config::default());
+    let rev = rig.snap().config_revision;
+    for _ in 0..2 {
+        rig.send(Command::AddPluginFolder("/p/clap".into()));
+    }
+    rig.tick();
+    assert_eq!(
+        rig.snap().config.plugins.folders,
+        vec!["/p/clap".to_owned()]
+    );
+    assert_eq!(rig.snap().config_revision, rev + 1);
+    // A settings screen's older copy does not undo it.
+    rig.send(Command::SetConfig(Box::default()));
+    rig.tick();
+    assert_eq!(
+        rig.snap().config.plugins.folders,
+        vec!["/p/clap".to_owned()]
+    );
+    rig.send(Command::RemovePluginFolder("/p/clap".into()));
+    rig.tick();
+    assert!(rig.snap().config.plugins.folders.is_empty());
+}
+
+#[test]
+fn the_plugin_list_round_trips_through_its_file() {
+    use fk_engine::plugins::{PluginEntry, read_list, write_list};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("plugins.json");
+    assert!(read_list(&path).is_empty());
+    let list = vec![PluginEntry {
+        id: ID.into(),
+        name: "Test Sine".into(),
+        vendor: "v".into(),
+        path: "/p/sine.clap".into(),
+    }];
+    write_list(&path, &list).unwrap();
+    assert_eq!(read_list(&path), list);
+    std::fs::write(&path, b"{ damaged").unwrap();
+    assert!(read_list(&path).is_empty());
+}

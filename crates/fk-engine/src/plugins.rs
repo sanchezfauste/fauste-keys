@@ -12,8 +12,10 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
 use crossbeam_channel::Receiver;
 use fk_model::control::PluginSound;
-use fk_plugins::client::{self, HostProcess, HostStatus, PluginEntry};
+use fk_plugins::client::{self, HostProcess, HostStatus};
 use fk_plugins::link::Link;
+
+pub use fk_plugins::client::{PluginEntry, read_list, write_list};
 
 /// Events one block of a plugin part holds.
 const LINK_EVENTS: u32 = 1024;

@@ -32,6 +32,23 @@ pub struct PluginEntry {
     pub path: String,
 }
 
+/// The plugin list kept from the last scan (a cache: a missing or
+/// damaged file is an empty list).
+pub fn read_list(path: &Path) -> Vec<PluginEntry> {
+    std::fs::read(path)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+/// Keeps the plugin list, replacing the file whole.
+pub fn write_list(path: &Path, list: &[PluginEntry]) -> io::Result<()> {
+    let bytes = serde_json::to_vec_pretty(list).map_err(io::Error::other)?;
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(&tmp, path)
+}
+
 /// The folders CLAP plugins are installed in on this system, and the
 /// ones `CLAP_PATH` names.
 pub fn system_folders() -> Vec<PathBuf> {
