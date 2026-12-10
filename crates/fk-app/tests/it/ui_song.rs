@@ -132,6 +132,12 @@ fn back_to_the_style_sends_a_section_action() {
     assert!(
         fake.commands()
             .iter()
+            .any(|c| matches!(c, Command::ShowStyle))
+    );
+    assert!(
+        !fake
+            .commands()
+            .iter()
             .any(|c| matches!(c, Command::Control(ControlAction::Variation(_))))
     );
 }
@@ -161,4 +167,19 @@ fn stage_shows_the_song_position_when_in_front() {
     assert!(h.query_by_label_contains("Bar 5 / 12").is_some());
     assert!(h.query_by_label("Play").is_some());
     assert!(h.query_by_label("Main A").is_none());
+}
+
+#[test]
+fn a_click_on_the_position_seeks_once() {
+    let (mut h, fake) = harness();
+    with_song(&fake);
+    h.run_steps(2);
+    h.get_by_label("Song position").click();
+    h.run_steps(3);
+    let seeks = fake
+        .commands()
+        .iter()
+        .filter(|c| matches!(c, Command::Song(SongRequest::Seek(_))))
+        .count();
+    assert_eq!(seeks, 1);
 }

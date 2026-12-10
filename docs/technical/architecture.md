@@ -557,7 +557,8 @@ the synth up to the message's frame, so style events are sample-accurate.
 
 `fk_midi::Song::from_smf` merges every track's channel events into one
 array sorted by tick (track order breaks ties; at one tick a note-off
-comes first), with the tempo map (500 000 µs per quarter when the file
+that ends a note from an earlier tick comes first, and a note started
+and ended at one tick keeps its order), with the tempo map (500 000 µs per quarter when the file
 names none), the meter map (a time signature off a bar line starts at
 the next one; 4/4 when none), the length (the last event of any track)
 and per channel whether it plays notes and its bank and program at its
@@ -595,10 +596,11 @@ song on the `SONG` group:
   the chase state and plays from the position, or pauses (notes released,
   CC64/66/67 lifted on every channel); `Stop` releases, resets the
   channels and goes back to the start; `Seek(bar)`, `BarBack` and
-  `BarForward` release, rebuild the chase state from the checkpoint
-  before the target (at most 1024 events), and play on if playing, else
+  `BarForward` release, reset every channel to the song's start (CC121,
+  the sound of its first note), rebuild the chase state from the
+  checkpoint before the target (at most 1024 events), and play on if playing, else
   leave the song paused there; `SetTempoRatio` (25–400), `SetMute`,
-  `SetSolo` (releasing what no longer sounds). At its end the song stops
+  `SetSolo` (releasing what no longer sounds and lifting its pedals). At its end the song stops
   at its start.
 - **With the style (R34).** A song starting while the style runs sends
   the transport `Request::StopNow` (stop at once, no ending); a transport
@@ -750,7 +752,9 @@ and publishes an `AppSnapshot` through `ArcSwap` when something changed.
   for the snapshot.
 - **In front** (`Front`): loading or playing the song puts it in front;
   opening a style, a style start request and, while no song plays, a
-  section action or request put the style in front. With the song in
+  section action or request put the style in front; `Command::ShowStyle`
+  puts it in front without touching the transport, and `OpenSong` ends a
+  style preview. With the song in
   front, `StartStop` becomes the song's `PlayPause` and `TempoUp`/
   `TempoDown` change its ratio by 1 %.
 - **Program changes** of the style are resolved

@@ -10,6 +10,13 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-10-phase3-song-player-design.md` (§3.1), under `docs/superpowers/specs/2026-12-08-fauste-keys-design.md` (§4.2, §4.5, §5.2, rules 1–11 of `CLAUDE.md`).
 
+> **As built:** see the spec's "As built (plan 3.1)" notes and the
+> ledger rulings: no `limits.max_song_file_bytes` (songs use
+> `limits.max_smf_bytes`, so Task 4's config test was dropped), seeks
+> start from chase checkpoints every 1024 events, sound swaps wait for
+> garbage room, and the panel adds the strings `song-group`, `song-seek`,
+> `song-tempo-down` and `song-tempo-up`.
+
 ## Global Constraints
 
 - English everywhere in code and docs; every new UI string in `crates/fk-app/locales/en-US/main.ftl` and `es-ES/main.ftl` (the only two locale files today).

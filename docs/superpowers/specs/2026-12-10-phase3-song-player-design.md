@@ -182,6 +182,25 @@ Three plans, in this order, each merged before the next:
   services thread) for `.mid`, `.midi`, `.kar`; in 3.3 it opens the
   library filtered to songs.
 
+### As built (plan 3.1)
+
+- Songs use the configuration's existing MIDI file limit,
+  `limits.max_smf_bytes` (16 MiB), not a new field.
+- The chase state is kept every 1024 events (`CHASE_STRIDE`), so a seek
+  replays at most that many on the audio thread. A sound swap that finds
+  the garbage queue full waits for the next pass.
+- The song panel shows the file name (the title comes with the lyrics,
+  3.2), the bar only, and no channel activity light; its buttons are
+  ■ stop, ⏮ / ⏭ bar back and forward, ▶ / ⏸; **Back to the style**
+  (`Command::ShowStyle`) only puts the style in front, changing nothing
+  that plays. Opening a song ends a style preview. A seek first resets
+  every channel to the song's start, then replays what the target has in
+  force; muting or soloing lifts the silenced channels' pedals. A note
+  started and ended at one tick keeps its order. The
+  snapshot's `SongInfo` holds path, name, bars and channels; bar and beat
+  come from the telemetry.
+- Keys never start the style while a song plays (part of R34).
+
 ## 3.2 Lyrics
 
 ### Extraction and decoding (`fk-midi`)

@@ -209,6 +209,16 @@ impl SongSequencer {
         self.pos = 0.0;
         self.next = 0;
         self.chase.clear();
+        drop(song);
+        self.reset_channels(frame, out);
+    }
+
+    /// Every channel's controllers reset and its sound back to the one of
+    /// its first note (what the song starts from).
+    fn reset_channels(&mut self, frame: usize, out: &mut Output) {
+        let Some(song) = self.song.clone() else {
+            return;
+        };
         for (ch, info) in (0u8..).zip(song.channels.iter()) {
             for cc in [RESET_CONTROLLERS, ALL_NOTES_OFF] {
                 out.emit(frame, SONG, MidiMessage::ControlChange { ch, cc, value: 0 });
@@ -359,6 +369,9 @@ impl SongSequencer {
         self.next = next;
         self.pos = target as f64;
         drop(song);
+        // What a later part of the song set must not stay: start from the
+        // song's own start, then replay what the target has in force.
+        self.reset_channels(0, out);
         if self.state == SongState::Playing {
             self.replay(0, out);
         } else {
@@ -418,6 +431,10 @@ impl SongSequencer {
         for ch in 0..CHANNELS as u8 {
             if !self.sounds(ch) {
                 self.release(ch, 0, out);
+                // Notes the damper holds would keep ringing.
+                for cc in PEDALS {
+                    out.emit(0, SONG, MidiMessage::ControlChange { ch, cc, value: 0 });
+                }
             }
         }
     }

@@ -8,8 +8,6 @@ use egui_phosphor::regular as icon;
 use fk_engine::conductor::Command;
 use fk_engine::snapshot::SongInfo;
 use fk_engine::{SongRequest, SongState};
-use fk_model::control::ControlAction;
-use fk_model::section::Variation;
 
 use super::app::Frame;
 use super::widgets::{Look, button, caption};
@@ -107,8 +105,7 @@ pub fn show(ui: &mut Ui, f: &Frame<'_>) {
         ui.add_space(12.0);
         let back = t.tr("song-style");
         if button(ui, &back, &back, true, Look::Plain, vec2(0.0, 28.0)).clicked() {
-            let v = Variation::from_index(f.snap.transport.variation).unwrap_or(Variation::A);
-            f.send(Command::Control(ControlAction::Variation(v)));
+            f.send(Command::ShowStyle);
         }
     });
     ui.horizontal_wrapped(|ui| {

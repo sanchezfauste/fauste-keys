@@ -41,7 +41,8 @@ screen). The window goes full screen and shows:
 
 - the current song in large type (its note, or its registration's name),
   and the next one;
-- large Start/Stop, Main A–D, Fill and Break buttons;
+- large Start/Stop, Main A–D, Fill and Break buttons (with a
+  [MIDI song](songs.md) in front: the song's transport and position);
 - the chord, tempo and bar;
 - the setlist, with the current song marked.
 

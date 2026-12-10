@@ -65,6 +65,9 @@ pub enum Command {
     OpenSong(PathBuf),
     /// The song transport.
     Song(SongRequest),
+    /// Puts the style in front (its section buttons on screen) without
+    /// changing what plays.
+    ShowStyle,
     /// Opens a style and sets the tempo (BPM × 100) once it is loaded: a
     /// song found in the library.
     OpenStyleAt {
@@ -509,6 +512,8 @@ impl Conductor {
                 self.open_style(path);
             }
             Command::OpenSong(path) => {
+                // A song and a style preview never play together.
+                self.end_preview(true);
                 self.wanted_song = Some(path.clone());
                 self.loading.push(path.clone());
                 self.loader.submit(Job::Song {
@@ -517,6 +522,7 @@ impl Conductor {
                 });
             }
             Command::Song(r) => self.song_request(r),
+            Command::ShowStyle => self.front = Front::Style,
             Command::OpenStyleAt { path, tempo } => {
                 self.end_preview(false);
                 self.on_load = Some((path.clone(), vec![Request::SetTempo(tempo)]));

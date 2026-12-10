@@ -302,3 +302,20 @@ fn chase_checkpoints_bound_a_seek() {
     assert_eq!(s.chase_before(0).0, 0);
     assert!(s.chase_before(usize::MAX).0 <= s.events.len());
 }
+
+#[test]
+fn a_zero_length_note_keeps_its_order() {
+    let s = song(
+        &SmfWriter::new(0, 480)
+            .track(&[(480, on(0, 60)), (0, off(0, 60))])
+            .build(),
+    );
+    assert!(matches!(
+        s.events[0].msg,
+        MidiMessage::NoteOn { key: 60, .. }
+    ));
+    assert!(matches!(
+        s.events[1].msg,
+        MidiMessage::NoteOff { key: 60, .. }
+    ));
+}

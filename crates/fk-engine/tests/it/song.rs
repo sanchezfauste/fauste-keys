@@ -483,6 +483,32 @@ mod conductor {
     }
 
     #[test]
+    fn show_style_brings_the_style_back_without_touching_the_transport() {
+        let mut rig = with_song(Config::default());
+        rig.send(Command::ShowStyle);
+        rig.tick(10);
+        rig.tick(10);
+        assert_eq!(rig.snap().front, Front::Style);
+        assert_eq!(rig.snap().transport.variation, 0);
+        assert_eq!(rig.h.telemetry.pending(), u32::MAX);
+    }
+
+    #[test]
+    fn opening_a_song_ends_a_style_preview() {
+        let mut rig = Rig::new(Config::default());
+        let style = rig.file("Pop.sty", &style_file());
+        rig.send(Command::Preview(Some(style)));
+        rig.tick(10);
+        rig.tick(10);
+        assert!(rig.snap().preview.is_some());
+        let p = rig.file("Ballad.mid", &long_song());
+        rig.send(Command::OpenSong(p));
+        rig.tick(10);
+        rig.tick(10);
+        assert!(rig.snap().preview.is_none());
+    }
+
+    #[test]
     fn tempo_keys_change_the_song_ratio_when_in_front() {
         let mut rig = with_song(Config::default());
         let style_tempo = rig.h.telemetry.tempo();
@@ -543,4 +569,73 @@ fn a_program_change_waits_for_garbage_room() {
     // The last program change (2000 → program 0) applies once there is room.
     let want = sounds.sounds[0].instrument.clone().unwrap();
     assert!(Arc::ptr_eq(r.instrument(SONG, 0).unwrap(), &want));
+}
+
+#[test]
+fn seeking_back_restores_the_first_sound_and_resets_controllers() {
+    let (mut r, mut h) = render();
+    let sounds = load(
+        &mut h,
+        &[
+            (0, on(0, 60)),
+            (100, off(0, 60)),
+            (1920, vec![0xC0, 1]),
+            (1920, vec![0xE0, 0, 0x60]),
+            (1920, on(0, 62)),
+            (2000, off(0, 62)),
+            (7680, on(0, 64)),
+            (7700, off(0, 64)),
+        ],
+        2,
+    );
+    let first = sounds.sounds[0].instrument.clone().unwrap();
+    play(&mut h);
+    run(&mut r, 120_000);
+    r.clear_event_log();
+    send(&mut h, RenderCommand::Song(SongRequest::Seek(1)));
+    run(&mut r, BLOCK);
+    assert!(Arc::ptr_eq(r.instrument(SONG, 0).unwrap(), &first));
+    assert!(
+        !logged(
+            &r,
+            MidiMessage::ControlChange {
+                ch: 0,
+                cc: 121,
+                value: 0
+            }
+        )
+        .is_empty(),
+        "the bend and controllers from later in the song are reset"
+    );
+}
+
+#[test]
+fn muting_lifts_the_damper() {
+    let (mut r, mut h) = render();
+    load(
+        &mut h,
+        &[
+            (0, vec![0xB0, 64, 127]),
+            (0, on(0, 60)),
+            (100, off(0, 60)),
+            (96_000, off(0, 61)),
+        ],
+        1,
+    );
+    play(&mut h);
+    run(&mut r, 9_600);
+    r.clear_event_log();
+    send(&mut h, RenderCommand::Song(SongRequest::SetMute(0, true)));
+    run(&mut r, BLOCK);
+    assert!(
+        !logged(
+            &r,
+            MidiMessage::ControlChange {
+                ch: 0,
+                cc: 64,
+                value: 0
+            }
+        )
+        .is_empty()
+    );
 }

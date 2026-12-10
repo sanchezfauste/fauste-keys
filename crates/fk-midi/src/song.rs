@@ -71,6 +71,67 @@ pub struct Song {
     checkpoints: Vec<Chase>,
 }
 
+/// Within each tick, a note-off that ends a note started at an earlier
+/// tick comes first (a key ending and starting again at one tick, from two
+/// tracks); a note started and ended at one tick keeps its order.
+fn closing_offs_first(events: &mut [SongEvent]) {
+    let mut open = vec![0u32; 16 * 128];
+    let slot = |m: &MidiMessage| match *m {
+        MidiMessage::NoteOn { ch, key, .. } | MidiMessage::NoteOff { ch, key, .. } => {
+            Some(usize::from(ch & 15) * 128 + usize::from(key & 127))
+        }
+        _ => None,
+    };
+    let mut start = 0;
+    while start < events.len() {
+        let tick = events.get(start).map_or(0, |e| e.tick);
+        let end = start
+            + events
+                .get(start..)
+                .map_or(0, |rest| rest.iter().take_while(|e| e.tick == tick).count());
+        if let Some(group) = events.get_mut(start..end) {
+            // How many notes of each key were open before this tick.
+            let mut closing = vec![false; group.len()];
+            let mut left = open.clone();
+            for (e, c) in group.iter().zip(closing.iter_mut()) {
+                if is_note_off(&e.msg)
+                    && let Some(n) = slot(&e.msg).and_then(|i| left.get_mut(i))
+                    && *n > 0
+                {
+                    *n -= 1;
+                    *c = true;
+                }
+            }
+            let mut ordered: Vec<SongEvent> = Vec::with_capacity(group.len());
+            ordered.extend(
+                group
+                    .iter()
+                    .zip(&closing)
+                    .filter(|(_, c)| **c)
+                    .map(|(e, _)| *e),
+            );
+            ordered.extend(
+                group
+                    .iter()
+                    .zip(&closing)
+                    .filter(|(_, c)| !**c)
+                    .map(|(e, _)| *e),
+            );
+            group.copy_from_slice(&ordered);
+            for e in group.iter() {
+                if let Some(n) = slot(&e.msg).and_then(|i| open.get_mut(i)) {
+                    if is_note_off(&e.msg) {
+                        *n = n.saturating_sub(1);
+                    } else if matches!(e.msg, MidiMessage::NoteOn { .. }) {
+                        *n += 1;
+                    }
+                }
+            }
+        }
+        start = end.max(start + 1);
+    }
+}
+
 fn is_note_off(msg: &MidiMessage) -> bool {
     matches!(
         msg,
@@ -114,9 +175,9 @@ impl Song {
                 }
             }
         }
-        // Stable: track order breaks ties, and a note-off comes before the
-        // other events of its tick (a key ending and starting again).
-        events.sort_by_key(|e| (e.tick, !is_note_off(&e.msg)));
+        // Stable: track order breaks ties.
+        events.sort_by_key(|e| e.tick);
+        closing_offs_first(&mut events);
         tempos.sort_by_key(|t| t.tick);
         // At one tick, the last tempo written wins.
         tempos.dedup_by(|later, earlier| {
