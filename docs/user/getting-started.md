@@ -96,12 +96,13 @@ no sound library either:
   of the split point plays chords for the accompaniment.
 - **With the computer keyboard**: switch on **Computer keyboard** above
   the on-screen keyboard. The home row plays the white keys from middle
-  C (A S D F G H J K L ;), the row above the black keys (W E T Y U O P);
+  C (A S D F G H J K L ; '), the row above the black keys (W E T Y U O P);
   **Z** and **X** move an octave down and up, and the octave is shown
   beside the switch. While it is on, the shortcuts on those letters
   (S, J, K, L) rest; the function keys, arrows, Space and the digits
   keep working. The app remembers the switch.
-- Notes held when the window loses the focus are let go.
+- Notes held when the window loses the focus, or when stage mode or the
+  settings hide the keyboard, are let go.
 
 The status bar shows the voices playing, the processing load, the
 latency and the audio dropouts (xruns), the sounds the sound map had to

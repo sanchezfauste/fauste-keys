@@ -107,9 +107,9 @@ impl KeyboardView {
         self.lit.clone()
     }
 
-    /// Forgets the key the mouse holds (its note is let go elsewhere).
-    pub fn release(&mut self) {
-        self.pressed = None;
+    /// Forgets the key the mouse holds; the caller lets its note go.
+    pub fn release(&mut self) -> Option<u8> {
+        self.pressed.take()
     }
 
     /// Mouse play: the pressed key sounds until released; dragging onto

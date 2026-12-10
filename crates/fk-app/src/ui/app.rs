@@ -121,21 +121,31 @@ impl AppUi {
             for e in &i.events {
                 match e {
                     egui::Event::WindowFocused(false) => lost = true,
+                    // A release always ends what its key holds, whatever
+                    // the switch, the modifiers or the focus say now.
                     egui::Event::Key {
                         key,
-                        pressed,
+                        pressed: false,
+                        ..
+                    } => computer.key(*key, false, false, &mut out),
+                    egui::Event::Key {
+                        key,
+                        pressed: true,
                         repeat,
                         modifiers,
                         ..
                     } if on
                         && !(modifiers.ctrl || modifiers.alt || modifiers.command)
-                        && !(typing && *pressed) =>
+                        && !typing =>
                     {
-                        computer.key(*key, *pressed, *repeat, &mut out);
+                        computer.key(*key, true, *repeat, &mut out);
                     }
                     _ => {}
                 }
             }
+            // A key no longer down whose release never came (some systems
+            // swallow it while Command is held, or Shift renames the key).
+            computer.sweep(&i.keys_down, &mut out);
         });
         for m in out {
             f.c.play(m);
@@ -285,6 +295,12 @@ impl AppUi {
                         f.send(Command::Control(action));
                     }
                 }
+            }
+        }
+        if stage || self.view == View::Settings {
+            // The board is not drawn: a key the mouse holds lets go.
+            if let Some(key) = self.keyboard.release() {
+                f.c.play(fk_midi::MidiMessage::NoteOff { ch: 0, key, vel: 0 });
             }
         }
         if stage {

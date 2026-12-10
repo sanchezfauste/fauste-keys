@@ -162,3 +162,53 @@ fn losing_the_focus_lets_go_of_the_notes() {
     h.run_steps(1);
     assert!(*fake.local_released.lock().unwrap() >= 1);
 }
+
+fn computer_on(fake: &FakeController, on: bool) {
+    fake.set(|s| {
+        let mut c = (*s.config).clone();
+        c.ui.computer_keyboard_notes = on;
+        s.config = std::sync::Arc::new(c);
+    });
+}
+
+#[test]
+fn a_release_with_a_modifier_held_still_ends_the_note() {
+    let (mut h, fake) = harness();
+    computer_on(&fake, true);
+    h.run_steps(1);
+    h.key_down(Key::A);
+    h.run_steps(1);
+    h.key_up_modifiers(egui::Modifiers::CTRL, Key::A);
+    h.run_steps(1);
+    assert_eq!(played(&fake), vec![(true, 60), (false, 60)]);
+}
+
+#[test]
+fn a_release_after_the_switch_goes_off_still_ends_the_note() {
+    let (mut h, fake) = harness();
+    computer_on(&fake, true);
+    h.run_steps(1);
+    h.key_down(Key::A);
+    h.run_steps(1);
+    computer_on(&fake, false);
+    h.run_steps(1);
+    h.key_up(Key::A);
+    h.run_steps(1);
+    assert_eq!(played(&fake), vec![(true, 60), (false, 60)]);
+}
+
+#[test]
+fn a_mouse_note_ends_when_stage_mode_hides_the_keyboard() {
+    let (mut h, fake) = harness();
+    h.run_steps(2);
+    let board = h.get_by_label("On-screen keyboard").rect();
+    h.drag_at(white_point(board, 60));
+    h.run_steps(1);
+    fake.set(|s| {
+        let mut c = (*s.config).clone();
+        c.ui.stage_mode = true;
+        s.config = std::sync::Arc::new(c);
+    });
+    h.run_steps(2);
+    assert_eq!(played(&fake), vec![(true, 60), (false, 60)]);
+}

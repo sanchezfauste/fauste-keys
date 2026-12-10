@@ -107,6 +107,21 @@ impl ComputerKeys {
         }
     }
 
+    /// Ends the notes of held keys that are no longer down.
+    pub fn sweep(&mut self, down: &std::collections::HashSet<Key>, out: &mut Vec<MidiMessage>) {
+        self.held.retain(|(k, note)| {
+            let keep = down.contains(k);
+            if !keep {
+                out.push(MidiMessage::NoteOff {
+                    ch: 0,
+                    key: *note,
+                    vel: 0,
+                });
+            }
+            keep
+        });
+    }
+
     /// Forgets what is held (the hub lets the notes go).
     pub fn clear(&mut self) {
         self.held.clear();
