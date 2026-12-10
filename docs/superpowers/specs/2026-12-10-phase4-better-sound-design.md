@@ -339,7 +339,8 @@ New fields, each with its default and range in `Config::validate`:
 | `sound.stream_preload_frames` | 65 536 | 4 096–1 048 576 |
 | `sound.stream_buffer_frames` | 16 384 | 4 096–262 144 |
 | `sound.inserts` | four `None` inserts | — |
-| `plugins.folders` | none | — |
+| `sound.keyboard_plugins` | four `null`s | — |
+| `plugins.folders` | none | at most 64 |
 | `tuning.plugin_deadline_ratio` | 0.5 | 0.1–0.9 |
 | `tuning.plugin_misses_to_drop` | 50 | 1–10 000 |
 

@@ -36,8 +36,8 @@ plugins on the keyboard parts. See the
 ## Building
 
 ```sh
-cargo build --workspace
 cargo test --workspace
+cargo build --release --workspace # the app and the plugin helper next to it
 cargo run --release -p fk-app     # the app
 ```
 

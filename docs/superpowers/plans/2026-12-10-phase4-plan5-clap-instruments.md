@@ -34,6 +34,16 @@ the audio. The part then falls back to its sampler sound.
 
 **Spec:** `docs/superpowers/specs/2026-12-10-phase4-better-sound-design.md` §4.5
 
+> **As built:** see the ledger rulings, summarised in the spec's "As
+> built (plan 4.5)": there is no heartbeat (the helper ends on `quit`,
+> stdin closing or the link stopping); the scan reads only `.clap` files
+> and bundles; the app keeps `plugins.json` (`SetPluginList`,
+> `plugins_revision`); the conductor also has `AddPluginFolder` and
+> `RemovePluginFolder`, and the snapshot `keyboard_plugins_live`; the
+> helper is set with `Conductor::set_plugin_host`; there is no "Sampler
+> sound" entry: choosing a library sound for the part plays it instead
+> of the plugin.
+
 ## Global Constraints
 
 - **Unsafe code:**

@@ -150,9 +150,12 @@ impl PluginSlot {
         };
         // No request this block: the plugin is still busy with a missed
         // one, and this block is missed too.
+        // A block that was not asked for is never mixed: what the link
+        // holds is an older block, already mixed or missed.
         let missed = match self.pending.take() {
             Some((seq, at)) => !link.wait(seq, at + block.mul_f32(ratio)),
-            None => !link.is_idle(),
+            None if self.dropped || link.is_idle() => return false,
+            None => true,
         };
         if missed {
             self.misses = self.misses.saturating_add(1);
@@ -184,5 +187,58 @@ impl PluginSlot {
             }
         }
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A block the render did not ask for is never mixed: a dropped slot
+    /// whose plugin finishes late stays silent (it used to replay the
+    /// late block every chunk).
+    #[test]
+    fn a_dropped_slot_never_mixes_a_late_block() {
+        let Ok(dir) = tempfile::tempdir() else {
+            return;
+        };
+        let path = dir.path().join("link");
+        let Ok(app) = Link::create(&path, 64, 8) else {
+            return;
+        };
+        let Ok(host) = Link::open(&path) else {
+            return;
+        };
+        let mut slot = PluginSlot::new(64);
+        slot.set(Some(Arc::new(app)));
+        let mut buses = Buses::new(64);
+        let mods = VoiceMods {
+            gain: 1.0,
+            ..VoiceMods::default()
+        };
+        let block = Duration::from_millis(1);
+        slot.begin();
+        slot.signal(64);
+        // The host does not answer in time: with a limit of one miss the
+        // slot is dropped.
+        assert!(slot.mix(&mut buses, 64, block, 0.1, 1, &mods));
+        // The host finishes that block late.
+        let mut seq = Vec::new();
+        host.events(&mut seq);
+        host.write_audio(&[1.0; 64], &[1.0; 64]);
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        if let Some((s, _)) = host.next_request(&stop) {
+            host.complete(s);
+        }
+        for _ in 0..3 {
+            buses.clear(64);
+            slot.begin();
+            slot.signal(64);
+            assert!(!slot.mix(&mut buses, 64, block, 0.1, 1, &mods));
+            assert!(
+                buses.dry[0].iter().all(|x| *x == 0.0),
+                "a late block was mixed"
+            );
+        }
     }
 }

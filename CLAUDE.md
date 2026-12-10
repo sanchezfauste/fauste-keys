@@ -164,7 +164,8 @@ locale file.
 - Conventional Commits: `type(scope)!: summary`. Types: `feat`, `fix`,
   `perf`, `refactor`, `docs`, `test`, `build`, `ci`, `chore`, `style`,
   `revert`. Scopes are crate names without `fk-` (`model`, `midi`,
-  `style`, `synth`, `engine`, `backends`, `control`, `store`, `app`) or
+  `style`, `synth`, `engine`, `backends`, `control`, `store`, `library`,
+  `plugins`, `app`) or
   areas (`deps`, `ci`, `docs`). `.githooks/commit-msg` checks the subject
   (`git config core.hooksPath .githooks` once per clone).
 - The body explains *why*. Agent commits end with the co-author trailer the

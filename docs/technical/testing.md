@@ -28,6 +28,20 @@
   filters, limit) and the thread (only the newest search answered, a
   rescan cancelling the running one). `fk-store` round-trips
   `favourites.json` and sets a damaged one aside.
+- **Plugins.** `fk-plugins`' tests build Test Sine
+  (`crates/fk-plugins/test-sine`, a sine per key; key 1 makes its next
+  block sleep 50 ms, key 2 aborts the process; a one-byte state) and the
+  `fauste-keys-plugin-host` helper with a nested `cargo build` into
+  `target/fk-plugins-test` (`testing::build_test_artifacts`, behind the
+  `testing` feature; the outer `cargo test` holds the main target's
+  lock). `link` runs both sides of the shared memory in two threads;
+  `clap` loads the plugin in the test process (pitch, state, bad files,
+  unknown ids); `host` drives the real helper (scan, render, a missed
+  deadline, a crash, stdin closing, state). `fk-engine`'s
+  `tests/it/plugins.rs` plays Test Sine on a keyboard part end to end
+  with 1024-frame blocks (many helpers run at once in a test run):
+  fallback on a crash and on misses, registrations with state, the plugin
+  folders and list, and the render under `assert_no_alloc`.
 - **Fixtures are written, not committed.** `fk_midi::testing::SmfWriter`
   (feature `testing`) builds MIDI files, including lying chunk lengths;
   `fk-style`'s `tests/it/support.rs` builds style files (sections,
