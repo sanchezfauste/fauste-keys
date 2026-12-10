@@ -13,7 +13,7 @@ use egui::accesskit::Role;
 use egui_kittest::kittest::Queryable;
 use fk_app::session::ServiceRequest;
 use fk_engine::conductor::Command;
-use fk_library::{LibraryRequest, LibraryView, SongHit, StyleHit};
+use fk_library::{FileKind, LibraryRequest, LibraryView, SongHit, StyleHit};
 use fk_model::control::ControlAction;
 
 use crate::fake::{FakeController, harness};
@@ -300,4 +300,84 @@ fn the_selection_follows_the_style_when_rows_move() {
         "{:?}",
         fake.commands()
     );
+}
+
+fn song_hit(name: &str) -> StyleHit {
+    StyleHit {
+        kind: FileKind::Song,
+        path: PathBuf::from(format!("/songs/{name}.mid")),
+        name: name.to_owned(),
+        folder: "Pop".to_owned(),
+        ok: true,
+        title: Some(format!("{name} title")),
+        bars: Some(64),
+        lyrics: true,
+        ..StyleHit::default()
+    }
+}
+
+fn last_kind(fake: &FakeController) -> Option<Option<FileKind>> {
+    fake.library_requests
+        .lock()
+        .unwrap()
+        .iter()
+        .rev()
+        .find_map(|r| match r {
+            LibraryRequest::Search { query, .. } => Some(query.kind),
+            _ => None,
+        })
+}
+
+#[test]
+fn the_style_button_opens_on_styles_and_songs_filter_the_query() {
+    let (mut h, fake) = harness();
+    with_folders(&fake);
+    open(&mut h);
+    assert_eq!(last_kind(&fake), Some(Some(FileKind::Style)));
+    h.get_by_label("Songs").click();
+    h.run_steps(2);
+    assert_eq!(last_kind(&fake), Some(Some(FileKind::Song)));
+    h.get_by_label("Styles and songs").click();
+    h.run_steps(2);
+    assert_eq!(last_kind(&fake), Some(None));
+}
+
+#[test]
+fn enter_on_a_song_opens_it() {
+    let (mut h, fake) = harness();
+    with_folders(&fake);
+    open(&mut h);
+    answer(&fake, vec![song_hit("Ballad")]);
+    h.run_steps(2);
+    assert!(h.query_by_label_contains("Ballad title").is_some());
+    h.key_press(Key::ArrowDown);
+    h.key_press(Key::Space);
+    h.run_steps(2);
+    assert!(
+        !fake
+            .commands()
+            .iter()
+            .any(|c| matches!(c, Command::Preview(_))),
+        "songs are not previewed"
+    );
+    h.key_press(Key::Enter);
+    h.run_steps(2);
+    assert!(
+        fake.commands()
+            .iter()
+            .any(|c| matches!(c, Command::OpenSong(p) if p == &PathBuf::from("/songs/Ballad.mid")))
+    );
+    assert!(!browser_open(&h));
+}
+
+#[test]
+fn open_a_file_asks_for_a_song_on_songs() {
+    let (mut h, fake) = harness();
+    with_folders(&fake);
+    open(&mut h);
+    h.get_by_label("Songs").click();
+    h.run_steps(2);
+    h.get_by_label("Open file…").click();
+    h.run_steps(2);
+    assert_eq!(fake.requests(), vec![ServiceRequest::OpenSong]);
 }

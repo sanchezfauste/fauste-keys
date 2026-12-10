@@ -267,7 +267,7 @@ chorus-flanger = Flanger
 picker-sources-in-settings = Las bibliotecas de sonidos están en Ajustes, en Sonido.
 
 ## Style library
-library-title = Biblioteca de estilos
+library-title = Biblioteca
 library-search = Buscar estilos
 library-all = Todos
 library-favourites = Favoritos
@@ -278,20 +278,27 @@ library-col-tempo = Tempo
 library-col-meter = Compás
 library-col-song = Canción
 library-count = { $count ->
-    [one] 1 estilo
-   *[other] { $count } estilos
+    [one] 1 archivo
+   *[other] { $count } archivos
 }
 library-indexing = Indexando { $done }/{ $total }
 library-failed = { $count ->
     [one] 1 no se pudo leer
    *[other] { $count } no se pudieron leer
 }
-library-no-folders = Aún no hay carpetas de estilos. Añade las carpetas donde guardas tus estilos.
+library-no-folders = Aún no hay carpetas en la biblioteca. Añade las carpetas donde guardas tus estilos y canciones MIDI.
 library-add-folder = Añadir una carpeta…
-library-no-match = Ningún estilo coincide
+library-no-match = Nada coincide
 library-open-file = Abrir archivo…
 library-toggle-favourite = Favorito { $name }
 library-rescan = Volver a explorar
+library-search-songs = Buscar canciones
+library-search-all = Buscar estilos y canciones
+library-kind-styles = Estilos
+library-kind-songs = Canciones
+library-kind-all = Estilos y canciones
+library-bars = { $bars } compases
+library-lyrics = letra
 library-remove-folder = Quitar { $folder }
 
 ## Registrations

@@ -1,6 +1,6 @@
-//! The style library browser (Phase 2 design §2.1): search the indexed
-//! styles by name, folder or song title, filter by folder or favourites,
-//! preview, and load. Every search goes to the library thread; the window
+//! The library browser (Phase 2 design §2.1, Phase 3 §3.3): search the
+//! indexed styles and MIDI songs by name, folder or title, filter by kind,
+//! folder or favourites, preview a style, and load either. Every search goes to the library thread; the window
 //! only reads what it published.
 
 use std::path::PathBuf;
@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use egui::{Key, Modifiers, RichText, ScrollArea};
 use fk_engine::conductor::Command;
-use fk_library::{LibraryRequest, Query, StyleHit};
+use fk_library::{FileKind, LibraryRequest, Query, StyleHit};
 
 use super::app::Frame;
 use super::{fonts, format, theme};
@@ -23,6 +23,8 @@ pub(crate) struct LibraryBrowser {
     /// One first-level folder, or all.
     folder: Option<String>,
     favourites_only: bool,
+    /// Styles, songs, or both (`None`).
+    kind: Option<FileKind>,
     selected: Option<usize>,
     /// The last search number sent (never reused, so a late answer to an
     /// older search is recognised).
@@ -46,11 +48,18 @@ struct Asked {
     text: String,
     folder: Option<String>,
     favourites: Option<Arc<Vec<String>>>,
+    kind: Option<FileKind>,
     count: usize,
     scanning: bool,
 }
 
 impl LibraryBrowser {
+    /// Opens the window on one kind of file (or both).
+    pub(crate) fn open_on(&mut self, kind: Option<FileKind>) {
+        self.kind = kind;
+        self.open_now();
+    }
+
     pub(crate) fn open_now(&mut self) {
         self.open = true;
         self.focus_search = true;
@@ -71,7 +80,7 @@ impl LibraryBrowser {
     pub(crate) fn follow_action(&mut self, f: &Frame<'_>) {
         let now = f.snap.open_library;
         if self.seen_open.is_some_and(|seen| now > seen) {
-            self.open_now();
+            self.open_on(Some(FileKind::Style));
         }
         self.seen_open = Some(now);
     }
@@ -91,6 +100,7 @@ impl LibraryBrowser {
             text: self.text.clone(),
             folder: self.folder.clone(),
             favourites: favourites.clone(),
+            kind: self.kind,
             count,
             scanning,
         };
@@ -99,7 +109,8 @@ impl LibraryBrowser {
         }
         // A new question starts with no selection.
         if self.asked.as_ref().is_some_and(|a| {
-            (&a.text, &a.folder, &a.favourites) != (&asked.text, &asked.folder, &asked.favourites)
+            (&a.text, &a.folder, &a.favourites, a.kind)
+                != (&asked.text, &asked.folder, &asked.favourites, asked.kind)
         }) {
             self.selected = None;
         }
@@ -108,7 +119,7 @@ impl LibraryBrowser {
             text: self.text.clone(),
             folder: self.folder.clone(),
             favourites: favourites.map(|l| Vec::clone(&l)),
-            kind: None,
+            kind: self.kind,
             limit: usize::try_from(f.snap.config.library.max_results).unwrap_or(usize::MAX),
         };
         if !f.c.library(LibraryRequest::Search {
@@ -120,8 +131,17 @@ impl LibraryBrowser {
         self.asked = Some(asked);
     }
 
-    /// Loads the row: at the song's tempo when a song with a tempo matched.
+    /// Loads the row: a MIDI song, or a style (at the song's tempo when
+    /// a song with a tempo matched).
     fn load(&mut self, f: &Frame<'_>, hit: &StyleHit) {
+        if hit.kind == FileKind::Song {
+            f.send(Command::OpenSong(hit.path.clone()));
+            if self.preview.take().is_some() {
+                f.send(Command::Preview(None));
+            }
+            self.open = false;
+            return;
+        }
         let tempo = hit.song.as_ref().and_then(|s| s.tempo_bpm);
         match tempo {
             Some(bpm) if bpm.is_finite() && bpm > 0.0 => f.send(Command::OpenStyleAt {
@@ -187,7 +207,11 @@ impl LibraryBrowser {
                     .color(theme::TEXT),
             );
             ui.horizontal(|ui| {
-                let label = ui.label(t.tr("library-search"));
+                let label = ui.label(t.tr(match self.kind {
+                    Some(FileKind::Style) => "library-search",
+                    Some(FileKind::Song) => "library-search-songs",
+                    None => "library-search-all",
+                }));
                 let r = ui
                     .add(
                         egui::TextEdit::singleline(&mut self.text)
@@ -198,6 +222,18 @@ impl LibraryBrowser {
                 if std::mem::take(&mut self.focus_search) {
                     r.request_focus();
                 }
+                ui.selectable_value(
+                    &mut self.kind,
+                    Some(FileKind::Style),
+                    t.tr("library-kind-styles"),
+                );
+                ui.selectable_value(
+                    &mut self.kind,
+                    Some(FileKind::Song),
+                    t.tr("library-kind-songs"),
+                );
+                ui.selectable_value(&mut self.kind, None, t.tr("library-kind-all"));
+                ui.separator();
                 ui.selectable_value(&mut self.favourites_only, false, t.tr("library-all"));
                 ui.selectable_value(&mut self.favourites_only, true, t.tr("library-favourites"));
                 let all = t.tr("library-all-folders");
@@ -211,7 +247,11 @@ impl LibraryBrowser {
                         }
                     });
                 if ui.button(t.tr("library-open-file")).clicked() {
-                    f.request(ServiceRequest::OpenStyle);
+                    f.request(if self.kind == Some(FileKind::Song) {
+                        ServiceRequest::OpenSong
+                    } else {
+                        ServiceRequest::OpenStyle
+                    });
                     self.close(f);
                 }
             });
@@ -275,7 +315,7 @@ impl LibraryBrowser {
         };
         if enter {
             self.load(f, &hit);
-        } else if space {
+        } else if space && hit.kind == FileKind::Style {
             self.toggle_preview(f, hit.path);
         } else if fav {
             f.request(ServiceRequest::ToggleFavourite(
@@ -337,7 +377,12 @@ impl LibraryBrowser {
                                     ui.label(egui_phosphor::fill::PLAY);
                                 }
                             });
-                            let mut text = RichText::new(&hit.name);
+                            let mut text = RichText::new(match hit.kind {
+                                FileKind::Song => {
+                                    format!("{} {}", egui_phosphor::regular::MUSIC_NOTES, hit.name)
+                                }
+                                FileKind::Style => hit.name.clone(),
+                            });
                             if !hit.ok {
                                 text = text.color(theme::NEUTRAL_500);
                             }
@@ -364,8 +409,10 @@ impl LibraryBrowser {
                                     .map(|(n, d)| format!("{n}/{d}"))
                                     .unwrap_or_default(),
                             );
-                            ui.label(
-                                hit.song
+                            ui.label(match hit.kind {
+                                FileKind::Song => song_column(t, hit),
+                                FileKind::Style => hit
+                                    .song
                                     .as_ref()
                                     .map(|s| {
                                         if s.genre.is_empty() {
@@ -375,13 +422,28 @@ impl LibraryBrowser {
                                         }
                                     })
                                     .unwrap_or_default(),
-                            );
+                            });
                             ui.end_row();
                         }
                     });
             });
         (loaded, star)
     }
+}
+
+/// A song's last column: its title, length and a lyrics mark.
+fn song_column(t: &crate::i18n::I18n, hit: &StyleHit) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(title) = &hit.title {
+        parts.push(title.clone());
+    }
+    if let Some(bars) = hit.bars {
+        parts.push(t.tr_args("library-bars", &[("bars", Arg::from(bars))]));
+    }
+    if hit.lyrics {
+        parts.push(t.tr("library-lyrics"));
+    }
+    parts.join(" · ")
 }
 
 /// "N styles", indexing progress, and the files that could not be read.

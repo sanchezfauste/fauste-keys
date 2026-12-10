@@ -232,8 +232,8 @@ impl AppUi {
             return;
         }
         ui.separator();
-        if header::show(ui, &f) {
-            self.library.open_now();
+        if let Some(kind) = header::show(ui, &f) {
+            self.library.open_on(Some(kind));
         }
         ui.separator();
         if f.snap.front == fk_engine::snapshot::Front::Song && f.snap.song.is_some() {
