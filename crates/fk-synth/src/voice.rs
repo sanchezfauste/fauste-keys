@@ -309,10 +309,16 @@ impl Voice {
         self.rate_ratio = f64::from(sample.rate.max(1)) / f64::from(self.out_rate);
         // A future loader's non-finite values must not reach the buses.
         self.keytrack = finite(r.keytrack_cents, 100.0);
-        self.base_cents =
-            (f32::from(key) - f32::from(r.root_key)) * self.keytrack + finite(r.tune_cents, 0.0);
-        let gain =
-            db_to_gain(finite(r.gain_db, 0.0)) * velocity_gain(&r.velocity_gain, vel) * p.gain;
+        let vel_cents = finite(r.pitch_veltrack_cents, 0.0) * f32::from(vel.min(127)) / 127.0;
+        self.base_cents = (f32::from(key) - f32::from(r.root_key)) * self.keytrack
+            + finite(r.tune_cents, 0.0)
+            + vel_cents;
+        let key_db =
+            (f32::from(key) - f32::from(r.amp_keycenter)) * finite(r.amp_keytrack_db, 0.0);
+        let gain = db_to_gain(finite(r.gain_db, 0.0) + key_db)
+            * velocity_gain(&r.velocity_gain, vel)
+            * r.xf.gain(key, vel)
+            * p.gain;
         self.gain = if gain.is_finite() { gain.max(0.0) } else { 0.0 };
         self.pan = finite(r.pan, 0.0).clamp(-1.0, 1.0);
         self.env = EnvelopeState::new(&r.amp_env, self.out_rate);

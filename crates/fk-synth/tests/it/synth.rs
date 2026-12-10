@@ -8,7 +8,7 @@ use fk_synth::{
     Trigger, VelocityGain,
 };
 
-use crate::support::{SR, rms, sine_values};
+use crate::support::{SR, rising_crossings, rms, sine_values};
 
 const BLOCK: usize = 128;
 
@@ -1006,4 +1006,51 @@ fn cc_ranges_gate_release_regions_when_they_fire() {
     on(&mut s, 60, 100);
     off(&mut s, 60);
     assert_eq!(regions_playing(&s), vec![1]);
+}
+
+#[test]
+fn crossfade_scales_the_voice() {
+    let inst = instrument(0.05, |r| {
+        r.velocity_gain = VelocityGain::Track(0.0);
+        r.xf.vel_in = (0, 127);
+        r.xf.vel_power = false;
+    });
+    let level = |vel: u8| {
+        let mut s = ready(16, &inst);
+        on(&mut s, 60, vel);
+        peak(&render(&mut s, 480))
+    };
+    let ratio = level(127) / level(64);
+    assert!((ratio / (127.0 / 64.0) - 1.0).abs() < 0.02, "{ratio}");
+}
+
+#[test]
+fn amp_keytrack_changes_gain_per_key() {
+    let inst = instrument(0.05, |r| {
+        r.amp_keytrack_db = -6.0;
+        r.amp_keycenter = 60;
+    });
+    let level = |key: u8| {
+        let mut s = ready(16, &inst);
+        on(&mut s, key, 127);
+        rms(&render(&mut s, 4800))
+    };
+    let db = 20.0 * (level(61) / level(60)).log10();
+    assert!((db + 6.0).abs() < 0.3, "{db}");
+}
+
+#[test]
+fn pitch_veltrack_raises_pitch_with_velocity() {
+    let inst = instrument(0.05, |r| {
+        r.velocity_gain = VelocityGain::Track(0.0);
+        r.pitch_veltrack_cents = 1200.0;
+    });
+    let crossings = |vel: u8| {
+        let mut s = ready(16, &inst);
+        on(&mut s, 60, vel);
+        rising_crossings(&render(&mut s, 48_000)) as f32
+    };
+    let ratio = crossings(127) / crossings(1);
+    let want = 2.0 * 2f32.powf(-1200.0 / 127.0 / 1200.0);
+    assert!((ratio / want - 1.0).abs() < 0.02, "{ratio} vs {want}");
 }
