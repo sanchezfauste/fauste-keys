@@ -194,3 +194,16 @@ fn library_defaults_and_ranges() {
     assert!(w.iter().any(|w| w.field == "library.max_results"));
     assert!(w.iter().any(|w| w.field == "library.style_folders"));
 }
+
+#[test]
+fn lyrics_scale_is_validated() {
+    let mut c = Config::default();
+    assert_eq!(c.ui.lyrics_scale, 2.0);
+    c.ui.lyrics_scale = 0.5;
+    let w = c.validate();
+    assert!(w.iter().any(|x| x.field == "ui.lyrics_scale"));
+    assert_eq!(c.ui.lyrics_scale, 1.0);
+    c.ui.lyrics_scale = f32::NAN;
+    c.validate();
+    assert_eq!(c.ui.lyrics_scale, 2.0);
+}

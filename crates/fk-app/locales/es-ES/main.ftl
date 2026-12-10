@@ -351,3 +351,4 @@ song-mute = Silenciar canal { $ch }
 song-solo = Solo canal { $ch }
 song-style = Volver al estilo
 dialog-song-filter = Canciones MIDI
+settings-lyrics-scale = Tamaño de la letra en el escenario

@@ -1,4 +1,4 @@
-//! Interface: language and scale.
+//! Interface: language, scale, stage mode and the stage lyrics size.
 
 use egui::Ui;
 
@@ -47,4 +47,17 @@ pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
     {
         edit_config(f, |c| c.ui.stage_mode = stage);
     }
+    let lyrics = f.t.tr("settings-lyrics-scale");
+    row(ui, &lyrics, |ui| {
+        if let Some(v) = gesture_slider(
+            ui,
+            &mut state.lyrics_scale,
+            f.snap.config.ui.lyrics_scale,
+            1.0..=4.0,
+            0.25,
+            &lyrics,
+        ) {
+            edit_config(f, |c| c.ui.lyrics_scale = v);
+        }
+    });
 }
