@@ -104,7 +104,8 @@ Three plans, in this order, each merged before the next:
   channel (`tuning.sounding_notes_per_part` each) to release on stop,
   pause, seek, mute and panic.
 - **Loading:** the loader thread reads the file (at most
-  `limits.max_song_file_bytes`, default 8 MiB *(call)*), parses it and
+  `limits.max_smf_bytes`, 16 MiB, the configuration's existing MIDI
+  file limit), parses it and
   builds the `Song`; a file that fails is reported and nothing changes.
   The conductor resolves through the sound map every
   (bank, program, drum) the song uses, and sends `LoadSong` with the song
@@ -288,8 +289,7 @@ Three plans, in this order, each merged before the next:
 ## Configuration
 
 New fields, each with its range in `Config::validate` and lenient
-loading: `limits.max_song_file_bytes` (8 MiB, 1 KiB–64 MiB),
-`ui.lyrics_scale` (2.0, 1.0–4.0), `library.folders` (renamed). Schema
+loading: `ui.lyrics_scale` (2.0, 1.0–4.0), `library.folders` (renamed). Schema
 version 3.
 
 ## Testing
