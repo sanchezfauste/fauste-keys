@@ -128,7 +128,7 @@ fn run(args: &[String]) -> Result<(), String> {
     // plugin's main-thread calls (CLAP's thread rules).
     let stop = AtomicBool::new(false);
     std::thread::scope(|scope| {
-        let audio = scope.spawn(|| serve(&inst, &link, &stop));
+        let audio = scope.spawn(|| serve(&inst, &link, &stop, rate));
         let mut win = window::Windows::new(&inst);
         loop {
             win.pump();
@@ -160,11 +160,14 @@ fn run(args: &[String]) -> Result<(), String> {
 
 /// The audio thread: each request of the link, until it is stopped or
 /// `stop` is set.
-fn serve(inst: &Instance, link: &Link, stop: &AtomicBool) {
+fn serve(inst: &Instance, link: &Link, stop: &AtomicBool, rate: f64) {
     let Some(mut p) = inst.processor() else {
         return;
     };
     let frames = link.max_block();
+    // Best effort, as the app's own audio thread: the system may refuse.
+    let _priority =
+        audio_thread_priority::promote_current_thread_to_real_time(frames as u32, rate as u32).ok();
     let (mut l, mut r) = (vec![0.0f32; frames], vec![0.0f32; frames]);
     let mut events = Vec::with_capacity(1024);
     loop {

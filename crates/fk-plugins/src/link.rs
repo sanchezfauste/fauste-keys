@@ -6,7 +6,7 @@
 //!
 //! | Words | Content |
 //! |---|---|
-//! | 0..16 | header: magic, version, `max_block`, `max_events`, `request`, `done`, `frames`, `event_count`, `stop`, reserved |
+//! | 0..16 | header: magic, version, `max_block`, `max_events`, `request`, `done`, `frames`, `event_count`, `stop`, the wake-up's process id and number, reserved |
 //! | 16.. | `max_events` events of two words: the frame, then the status and data bytes and the length |
 //! | then | two channels of `max_block` words: `f32` bits |
 //!
@@ -16,7 +16,9 @@
 //! and [`Link::complete`]s; the app [`Link::wait`]s with a deadline and
 //! reads the audio. The app writes events only while the host is idle
 //! ([`Link::is_idle`]), so the host never reads a half-written block.
-//! App-side calls never allocate, lock or make a system call.
+//! App-side calls never allocate or lock; `request` makes one
+//! non-blocking system call, the host's wake-up (`crate::wake`), so the
+//! host waits in the kernel instead of polling with sleeps.
 
 use std::fs::OpenOptions;
 use std::io;
@@ -26,8 +28,10 @@ use std::time::{Duration, Instant};
 
 use memmap2::MmapMut;
 
+use crate::wake::Wake;
+
 const MAGIC: u32 = 0x464B_4C4B;
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 const HEADER: usize = 16;
 
 const W_MAGIC: usize = 0;
@@ -39,14 +43,18 @@ const W_DONE: usize = 5;
 const W_FRAMES: usize = 6;
 const W_EVENTS: usize = 7;
 const W_STOP: usize = 8;
+const W_WAKE_PID: usize = 9;
+const W_WAKE_ID: usize = 10;
 
 /// The most frames and events a link is made for.
 const MAX_BLOCK: u32 = 1 << 16;
 const MAX_EVENTS: u32 = 1 << 16;
 
-/// The host's wait: spin this long, then yield this long, then sleep in
-/// steps of [`SLEEP`].
+/// The host's wait: spin this long, then wait for the wake-up (checking
+/// for a stop every [`WAKE_CHECK`]); without one, yield this long, then
+/// sleep in steps of [`SLEEP`].
 const SPIN: Duration = Duration::from_micros(50);
+const WAKE_CHECK: Duration = Duration::from_millis(20);
 const YIELD: Duration = Duration::from_micros(500);
 const SLEEP: Duration = Duration::from_micros(100);
 
@@ -65,6 +73,9 @@ pub struct Link {
     max_block: usize,
     max_events: usize,
     path: PathBuf,
+    /// The host's wake-up; `None` when the system would not make one (the
+    /// host then polls).
+    wake: Option<Wake>,
 }
 
 impl std::fmt::Debug for Link {
@@ -94,12 +105,22 @@ impl Link {
             .open(path)?;
         std::io::Write::write_all(&mut file, &vec![0u8; words * 4])?;
         let map = map(&file)?;
+        static NEXT_WAKE: AtomicU32 = AtomicU32::new(1);
+        let (pid, id) = (
+            std::process::id(),
+            NEXT_WAKE.fetch_add(1, Ordering::Relaxed),
+        );
         let link = Link {
             map,
             max_block,
             max_events,
             path: path.to_path_buf(),
+            wake: Wake::create(path, pid, id).ok(),
         };
+        if link.wake.is_some() {
+            link.store(W_WAKE_PID, pid);
+            link.store(W_WAKE_ID, id);
+        }
         link.store(W_MAX_BLOCK, max_block as u32);
         link.store(W_MAX_EVENTS, max_events as u32);
         link.store(W_VERSION, VERSION);
@@ -123,6 +144,7 @@ impl Link {
             max_block: 0,
             max_events: 0,
             path: path.to_path_buf(),
+            wake: None,
         };
         if link.word(W_MAGIC).map(|w| w.load(Ordering::Acquire)) != Some(MAGIC)
             || link.load(W_VERSION) != VERSION
@@ -139,6 +161,10 @@ impl Link {
         }
         link.max_block = block;
         link.max_events = events;
+        let (pid, id) = (link.load(W_WAKE_PID), link.load(W_WAKE_ID));
+        if id != 0 {
+            link.wake = Wake::open(path, pid, id).ok();
+        }
         Ok(link)
     }
 
@@ -217,6 +243,9 @@ impl Link {
         if let Some(w) = self.word(W_REQUEST) {
             w.store(seq, Ordering::Release);
         }
+        if let Some(w) = &self.wake {
+            w.signal();
+        }
         seq
     }
 
@@ -284,6 +313,8 @@ impl Link {
             let waited = start.elapsed();
             if waited < SPIN {
                 std::hint::spin_loop();
+            } else if let Some(w) = &self.wake {
+                w.wait(WAKE_CHECK);
             } else if waited < YIELD {
                 std::thread::yield_now();
             } else {

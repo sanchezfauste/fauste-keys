@@ -288,8 +288,8 @@ fn misses_past_the_limit_fall_back() {
     cfg.tuning.plugin_misses_to_drop = 3;
     let mut rig = PluginRig::new(cfg);
     rig.plugin_plays();
-    // Key 1 makes the plugin sleep 50 ms: far more than three blocks.
-    rig.key(1, true);
+    // Key 3 hangs the plugin: every block from then on is missed.
+    rig.key(3, true);
     rig.until("the part falls back", |rig| {
         rig.snap().config.sound.keyboard_plugins[0].is_none()
     });

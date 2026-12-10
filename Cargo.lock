@@ -1491,6 +1491,7 @@ dependencies = [
 name = "fk-plugins"
 version = "0.1.0"
 dependencies = [
+ "audio_thread_priority",
  "base64",
  "clap-sys",
  "fk-plugins",
@@ -1500,6 +1501,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "windows-sys 0.61.2",
  "winit",
 ]
 

@@ -308,9 +308,11 @@ unknown value is reported once per file, as today.
 
 ### As built (plan 4.5)
 
-- **Signalling** uses atomics in the shared memory, not semaphores: the
-  render spins on the `done` word until its deadline, and the helper
-  waits with a spin, yield and sleep backoff.
+- **Signalling** uses atomics in the shared memory: the render spins on
+  the `done` word until its deadline. "Block ready" also wakes the
+  helper through the kernel (plan 4.6: a named pipe on Unix, a named
+  semaphore on Windows, one non-blocking call per request), as a helper
+  polling with short sleeps woke milliseconds late on a busy system.
 - **The choice** is stored beside the sampler sound
   (`sound.keyboard_plugins`, `PartSettings::plugin` with `id`, `path`,
   `name` and a base64 `state`), not as a `SoundChoice` variant: the
