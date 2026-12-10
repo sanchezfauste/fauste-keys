@@ -5,7 +5,12 @@ use fk_library::{Index, Query, ScanProgress};
 use crate::support::{plain, put};
 
 fn scan(index: &Index, roots: &[std::path::PathBuf]) -> fk_library::ScanReport {
-    index.scan(roots, 1 << 20, &AtomicBool::new(false), &mut |_| {})
+    index.scan(
+        roots,
+        fk_library::ScanLimits::same(1 << 20),
+        &AtomicBool::new(false),
+        &mut |_| {},
+    )
 }
 
 fn all(index: &Index) -> Vec<fk_library::StyleHit> {
@@ -13,6 +18,7 @@ fn all(index: &Index) -> Vec<fk_library::StyleHit> {
         text: String::new(),
         folder: None,
         favourites: None,
+        kind: None,
         limit: 1000,
     })
 }
@@ -106,7 +112,12 @@ fn cancel_stops_early() {
     let index = Index::open_in_memory();
     scan(&index, std::slice::from_ref(&root));
     put(&root, "b.sty", &plain());
-    let r = index.scan(&[root], 1 << 20, &AtomicBool::new(true), &mut |_| {});
+    let r = index.scan(
+        &[root],
+        fk_library::ScanLimits::same(1 << 20),
+        &AtomicBool::new(true),
+        &mut |_| {},
+    );
     assert!(r.cancelled);
     assert_eq!((r.removed, index.count()), (0, 1));
 }
@@ -120,9 +131,12 @@ fn progress_reaches_the_total() {
     }
     let mut seen: Vec<ScanProgress> = Vec::new();
     let index = Index::open_in_memory();
-    index.scan(&[root], 1 << 20, &AtomicBool::new(false), &mut |p| {
-        seen.push(p)
-    });
+    index.scan(
+        &[root],
+        fk_library::ScanLimits::same(1 << 20),
+        &AtomicBool::new(false),
+        &mut |p| seen.push(p),
+    );
     let last = seen.last().unwrap();
     assert_eq!((last.done, last.total), (5, 5));
 }
@@ -176,12 +190,17 @@ fn progress_and_cancel_reach_the_walk() {
     let index = Index::open_in_memory();
     let cancel = AtomicBool::new(false);
     let mut walking = 0;
-    let r = index.scan(&[root], 1 << 20, &cancel, &mut |p| {
-        if p.done == 0 && p.total > 0 {
-            walking += 1;
-            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
-        }
-    });
+    let r = index.scan(
+        &[root],
+        fk_library::ScanLimits::same(1 << 20),
+        &cancel,
+        &mut |p| {
+            if p.done == 0 && p.total > 0 {
+                walking += 1;
+                cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        },
+    );
     assert!(walking > 0, "no progress while walking");
     assert!(r.cancelled);
     assert_eq!(index.count(), 0);

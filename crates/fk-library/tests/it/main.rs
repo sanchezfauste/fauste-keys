@@ -4,5 +4,6 @@ mod fold;
 mod index;
 mod scan;
 mod search;
+mod songs;
 mod support;
 mod thread;

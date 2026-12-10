@@ -175,7 +175,7 @@ impl Services {
         if self.scanned.as_ref() != Some(folders) {
             let sent = self.library.requests.send(LibraryRequest::Rescan {
                 roots: folders.iter().map(std::path::PathBuf::from).collect(),
-                max_bytes: usize::try_from(c.limits.max_style_file_bytes).unwrap_or(usize::MAX),
+                limits: fk_library::ScanLimits::from_config(c),
             });
             if sent.is_ok() {
                 self.scanned = Some(folders.clone());

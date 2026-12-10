@@ -108,6 +108,7 @@ impl LibraryBrowser {
             text: self.text.clone(),
             folder: self.folder.clone(),
             favourites: favourites.map(|l| Vec::clone(&l)),
+            kind: None,
             limit: usize::try_from(f.snap.config.library.max_results).unwrap_or(usize::MAX),
         };
         if !f.c.library(LibraryRequest::Search {

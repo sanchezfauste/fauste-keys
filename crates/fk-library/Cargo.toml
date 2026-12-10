@@ -10,6 +10,7 @@ license.workspace = true
 [dependencies]
 fk-model.workspace = true
 fk-style.workspace = true
+fk-midi.workspace = true
 rusqlite.workspace = true
 tracing.workspace = true
 crossbeam-channel.workspace = true

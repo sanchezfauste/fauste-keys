@@ -1,5 +1,5 @@
-//! The incremental scan: every style file under the roots, parsed again
-//! only when its size or modified time changed.
+//! The incremental scan: every style file and MIDI song under the roots,
+//! parsed again only when its size or modified time changed.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -13,6 +13,69 @@ use crate::index::Index;
 
 /// The extensions style files come with (compared case-insensitively).
 pub const STYLE_EXTENSIONS: [&str; 6] = ["sty", "prs", "sst", "bcs", "pst", "pcs"];
+
+/// The extensions MIDI songs come with (compared case-insensitively).
+pub const SONG_EXTENSIONS: [&str; 3] = ["mid", "midi", "kar"];
+
+/// What a library file is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum FileKind {
+    #[default]
+    Style,
+    Song,
+}
+
+impl FileKind {
+    pub(crate) fn code(self) -> i64 {
+        match self {
+            Self::Style => 0,
+            Self::Song => 1,
+        }
+    }
+
+    pub(crate) fn from_code(code: i64) -> Self {
+        if code == 1 { Self::Song } else { Self::Style }
+    }
+
+    /// The kind a file's extension gives, if it is one the library keeps.
+    pub fn of(path: &Path) -> Option<FileKind> {
+        let ext = path.extension().and_then(|e| e.to_str())?;
+        if STYLE_EXTENSIONS.iter().any(|x| x.eq_ignore_ascii_case(ext)) {
+            Some(Self::Style)
+        } else if SONG_EXTENSIONS.iter().any(|x| x.eq_ignore_ascii_case(ext)) {
+            Some(Self::Song)
+        } else {
+            None
+        }
+    }
+}
+
+/// The largest file of each kind the scan reads; larger ones are indexed
+/// as failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScanLimits {
+    pub style_bytes: usize,
+    pub song_bytes: usize,
+}
+
+impl ScanLimits {
+    /// The configuration's limits: style files and MIDI files.
+    pub fn from_config(c: &fk_model::config::Config) -> ScanLimits {
+        let bytes = |n: u64| usize::try_from(n).unwrap_or(usize::MAX);
+        ScanLimits {
+            style_bytes: bytes(c.limits.max_style_file_bytes),
+            song_bytes: bytes(c.limits.max_smf_bytes),
+        }
+    }
+
+    /// The same limit for both kinds.
+    pub fn same(bytes: usize) -> ScanLimits {
+        ScanLimits {
+            style_bytes: bytes,
+            song_bytes: bytes,
+        }
+    }
+}
 
 /// Files written per transaction.
 const BATCH: usize = 500;
@@ -35,9 +98,10 @@ pub struct ScanReport {
     pub cancelled: bool,
 }
 
-/// A style file found on disk.
+/// A library file found on disk.
 struct Found {
     path: PathBuf,
+    kind: FileKind,
     root: String,
     folder: String,
     size: i64,
@@ -45,8 +109,8 @@ struct Found {
 }
 
 impl Index {
-    /// Brings the index up to date with the style files under `roots`
-    /// (files above `max_bytes` are indexed as failed). Rows under roots
+    /// Brings the index up to date with the style files and songs under
+    /// `roots` (files above their `limits` are indexed as failed). Rows under roots
     /// no longer listed go; rows under a root that cannot be read stay.
     /// A file that cannot be read (as opposed to parsed) keeps its row
     /// and is tried again next time; a root with a folder that cannot be
@@ -56,7 +120,7 @@ impl Index {
     pub fn scan(
         &self,
         roots: &[PathBuf],
-        max_bytes: usize,
+        limits: ScanLimits,
         cancel: &AtomicBool,
         progress: &mut dyn FnMut(ScanProgress),
     ) -> ScanReport {
@@ -124,7 +188,7 @@ impl Index {
                 let key = f.path.to_string_lossy().into_owned();
                 match known.get(&key) {
                     Some(&(size, mtime)) if size == f.size && mtime == f.mtime => {}
-                    old => match index_file(&tx, f, &key, max_bytes) {
+                    old => match index_file(&tx, f, &key, limits) {
                         // Not read: the row stays as it was, and the file
                         // is tried again next time.
                         Indexed::Unread => {}
@@ -218,9 +282,9 @@ impl Walk<'_> {
                 self.dir(&path);
                 continue;
             }
-            if !kind.is_file() || !is_style(&path) {
+            let Some(file_kind) = FileKind::of(&path).filter(|_| kind.is_file()) else {
                 continue;
-            }
+            };
             let Ok(meta) = entry.metadata() else {
                 continue;
             };
@@ -242,6 +306,7 @@ impl Walk<'_> {
                 .unwrap_or_default();
             self.out.push(Found {
                 path,
+                kind: file_kind,
                 root: self.root_key.to_owned(),
                 folder,
                 size: i64::try_from(meta.len()).unwrap_or(i64::MAX),
@@ -251,16 +316,10 @@ impl Walk<'_> {
     }
 }
 
-fn is_style(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| STYLE_EXTENSIONS.iter().any(|x| x.eq_ignore_ascii_case(e)))
-}
-
 /// Path → (size, mtime) of every row.
 fn known_rows(conn: &Connection) -> HashMap<String, (i64, i64)> {
     let mut out = HashMap::new();
-    let Ok(mut st) = conn.prepare("SELECT path, size, mtime FROM styles") else {
+    let Ok(mut st) = conn.prepare("SELECT path, size, mtime FROM files") else {
         return out;
     };
     let rows = st.query_map([], |r| {
@@ -285,8 +344,12 @@ enum Indexed {
     Unread,
 }
 
-/// Parses `f` and writes its row and songs.
-fn index_file(conn: &Connection, f: &Found, key: &str, max_bytes: usize) -> Indexed {
+/// Parses `f` and writes its row (and a style's songs).
+fn index_file(conn: &Connection, f: &Found, key: &str, limits: ScanLimits) -> Indexed {
+    if f.kind == FileKind::Song {
+        return index_song(conn, f, key, limits.song_bytes);
+    }
+    let max_bytes = limits.style_bytes;
     let name = f
         .path
         .file_stem()
@@ -316,12 +379,12 @@ fn index_file(conn: &Connection, f: &Found, key: &str, max_bytes: usize) -> Inde
         Err(e) => (false, Some(e), None, None, Vec::new()),
     };
     let written = conn.execute(
-        "INSERT INTO styles (path, root, folder, name, size, mtime, ok, error, tempo, beats, unit,
-           name_f, folder_f)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+        "INSERT INTO files (path, root, folder, name, size, mtime, ok, error, tempo, beats, unit,
+           name_f, folder_f, kind)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 0)
          ON CONFLICT(path) DO UPDATE SET root = ?2, folder = ?3, name = ?4, size = ?5,
            mtime = ?6, ok = ?7, error = ?8, tempo = ?9, beats = ?10, unit = ?11,
-           name_f = ?12, folder_f = ?13",
+           name_f = ?12, folder_f = ?13, kind = 0",
         params![
             key,
             f.root,
@@ -343,7 +406,7 @@ fn index_file(conn: &Connection, f: &Found, key: &str, max_bytes: usize) -> Inde
         return if ok { Indexed::Parsed } else { Indexed::Failed };
     }
     let id: Option<i64> = conn
-        .query_row("SELECT id FROM styles WHERE path = ?1", [key], |r| r.get(0))
+        .query_row("SELECT id FROM files WHERE path = ?1", [key], |r| r.get(0))
         .ok();
     if let Some(id) = id {
         let _ = conn.execute("DELETE FROM songs WHERE style_id = ?1", [id]);
@@ -361,11 +424,93 @@ fn index_file(conn: &Connection, f: &Found, key: &str, max_bytes: usize) -> Inde
     if ok { Indexed::Parsed } else { Indexed::Failed }
 }
 
+/// What a song file says about itself.
+struct SongFacts {
+    title: Option<String>,
+    bars: u32,
+    tempo: f64,
+    meter: (u8, u8),
+    lyrics: bool,
+}
+
+fn song_facts(bytes: &[u8], max_bytes: usize) -> Result<SongFacts, String> {
+    let smf = fk_midi::parse_smf(bytes, max_bytes).map_err(|e| e.to_string())?;
+    let song = fk_midi::Song::from_smf(&smf);
+    let lyrics = fk_midi::Lyrics::from_smf(&smf);
+    let us = song
+        .tempos
+        .first()
+        .map_or(500_000, |t| t.us_per_quarter)
+        .max(1);
+    Ok(SongFacts {
+        title: lyrics.title.clone(),
+        bars: song.bars(),
+        tempo: (60_000_000.0 / f64::from(us) * 100.0).round() / 100.0,
+        meter: song.meters.first().map_or((4, 4), |m| (m.num, m.den)),
+        lyrics: !lyrics.is_empty(),
+    })
+}
+
+/// Parses the song `f` and writes its row.
+fn index_song(conn: &Connection, f: &Found, key: &str, max_bytes: usize) -> Indexed {
+    let name = f
+        .path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let facts = match std::fs::read(&f.path) {
+        Ok(b) if b.len() <= max_bytes => song_facts(&b, max_bytes),
+        Ok(_) => Err(format!("larger than {max_bytes} bytes")),
+        Err(e) => {
+            tracing::debug!("library: {} not read: {e}", f.path.display());
+            return Indexed::Unread;
+        }
+    };
+    let ok = facts.is_ok();
+    let (error, facts) = match facts {
+        Ok(facts) => (None, Some(facts)),
+        Err(e) => (Some(e), None),
+    };
+    let title = facts.as_ref().and_then(|s| s.title.clone());
+    let written = conn.execute(
+        "INSERT INTO files (path, root, folder, name, size, mtime, ok, error, tempo, beats, unit,
+           name_f, folder_f, kind, title, bars, lyrics, title_f)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 1, ?14, ?15, ?16, ?17)
+         ON CONFLICT(path) DO UPDATE SET root = ?2, folder = ?3, name = ?4, size = ?5,
+           mtime = ?6, ok = ?7, error = ?8, tempo = ?9, beats = ?10, unit = ?11,
+           name_f = ?12, folder_f = ?13, kind = 1, title = ?14, bars = ?15, lyrics = ?16,
+           title_f = ?17",
+        params![
+            key,
+            f.root,
+            f.folder,
+            name,
+            f.size,
+            f.mtime,
+            ok,
+            error,
+            facts.as_ref().map(|s| s.tempo),
+            facts.as_ref().map(|s| s.meter.0),
+            facts.as_ref().map(|s| s.meter.1),
+            fold(&name),
+            fold(&f.folder),
+            title,
+            facts.as_ref().map(|s| s.bars),
+            facts.as_ref().is_some_and(|s| s.lyrics),
+            fold(title.as_deref().unwrap_or_default()),
+        ],
+    );
+    if let Err(e) = written {
+        tracing::warn!("library index, {}: {e}", f.path.display());
+    }
+    if ok { Indexed::Parsed } else { Indexed::Failed }
+}
+
 /// Deletes the rows not seen, except those under unreadable roots; how
 /// many went.
 fn remove_unseen(conn: &Connection, seen: &HashSet<String>, keep_roots: &HashSet<String>) -> usize {
     let mut gone = Vec::new();
-    if let Ok(mut st) = conn.prepare("SELECT id, path, root FROM styles") {
+    if let Ok(mut st) = conn.prepare("SELECT id, path, root FROM files") {
         let rows = st.query_map([], |r| {
             Ok((
                 r.get::<_, i64>(0)?,
@@ -387,7 +532,7 @@ fn remove_unseen(conn: &Connection, seen: &HashSet<String>, keep_roots: &HashSet
     let mut n = 0;
     for id in &gone {
         n += tx
-            .execute("DELETE FROM styles WHERE id = ?1", [id])
+            .execute("DELETE FROM files WHERE id = ?1", [id])
             .unwrap_or(0);
     }
     if let Err(e) = tx.commit() {

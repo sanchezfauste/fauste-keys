@@ -52,8 +52,7 @@ pub(super) fn show(ui: &mut Ui, f: &Frame<'_>) {
         {
             let sent = f.c.library(LibraryRequest::Rescan {
                 roots: folders.iter().map(std::path::PathBuf::from).collect(),
-                max_bytes: usize::try_from(f.snap.config.limits.max_style_file_bytes)
-                    .unwrap_or(usize::MAX),
+                limits: fk_library::ScanLimits::from_config(&f.snap.config),
             });
             if !sent {
                 tracing::warn!("the library refused a rescan");

@@ -34,6 +34,7 @@ fn hit(name: &str, song: Option<(&str, f32)>) -> StyleHit {
             genre: "Swing".to_owned(),
             tempo_bpm: Some(tempo),
         }),
+        ..StyleHit::default()
     }
 }
 
