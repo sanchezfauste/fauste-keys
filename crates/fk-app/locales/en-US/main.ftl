@@ -352,3 +352,4 @@ song-solo = Solo channel { $ch }
 song-style = Back to the style
 dialog-song-filter = MIDI songs
 settings-lyrics-scale = Lyrics size on stage
+lyrics-panel = Lyrics

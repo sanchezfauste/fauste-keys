@@ -238,6 +238,7 @@ impl AppUi {
         ui.separator();
         if f.snap.front == fk_engine::snapshot::Front::Song && f.snap.song.is_some() {
             super::song::show(ui, &f);
+            super::lyrics::show(ui, &f, 1.0);
         } else {
             sections::show(ui, &f);
         }
