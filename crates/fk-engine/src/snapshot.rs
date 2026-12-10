@@ -81,6 +81,42 @@ pub struct AppSnapshot {
     pub setlist_entry: Option<usize>,
     /// Grows with every change to the setlists (to save them).
     pub setlists_revision: u64,
+    /// The song loaded.
+    pub song: Option<SongInfo>,
+    /// The song's tempo ratio, percent.
+    pub song_ratio: u16,
+    /// The song's muted and soloed channels, bit n = channel n (from 0).
+    pub song_mutes: u16,
+    pub song_solos: u16,
+    /// Which of the style and the song the start/stop and tempo actions
+    /// act on.
+    pub front: Front,
+}
+
+/// The last of the style and the song loaded or started (Phase 3 design
+/// §3.1).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Front {
+    #[default]
+    Style,
+    Song,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SongInfo {
+    pub path: PathBuf,
+    /// The file name without its extension.
+    pub name: String,
+    pub bars: u32,
+    /// The 16 channels.
+    pub channels: Vec<SongChannel>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SongChannel {
+    pub has_notes: bool,
+    /// The name of the sound its first note plays.
+    pub sound: Option<String>,
 }
 
 impl Default for AppSnapshot {
@@ -119,6 +155,11 @@ impl Default for AppSnapshot {
             setlist: 0,
             setlist_entry: None,
             setlists_revision: 0,
+            song: None,
+            song_ratio: 100,
+            song_mutes: 0,
+            song_solos: 0,
+            front: Front::Style,
         }
     }
 }

@@ -14,11 +14,13 @@ mod parts;
 mod render;
 mod sequencer;
 pub mod snapshot;
+mod song;
 pub mod sounds;
 mod telemetry;
 
 pub use command::{Garbage, InputEvent, LoggedEvent, RenderCommand, RenderEvent, SoundAdjust};
 pub use render::{Render, RenderHandle, RenderLink, RenderSettings};
+pub use song::{SONG_RATIO_MAX, SONG_RATIO_MIN, SongRequest, SongSound, SongSounds, SongState};
 pub use telemetry::Telemetry;
 /// Telemetry setters, for interface tests.
 #[cfg(feature = "testing")]

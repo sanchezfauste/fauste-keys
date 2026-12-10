@@ -1,0 +1,61 @@
+# MIDI songs
+
+Fauste Keys plays Standard MIDI Files (`.mid`, `.midi`, `.kar`) through
+your own sound libraries, so you can play along with a song: the keyboard
+parts (Right 1, Right 2, Left) keep sounding over it as they do over a
+style.
+
+## Opening a song
+
+Press **Song…** in the header and choose a file. The song loads stopped,
+at its start: nothing plays until you start it. A file that cannot be read
+(not a MIDI file, a format 2 file, larger than `limits.max_smf_bytes`)
+shows a message, and the song you had stays.
+
+Each program the song uses is looked up in the [sound map](settings.md),
+like a style's; requests the map could not answer exactly show in the
+sound substitutions list. Adding or removing a sound library updates the
+song's sounds at once.
+
+## The song panel
+
+While the song is **in front** (below), its panel takes the place of the
+section buttons:
+
+- **■** stops and goes back to the start; **⏮ / ⏭** go to the previous or
+  next bar; **▶ / ⏸** play and pause.
+- **Bar 3 / 12** is the position; drag the slider and let go to jump to a
+  bar. Jumping while stopped or paused leaves the song paused there.
+- **− Tempo 100 % +** scales the song's own tempo (and its tempo changes),
+  from 25 % to 400 %.
+- One cell per channel that plays notes, with the sound it plays: **M**
+  mutes the channel, **S** solos it (with any solo on, only the soloed
+  channels sound). These reset when another song loads.
+- **Back to the style** puts the style in front again.
+
+The app's transpose (the arrows in the header, ← and → by default) moves
+the song too, except its drum channels, so you stay in the song's key.
+
+At the end the song stops and goes back to its start.
+
+## The song and the style
+
+The song and the style never play together:
+
+- starting the song stops the style at once, without an ending;
+- starting the style pauses the song, which keeps its position.
+
+The last of the two you loaded or started is **in front**: **Start/Stop**
+(Space and the sostenuto pedal by default) plays and pauses the song when
+it is in front, and **Tempo up/down** change its tempo ratio. A section
+action (a variation, a fill, an intro, an ending) puts the style back in
+front, unless the song is playing: a stray press of the variation pedal
+during a song does not take Start/Stop away from it.
+
+While a song plays, the keys never start the style (sync start waits), so
+you can add notes in the chord zone.
+
+## Stage mode
+
+With the song in front, the stage view shows its transport and position
+in large buttons instead of the section buttons.

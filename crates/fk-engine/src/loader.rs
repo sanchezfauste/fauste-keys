@@ -13,6 +13,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender};
+use fk_midi::{Song, parse_smf};
 use fk_style::{Style, parse_style};
 use fk_synth::sfz::{DiskFiles, load_sfz};
 use fk_synth::{LoadOptions, SoundBank};
@@ -20,6 +21,7 @@ use fk_synth::{LoadOptions, SoundBank};
 #[derive(Clone, Debug)]
 pub enum Job {
     Style { path: PathBuf, max_bytes: u64 },
+    Song { path: PathBuf, max_bytes: u64 },
     Source { path: PathBuf, options: LoadOptions },
 }
 
@@ -77,6 +79,10 @@ pub enum Loaded {
         path: PathBuf,
         result: Result<SoundBank, LoadError>,
     },
+    Song {
+        path: PathBuf,
+        result: Result<Arc<Song>, LoadError>,
+    },
 }
 
 /// Reads at most `max` bytes of `path`; a longer file is refused.
@@ -106,6 +112,15 @@ pub fn load_style_file(path: &Path, max_bytes: u64) -> Result<Arc<Style>, LoadEr
     let max = usize::try_from(max_bytes).unwrap_or(usize::MAX);
     parse_style(&bytes, max)
         .map(Arc::new)
+        .map_err(|e| LoadError::Invalid(e.to_string()))
+}
+
+/// A Standard MIDI File made ready to play.
+pub fn load_song_file(path: &Path, max_bytes: u64) -> Result<Arc<Song>, LoadError> {
+    let bytes = read_limited(path, max_bytes)?;
+    let max = usize::try_from(max_bytes).unwrap_or(usize::MAX);
+    parse_smf(&bytes, max)
+        .map(|smf| Arc::new(Song::from_smf(&smf)))
         .map_err(|e| LoadError::Invalid(e.to_string()))
 }
 
@@ -142,6 +157,14 @@ fn run(job: Job) -> Loaded {
             result: load_style_file(path, *max_bytes),
         })
         .unwrap_or_else(|| Loaded::Style {
+            path: path.clone(),
+            result: Err(LoadError::Invalid("the parser failed on this file".into())),
+        }),
+        Job::Song { path, max_bytes } => caught(&|| Loaded::Song {
+            path: path.clone(),
+            result: load_song_file(path, *max_bytes),
+        })
+        .unwrap_or_else(|| Loaded::Song {
             path: path.clone(),
             result: Err(LoadError::Invalid("the parser failed on this file".into())),
         }),
@@ -223,7 +246,8 @@ impl Loader {
                 styles, sources, ..
             } => {
                 let lane = match job {
-                    Job::Style { .. } => styles,
+                    // Songs load in milliseconds, like styles.
+                    Job::Style { .. } | Job::Song { .. } => styles,
                     Job::Source { .. } => sources,
                 };
                 if let Some(lane) = lane

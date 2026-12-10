@@ -40,6 +40,9 @@ pub enum Request {
     /// Every part's mute at once, bit p = part p (a recall).
     SetMutes(u8),
     Panic,
+    /// Stops at once, with no ending, whatever plays (R34: a song
+    /// starting stops the style).
+    StopNow,
 }
 
 /// What the sequencer must do right now.
@@ -181,6 +184,13 @@ impl Transport {
     pub fn request(&mut self, r: Request, bar_fraction: f32, cfg: &ArrangerConfig) -> Action {
         match r {
             Request::StartStop => self.start_stop(cfg),
+            Request::StopNow => {
+                if self.current.is_none() {
+                    return Action::None;
+                }
+                self.halt();
+                Action::Stop
+            }
             Request::SetSyncStart(on) => {
                 self.sync_start = on;
                 Action::None

@@ -85,6 +85,16 @@ telemetry! {
     sysex_ignored: AtomicU64 => u64,
     /// Style events on channels outside 9–16, dropped.
     foreign_channel_events: AtomicU64 => u64,
+    /// The song player's state (`SongState as u32`).
+    song_state: AtomicU32 => u32,
+    /// The song's position in ticks.
+    song_tick: AtomicU64 => u64,
+    /// The song's bar and beat, from 1; 0 without a song.
+    song_bar: AtomicU32 => u32,
+    song_beat: AtomicU32 => u32,
+    /// The song's tempo at its position, ratio applied, BPM × 100; 0
+    /// without a song or under an SMPTE time base.
+    song_tempo: AtomicU32 => u32,
 }
 
 impl Telemetry {

@@ -17,6 +17,7 @@ mod setlists;
 mod settings;
 pub mod shell;
 pub mod shortcuts;
+mod song;
 mod stage;
 mod status;
 pub mod theme;

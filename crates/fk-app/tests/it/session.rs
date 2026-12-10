@@ -125,6 +125,26 @@ fn open_style_runs_the_dialog_off_the_ui_thread() {
     s.shutdown();
 }
 
+#[test]
+fn open_song_runs_the_dialog_off_the_ui_thread() {
+    let dir = tempfile::tempdir().unwrap();
+    fast_config(dir.path(), |_| {});
+    let song = dir.path().join("Ballad.mid");
+    let bytes = fk_midi::testing::SmfWriter::new(0, 480)
+        .track(&[(0, vec![0x90, 60, 100]), (480, vec![0x80, 60, 0])])
+        .build();
+    std::fs::write(&song, bytes).unwrap();
+    let w = world();
+    lock(&w).song_to_open = Some(song);
+    let s = Session::start(paths(&dir), devices(&w));
+    assert!(s.request(ServiceRequest::OpenSong));
+    assert!(wait_for(&s.handle.snapshot, |x| x
+        .song
+        .as_ref()
+        .is_some_and(|song| song.name == "Ballad")));
+    s.shutdown();
+}
+
 #[cfg(unix)]
 #[test]
 fn quitting_saves_and_does_not_wait_for_loads() {

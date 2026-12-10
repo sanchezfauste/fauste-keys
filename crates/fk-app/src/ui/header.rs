@@ -57,6 +57,17 @@ pub fn show(ui: &mut Ui, f: &Frame<'_>) -> bool {
         if r.clicked() {
             library = true;
         }
+        let song = match &f.snap.song {
+            Some(s) => t.tr_args("header-song", &[("name", s.name.as_str().into())]),
+            None => t.tr("header-song-none"),
+        };
+        let open = egui::Button::new(RichText::new(&song).font(fonts::medium(13.0)))
+            .min_size(vec2(120.0, 26.0));
+        let r = ui.add(open);
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &song));
+        if r.clicked() {
+            f.request(crate::session::ServiceRequest::OpenSong);
+        }
         ui.add_space(16.0);
         value(ui, format::tempo(tel.tempo()));
         step(ui, f, "−", "header-tempo-down", ControlAction::TempoDown);

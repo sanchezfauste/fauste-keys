@@ -26,6 +26,7 @@ pub struct World {
     pub callback: Option<Box<dyn AudioCallback>>,
     pub ports: Vec<String>,
     pub style_to_open: Option<PathBuf>,
+    pub song_to_open: Option<PathBuf>,
     pub folder_to_pick: Option<PathBuf>,
     /// While set, a dialog stays open until a message arrives on it.
     pub hold: Option<crossbeam_channel::Receiver<()>>,
@@ -111,6 +112,9 @@ impl Dialogs for FakeDialogs {
             let _ = rx.recv();
         }
         lock(&self.0).style_to_open.clone()
+    }
+    fn open_song(&mut self) -> Option<PathBuf> {
+        lock(&self.0).song_to_open.clone()
     }
     fn add_sources(&mut self) -> Vec<PathBuf> {
         Vec::new()

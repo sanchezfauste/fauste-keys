@@ -82,14 +82,14 @@ these and binds any other pedal, key or controller.
 
 | Key | Action |
 |---|---|
-| Space | Start/Stop |
+| Space | Start/Stop (of the song when it is in front, see [MIDI songs](songs.md)) |
 | F1–F4 | Main A–D |
 | F5 | Fill |
 | F6 | Break |
 | F7 | Intro 1 |
 | F8 | Ending 1 |
 | F9 | Tap tempo |
-| ↑ / ↓ | Tempo up / down |
+| ↑ / ↓ | Tempo up / down (the song's tempo ratio when it is in front) |
 | → / ← | Transpose up / down |
 | Escape | Panic |
 | L | Open the style library |

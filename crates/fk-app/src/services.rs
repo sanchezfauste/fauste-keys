@@ -326,6 +326,11 @@ fn spawn_dialogs(
                         .map(Command::OpenStyle)
                         .into_iter()
                         .collect(),
+                    ServiceRequest::OpenSong => dialogs
+                        .open_song()
+                        .map(Command::OpenSong)
+                        .into_iter()
+                        .collect(),
                     ServiceRequest::ListAudioDevices | ServiceRequest::ToggleFavourite(_) => {
                         Vec::new()
                     }

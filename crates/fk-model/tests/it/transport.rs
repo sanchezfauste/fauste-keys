@@ -726,3 +726,23 @@ fn r26_set_mutes_is_absolute() {
     t.request(Request::SetMutes(0b1000), 0.0, &c);
     assert_eq!(t.mutes(), 0b1000);
 }
+
+#[test]
+fn r34_stop_now_stops_without_ending() {
+    let c = ArrangerConfig {
+        stop_with_ending: true,
+        ..cfg()
+    };
+    let mut t = running_in(B);
+    assert_eq!(t.request(Request::StopNow, 0.5, &c), Action::Stop);
+    assert!(!t.running());
+    assert_eq!(t.selected_variation(), B);
+}
+
+#[test]
+fn r34_stop_now_when_stopped_does_nothing() {
+    let c = cfg();
+    let mut t = Transport::new(full(), 12000, &c);
+    assert_eq!(t.request(Request::StopNow, 0.0, &c), Action::None);
+    assert!(!t.running());
+}

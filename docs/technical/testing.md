@@ -41,8 +41,9 @@
 - **Corpus tests** (ignored by default, never in CI): with a local folder
   in `FK_TEST_MIDI` (default `test-data/midi`),
   `cargo test --release -p fk-midi --test it corpus:: -- --ignored --nocapture`
-  parses every `.mid`/`.midi`/`.kar` file and prints a count per outcome
-  and the files with warnings. It passes with a note when the folder is
+  parses every `.mid`/`.midi`/`.kar` file and prints a count per outcome,
+  the files with warnings, and for each file the song built from it
+  (bars, events, tempo changes, channels with notes). It passes with a note when the folder is
   empty.
 - **Style corpus** (ignored, never in CI): with a style folder in
   `FK_TEST_STYLES` (default `test-data/styles`),

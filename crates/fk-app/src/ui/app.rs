@@ -236,7 +236,11 @@ impl AppUi {
             self.library.open_now();
         }
         ui.separator();
-        sections::show(ui, &f);
+        if f.snap.front == fk_engine::snapshot::Front::Song && f.snap.song.is_some() {
+            super::song::show(ui, &f);
+        } else {
+            sections::show(ui, &f);
+        }
         ui.separator();
         self.registrations.show(ui, &f);
         self.setlists.line(ui, &f);

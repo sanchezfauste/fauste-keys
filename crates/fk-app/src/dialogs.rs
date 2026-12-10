@@ -9,6 +9,8 @@ use crate::session::Dialogs;
 pub const STYLE_EXTENSIONS: [&str; 12] = [
     "sty", "prs", "sst", "bcs", "pst", "pcs", "STY", "PRS", "SST", "BCS", "PST", "PCS",
 ];
+/// MIDI song extensions, any case.
+pub const SONG_EXTENSIONS: [&str; 6] = ["mid", "midi", "kar", "MID", "MIDI", "KAR"];
 /// Sound library extensions.
 pub const SOUND_EXTENSIONS: [&str; 6] = ["sf2", "sf3", "sfz", "SF2", "SF3", "SFZ"];
 
@@ -16,15 +18,17 @@ pub const SOUND_EXTENSIONS: [&str; 6] = ["sf2", "sf3", "sfz", "SF2", "SF3", "SFZ
 pub struct RfdDialogs {
     pub style_filter: String,
     pub sound_filter: String,
+    pub song_filter: String,
     /// The folder the last dialog ended in.
     last_dir: Option<PathBuf>,
 }
 
 impl RfdDialogs {
-    pub fn new(style_filter: String, sound_filter: String) -> RfdDialogs {
+    pub fn new(style_filter: String, sound_filter: String, song_filter: String) -> RfdDialogs {
         RfdDialogs {
             style_filter,
             sound_filter,
+            song_filter,
             last_dir: None,
         }
     }
@@ -47,6 +51,13 @@ impl RfdDialogs {
 impl Dialogs for RfdDialogs {
     fn open_style(&mut self) -> Option<PathBuf> {
         let d = self.dialog(&self.style_filter, &STYLE_EXTENSIONS);
+        let path = pollster::block_on(d.pick_file()).map(|f| f.path().to_path_buf());
+        self.remember(path.as_ref());
+        path
+    }
+
+    fn open_song(&mut self) -> Option<PathBuf> {
+        let d = self.dialog(&self.song_filter, &SONG_EXTENSIONS);
         let path = pollster::block_on(d.pick_file()).map(|f| f.path().to_path_buf());
         self.remember(path.as_ref());
         path

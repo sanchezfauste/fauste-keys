@@ -27,6 +27,8 @@ use crate::services::{ServiceParts, Services};
 pub trait Dialogs: Send {
     /// A style file to open.
     fn open_style(&mut self) -> Option<PathBuf>;
+    /// A MIDI song to open.
+    fn open_song(&mut self) -> Option<PathBuf>;
     /// Sound files to add as sources.
     fn add_sources(&mut self) -> Vec<PathBuf>;
     /// A folder to add to the style library.
@@ -37,6 +39,8 @@ pub trait Dialogs: Send {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ServiceRequest {
     OpenStyle,
+    /// Asks for a MIDI song and loads it.
+    OpenSong,
     AddSources,
     /// Lists the audio hosts and devices into the snapshot.
     ListAudioDevices,

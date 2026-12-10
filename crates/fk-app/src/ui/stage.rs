@@ -84,7 +84,14 @@ pub fn show(ui: &mut Ui, f: &Frame<'_>) {
             Look::Plain
         }
     };
+    let song_front = f.snap.front == fk_engine::snapshot::Front::Song && f.snap.song.is_some();
+    if song_front {
+        super::song::stage(ui, f, BIG);
+    }
     ui.horizontal(|ui| {
+        if song_front {
+            return;
+        }
         let label = t.tr("transport-start-stop");
         let icon = if playing.is_some() {
             egui_phosphor::regular::STOP

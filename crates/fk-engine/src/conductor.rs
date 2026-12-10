@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use arc_swap::ArcSwap;
 use crossbeam_channel::{Receiver, Sender, TrySendError};
-use fk_midi::MidiMessage;
+use fk_midi::{MidiMessage, Song};
 use fk_model::chord::{Chord, ChordType};
 use fk_model::config::Config;
 use fk_model::control::{
@@ -37,9 +37,10 @@ use crate::command::{RenderCommand, RenderEvent, SoundAdjust};
 use crate::loader::{Job, LoadError, Loaded, Loader};
 use crate::render::RenderLink;
 use crate::snapshot::{
-    AppSnapshot, AudioHost, DEFAULT_PART_VOLUME, Notice, PartSound, SourceInfo, StyleInfo,
-    Substitution, TransportView,
+    AppSnapshot, AudioHost, DEFAULT_PART_VOLUME, Front, Notice, PartSound, SongChannel, SongInfo,
+    SourceInfo, StyleInfo, Substitution, TransportView,
 };
+use crate::song::{SONG_RATIO_MAX, SONG_RATIO_MIN, SongRequest, SongSound, SongSounds, SongState};
 use crate::sounds::{Resolution, Sources, resolve_sound};
 use crate::telemetry::Telemetry;
 use crate::{ACCOMPANIMENT, KEYBOARD, SONG};
@@ -60,6 +61,13 @@ pub enum Command {
     Control(ControlAction),
     Transport(Request),
     OpenStyle(PathBuf),
+    /// Loads a MIDI song, stopped at its start, and puts it in front.
+    OpenSong(PathBuf),
+    /// The song transport.
+    Song(SongRequest),
+    /// Puts the style in front (its section buttons on screen) without
+    /// changing what plays.
+    ShowStyle,
     /// Opens a style and sets the tempo (BPM × 100) once it is loaded: a
     /// song found in the library.
     OpenStyleAt {
@@ -296,6 +304,15 @@ pub struct Conductor {
     shutdown: bool,
     /// Set through `ConductorHandle::shutdown`.
     stop: Arc<AtomicBool>,
+    song: Option<SongInfo>,
+    /// The song loaded, to resolve its sounds again.
+    song_data: Option<Arc<Song>>,
+    /// The song last asked for (the last choice wins).
+    wanted_song: Option<PathBuf>,
+    song_ratio: u16,
+    song_mutes: u16,
+    song_solos: u16,
+    front: Front,
 }
 
 impl Conductor {
@@ -385,6 +402,13 @@ impl Conductor {
             dropped: 0,
             changed: true,
             shutdown: false,
+            song: None,
+            song_data: None,
+            wanted_song: None,
+            song_ratio: 100,
+            song_mutes: 0,
+            song_solos: 0,
+            front: Front::Style,
         };
         let sources: Vec<PathBuf> = c.config.sound.sources.iter().map(PathBuf::from).collect();
         for path in sources {
@@ -476,11 +500,29 @@ impl Conductor {
         self.changed = true;
         match cmd {
             Command::Control(a) => self.action(a, now),
-            Command::Transport(r) => self.request(r),
+            Command::Transport(r) => {
+                if r == Request::StartStop || (is_section_request(r) && !self.song_playing()) {
+                    self.front = Front::Style;
+                }
+                self.request(r);
+            }
             Command::OpenStyle(path) => {
                 self.end_preview(false);
+                self.front = Front::Style;
                 self.open_style(path);
             }
+            Command::OpenSong(path) => {
+                // A song and a style preview never play together.
+                self.end_preview(true);
+                self.wanted_song = Some(path.clone());
+                self.loading.push(path.clone());
+                self.loader.submit(Job::Song {
+                    path,
+                    max_bytes: self.config.limits.max_smf_bytes,
+                });
+            }
+            Command::Song(r) => self.song_request(r),
+            Command::ShowStyle => self.front = Front::Style,
             Command::OpenStyleAt { path, tempo } => {
                 self.end_preview(false);
                 self.on_load = Some((path.clone(), vec![Request::SetTempo(tempo)]));
@@ -746,6 +788,28 @@ impl Conductor {
     }
 
     fn action(&mut self, a: ControlAction, now: Instant) {
+        if self.front == Front::Song && self.song.is_some() {
+            match a {
+                ControlAction::StartStop => {
+                    self.song_request(SongRequest::PlayPause);
+                    return;
+                }
+                ControlAction::TempoUp => {
+                    self.song_request(SongRequest::SetTempoRatio(self.song_ratio + 1));
+                    return;
+                }
+                ControlAction::TempoDown => {
+                    self.song_request(SongRequest::SetTempoRatio(
+                        self.song_ratio.saturating_sub(1),
+                    ));
+                    return;
+                }
+                _ => {}
+            }
+        }
+        if is_section_action(a) && !self.song_playing() {
+            self.front = Front::Style;
+        }
         match a {
             ControlAction::OpenLibrary => {
                 self.open_library += 1;
@@ -833,6 +897,141 @@ impl Conductor {
 
     fn request(&mut self, r: Request) {
         self.send(RenderCommand::Transport(r));
+    }
+
+    fn song_playing(&self) -> bool {
+        SongState::from_u32(self.link.telemetry.song_state()) == SongState::Playing
+    }
+
+    fn song_request(&mut self, r: SongRequest) {
+        if self.song.is_none() {
+            return;
+        }
+        let r = match r {
+            SongRequest::PlayPause => {
+                self.front = Front::Song;
+                r
+            }
+            SongRequest::SetTempoRatio(ratio) => {
+                let ratio = ratio.clamp(SONG_RATIO_MIN, SONG_RATIO_MAX);
+                self.song_ratio = ratio;
+                SongRequest::SetTempoRatio(ratio)
+            }
+            SongRequest::SetMute(ch, on) => {
+                set_bit(&mut self.song_mutes, ch, on);
+                r
+            }
+            SongRequest::SetSolo(ch, on) => {
+                set_bit(&mut self.song_solos, ch, on);
+                r
+            }
+            _ => r,
+        };
+        self.send(RenderCommand::Song(r));
+    }
+
+    /// Resolves every sound `song` asks for; with each channel's sound
+    /// name.
+    fn song_sounds(&mut self, song: &Song) -> (Arc<SongSounds>, Vec<SongChannel>) {
+        let mut sounds: Vec<SongSound> = Vec::new();
+        let mut names: Vec<((bool, u16, u8), Option<String>)> = Vec::new();
+        for (ch, bank, program) in song.programs() {
+            let perc = ch == 9;
+            if sounds
+                .iter()
+                .any(|s| s.percussion_channel == perc && s.bank == bank && s.program == program)
+            {
+                continue;
+            }
+            let msb = (bank >> 7) as u8;
+            let req = SoundRequest {
+                msb,
+                lsb: (bank & 0x7F) as u8,
+                program,
+                drum: perc,
+            };
+            let drum = perc || self.config.sound.drum_bank_msbs.contains(&msb);
+            let r = resolve_sound(
+                &self.sound_map,
+                &req,
+                &self.config.sound.drum_bank_msbs,
+                &self.sources,
+            );
+            self.note_substitution(bank, program, r.level);
+            let name = r.sound.and_then(|s| self.sources.describe(s)).map(|d| d.1);
+            sounds.push(SongSound {
+                percussion_channel: perc,
+                bank,
+                program,
+                drum,
+                instrument: r.instrument,
+                adjust: r.adjust,
+            });
+            names.push(((perc, bank, program), name));
+        }
+        let channels = (0u8..)
+            .zip(song.channels.iter())
+            .map(|(ch, info)| SongChannel {
+                has_notes: info.has_notes,
+                sound: names
+                    .iter()
+                    .find(|(k, _)| *k == (ch == 9, info.bank, info.program))
+                    .and_then(|(_, n)| n.clone()),
+            })
+            .collect();
+        (Arc::new(SongSounds { sounds }), channels)
+    }
+
+    fn note_substitution(&mut self, bank: u16, program: u8, level: Fallback) {
+        if !matches!(level, Fallback::Exact | Fallback::SameMsbProgram)
+            && self.reported.insert((bank, program))
+        {
+            self.substitutions.push(Substitution {
+                bank,
+                program,
+                level,
+            });
+        }
+    }
+
+    fn song_loaded(&mut self, path: PathBuf, result: Result<Arc<Song>, LoadError>) {
+        self.loading.retain(|p| *p != path);
+        match result {
+            Ok(_) if self.wanted_song.as_ref().is_some_and(|w| *w != path) => {
+                tracing::debug!("{} loaded too late; not used", path.display());
+            }
+            Ok(song) => {
+                let (sounds, channels) = self.song_sounds(&song);
+                self.song = Some(SongInfo {
+                    name: stem(&path),
+                    path,
+                    bars: song.bars(),
+                    channels,
+                });
+                self.song_ratio = 100;
+                self.song_mutes = 0;
+                self.song_solos = 0;
+                self.front = Front::Song;
+                self.send(RenderCommand::LoadSong {
+                    song: Arc::clone(&song),
+                    sounds,
+                });
+                self.song_data = Some(song);
+            }
+            Err(e) => self.message(&path, &e),
+        }
+    }
+
+    /// The song's sounds again (the sources or the sound map changed).
+    fn resolve_song(&mut self) {
+        let Some(song) = self.song_data.clone() else {
+            return;
+        };
+        let (sounds, channels) = self.song_sounds(&song);
+        if let Some(info) = &mut self.song {
+            info.channels = channels;
+        }
+        self.send(RenderCommand::SetSongSounds(sounds));
     }
 
     /// The transport's switches as the render last published them.
@@ -1279,6 +1478,7 @@ impl Conductor {
                     }
                 }
             }
+            Loaded::Song { path, result } => self.song_loaded(path, result),
             Loaded::Source { path, result } => {
                 self.loading.retain(|p| *p != path);
                 self.source_busy = false;
@@ -1346,7 +1546,7 @@ impl Conductor {
             bank,
             program,
         } = e
-            && usize::from(group) != KEYBOARD
+            && usize::from(group) == ACCOMPANIMENT
         {
             self.changed = true;
             self.resolve_part(group, channel, bank, program);
@@ -1367,15 +1567,7 @@ impl Conductor {
             &self.config.sound.drum_bank_msbs,
             &self.sources,
         );
-        if !matches!(r.level, Fallback::Exact | Fallback::SameMsbProgram)
-            && self.reported.insert((bank, program))
-        {
-            self.substitutions.push(Substitution {
-                bank,
-                program,
-                level: r.level,
-            });
-        }
+        self.note_substitution(bank, program, r.level);
         if usize::from(group) == ACCOMPANIMENT {
             let sound = r.sound.and_then(|s| self.sources.describe(s)).map(|d| d.1);
             let entry = PartSound {
@@ -1471,6 +1663,7 @@ impl Conductor {
         for (channel, bank, program) in parts {
             self.resolve_part(ACCOMPANIMENT as u8, channel, bank, program);
         }
+        self.resolve_song();
     }
 
     /// Queues a render command; one the render's queue refuses waits in
@@ -1547,6 +1740,11 @@ impl Conductor {
             setlist: self.setlist,
             setlist_entry: self.setlist_entry,
             setlists_revision: self.setlists_revision,
+            song: self.song.clone(),
+            song_ratio: self.song_ratio,
+            song_mutes: self.song_mutes,
+            song_solos: self.song_solos,
+            front: self.front,
             messages: self.messages.iter().cloned().collect(),
             zones: self.zones,
             part_volumes: self.part_volumes,
@@ -1573,6 +1771,40 @@ fn part_index(part: KeyboardPart) -> usize {
         .iter()
         .position(|p| *p == part)
         .unwrap_or(0)
+}
+
+fn set_bit(bits: &mut u16, ch: u8, on: bool) {
+    let bit = 1u16 << (ch & 15);
+    if on {
+        *bits |= bit;
+    } else {
+        *bits &= !bit;
+    }
+}
+
+/// The actions that play a style section.
+fn is_section_action(a: ControlAction) -> bool {
+    matches!(
+        a,
+        ControlAction::Variation(_)
+            | ControlAction::NextVariation
+            | ControlAction::Fill
+            | ControlAction::Break
+            | ControlAction::Intro(_)
+            | ControlAction::Ending(_)
+    )
+}
+
+fn is_section_request(r: Request) -> bool {
+    matches!(
+        r,
+        Request::Variation(_)
+            | Request::NextVariation
+            | Request::Fill
+            | Request::Break
+            | Request::Intro(_)
+            | Request::Ending(_)
+    )
 }
 
 fn stem(path: &Path) -> String {
