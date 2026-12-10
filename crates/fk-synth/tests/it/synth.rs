@@ -945,3 +945,65 @@ fn shifted_note_ends_by_its_new_key() {
     render(&mut s, 2400);
     assert_eq!(s.active_voices(), 0);
 }
+
+#[test]
+fn first_plays_only_without_other_keys() {
+    let inst = layered(&[&|r| r.trigger = Trigger::First, &|r| {
+        r.trigger = Trigger::Legato
+    }]);
+    let mut s = ready(16, &inst);
+    on(&mut s, 60, 100);
+    assert_eq!(regions_playing(&s), vec![0]);
+    on(&mut s, 62, 100);
+    assert_eq!(regions_playing(&s), vec![0, 1], "62 plays the legato region");
+    assert_eq!(s.active_voices(), 2, "62 did not play the first region");
+}
+
+#[test]
+fn legato_needs_another_key_down() {
+    let inst = layered(&[&|r| r.trigger = Trigger::First, &|r| {
+        r.trigger = Trigger::Legato
+    }]);
+    let mut s = ready(16, &inst);
+    on(&mut s, 60, 100);
+    on(&mut s, 62, 100);
+    off(&mut s, 60);
+    off(&mut s, 62);
+    render(&mut s, 4800);
+    on(&mut s, 64, 100);
+    assert_eq!(regions_playing(&s), vec![0], "no key down: first again");
+}
+
+#[test]
+fn cc_ranges_gate_regions_at_note_on() {
+    let inst = layered(&[&|r| r.cc_ranges = vec![(64, 0, 63)], &|r| {
+        r.cc_ranges = vec![(64, 64, 127)]
+    }]);
+    let mut s = ready(16, &inst);
+    on(&mut s, 60, 100);
+    assert_eq!(regions_playing(&s), vec![0]);
+    off(&mut s, 60);
+    render(&mut s, 4800);
+    cc(&mut s, 64, 127);
+    on(&mut s, 61, 100);
+    assert_eq!(regions_playing(&s), vec![1]);
+}
+
+#[test]
+fn cc_ranges_gate_release_regions_when_they_fire() {
+    let inst = layered(&[
+        &|r| r.keys = (0, 0),
+        &|r| {
+            r.trigger = Trigger::Release;
+            r.cc_ranges = vec![(64, 0, 63)];
+        },
+        &|r| {
+            r.trigger = Trigger::Release;
+            r.cc_ranges = vec![(64, 64, 127)];
+        },
+    ]);
+    let mut s = ready(16, &inst);
+    on(&mut s, 60, 100);
+    off(&mut s, 60);
+    assert_eq!(regions_playing(&s), vec![1]);
+}

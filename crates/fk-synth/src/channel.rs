@@ -50,6 +50,8 @@ pub struct ChannelState {
     param: Param,
     data_msb: u8,
     data_lsb: u8,
+    /// The last value of every controller, for region conditions.
+    cc: [u8; 128],
 }
 
 impl Default for ChannelState {
@@ -75,9 +77,24 @@ impl Default for ChannelState {
             param: Param::None,
             data_msb: 127,
             data_lsb: 127,
+            cc: DEFAULT_CC,
         }
     }
 }
+
+/// Controller values before any message: volume, pan, expression and
+/// reverb as the channel's own defaults.
+const DEFAULT_CC: [u8; 128] = {
+    let mut cc = [0; 128];
+    cc[7] = 100;
+    cc[10] = 64;
+    cc[11] = 127;
+    cc[91] = 40;
+    cc
+};
+
+/// Controllers reset by CC 121, with their values after it.
+const RESET_CC: [(usize, u8); 5] = [(1, 0), (11, 127), (64, 0), (66, 0), (67, 0)];
 
 /// The threshold of a pedal used as a switch.
 const PEDAL_ON: u8 = 64;
@@ -172,7 +189,15 @@ impl ChannelState {
         }
     }
 
+    /// The last value of controller `n` (its default before any message).
+    pub fn controller(&self, n: u8) -> u8 {
+        self.cc.get(usize::from(n)).copied().unwrap_or(0)
+    }
+
     fn control(&mut self, cc: u8, value: u8) -> ChannelChange {
+        if let Some(c) = self.cc.get_mut(usize::from(cc)) {
+            *c = value;
+        }
         match cc {
             0 => self.bank_msb = value,
             32 => self.bank_lsb = value,
@@ -221,6 +246,11 @@ impl ChannelState {
                 self.sostenuto = false;
                 self.soft = false;
                 self.param = Param::None;
+                for (n, v) in RESET_CC {
+                    if let Some(c) = self.cc.get_mut(n) {
+                        *c = v;
+                    }
+                }
                 return ChannelChange::ResetControllers;
             }
             123..=127 => return ChannelChange::NotesOff,

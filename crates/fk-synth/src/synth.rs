@@ -503,6 +503,7 @@ impl Synth {
         let switch = self.keys.get(i).and_then(|k| k.switch);
         let r = self.next_random();
         let first = self.age;
+        let state = self.channels.get(i).copied().unwrap_or_default();
         // At most a pool's worth of layers per note: more would only
         // steal this note's own voices.
         let mut started = 0;
@@ -513,6 +514,7 @@ impl Synth {
             if reg.trigger != Trigger::Release
                 || !rand_ok(reg.rand, r)
                 || !switch_ok(reg.sw_last, switch)
+                || !cc_ok(&reg.cc_ranges, &state)
             {
                 continue;
             }
@@ -548,6 +550,12 @@ impl Synth {
             keys.switch = Some(key);
         }
         let k = usize::from(key.min(127));
+        // Other keys of the channel down, for first and legato regions.
+        let others = keys
+            .vel
+            .iter()
+            .enumerate()
+            .any(|(j, v)| *v > 0 && j != k);
         if let (Some(v), Some(t)) = (keys.vel.get_mut(k), keys.since.get_mut(k)) {
             *v = vel;
             *t = clock;
@@ -558,6 +566,7 @@ impl Synth {
         let r = self.next_random();
         // Voices newer than this belong to this note: its own layers.
         let first = self.age;
+        let state = self.channels.get(i).copied().unwrap_or_default();
         // At most a pool's worth of layers per note: more would only
         // steal this note's own voices.
         let mut started = 0;
@@ -567,8 +576,15 @@ impl Synth {
             }
             let (len, pos) = reg.seq;
             let seq_ok = len <= 1 || seq % len + 1 == pos;
-            if reg.trigger != Trigger::Attack
+            let trigger_ok = match reg.trigger {
+                Trigger::Attack => true,
+                Trigger::First => !others,
+                Trigger::Legato => others,
+                Trigger::Release => false,
+            };
+            if !trigger_ok
                 || !seq_ok
+                || !cc_ok(&reg.cc_ranges, &state)
                 || !rand_ok(reg.rand, r)
                 || !switch_ok(reg.sw_last, switch)
             {
@@ -744,6 +760,13 @@ impl Synth {
 /// A region's random range holds `r` (`hi = 1` includes 1).
 fn rand_ok((lo, hi): (f32, f32), r: f32) -> bool {
     r >= lo && (r < hi || hi >= 1.0)
+}
+
+/// Every controller condition of a region holds on the channel.
+fn cc_ok(ranges: &[(u8, u8, u8)], state: &ChannelState) -> bool {
+    ranges
+        .iter()
+        .all(|&(n, lo, hi)| (lo..=hi).contains(&state.controller(n)))
 }
 
 /// A region's key-switch condition holds for the channel's last switch.
