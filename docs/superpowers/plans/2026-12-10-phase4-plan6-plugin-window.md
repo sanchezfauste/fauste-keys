@@ -18,6 +18,15 @@ reads the state back on `closed` and stores it in the part's choice.
 **Spec:** `docs/superpowers/specs/2026-12-10-phase4-better-sound-design.md`
 §4.6 (and §4.5 with its "As built").
 
+> **As built:** `open_window(parent)` became `create_window(scale)` plus
+> `attach_window(parent)` (CLAP creates the view before its parent
+> exists), and `window_size_changed` became `window_resized`. The
+> windowless test uses a new variant, `fauste-keys.test-sine-plain`. The
+> helper ticks every 5 ms. The dependencies are winit (features `rwh_06`
+> and `x11`, which re-exports raw-window-handle) and, on Unix, `libc`.
+> The message ids are `plugin-window-button`, `plugin-window-of` and
+> `notice-plugin-window`.
+
 ## Global Constraints
 
 - `unsafe` only in `fk-plugins` and `test-sine`, each use with
