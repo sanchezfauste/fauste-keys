@@ -33,6 +33,21 @@ struct PluginRig {
     input: Producer<InputEvent>,
     now: Instant,
     dir: tempfile::TempDir,
+    /// What happened, for a test that times out.
+    diag: Diag,
+}
+
+/// A record of the rig's ticks, printed when a wait times out.
+#[derive(Default, Debug)]
+struct Diag {
+    ticks: u64,
+    silent: u64,
+    peak: f32,
+    slowest_ms: u128,
+    total_ms: u128,
+    rechosen: u32,
+    live_seen: u64,
+    events: Vec<String>,
 }
 
 impl PluginRig {
@@ -63,6 +78,7 @@ impl PluginRig {
             input,
             now,
             dir: tempfile::tempdir().unwrap(),
+            diag: Diag::default(),
         };
         // A sampler sound for the parts to fall back on.
         let gm = rig.dir.path().join("gm.sf2");
@@ -89,14 +105,42 @@ impl PluginRig {
     fn tick(&mut self) -> Vec<f32> {
         self.now += Duration::from_millis(3);
         self.c.step(self.now);
+        let started = Instant::now();
         let out = Offline {
             rate: SR,
             block: PLUGIN_BLOCK,
             channels: 2,
         }
         .run(&mut self.r, PLUGIN_BLOCK);
+        let ms = started.elapsed().as_millis();
         self.c.step(self.now);
-        out.chunks(2).map(|f| f[0]).collect()
+        let left: Vec<f32> = out.chunks(2).map(|f| f[0]).collect();
+        let peak = left.iter().fold(0f32, |m, x| m.max(x.abs()));
+        let snap = self.snap();
+        let d = &mut self.diag;
+        d.ticks += 1;
+        d.total_ms += ms;
+        d.slowest_ms = d.slowest_ms.max(ms);
+        d.peak = d.peak.max(peak);
+        if peak <= 0.01 {
+            d.silent += 1;
+        }
+        if snap.keyboard_plugins_live[0] {
+            d.live_seen += 1;
+        }
+        if d.events.len() < 40 {
+            let state = format!(
+                "chosen={} live={} notices={}",
+                snap.config.sound.keyboard_plugins[0].is_some(),
+                snap.keyboard_plugins_live[0],
+                snap.messages.len()
+            );
+            if d.events.last().is_none_or(|l| !l.ends_with(&state)) {
+                d.events
+                    .push(format!("tick {} ({ms} ms): {state}", d.ticks));
+            }
+        }
+        left
     }
 
     fn key(&mut self, key: u8, on: bool) {
@@ -123,7 +167,12 @@ impl PluginRig {
     fn until(&mut self, what: &str, mut done: impl FnMut(&mut PluginRig) -> bool) {
         let until = Instant::now() + Duration::from_secs(20);
         while !done(self) {
-            assert!(Instant::now() < until, "never: {what}");
+            assert!(
+                Instant::now() < until,
+                "never: {what}\n{:#?}\nnotices: {:?}",
+                self.diag,
+                self.snap().messages
+            );
             self.tick();
         }
     }
@@ -146,6 +195,7 @@ impl PluginRig {
         self.key(69, true);
         self.until("the plugin sounds", |rig| {
             if rig.snap().config.sound.keyboard_plugins[0].is_none() {
+                rig.diag.rechosen += 1;
                 choose(rig);
                 rig.key(69, false);
                 rig.key(69, true);
