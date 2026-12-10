@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use fk_model::config::{ArrangerConfig, Config};
-use fk_model::control::ControlAction;
+use fk_model::control::{Binding, ControlAction};
 use fk_model::registration::Bank;
 use fk_model::section::Section;
 use fk_model::setlist::Setlist;
@@ -39,6 +39,9 @@ pub struct AppSnapshot {
     pub ports: Vec<(String, bool)>,
     /// The action waiting for a control to bind (Learn).
     pub learn: Option<ControlAction>,
+    /// A learned control that another action has, waiting for the UI to
+    /// confirm the move (`ConfirmLearn`), and that other action.
+    pub learn_offer: Option<(Binding, ControlAction)>,
     pub transport: TransportView,
     pub counters: Counters,
     /// The split point and the keyboard parts switched on.
@@ -95,6 +98,7 @@ impl Default for AppSnapshot {
             audio: None,
             ports: Vec::new(),
             learn: None,
+            learn_offer: None,
             transport: TransportView::default(),
             counters: Counters::default(),
             zones: ZoneSettings::new(ArrangerConfig::default().split_point),

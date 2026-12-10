@@ -16,7 +16,10 @@ use crossbeam_channel::{Receiver, Sender, TrySendError};
 use fk_midi::MidiMessage;
 use fk_model::chord::{Chord, ChordType};
 use fk_model::config::Config;
-use fk_model::control::{ActionState, Binding, ControlAction, ControlEvent, SoundChoice};
+use fk_model::control::{
+    ActionState, Binding, ControlAction, ControlEvent, Shortcut, SoundChoice, bind_control,
+    control_owner,
+};
 use fk_model::note::PitchClass;
 use fk_model::registration::{Bank, FreezeGroup, PartSettings, Registration, bank_file_name};
 use fk_model::section::Variation;
@@ -149,8 +152,13 @@ pub enum Command {
     SetConfig(Box<Config>),
     /// The control bindings, as the settings screen edits them.
     SetBindings(Vec<Binding>),
-    /// Starts (or with `None` cancels) learning a control for an action.
+    /// Starts (or with `None` cancels) learning a control for an action;
+    /// `None` also drops a learn offer.
     Learn(Option<ControlAction>),
+    /// Applies (true) or drops (false) the learn offer.
+    ConfirmLearn(bool),
+    /// The computer-keyboard shortcuts as edited.
+    SetShortcuts(Vec<Shortcut>),
     /// The MIDI input ports and whether each is connected.
     SetPorts(Vec<(String, bool)>),
     /// Ends a spawned conductor (other handles may still exist).
@@ -274,6 +282,8 @@ pub struct Conductor {
     audio_devices: Arc<[AudioHost]>,
     ports: Vec<(String, bool)>,
     learn: Option<ControlAction>,
+    /// A learned control another action has, and that action.
+    learn_offer: Option<(Binding, ControlAction)>,
     /// The transport as last published, to notice the render's changes.
     shown: TransportView,
     /// The audio report as last published (counters change without a
@@ -367,6 +377,7 @@ impl Conductor {
             audio_devices: Arc::from([]),
             ports: Vec::new(),
             learn: None,
+            learn_offer: None,
             shown: TransportView::default(),
             shown_audio: None,
             tap: TapTempo::new(),
@@ -659,6 +670,20 @@ impl Conductor {
             Command::Learn(a) => {
                 self.learn = a;
                 self.learning.store(a.is_some(), Ordering::Relaxed);
+                if a.is_none() {
+                    self.learn_offer = None;
+                }
+            }
+            Command::ConfirmLearn(yes) => {
+                if let Some((b, _)) = self.learn_offer.take()
+                    && yes
+                {
+                    self.bind(b);
+                }
+            }
+            Command::SetShortcuts(list) => {
+                self.config.controls.shortcuts = list;
+                self.revision += 1;
             }
             Command::SetPorts(p) => self.ports = p,
             // `spawn` ends after this round; a stepped conductor goes on.
@@ -694,16 +719,23 @@ impl Conductor {
                     return;
                 };
                 self.learning.store(false, Ordering::Relaxed);
-                let b = &mut self.config.controls.bindings;
-                // One control per action, one action per control.
-                b.retain(|x| x.source != source && x.action != action);
-                b.push(Binding { source, action });
-                self.bindings.store(Arc::new(b.clone()));
-                self.revision += 1;
+                let b = Binding { source, action };
+                // A control another action has waits for the UI to ask.
+                match control_owner(&self.config.controls.bindings, &source, action) {
+                    Some(other) => self.learn_offer = Some((b, other)),
+                    None => self.bind(b),
+                }
             }
             ControlEvent::PortLost(name) => self.port(name, false),
             ControlEvent::PortFound(name) => self.port(name, true),
         }
+    }
+
+    fn bind(&mut self, b: Binding) {
+        let list = &mut self.config.controls.bindings;
+        bind_control(list, b);
+        self.bindings.store(Arc::new(list.clone()));
+        self.revision += 1;
     }
 
     fn port(&mut self, name: String, connected: bool) {
@@ -813,6 +845,7 @@ impl Conductor {
         cfg.sound.sources.clone_from(&old.sound.sources);
         cfg.sound.keyboard.clone_from(&old.sound.keyboard);
         cfg.controls.bindings.clone_from(&old.controls.bindings);
+        cfg.controls.shortcuts.clone_from(&old.controls.shortcuts);
         cfg.setlists.active.clone_from(&old.setlists.active);
         cfg.arranger.split_point = old.arranger.split_point;
         cfg.library
@@ -1524,6 +1557,7 @@ impl Conductor {
             audio: self.shown_audio.clone(),
             ports: self.ports.clone(),
             learn: self.learn,
+            learn_offer: self.learn_offer,
             transport: self.shown,
             counters: crate::snapshot::Counters {
                 render_commands_dropped: self.dropped,

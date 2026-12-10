@@ -58,7 +58,8 @@ app reopens in it if you quit while in it.
 | F11 | Stage mode on or off |
 
 Next, Previous, songs 1–16 of the setlist and stage mode can also be
-bound to a MIDI control or pedal in **Settings › MIDI**.
+bound to a MIDI control, a pedal or another key in **Settings ›
+Controls**.
 
 ## Where setlists are kept
 

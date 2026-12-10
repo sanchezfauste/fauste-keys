@@ -75,8 +75,8 @@ substitute, and the files that did not load.
 
 The sustain pedal (controller 64) works as on any keyboard. The soft
 pedal steps to the next variation and the sostenuto pedal starts and
-stops the style; [Settings › MIDI](settings.md#midi) changes these and
-binds any other pedal, key or controller with Learn.
+stops the style; [Settings › Controls](settings.md#controls) changes
+these and binds any other pedal, key or controller.
 
 ## Computer-keyboard shortcuts
 
@@ -100,8 +100,8 @@ binds any other pedal, key or controller with Learn.
 | F11 | Stage mode on or off |
 
 Shortcuts do nothing while you type in a text field, while the About
-window, the library or the registration name window is open (Escape closes it), while the Setlists window is open (close it with its ✕), or in the settings (Escape goes back). They are listed in
-`controls.shortcuts` in the configuration file.
+window, the library or the registration name window is open (Escape closes it), while the Setlists window is open (close it with its ✕), or in the settings (Escape goes back). Change them in
+[Settings › Controls](settings.md#controls).
 
 ## Where the app keeps its files
 

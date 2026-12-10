@@ -4,16 +4,16 @@ Fauste Keys is a Cargo workspace (spec §2.1). Implemented so far:
 
 | Crate | Status | Content |
 |---|---|---|
-| `fk-model` | partial | `config` (every user value with default and range), `control` (`ControlAction`, bindings, `Switch`, default shortcuts), `note` (`KeySet`, `PitchClass`), `chord` (the 34-type chord dictionary, `Chord`), `recognize` (fingered and single-finger chord recognition, R6–R8, R10), `touch` (`VelocityCurve`, R5), `zones` (`KeyboardRouter`, R1–R3), `section` (`Section`, `SectionSet` with the R20/R22 fallbacks), `transport` (the section state machine, R13–R28), `tap` (`TapTempo`, R24), `transpose` (`transpose_note`, `ChannelRules`, `retrigger`, R29–R31), `soundmap` (`SoundMap`, request resolution, velocity zones), `registration` (`Registration`, `PartSettings`, `Bank`, `FreezeGroup`), `setlist` (`Setlist`, `SetlistEntry`) |
+| `fk-model` | partial | `config` (every user value with default and range), `control` (`ControlAction`, bindings, `Switch`, default shortcuts, the assignment rules `bind_control`/`bind_key`, `control_owner`/`key_owner`, `default_control`/`default_key`), `note` (`KeySet`, `PitchClass`), `chord` (the 34-type chord dictionary, `Chord`), `recognize` (fingered and single-finger chord recognition, R6–R8, R10), `touch` (`VelocityCurve`, R5), `zones` (`KeyboardRouter`, R1–R3), `section` (`Section`, `SectionSet` with the R20/R22 fallbacks), `transport` (the section state machine, R13–R28), `tap` (`TapTempo`, R24), `transpose` (`transpose_note`, `ChannelRules`, `retrigger`, R29–R31), `soundmap` (`SoundMap`, request resolution, velocity zones), `registration` (`Registration`, `PartSettings`, `Bank`, `FreezeGroup`), `setlist` (`Setlist`, `SetlistEntry`) |
 | `fk-midi` | done for Phase 1 | `MidiMessage` (live input parsing, wire bytes), `parse_smf` (format 0 and 1, total, with warnings for damaged tracks), `trailing_chunks` (the chunks after the tracks, used for style files); `testing::SmfWriter` behind the `testing` feature |
 | `fk-library` | Phase 2 | `Index` (SQLite, never fails to open: rebuilt when damaged or of another layout, in memory as the last resort), `scan` (incremental, cancellable, with progress), `search` and `folders`, `fold`; the `fk-library` thread (`spawn_library`, `LibraryRequest`, `LibraryView`) |
 | `fk-store` | partial | `AppPaths` (`FAUSTE_KEYS_HOME`), `write_atomic` with backups, `load_config`/`save_config` (lenient, quarantine, newer-version protection), `load_sound_map`/`save_sound_map`, `load_favourites`/`save_favourites`, `load_banks`/`save_bank`/`bank_file_name`, `load_setlists`/`save_setlist` (both on `named_files`: listing, backups, set-aside, names kept apart), `AppPaths::favourites_file`, `library_file`, `registrations_dir` and `setlists_dir` |
 | `fk-style` | done for Phase 1; Phase 2: song titles | `parse_mdb` (total): the song records of the `FNRc` chunk (`SongEntry`: title, genre, keywords, tempo, meter, Latin-1 text). `parse_style` (total): the track split into sections, the setup events, tempo, time signature, generation, the `CASM` chord-table records (`RawChordTable`, `decode` into `ChannelRules`) and each section's routing per source channel (`SectionData::channels`, `default_channels`) |
 | `fk-synth` | partial | the instrument model (`Instrument`, `Region`, `Sample` in `f32` or `i16`), DSP units (`dsp`: envelope, low-pass filter, LFO), `Voice`, `ChannelState`, `Synth` (voice pool, channel groups, pedals, stealing, retire list), `sf2` (`read_sf2` raw records, total; `load_sf2` into a `SoundBank`, SF3 included), `decode` (WAV, FLAC, Ogg Vorbis), `sfz` (`parse_sfz`, `load_sfz` through a `FileSource`), `fx` (reverb, chorus, master EQ, compressor, limiter, the `Effects` rack), `LoadOptions`; `testing::{Sf2Writer, WavWriter, MemFiles}` behind the `testing` feature |
-| `fk-engine` | done for Phase 1; Phase 2: preview, registrations (banks, capture and recall, `SetBanks`, `StoreRegistration`, `AddBank`), setlists (`SetSetlists`, `AddSetlist`, `SelectSetlist`, the edits by file, navigation), stage mode | the render (`Render`, `RenderSettings`, `RenderHandle`, `RenderLink`): the command, input, event and garbage queues (`RenderCommand`, `InputEvent`, `RenderEvent`, `Garbage`), sound-map adjustments per channel (`SoundAdjust`), the keyboard path, the style sequencer with the parts' sounding-note tables and the chord tables' routing, transposition and retrigger rules, Panic, `Telemetry`, the event log; `audio` (`AudioOut` with `restart`, `Device` with `configure`, `DeviceCallback`, `CpalDevice`, the virtual clock); `loader` (`Loader`, `LoadError`); `sounds` (`Sources`, `resolve_sound`); `conductor` (`Conductor`, `ConductorHandle`, `Command`); `snapshot` (`AppSnapshot`, `Notice`, `AudioHost`); the `testing` feature re-exports the telemetry setters (`telemetry_set`) for interface tests |
+| `fk-engine` | done for Phases 1 and 2: preview, registrations (banks, capture and recall, `SetBanks`, `StoreRegistration`, `AddBank`), setlists (`SetSetlists`, `AddSetlist`, `SelectSetlist`, the edits by file, navigation), stage mode, the bindings editor's `SetShortcuts`, `ConfirmLearn` and `learn_offer` | the render (`Render`, `RenderSettings`, `RenderHandle`, `RenderLink`): the command, input, event and garbage queues (`RenderCommand`, `InputEvent`, `RenderEvent`, `Garbage`), sound-map adjustments per channel (`SoundAdjust`), the keyboard path, the style sequencer with the parts' sounding-note tables and the chord tables' routing, transposition and retrigger rules, Panic, `Telemetry`, the event log; `audio` (`AudioOut` with `restart`, `Device` with `configure`, `DeviceCallback`, `CpalDevice`, the virtual clock); `loader` (`Loader`, `LoadError`); `sounds` (`Sources`, `resolve_sound`); `conductor` (`Conductor`, `ConductorHandle`, `Command`); `snapshot` (`AppSnapshot`, `Notice`, `AudioHost`); the `testing` feature re-exports the telemetry setters (`telemetry_set`) for interface tests |
 | `fk-backends` | done for Phase 1 | `AudioCallback`, `Offline` (renders into memory, for tests), `Null` (a thread that keeps time without a device), `CpalBackend` (`hosts`, `output_devices`, `plan`, `start`), `CpalStream` (errors, xruns, loss, real-time refusal), `classify` |
 | `fk-control` | done for Phase 1 | `InputHub` (bindings, switches, learn, held notes, pedals and pitch bend per port, released on port loss; `retry_pending`), `Ports` (open, rescan, reconnect) over a `MidiSystem`, `MidirSystem` |
-| `fk-app` | done for Phase 1 | `cli`, `session` (`Session`, `Devices`, `Dialogs`, `AudioList`, `ServiceRequest`, the services thread), `first_start`, `start_app`, `logging` (`RotatingFile`), `crash` (`Reports`, the panic hook), `i18n` (Fluent, `notice_text`), `dialogs` (`RfdDialogs`), `ui` (`Controller`, `Shell`, `AppUi`, the header, sections, parts, on-screen keyboard, status bar, sound picker, shortcuts, About, the library browser (`ui/library.rs`), the registration bar (`ui/registrations.rs`), the setlist line and editor (`ui/setlists.rs`), the stage screen (`ui/stage.rs`), `settings` with its six tabs); the session loads the registration banks and setlists and the services thread saves them |
+| `fk-app` | done for Phases 1 and 2 | `cli`, `session` (`Session`, `Devices`, `Dialogs`, `AudioList`, `ServiceRequest`, the services thread), `first_start`, `start_app`, `logging` (`RotatingFile`), `crash` (`Reports`, the panic hook), `i18n` (Fluent, `notice_text`), `dialogs` (`RfdDialogs`), `ui` (`Controller`, `Shell`, `AppUi`, the header, sections, parts, on-screen keyboard, status bar, sound picker, shortcuts, About, the library browser (`ui/library.rs`), the registration bar (`ui/registrations.rs`), the setlist line and editor (`ui/setlists.rs`), the stage screen (`ui/stage.rs`), `settings` with its seven tabs); the session loads the registration banks and setlists and the services thread saves them |
 
 Dependency direction: `fk-app → every other crate`; `fk-engine → fk-synth, fk-style, fk-midi, fk-model,
 fk-backends`; `fk-backends → fk-model`; `fk-control → fk-midi, fk-model`; `fk-store → fk-model`;
@@ -698,7 +698,12 @@ and publishes an `AppSnapshot` through `ArcSwap` when something changed.
   the spawned conductor wakes for control events as for commands.
 - **Learn**: `Command::Learn(Some(action))` raises the learning flag the
   input hub reads; the next control pressed becomes the action's only
-  binding and the control's only action, saved in `controls.bindings`.
+  binding and the control's only action (`fk_model::control::bind_control`),
+  saved in `controls.bindings`. A control that another action has is
+  not bound at once: it waits in the snapshot's `learn_offer` (the
+  binding and the action that has the control) until
+  `ConfirmLearn(true)` binds it or `ConfirmLearn(false)` or `Learn(None)`
+  drops it. Computer keys change through `SetShortcuts`.
 - **A full render queue**: a command waits in a retry list (as long as
   the command channel); past it the command is dropped (its assets with
   it, on this thread) and counted.
@@ -725,10 +730,11 @@ and publishes an `AppSnapshot` through `ArcSwap` when something changed.
   `Command::Shutdown` when the queue has room) ends the spawned conductor
   after the round that publishes everything sent before it.
 - **Settings**: `Command::SetConfig` keeps the fields the conductor owns
-  (the sources, the keyboard sounds, the bindings, the split point and
-  the library folders), since the screen's copy may be older; they change
-  through their own commands (`AddSource`, `RemoveSource`,
-  `SetKeyboardSound`, `SetBindings`, `SetZones`, Learn,
+  (the sources, the keyboard sounds, the bindings, the shortcuts, the
+  split point, the library folders and the setlist in use), since the
+  screen's copy may be older; they change through their own commands
+  (`AddSource`, `RemoveSource`, `SetKeyboardSound`, `SetBindings`,
+  `SetShortcuts`, `SetZones`, Learn,
   `AddLibraryFolder`, `RemoveLibraryFolder`; adding a folder already
   listed changes nothing).
 - **Preview**: `Command::Preview(Some(path))` remembers the loaded style,
@@ -931,13 +937,21 @@ next"), which the tests query.
 
 **The settings** (`ui/settings/`, spec §6.3) replace the main screen's
 central area when the gear button is pressed: one module per tab (Audio,
-MIDI, Arranger, Sound, Library, Interface), each a function of the frame and a
+MIDI, Controls, Arranger, Sound, Library, Interface), each a function of the frame and a
 `SettingsState`. A change is a `SetConfig` built by `edit_config` from the
 snapshot's copy (sliders and drag values send once per gesture), or the
 tab's own command: `RestartAudio` after a host or device change (the
 `AudioOut` drops its stream, hands the choice to `Device::configure`,
-forgets a refused rate and reopens), `SetBindings` and `Learn` (a Learn
-still waiting is cancelled when the tab or the settings close),
+forgets a refused rate and reopens), the **Controls** tab's
+`SetBindings`, `SetShortcuts`, `Learn` and `ConfirmLearn` (one row per
+bindable action with its control and key, each learned, removed or reset
+to its default; a key is learned in the UI from the next key press
+without Ctrl, Alt or Command, Escape cancelling; a learned or reset
+control or key that another action has opens a Move / Keep window, as
+does the conductor's `learn_offer` (Move works the lists out again from the snapshot of that frame; keys are compared and saved as egui spells them, so `ArrowUp` and `Up` are one key); a learning still waiting is
+cancelled when the tab or the settings close; while a control or key is
+being learned or a Move / Keep window is open, Escape cancels or answers
+Keep instead of leaving the settings),
 `SetZones`, `AddSource`/`RemoveSource`, the library folders
 (`RemoveLibraryFolder`, `ServiceRequest::AddLibraryFolder`, and a
 `LibraryRequest::Rescan` sent straight to the library), and `SetMapEntry`, which the
