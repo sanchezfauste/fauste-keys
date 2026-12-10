@@ -417,3 +417,119 @@ fn panic_forgets_the_held_keys() {
     run(&mut r, BLOCK);
     assert_eq!(h.telemetry.keys(), [0, 0]);
 }
+
+fn full_keyboard(h: &mut RenderHandle, window_ms: u16) {
+    let arranger = ArrangerConfig {
+        chord_mode: fk_model::config::ChordMode::FullKeyboard,
+        full_keyboard_window_ms: window_ms,
+        ..ArrangerConfig::default()
+    };
+    send(h, RenderCommand::SetArranger(arranger));
+}
+
+/// Frames that cover `ms`, rounded up to whole blocks.
+fn ms(ms: usize) -> usize {
+    (crate::support::SR as usize * ms / 1000).div_ceil(BLOCK) * BLOCK
+}
+
+#[test]
+fn r9_full_keyboard_chord_follows_both_hands() {
+    let (mut r, mut h) = render();
+    send(
+        &mut h,
+        zones(54, &[KeyboardPart::Right1, KeyboardPart::Left]),
+    );
+    full_keyboard(&mut h, 50);
+    // C low, E and G above the split: one chord, all on Right 1.
+    for k in [36, 64, 79] {
+        down(&mut h, k);
+    }
+    run(&mut r, BLOCK);
+    assert_eq!(r.chord(), None, "the window has not ended");
+    let notes: Vec<u8> = played(&mut r)
+        .into_iter()
+        .filter_map(|m| match m {
+            MidiMessage::NoteOn { ch: 0, key, .. } => Some(key),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(notes, vec![36, 64, 79], "every key sounds Right 1");
+    run(&mut r, ms(50));
+    assert_eq!(r.chord(), Some(chord(0, ChordType::Major)));
+}
+
+#[test]
+fn r9_full_keyboard_melody_note_keeps_the_chord() {
+    let (mut r, mut h) = render();
+    full_keyboard(&mut h, 0);
+    for k in [48, 52, 55] {
+        down(&mut h, k);
+    }
+    run(&mut r, BLOCK);
+    assert_eq!(r.chord(), Some(chord(0, ChordType::Major)));
+    // C-E-G-F# matches no chord: the melody note keeps C.
+    down(&mut h, 78);
+    run(&mut r, BLOCK);
+    assert_eq!(r.chord(), Some(chord(0, ChordType::Major)));
+    // A single note after release is not a chord either.
+    for k in [48, 52, 55, 78] {
+        up(&mut h, k);
+    }
+    down(&mut h, 74);
+    run(&mut r, BLOCK);
+    assert_eq!(r.chord(), Some(chord(0, ChordType::Major)));
+}
+
+#[test]
+fn r9_full_keyboard_release_cancels_the_window() {
+    let (mut r, mut h) = render();
+    full_keyboard(&mut h, 50);
+    for k in [48, 52, 55] {
+        down(&mut h, k);
+    }
+    run(&mut r, BLOCK);
+    for k in [48, 52, 55] {
+        up(&mut h, k);
+    }
+    run(&mut r, ms(100));
+    assert_eq!(r.chord(), None);
+}
+
+#[test]
+fn r9_full_keyboard_without_accompaniment_splits() {
+    let (mut r, mut h) = render();
+    send(
+        &mut h,
+        zones(54, &[KeyboardPart::Right1, KeyboardPart::Left]),
+    );
+    full_keyboard(&mut h, 0);
+    accompaniment(&mut h, false);
+    for k in [36, 40, 43] {
+        down(&mut h, k);
+    }
+    run(&mut r, BLOCK);
+    assert_eq!(r.chord(), None);
+    assert!(
+        played(&mut r)
+            .iter()
+            .all(|m| matches!(m, MidiMessage::NoteOn { ch: 3, .. }))
+    );
+}
+
+#[test]
+fn r9_full_keyboard_added_note_keeps_the_triad() {
+    let (mut r, mut h) = render();
+    full_keyboard(&mut h, 0);
+    for k in [48, 52, 55] {
+        down(&mut h, k);
+    }
+    run(&mut r, BLOCK);
+    // D, A, B over C-E-G would read Cadd9, C6, Cmaj7: one new note keeps C.
+    for k in [74, 81, 83] {
+        down(&mut h, k);
+        run(&mut r, BLOCK);
+        assert_eq!(r.chord(), Some(chord(0, ChordType::Major)));
+        up(&mut h, k);
+        run(&mut r, BLOCK);
+    }
+}

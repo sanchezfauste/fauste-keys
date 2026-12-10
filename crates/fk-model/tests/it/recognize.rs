@@ -154,3 +154,120 @@ fn r7_minor_first_inversion_beats_fifthless_sixth() {
         chord(0, ChordType::Sixth)
     );
 }
+
+fn full(list: &[u8], inversion: bool) -> Recognition {
+    recognize(keys(list), ChordMode::FullKeyboard, inversion)
+}
+
+#[test]
+fn r9_full_keyboard_needs_three_pitch_classes() {
+    assert_no_alloc(|| {
+        assert_eq!(full(&[36, 64], false), Recognition::NoChange);
+        assert_eq!(full(&[60], false), Recognition::NoChange);
+        // Two pitch classes over several octaves are still two.
+        assert_eq!(full(&[36, 48, 64, 76], false), Recognition::NoChange);
+        assert_eq!(full(&[36, 64, 79], false), chord(0, ChordType::Major));
+        assert_eq!(full(&[36, 64, 79, 82], false), chord(0, ChordType::Seventh));
+        // No chord among the held keys keeps the chord.
+        assert_eq!(full(&[60, 61, 62], false), Recognition::NoChange);
+    });
+}
+
+#[test]
+fn r9_full_keyboard_bass_inversion() {
+    let r = full(&[40, 60, 67, 72], true);
+    assert_eq!(
+        r,
+        Recognition::Chord(Chord {
+            root: PitchClass::new(0),
+            kind: ChordType::Major,
+            bass: Some(PitchClass::new(4)),
+        })
+    );
+}
+
+mod window {
+    use assert_no_alloc::assert_no_alloc;
+    use fk_model::chord::{Chord, ChordType};
+    use fk_model::note::{KeySet, PitchClass};
+    use fk_model::recognize::{ChordWindow, Recognition, recognize_full};
+
+    fn keys(list: &[u8]) -> KeySet {
+        let mut k = KeySet::default();
+        for key in list {
+            k.insert(*key);
+        }
+        k
+    }
+
+    #[test]
+    fn r9_window_counts_frames() {
+        assert_no_alloc(|| {
+            let mut w = ChordWindow::default();
+            assert!(!w.pending());
+            assert_eq!(w.advance(1000), None);
+            w.key_down(60, 100);
+            assert!(w.pending());
+            assert_eq!(w.advance(60), None);
+            assert_eq!(w.advance(40), Some(keys(&[60])));
+            assert!(!w.pending());
+            assert_eq!(w.advance(10), None);
+        });
+    }
+
+    #[test]
+    fn r9_window_restarts_on_key_down_and_gathers_the_keys() {
+        let mut w = ChordWindow::default();
+        w.key_down(60, 100);
+        assert_eq!(w.advance(80), None);
+        w.key_down(64, 100);
+        assert_eq!(w.advance(80), None);
+        assert_eq!(w.advance(20), Some(keys(&[60, 64])));
+        // The next window starts with no keys.
+        w.key_down(67, 0);
+        assert_eq!(w.advance(0), Some(keys(&[67])));
+    }
+
+    #[test]
+    fn r9_window_cancel() {
+        let mut w = ChordWindow::default();
+        w.key_down(60, 10);
+        w.cancel();
+        assert!(!w.pending());
+        assert_eq!(w.advance(100), None);
+    }
+
+    #[test]
+    fn r9_window_zero_fires_on_next_advance() {
+        let mut w = ChordWindow::default();
+        w.key_down(60, 0);
+        assert!(w.advance(0).is_some());
+    }
+
+    #[test]
+    fn r9_a_chord_needs_three_new_pitch_classes() {
+        assert_no_alloc(|| {
+            let held = keys(&[48, 52, 55, 62]);
+            // A melody note over a held C triad: C stays, not Cadd9.
+            assert_eq!(
+                recognize_full(held, keys(&[62]), false),
+                Recognition::NoChange
+            );
+            let held = keys(&[48, 52, 55, 69]);
+            assert_eq!(
+                recognize_full(held, keys(&[69]), false),
+                Recognition::NoChange
+            );
+            // A whole new chord struck reads with every held key.
+            let held = keys(&[36, 53, 57, 60]);
+            assert_eq!(
+                recognize_full(held, keys(&[53, 57, 60]), false),
+                Recognition::Chord(Chord {
+                    root: PitchClass::new(5),
+                    kind: ChordType::Major,
+                    bass: None,
+                })
+            );
+        });
+    }
+}

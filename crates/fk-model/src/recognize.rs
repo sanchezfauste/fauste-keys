@@ -19,11 +19,13 @@ pub enum Recognition {
 
 /// Reads a chord from the held chord-zone keys.
 ///
-/// `FullKeyboard` behaves as `Fingered` until Phase 5. An empty set gives
-/// `NoChange`; left hold and sync stop are the caller's (R11).
+/// `FullKeyboard` reads as `Fingered` but needs three pitch classes, so
+/// melody notes and intervals never change the chord (R9). An empty set
+/// gives `NoChange`; left hold and sync stop are the caller's (R11).
 pub fn recognize(keys: KeySet, mode: ChordMode, bass_inversion: bool) -> Recognition {
     let chord = match mode {
         ChordMode::SingleFinger if keys.len() <= 3 => single_finger(keys),
+        ChordMode::FullKeyboard if keys.pitch_classes().count_ones() < 3 => None,
         _ => fingered(keys),
     };
     match chord {
@@ -137,4 +139,58 @@ fn fingered(keys: KeySet) -> Option<Chord> {
     }
     let bass_root = lowest % 12;
     best(pcs, bass_root, Fit::Exact).or_else(|| best(pcs, bass_root, Fit::FifthOmitted))
+}
+
+/// Full-keyboard recognition (R9) when a window ends: `held` are every
+/// held key, `fresh` the keys that went down in the window. Fewer than
+/// three new pitch classes keep the chord, so a melody note over a held
+/// chord never turns it into an added-note chord.
+pub fn recognize_full(held: KeySet, fresh: KeySet, bass_inversion: bool) -> Recognition {
+    if fresh.pitch_classes().count_ones() < 3 {
+        return Recognition::NoChange;
+    }
+    recognize(held, ChordMode::FullKeyboard, bass_inversion)
+}
+
+/// The full-keyboard recognition window (R9), counted in frames: each
+/// key-down restarts it and adds its key; it fires once, with the keys
+/// that went down, when no key has gone down for its length.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ChordWindow {
+    remaining: Option<u32>,
+    fresh: KeySet,
+}
+
+impl ChordWindow {
+    /// `key` went down: the window ends `frames` from now.
+    pub fn key_down(&mut self, key: u8, frames: u32) {
+        self.remaining = Some(frames);
+        self.fresh.insert(key);
+    }
+
+    /// Forgets a pending window (every key released, R11).
+    pub fn cancel(&mut self) {
+        *self = Self::default();
+    }
+
+    pub fn pending(&self) -> bool {
+        self.remaining.is_some()
+    }
+
+    /// Counts `frames` of time; the keys that went down, once, when the
+    /// window has elapsed.
+    pub fn advance(&mut self, frames: u32) -> Option<KeySet> {
+        match self.remaining {
+            Some(left) if left <= frames => {
+                let fresh = self.fresh;
+                self.cancel();
+                Some(fresh)
+            }
+            Some(left) => {
+                self.remaining = Some(left - frames);
+                None
+            }
+            None => None,
+        }
+    }
 }

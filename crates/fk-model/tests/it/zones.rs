@@ -153,3 +153,23 @@ fn a_part_can_be_switched_off() {
     assert!(m.contains(KeyboardPart::Right2));
     assert!(!m.contains(KeyboardPart::Left));
 }
+
+#[test]
+fn r9_full_keyboard_routes_every_key_to_right_and_chords() {
+    let z = zones(54, true, &[Right1, Right2, Left]);
+    let mut r = KeyboardRouter::default();
+    assert_eq!(r.note_on_mode(36, &z, true), parts(&[Right1, Right2]));
+    assert_eq!(r.note_on_mode(72, &z, true), parts(&[Right1, Right2]));
+    assert_eq!(r.chord_keys().len(), 2);
+    assert_eq!(r.note_off(72), parts(&[Right1, Right2]));
+    assert_eq!(r.chord_keys().len(), 1);
+}
+
+#[test]
+fn r9_full_keyboard_without_accompaniment_splits() {
+    let z = zones(54, false, &[Right1, Left]);
+    let mut r = KeyboardRouter::default();
+    assert_eq!(r.note_on_mode(36, &z, true), parts(&[Left]));
+    assert_eq!(r.note_on_mode(72, &z, true), parts(&[Right1]));
+    assert!(r.chord_keys().is_empty());
+}

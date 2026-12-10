@@ -408,3 +408,39 @@ fn telemetry_publishes_pending_and_held_keys() {
     run_to(&mut r, &mut done, BAR_FRAMES / 4 + 768);
     assert_eq!(h.telemetry.keys(), [0, 0]);
 }
+
+#[test]
+fn r9_sync_start_waits_for_the_full_keyboard_chord() {
+    let (mut r, mut h) = render();
+    let bass = 10;
+    send(
+        &mut h,
+        RenderCommand::LoadStyle(style(vec![(
+            Section::Main(A),
+            BAR,
+            [note(RHYTHM, 40, 0, 240), note(bass, 48, 0, 240)].concat(),
+        )])),
+    );
+    send(
+        &mut h,
+        RenderCommand::SetArranger(fk_model::config::ArrangerConfig {
+            chord_mode: fk_model::config::ChordMode::FullKeyboard,
+            full_keyboard_window_ms: 50,
+            ..fk_model::config::ArrangerConfig::default()
+        }),
+    );
+    let mut done = 0;
+    run_to(&mut r, &mut done, 4 * BLOCK as u64);
+    chord_keys(&mut h, true);
+    // Past the window: the style has started with the chord, so the
+    // downbeat's bass note sounds.
+    let next = done + 30 * BLOCK as u64;
+    run_to(&mut r, &mut done, next);
+    let starts = note_frames(&r, 40);
+    assert_eq!(starts.len(), 1, "{starts:?}");
+    let bass_on = r.event_log().iter().any(|e| {
+        usize::from(e.group) == fk_engine::ACCOMPANIMENT
+            && matches!(e.msg, MidiMessage::NoteOn { ch, vel, .. } if ch == bass && vel > 0)
+    });
+    assert!(bass_on, "the downbeat's bass note was dropped");
+}
