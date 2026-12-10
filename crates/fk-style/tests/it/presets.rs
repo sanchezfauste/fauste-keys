@@ -100,3 +100,32 @@ fn no_chunk_or_a_bad_one_gives_no_presets() {
     let junk = styled(&[(*b"OTSc", vec![0xFF; 40])]);
     assert!(presets(&junk).is_empty());
 }
+
+#[test]
+fn a_preset_without_sounds_keeps_its_number() {
+    let p = presets(&with_presets(&[
+        mtrk(&[&[0xC0, 1]]),
+        mtrk(&[&[0xB0, 7, 90]]),
+        mtrk(&[&[0xC0, 3]]),
+    ]));
+    assert_eq!(p.len(), 3);
+    assert_eq!(p.get(1), Some(&StylePreset::default()));
+    assert_eq!(
+        p.get(2).and_then(|x| x.parts[0]).map(|x| x.program),
+        Some(3)
+    );
+}
+
+#[test]
+fn a_meta_event_ends_running_status() {
+    // After the meta event, the data bytes 5 and 9 have no status.
+    let p = presets(&with_presets(&[mtrk(&[
+        &[0xC1, 1],
+        &[0xFF, 0x01, 0],
+        &[5],
+        &[0xC0, 9],
+    ])]));
+    let part = |i: usize| p.first().and_then(|x| x.parts[i]).map(|x| x.program);
+    assert_eq!(part(1), Some(1));
+    assert_eq!(part(0), None);
+}

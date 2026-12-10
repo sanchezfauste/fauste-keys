@@ -63,7 +63,11 @@ fn section_button(
 /// (never on a style load).
 fn presets(ui: &mut Ui, f: &Frame<'_>) {
     let t = f.t;
-    let count = f.snap.style.as_ref().map_or(0, |s| s.presets);
+    // A preview's style is not the one whose presets would apply.
+    let count = match f.snap.preview {
+        Some(_) => 0,
+        None => f.snap.style.as_ref().map_or(0, |s| s.presets),
+    };
     ui.add_space(16.0);
     caption(ui, t.tr("section-group-preset"));
     for n in 0..4u8 {

@@ -94,10 +94,11 @@ Right3`, channel 2); the roadmap item needs no more work.
   messages, such as octave, are not read.)*
 - Parsing is total: a bad or missing chunk gives no presets.
 - `Style::presets: Vec<StylePreset>`, at most four.
-- The panel shows four "Preset" buttons when the style has presets.
+- The panel shows four "Preset" buttons, enabled for the presets the
+  style has.
   Pressing one sets each keyboard part's sound (through the sound map,
-  as a registration's GM fallback), volume, and on/off, and turns the
-  accompaniment on. A part the preset leaves off is switched off.
+  as a registration's GM fallback) and volume, and turns the
+  accompaniment on. Which parts are on is left alone (see As built).
 - A control action `StylePreset(n)` (0–3) for pedals and controllers.
 - No preset is applied when a style loads (anti-goal).
 
@@ -108,10 +109,20 @@ Right3`, channel 2); the roadmap item needs no more work.
   styles with no panic.
 - The pan, reverb and chorus a preset carries are read but not applied
   yet: the keyboard parts have no per-part pan or sends to set. *(call:
-  sound, volume and on/off are what players notice; the rest waits for
+  sound and volume are what players notice; the rest waits for
   per-part mix controls.)*
 - Applying a preset replaces a part's CLAP plugin with the preset's
-  library sound.
+  library sound; a sound that resolves to nothing (no library loaded)
+  leaves the part's sound and plugin as they are.
+- Which parts are on is left alone. *(call: in about 12,000 presets of
+  the reference collection every one sets a program on Right 1, Right 2
+  and Left, and three quarters on Right 3 too, so a program change does
+  not say a part is on; that lives in system exclusive data, not read.)*
+- A track without sounds keeps its preset number (PRESET 2 is always the
+  second track).
+- Presets are ignored during a style preview; the keyboard sound freeze
+  of registrations does not apply to them (a preset is an explicit
+  request), and inserts and octaves stay as they are.
 - The buttons sit after the ending buttons (PRESET 1–4), enabled for the
   presets the style has.
 

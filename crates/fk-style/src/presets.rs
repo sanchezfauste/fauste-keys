@@ -69,9 +69,8 @@ pub fn parse_presets(bytes: &[u8]) -> Vec<StylePreset> {
         if &tag != b"MTrk" {
             break;
         }
-        if let Some(p) = preset(data) {
-            out.push(p);
-        }
+        // A track without sounds still holds its number.
+        out.push(preset(data).unwrap_or_default());
         pos = next;
     }
     out
@@ -134,6 +133,7 @@ fn preset(data: &[u8]) -> Option<StylePreset> {
                     break;
                 };
                 pos = p.saturating_add(len);
+                running = 0;
                 continue;
             }
             0xFF => {
@@ -144,6 +144,7 @@ fn preset(data: &[u8]) -> Option<StylePreset> {
                     break;
                 }
                 pos = p.saturating_add(len);
+                running = 0;
                 continue;
             }
             s if s & 0x80 == 0 => break,

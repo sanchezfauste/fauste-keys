@@ -67,7 +67,8 @@ no sound library either:
   choose sections. The playing section is lit, the next one blinks; a
   section the style does not have is greyed out.
 - **PRESET 1–4** set up the keyboard parts as the style suggests: each
-  part's sound, volume and on/off, with the accompaniment on. Only the
+  part's sound and volume, with the accompaniment on. Which parts play
+  is left as you set it. Only the
   presets the loaded style has are enabled, and nothing changes until
   you press one. They can also be bound to a pedal or key in
   [Settings › Controls](settings.md#controls).

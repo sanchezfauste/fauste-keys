@@ -4,7 +4,6 @@
 use fk_engine::conductor::Command;
 use fk_model::config::Config;
 use fk_model::control::{ControlAction, SoundChoice};
-use fk_model::zones::KeyboardPart;
 
 use crate::conductor::Rig;
 use crate::support::{sf2_file, style_file};
@@ -64,6 +63,7 @@ fn a_style_offers_its_presets_without_applying_them() {
 #[test]
 fn a_preset_sets_up_the_keyboard_parts() {
     let mut rig = rig();
+    let zones = rig.snap().zones;
     rig.send(Command::Transport(
         fk_model::transport::Request::Accompaniment(false),
     ));
@@ -75,8 +75,8 @@ fn a_preset_sets_up_the_keyboard_parts() {
     assert_eq!(snap.config.sound.keyboard[0], Some(choice(48)));
     assert_eq!(snap.config.sound.keyboard[3], Some(choice(33)));
     assert_eq!(snap.part_volumes[0], 90);
-    assert!(snap.zones.enabled.contains(KeyboardPart::Left));
-    assert!(!snap.zones.enabled.contains(KeyboardPart::Right2));
+    // Which parts are on is not in the preset's sounds: left as it was.
+    assert_eq!(snap.zones, zones);
     assert!(snap.transport.accompaniment);
 }
 
@@ -87,4 +87,40 @@ fn a_preset_the_style_lacks_does_nothing() {
     rig.send(Command::Control(ControlAction::StylePreset(3)));
     rig.tick(10);
     assert_eq!(rig.snap().config_revision, before);
+}
+
+#[test]
+fn a_preset_whose_sound_is_missing_keeps_the_part_sound() {
+    // No sound library: nothing resolves.
+    let mut cfg = Config::default();
+    cfg.sound.keyboard[0] = Some(choice(5));
+    let mut rig = Rig::new(cfg);
+    let style = rig.file("p.sty", &style_with_preset());
+    rig.send(Command::OpenStyle(style));
+    for _ in 0..3 {
+        rig.tick(10);
+    }
+    rig.send(Command::Control(ControlAction::StylePreset(0)));
+    rig.tick(10);
+    rig.tick(10);
+    let snap = rig.snap();
+    assert_eq!(snap.config.sound.keyboard[0], Some(choice(5)));
+    assert_eq!(snap.part_volumes[0], 90);
+}
+
+#[test]
+fn a_preset_is_not_taken_from_a_style_preview() {
+    let mut rig = rig();
+    let other = rig.file("q.sty", &style_with_preset());
+    rig.send(Command::Preview(Some(other)));
+    for _ in 0..3 {
+        rig.tick(10);
+    }
+    let before = rig.snap().config_revision;
+    rig.send(Command::Control(ControlAction::StylePreset(0)));
+    rig.tick(10);
+    rig.tick(10);
+    let snap = rig.snap();
+    assert_eq!(snap.config_revision, before);
+    assert_eq!(snap.keyboard[0].as_deref(), Some("Piano"));
 }

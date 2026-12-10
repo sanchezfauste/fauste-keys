@@ -900,3 +900,20 @@ fn style_presets_offer_what_the_style_has() {
     h.run_steps(2);
     assert_eq!(fake.commands().len(), before);
 }
+
+#[test]
+fn style_presets_rest_during_a_preview() {
+    let (mut h, fake) = harness();
+    fake.set(|s| {
+        s.style = Some(StyleInfo {
+            presets: 2,
+            ..waltz()
+        });
+        s.preview = Some(PathBuf::from("/styles/Other.sty"));
+    });
+    h.run_steps(2);
+    let before = fake.commands().len();
+    h.get_by_label("Style preset 1").click();
+    h.run_steps(2);
+    assert_eq!(fake.commands().len(), before);
+}
