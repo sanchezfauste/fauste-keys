@@ -1,0 +1,164 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+
+use std::path::PathBuf;
+
+use egui_kittest::kittest::Queryable;
+use fk_app::session::ServiceRequest;
+use fk_engine::conductor::Command;
+use fk_engine::snapshot::{Front, SongChannel, SongInfo};
+use fk_engine::telemetry_set as set;
+use fk_engine::{SongRequest, SongState};
+use fk_model::control::ControlAction;
+
+use crate::fake::{FakeController, harness};
+
+fn sent(fake: &FakeController, r: SongRequest) -> bool {
+    fake.commands()
+        .iter()
+        .any(|c| matches!(c, Command::Song(x) if *x == r))
+}
+
+/// "Ballad", 12 bars, notes on channels 1 and 10, in front, stopped.
+fn with_song(fake: &FakeController) {
+    let mut channels = vec![SongChannel::default(); 16];
+    channels[0] = SongChannel {
+        has_notes: true,
+        sound: Some("Piano".to_owned()),
+    };
+    channels[9] = SongChannel {
+        has_notes: true,
+        sound: Some("Standard kit".to_owned()),
+    };
+    fake.set(|s| {
+        s.song = Some(SongInfo {
+            path: PathBuf::from("/songs/Ballad.mid"),
+            name: "Ballad".to_owned(),
+            bars: 12,
+            channels,
+        });
+        s.front = Front::Song;
+        s.song_ratio = 100;
+    });
+    set::song_state(&fake.telemetry, SongState::Stopped as u32);
+    set::song_bar(&fake.telemetry, 1);
+    set::song_beat(&fake.telemetry, 1);
+}
+
+#[test]
+fn song_panel_replaces_the_sections_when_the_song_is_in_front() {
+    let (mut h, fake) = harness();
+    with_song(&fake);
+    h.run_steps(2);
+    assert!(h.query_by_label_contains("Bar 1 / 12").is_some());
+    assert!(h.query_by_label("Main A").is_none());
+    fake.set(|s| s.front = Front::Style);
+    h.run_steps(2);
+    assert!(h.query_by_label("Main A").is_some());
+    assert!(h.query_by_label_contains("Bar 1 / 12").is_none());
+}
+
+#[test]
+fn play_button_sends_play_pause() {
+    let (mut h, fake) = harness();
+    with_song(&fake);
+    h.run_steps(2);
+    h.get_by_label("Play").click();
+    h.run_steps(2);
+    assert!(sent(&fake, SongRequest::PlayPause));
+    set::song_state(&fake.telemetry, SongState::Playing as u32);
+    h.run_steps(2);
+    assert!(h.query_by_label("Pause").is_some());
+}
+
+#[test]
+fn transport_buttons_send_their_requests() {
+    let (mut h, fake) = harness();
+    with_song(&fake);
+    h.run_steps(2);
+    h.get_by_label("Stop").click();
+    h.get_by_label("Previous bar").click();
+    h.get_by_label("Next bar").click();
+    h.run_steps(2);
+    for r in [
+        SongRequest::Stop,
+        SongRequest::BarBack,
+        SongRequest::BarForward,
+    ] {
+        assert!(sent(&fake, r), "{r:?}");
+    }
+}
+
+#[test]
+fn channel_strip_shows_only_channels_with_notes_and_mutes() {
+    let (mut h, fake) = harness();
+    with_song(&fake);
+    h.run_steps(2);
+    assert!(h.query_by_label("Mute channel 1").is_some());
+    assert!(h.query_by_label("Mute channel 10").is_some());
+    assert!(h.query_by_label("Mute channel 2").is_none());
+    assert!(h.query_by_label_contains("Piano").is_some());
+    h.get_by_label("Mute channel 10").click();
+    h.get_by_label("Solo channel 1").click();
+    h.run_steps(2);
+    assert!(sent(&fake, SongRequest::SetMute(9, true)));
+    assert!(sent(&fake, SongRequest::SetSolo(0, true)));
+}
+
+#[test]
+fn tempo_buttons_send_the_ratio() {
+    let (mut h, fake) = harness();
+    with_song(&fake);
+    h.run_steps(2);
+    assert!(h.query_by_label_contains("Tempo 100 %").is_some());
+    h.get_by_label("Song tempo up").click();
+    h.get_by_label("Song tempo down").click();
+    h.run_steps(2);
+    assert!(sent(&fake, SongRequest::SetTempoRatio(101)));
+    assert!(sent(&fake, SongRequest::SetTempoRatio(99)));
+}
+
+#[test]
+fn back_to_the_style_sends_a_section_action() {
+    let (mut h, fake) = harness();
+    with_song(&fake);
+    h.run_steps(2);
+    h.get_by_label("Back to the style").click();
+    h.run_steps(2);
+    assert!(
+        fake.commands()
+            .iter()
+            .any(|c| matches!(c, Command::Control(ControlAction::Variation(_))))
+    );
+}
+
+#[test]
+fn header_song_button_asks_for_a_file() {
+    let (mut h, fake) = harness();
+    h.get_by_label("Song…").click();
+    h.run_steps(2);
+    assert!(fake.requests().contains(&ServiceRequest::OpenSong));
+    with_song(&fake);
+    h.run_steps(2);
+    assert!(h.query_by_label("Song: Ballad").is_some());
+}
+
+#[test]
+fn stage_shows_the_song_position_when_in_front() {
+    let (mut h, fake) = harness();
+    with_song(&fake);
+    set::song_bar(&fake.telemetry, 5);
+    fake.set(|s| {
+        let mut c = (*s.config).clone();
+        c.ui.stage_mode = true;
+        s.config = std::sync::Arc::new(c);
+    });
+    h.run_steps(3);
+    assert!(h.query_by_label_contains("Bar 5 / 12").is_some());
+    assert!(h.query_by_label("Play").is_some());
+    assert!(h.query_by_label("Main A").is_none());
+}

@@ -61,6 +61,7 @@ fn run() -> Result<(), String> {
     let dialogs = RfdDialogs::new(
         i18n.tr("dialog-style-filter"),
         i18n.tr("dialog-sound-filter"),
+        i18n.tr("dialog-song-filter"),
     );
     let data = paths.data.clone();
     let session = start_app(paths, loaded, |cfg| Devices {

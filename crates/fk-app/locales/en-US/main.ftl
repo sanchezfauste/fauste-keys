@@ -332,3 +332,22 @@ stage-next = Next: { $song }
 stage-leave = Leave stage mode
 stage-no-song = No song chosen
 settings-stage-mode = Stage mode (full screen)
+
+## Song player (Phase 3)
+header-song = Song: { $name }
+header-song-none = Song…
+song-group = SONG
+song-play = Play
+song-pause = Pause
+song-stop = Stop
+song-bar-back = Previous bar
+song-bar-forward = Next bar
+song-position = Bar { $bar } / { $bars }
+song-seek = Song position
+song-tempo = Tempo { $ratio } %
+song-tempo-down = Song tempo down
+song-tempo-up = Song tempo up
+song-mute = Mute channel { $ch }
+song-solo = Solo channel { $ch }
+song-style = Back to the style
+dialog-song-filter = MIDI songs
