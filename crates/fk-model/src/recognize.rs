@@ -19,11 +19,13 @@ pub enum Recognition {
 
 /// Reads a chord from the held chord-zone keys.
 ///
-/// `FullKeyboard` behaves as `Fingered` until Phase 5. An empty set gives
-/// `NoChange`; left hold and sync stop are the caller's (R11).
+/// `FullKeyboard` reads as `Fingered` but needs three pitch classes, so
+/// melody notes and intervals never change the chord (R9). An empty set
+/// gives `NoChange`; left hold and sync stop are the caller's (R11).
 pub fn recognize(keys: KeySet, mode: ChordMode, bass_inversion: bool) -> Recognition {
     let chord = match mode {
         ChordMode::SingleFinger if keys.len() <= 3 => single_finger(keys),
+        ChordMode::FullKeyboard if keys.pitch_classes().count_ones() < 3 => None,
         _ => fingered(keys),
     };
     match chord {
@@ -137,4 +139,42 @@ fn fingered(keys: KeySet) -> Option<Chord> {
     }
     let bass_root = lowest % 12;
     best(pcs, bass_root, Fit::Exact).or_else(|| best(pcs, bass_root, Fit::FifthOmitted))
+}
+
+/// The full-keyboard recognition window (R9), counted in frames: armed by
+/// each key-down, it fires once when no key has gone down for its length.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ChordWindow {
+    remaining: Option<u32>,
+}
+
+impl ChordWindow {
+    /// (Re)starts the window: `frames` from now.
+    pub fn arm(&mut self, frames: u32) {
+        self.remaining = Some(frames);
+    }
+
+    /// Forgets a pending window (every key released, R11).
+    pub fn cancel(&mut self) {
+        self.remaining = None;
+    }
+
+    pub fn pending(&self) -> bool {
+        self.remaining.is_some()
+    }
+
+    /// Counts `frames` of time; `true` once, when the window has elapsed.
+    pub fn advance(&mut self, frames: u32) -> bool {
+        match self.remaining {
+            Some(left) if left <= frames => {
+                self.remaining = None;
+                true
+            }
+            Some(left) => {
+                self.remaining = Some(left - frames);
+                false
+            }
+            None => false,
+        }
+    }
 }

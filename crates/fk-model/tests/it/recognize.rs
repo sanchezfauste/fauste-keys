@@ -154,3 +154,80 @@ fn r7_minor_first_inversion_beats_fifthless_sixth() {
         chord(0, ChordType::Sixth)
     );
 }
+
+fn full(list: &[u8], inversion: bool) -> Recognition {
+    recognize(keys(list), ChordMode::FullKeyboard, inversion)
+}
+
+#[test]
+fn r9_full_keyboard_needs_three_pitch_classes() {
+    assert_no_alloc(|| {
+        assert_eq!(full(&[36, 64], false), Recognition::NoChange);
+        assert_eq!(full(&[60], false), Recognition::NoChange);
+        // Two pitch classes over several octaves are still two.
+        assert_eq!(full(&[36, 48, 64, 76], false), Recognition::NoChange);
+        assert_eq!(full(&[36, 64, 79], false), chord(0, ChordType::Major));
+        assert_eq!(full(&[36, 64, 79, 82], false), chord(0, ChordType::Seventh));
+        // No chord among the held keys keeps the chord.
+        assert_eq!(full(&[60, 61, 62], false), Recognition::NoChange);
+    });
+}
+
+#[test]
+fn r9_full_keyboard_bass_inversion() {
+    let r = full(&[40, 60, 67, 72], true);
+    assert_eq!(
+        r,
+        Recognition::Chord(Chord {
+            root: PitchClass::new(0),
+            kind: ChordType::Major,
+            bass: Some(PitchClass::new(4)),
+        })
+    );
+}
+
+mod window {
+    use assert_no_alloc::assert_no_alloc;
+    use fk_model::recognize::ChordWindow;
+
+    #[test]
+    fn r9_window_counts_frames() {
+        assert_no_alloc(|| {
+            let mut w = ChordWindow::default();
+            assert!(!w.pending());
+            assert!(!w.advance(1000));
+            w.arm(100);
+            assert!(w.pending());
+            assert!(!w.advance(60));
+            assert!(w.advance(40));
+            assert!(!w.pending());
+            assert!(!w.advance(10));
+        });
+    }
+
+    #[test]
+    fn r9_window_restarts_on_key_down() {
+        let mut w = ChordWindow::default();
+        w.arm(100);
+        assert!(!w.advance(80));
+        w.arm(100);
+        assert!(!w.advance(80));
+        assert!(w.advance(20));
+    }
+
+    #[test]
+    fn r9_window_cancel() {
+        let mut w = ChordWindow::default();
+        w.arm(10);
+        w.cancel();
+        assert!(!w.pending());
+        assert!(!w.advance(100));
+    }
+
+    #[test]
+    fn r9_window_zero_fires_on_next_advance() {
+        let mut w = ChordWindow::default();
+        w.arm(0);
+        assert!(w.advance(0));
+    }
+}

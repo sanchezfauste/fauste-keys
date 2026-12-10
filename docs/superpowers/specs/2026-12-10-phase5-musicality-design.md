@@ -1,0 +1,167 @@
+# Phase 5 — Musicality (design)
+
+This is the design of roadmap Phase 5 of
+[`2026-12-08-fauste-keys-design.md`](2026-12-08-fauste-keys-design.md)
+(§3.3 R9, §11). It is binding for the Phase 5 plans. As in the earlier
+phases, *(call)* marks a decision taken here, and each plan adds its
+"As built" notes.
+
+## Intent
+
+The luxury functions of an arranger: the player plays with both hands
+across the whole keyboard, gets a ready keyboard setup that fits each
+style, a harmony under the melody, short phrases on pads, and the text
+of each song on the stage screen.
+
+The maintainer asked for the phases to run to the end without
+check-ins; the calls below are the designer's, each open to change.
+
+**Goals**
+- Full-keyboard chord mode (R9): chords read from every held key.
+- Style presets: the four keyboard setups a style file carries (its
+  `OTSc` chunk) are offered as one-touch buttons.
+- Harmony and echo for Right 1.
+- Phrase pads: four pads that play short MIDI phrases following the
+  chord and the style's beat.
+- The text of each setlist entry shown large in stage mode.
+
+**Non-goals**
+- Vocal harmony (out of scope in the main spec).
+- Tremolo and trill harmony types. *(call: they need a scale model the
+  app does not have; later.)*
+- Pad phrases read from vendor pad files. *(call: pads play Standard
+  MIDI Files the player picks; a vendor pad format would bind the app
+  to one maker's files.)*
+
+**Anti-goals**
+- A setting that changes the sound without the player asking: a style
+  load never applies a preset by itself.
+- Anything on the audio thread that allocates (rule 5).
+
+Right 3 is already a full keyboard part since Phase 1 (`KeyboardPart::
+Right3`, channel 2); the roadmap item needs no more work.
+
+## Plans
+
+| Plan | Content |
+|---|---|
+| 5.1 | Full-keyboard chord mode |
+| 5.2 | Style presets from `OTSc` |
+| 5.3 | Harmony and echo |
+| 5.4 | Phrase pads |
+| 5.5 | Song text in stage mode |
+
+## 5.1 Full-keyboard chords (`fk-model`, `fk-engine`, `fk-app`)
+
+- **R9** (replaces the Phase 1 placeholder) `FullKeyboard`, with the
+  accompaniment on: the split point is ignored. Every key sounds the
+  right parts (Right 1 always, Right 2 and 3 when on; Left is silent)
+  and feeds chord recognition. A key going down starts a recognition
+  window of `arranger.full_keyboard_window_ms`; each further key-down
+  restarts it. When it ends, the held keys are read: three or more
+  pitch classes are matched as in `Fingered` (R7), fewer give "no
+  change", so melody notes and intervals never change the chord. With
+  the accompaniment off, the zones behave as in the other modes.
+- Bass inversion (R10) also applies to `FullKeyboard`: the lowest held
+  key is the bass.
+- R6 and R11 hold: lifting keys never changes the chord; releasing every
+  key is R11 (left hold, sync stop) and cancels a pending window.
+- The window is counted in frames on the render: `ChordWindow` in
+  `fk-model` (pure, allocation-free) arms on key-down and is advanced
+  by each block. *(call: 50 ms default, 0..=500; 0 reads the keys in the
+  same block.)*
+- The chord mode selector in Settings → Arranger offers the third mode
+  ("Full keyboard"), and the window is a setting beside it.
+
+## 5.2 Style presets (`fk-style`, `fk-model`, `fk-engine`, `fk-app`)
+
+- The `OTSc` chunk holds up to four `MTrk` tracks, one preset each.
+  Channels 0, 1, 2 and 3 of a track set up Right 1, Right 2, Right 3
+  and Left: the channel numbers match the keyboard group (§4.2).
+  `fk-style` reads, per channel, the last bank select (CC0, CC32),
+  program change, volume (CC7), pan (CC10), reverb send (CC91) and
+  chorus send (CC93). System exclusive messages are skipped. A channel
+  with a program change is a part that is on; a channel without one is
+  off. *(call: the vendor-specific settings carried in system exclusive
+  messages, such as octave, are not read.)*
+- Parsing is total: a bad or missing chunk gives no presets.
+- `Style::presets: Vec<StylePreset>`, at most four.
+- The panel shows four "Preset" buttons when the style has presets.
+  Pressing one sets each keyboard part's sound (through the sound map,
+  as a registration's GM fallback), volume, and on/off, and turns the
+  accompaniment on. A part the preset leaves off is switched off.
+- A control action `StylePreset(n)` (0–3) for pedals and controllers.
+- No preset is applied when a style loads (anti-goal).
+
+## 5.3 Harmony and echo (`fk-model`, `fk-engine`, `fk-app`)
+
+- Harmony applies to Right 1's notes, played on Right 1's channel, at
+  `harmony.volume` percent of the melody's velocity (default 80).
+- It needs a chord; with none, Right 1 plays alone.
+- **R35** The types, pure functions of melody key, chord and type
+  (chord tones = the chord type's intervals over its root):
+  - `Duet`: the nearest chord tone strictly below the melody.
+  - `Trio`: the two nearest chord tones below, of different pitch
+    classes, neither the melody's.
+  - `Block`: every chord tone within the octave below the melody
+    (closed voicing, at most three).
+  - `Octave`: the melody one octave down.
+  - `Echo`: no added notes; each melody note repeats (R36).
+- **R36** `Echo` repeats each Right 1 note `harmony.echo_repeats` times
+  (default 3, 1..=8), one `harmony.echo_value` apart (an eighth by
+  default; quarter, eighth, triplet eighth, sixteenth), each repeat at
+  70 % of the previous velocity, while the key is held. It follows the
+  style's tempo, running or not.
+- **R37** A harmony note is released with the melody key that made it,
+  whatever changed in between (no stuck notes, as R3).
+- Harmony is a panel switch, its type a setting; both are kept in
+  registrations. A control action `Harmony` toggles it.
+
+## 5.4 Phrase pads (`fk-model`, `fk-engine`, `fk-app`)
+
+- Four pads. Each holds a Standard MIDI File the player assigns
+  (`pads.files`, kept in registrations), loaded off the render like a
+  song and given to the render through `RenderCommand`.
+- **R38** A pad's phrase is written in C major. With a chord, its notes
+  are moved by the chord root (up to F#, down from G), and a major
+  third or sixth in the phrase is lowered for a minor chord. Drum
+  channel notes are never moved. *(call: a simple rule players know
+  from pad phrases; a phrase that does not suit it can be set to
+  "no transpose".)*
+- **R39** Pressing a pad while the style runs starts it at the next
+  beat; when stopped, at once at the style's tempo. Pressing it again
+  stops it at the end of its bar. A pad plays once, or loops (a pad
+  setting) until stopped or the style stops.
+- Pads play on the keyboard channel group's spare channels 4–7. Their
+  sounds are the phrase's own program changes, through the sound map.
+- Control actions `Pad(n)` (0–3) and `PadsStop`.
+
+## 5.5 Song text in stage mode (`fk-model`, `fk-app`)
+
+- A setlist entry gets a multi-line `text` (lyrics, chords, cues),
+  edited in the setlist editor.
+- Stage mode shows the active entry's text large, scrollable, beside
+  the setlist; a song's lyrics (Phase 3) take its place while a MIDI
+  song with lyrics plays.
+- Setlist files load leniently: a file without `text` keeps working.
+
+## Configuration
+
+| Key | Default | Range |
+|---|---|---|
+| `arranger.full_keyboard_window_ms` | 50 | 0..=500 |
+| `harmony.volume` | 80 | 0..=100 |
+| `harmony.echo_repeats` | 3 | 1..=8 |
+| `limits.pad_file_bytes` | 1 MiB | 1 KiB..=16 MiB |
+
+## Testing
+
+Each rule has its test in `fk-model` (`r9_…`, `r35_…` to `r39_…`). The
+engine tests drive the render offline. A preset is checked against a
+style written by the test support's style writer with an `OTSc` chunk,
+and the opt-in corpus test reports how many styles carry presets.
+
+## What is left to the builder
+
+Widget layout, the order of settings, names of internal types beyond
+those given here, and how pads are drawn.

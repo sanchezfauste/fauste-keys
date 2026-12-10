@@ -122,7 +122,7 @@ pub enum ChordMode {
     SingleFinger,
     #[default]
     Fingered,
-    /// Phase 5; behaves as `Fingered` until then.
+    /// Chords from every held key, after a short window (R9).
     FullKeyboard,
 }
 
@@ -155,6 +155,9 @@ pub struct ArrangerConfig {
     pub bass_inversion: bool,
     /// Start/Stop while running plays the ending. Default off.
     pub stop_with_ending: bool,
+    /// `FullKeyboard`: how long after the last key-down the held keys are
+    /// read (R9). Default 50 ms; 0..=500.
+    pub full_keyboard_window_ms: u16,
 }
 
 impl Default for ArrangerConfig {
@@ -172,6 +175,7 @@ impl Default for ArrangerConfig {
             left_hold: true,
             bass_inversion: false,
             stop_with_ending: false,
+            full_keyboard_window_ms: 50,
         }
     }
 }
@@ -557,6 +561,13 @@ impl Config {
             &mut w,
         );
         clamp_to(&mut r.tap_taps, 2, 8, "arranger.tap_taps", &mut w);
+        clamp_to(
+            &mut r.full_keyboard_window_ms,
+            0,
+            500,
+            "arranger.full_keyboard_window_ms",
+            &mut w,
+        );
 
         let l = &mut self.library;
         clamp_to(&mut l.max_results, 10, 5000, "library.max_results", &mut w);

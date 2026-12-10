@@ -87,8 +87,13 @@ impl ZoneSettings {
         }
     }
 
-    /// R1, R2: the parts a key sounds, and whether it feeds chords.
-    fn route(&self, key: u8) -> (PartsMask, bool) {
+    /// R1, R2: the parts a key sounds, and whether it feeds chords. In
+    /// full-keyboard mode with the accompaniment on, the split is ignored:
+    /// every key sounds the right parts and feeds chords (R9).
+    fn route(&self, key: u8, full_keyboard: bool) -> (PartsMask, bool) {
+        if full_keyboard && self.accompaniment {
+            return (self.enabled.right(), true);
+        }
         if key >= self.split_point {
             return (self.enabled.right(), false);
         }
@@ -123,10 +128,21 @@ impl KeyboardRouter {
     /// Routes a key press; returns the parts that sound it. A key pressed
     /// again while held adds to the parts it already reached.
     pub fn note_on(&mut self, key: u8, zones: &ZoneSettings) -> PartsMask {
+        self.note_on_mode(key, zones, false)
+    }
+
+    /// [`note_on`](Self::note_on), in full-keyboard mode when
+    /// `full_keyboard` (R9).
+    pub fn note_on_mode(
+        &mut self,
+        key: u8,
+        zones: &ZoneSettings,
+        full_keyboard: bool,
+    ) -> PartsMask {
         let Some(slot) = self.held.get_mut(usize::from(key)) else {
             return PartsMask::default();
         };
-        let (parts, chord) = zones.route(key);
+        let (parts, chord) = zones.route(key, full_keyboard);
         *slot = slot.union(parts);
         if chord {
             self.chord_keys.insert(key);
