@@ -26,6 +26,8 @@ fuzz_target!(|data: &[u8]| {
         max_sample_bytes: 1 << 20,
         max_regions: 1000,
         max_sfz_text_bytes: 1 << 16,
+        stream_threshold_bytes: 0,
+        preload_frames: 0,
     };
     let Ok(bank) = fk_synth::sfz::load_sfz(std::path::Path::new("/f/i.sfz"), &files, &opts)
     else {
@@ -41,6 +43,7 @@ fuzz_target!(|data: &[u8]| {
         max_block: 64,
         steal_fade_ms: 2.0,
         release_tail_limit_ms: 1000,
+        stream_buffer_frames: 0,
     });
     synth.set_instrument(0, 0, Some(preset.instrument.clone()));
     let mut buses = Buses::new(64);

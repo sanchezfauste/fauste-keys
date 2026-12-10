@@ -10,6 +10,8 @@ fuzz_target!(|data: &[u8]| {
         max_sample_bytes: 1 << 26,
         max_regions: 100_000,
         max_sfz_text_bytes: 1 << 20,
+        stream_threshold_bytes: 0,
+        preload_frames: 0,
     };
     let _ = fk_synth::sf2::load_sf2(data, &opts);
 });

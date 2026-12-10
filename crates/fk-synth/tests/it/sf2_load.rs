@@ -19,6 +19,8 @@ fn opts() -> LoadOptions {
         max_sample_bytes: 1 << 30,
         max_regions: 100_000,
         max_sfz_text_bytes: 1 << 24,
+        stream_threshold_bytes: 0,
+        preload_frames: 0,
     }
 }
 
@@ -359,6 +361,8 @@ fn memory_limit_drops_and_reports() {
         max_sample_bytes: 5000,
         max_regions: 100_000,
         max_sfz_text_bytes: 1 << 24,
+        stream_threshold_bytes: 0,
+        preload_frames: 0,
     };
     let bank = load_sf2(&two_presets(), &o).unwrap();
     assert!(bank.find(0, 0).is_some());
@@ -382,6 +386,8 @@ fn i16_storage_halves_memory() {
             max_sample_bytes: 1 << 30,
             max_regions: 100_000,
             max_sfz_text_bytes: 1 << 24,
+            stream_threshold_bytes: 0,
+            preload_frames: 0,
         },
     )
     .unwrap();
@@ -412,6 +418,8 @@ fn region_limit_drops_presets_that_would_pass_it() {
         max_sample_bytes: 1 << 30,
         max_regions: 2,
         max_sfz_text_bytes: 1 << 24,
+        stream_threshold_bytes: 0,
+        preload_frames: 0,
     };
     let bank = load_sf2(&two_presets(), &o).unwrap();
     assert!(bank.find(0, 0).is_some());
@@ -440,6 +448,8 @@ fn many_zones_in_a_small_file_stop_at_the_limit() {
         max_sample_bytes: 1 << 30,
         max_regions: 100_000,
         max_sfz_text_bytes: 1 << 24,
+        stream_threshold_bytes: 0,
+        preload_frames: 0,
     };
     let t = std::time::Instant::now();
     let bank = load_sf2(&bytes, &o).unwrap();

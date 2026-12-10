@@ -164,6 +164,8 @@ fn sf3_sample_is_decoded() {
         max_sample_bytes: BUDGET,
         max_regions: 100_000,
         max_sfz_text_bytes: 1 << 24,
+        stream_threshold_bytes: 0,
+        preload_frames: 0,
     };
     let bank = load_sf2(&bytes, &opts).unwrap();
     assert!(bank.warnings.is_empty(), "{:?}", bank.warnings);
@@ -175,6 +177,7 @@ fn sf3_sample_is_decoded() {
         max_block: 441,
         steal_fade_ms: 2.0,
         release_tail_limit_ms: 10_000,
+        stream_buffer_frames: 0,
     });
     synth.set_instrument(0, 0, Some(Arc::clone(&preset.instrument)));
     synth.handle(
@@ -210,6 +213,8 @@ fn sf3_loop_points_are_relative_to_each_decoded_sample() {
         max_sample_bytes: BUDGET,
         max_regions: 100_000,
         max_sfz_text_bytes: 1 << 24,
+        stream_threshold_bytes: 0,
+        preload_frames: 0,
     };
     let bank = load_sf2(&bytes, &opts).unwrap();
     let r = &bank.find(0, 0).unwrap().instrument.regions[0];

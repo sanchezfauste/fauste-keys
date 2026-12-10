@@ -29,6 +29,8 @@ pub struct SynthSettings {
     pub max_block: usize,
     pub steal_fade_ms: f32,
     pub release_tail_limit_ms: u32,
+    /// Frames of each voice's streaming ring; 0 builds no rings.
+    pub stream_buffer_frames: usize,
 }
 
 impl SynthSettings {
@@ -45,6 +47,7 @@ impl SynthSettings {
             max_block,
             steal_fade_ms: cfg.tuning.voice_steal_fade_ms,
             release_tail_limit_ms: cfg.tuning.release_tail_limit_ms,
+            stream_buffer_frames: cfg.sound.stream_buffer_frames as usize,
         }
     }
 }

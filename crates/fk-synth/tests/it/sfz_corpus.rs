@@ -35,6 +35,8 @@ fn sfz_corpus_loads_local_instruments() {
         max_sample_bytes: 4 << 30,
         max_regions: 100_000,
         max_sfz_text_bytes: 16 << 20,
+        stream_threshold_bytes: 0,
+        preload_frames: 0,
     };
     // Unknown opcodes over every file: the next gaps to close.
     let mut unknown: Vec<(String, usize)> = Vec::new();

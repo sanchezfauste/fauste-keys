@@ -26,6 +26,8 @@ fn sf2_corpus_loads_system_soundfonts() {
         max_sample_bytes: 4 << 30,
         max_regions: 100_000,
         max_sfz_text_bytes: 1 << 24,
+        stream_threshold_bytes: 0,
+        preload_frames: 0,
     };
     for path in files {
         let bytes = std::fs::read(&path).unwrap();
@@ -53,6 +55,7 @@ fn sf2_corpus_loads_system_soundfonts() {
             max_block: 512,
             steal_fade_ms: 2.0,
             release_tail_limit_ms: 10_000,
+            stream_buffer_frames: 0,
         });
         synth.set_instrument(0, 0, Some(Arc::clone(&piano.instrument)));
         synth.handle(

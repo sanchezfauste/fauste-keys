@@ -227,6 +227,15 @@ pub struct SoundConfig {
     /// The sound of each keyboard part (Right 1, Right 2, Right 3, Left);
     /// `None` = the General MIDI default for the part.
     pub keyboard: [Option<SoundChoice>; 4],
+    /// A PCM WAV sample larger than this once decoded streams from disk.
+    /// Default 2 MiB; 0 (never) or 64 KiB..=1 GiB.
+    pub stream_threshold_bytes: u64,
+    /// Frames of a streamed sample kept in memory. Default 65 536;
+    /// 4 096..=1 048 576.
+    pub stream_preload_frames: u32,
+    /// Frames of each voice's streaming buffer. Default 16 384;
+    /// 4 096..=262 144.
+    pub stream_buffer_frames: u32,
 }
 
 impl Default for SoundConfig {
@@ -244,6 +253,9 @@ impl Default for SoundConfig {
             eq_high_db: 0.0,
             limiter_ceiling_db: -0.3,
             keyboard: [None, None, None, None],
+            stream_threshold_bytes: 2 << 20,
+            stream_preload_frames: 65_536,
+            stream_buffer_frames: 16_384,
         }
     }
 }
@@ -536,6 +548,29 @@ impl Config {
 
         let s = &mut self.sound;
         clamp_to(&mut s.max_voices, 16, 2048, "sound.max_voices", &mut w);
+        if s.stream_threshold_bytes != 0 {
+            clamp_to(
+                &mut s.stream_threshold_bytes,
+                64 << 10,
+                1 << 30,
+                "sound.stream_threshold_bytes",
+                &mut w,
+            );
+        }
+        clamp_to(
+            &mut s.stream_preload_frames,
+            4096,
+            1 << 20,
+            "sound.stream_preload_frames",
+            &mut w,
+        );
+        clamp_to(
+            &mut s.stream_buffer_frames,
+            4096,
+            262_144,
+            "sound.stream_buffer_frames",
+            &mut w,
+        );
         clamp_finite(
             &mut s.master_volume,
             (0.0, 1.0, d.sound.master_volume),

@@ -20,6 +20,7 @@ fn settings(max_voices: usize) -> SynthSettings {
         max_block: BLOCK,
         steal_fade_ms: 2.0,
         release_tail_limit_ms: 10_000,
+        stream_buffer_frames: 0,
     }
 }
 
