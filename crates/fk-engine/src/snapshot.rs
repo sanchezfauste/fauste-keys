@@ -102,11 +102,14 @@ pub enum Front {
     Song,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SongInfo {
     pub path: PathBuf,
     /// The file name without its extension.
     pub name: String,
+    /// The title the file gives, if any.
+    pub title: Option<String>,
+    pub lyrics: Arc<fk_midi::Lyrics>,
     pub bars: u32,
     /// The 16 channels.
     pub channels: Vec<SongChannel>,

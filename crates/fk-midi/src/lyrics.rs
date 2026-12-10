@@ -57,22 +57,12 @@ impl Lyrics {
         let mut out = Self::default();
         let source = source(smf);
         let mut b = Builder::default();
+        headers(smf, &mut out);
         for (tick, bytes) in source {
             let text = decode_text(bytes);
-            if let Some(header) = text.strip_prefix('@') {
-                if let Some(t) = header.strip_prefix('T') {
-                    let t = t.trim().to_string();
-                    if !t.is_empty() {
-                        if out.title.is_none() {
-                            out.title = Some(t);
-                        } else if out.artist.is_none() {
-                            out.artist = Some(t);
-                        }
-                    }
-                }
-                continue;
+            if !text.starts_with('@') {
+                b.event(tick, &text);
             }
-            b.event(tick, &text);
         }
         b.end_line();
         let first_note = first_note(smf);
@@ -132,6 +122,32 @@ fn source(smf: &Smf) -> Vec<(u64, &[u8])> {
     }
     best.sort_by_key(|(t, _)| *t);
     best
+}
+
+/// `@T` headers, from the text and lyric events of every track: the
+/// title, then the artist.
+fn headers(smf: &Smf, out: &mut Lyrics) {
+    let mut found: Vec<(u64, String)> = Vec::new();
+    for t in &smf.tracks {
+        for e in &t.events {
+            let bytes = match &e.kind {
+                EventKind::Meta(MetaEvent::Text { kind: 1, bytes } | MetaEvent::Lyric(bytes)) => {
+                    bytes
+                }
+                _ => continue,
+            };
+            if let Some(t) = decode_text(bytes).strip_prefix("@T") {
+                let t = t.trim();
+                if !t.is_empty() {
+                    found.push((e.tick, t.to_string()));
+                }
+            }
+        }
+    }
+    found.sort_by_key(|(tick, _)| *tick);
+    let mut found = found.into_iter().map(|(_, t)| t);
+    out.title = found.next();
+    out.artist = found.next();
 }
 
 fn first_note(smf: &Smf) -> Option<u64> {

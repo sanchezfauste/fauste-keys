@@ -180,3 +180,15 @@ fn a_few_text_events_are_not_lyrics() {
         .collect();
     assert_eq!(lyrics(&file(&enough)).lines.len(), 1);
 }
+
+#[test]
+fn headers_are_read_from_any_text_event() {
+    let bytes = SmfWriter::new(1, 480)
+        .track(&[(0, txt(b"@TTitle")), (0, txt(b"@TArtist"))])
+        .track(&[(0, note()), (0, lyr(b"sung"))])
+        .build();
+    let l = lyrics(&bytes);
+    assert_eq!(l.title.as_deref(), Some("Title"));
+    assert_eq!(l.artist.as_deref(), Some("Artist"));
+    assert_eq!(texts(&l), vec!["sung"]);
+}

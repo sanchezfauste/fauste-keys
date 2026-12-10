@@ -403,6 +403,29 @@ mod conductor {
     }
 
     #[test]
+    fn open_song_carries_its_lyrics_and_title() {
+        let lyr = |t: &[u8]| fk_midi::testing::meta(0x05, t);
+        let bytes = song_bytes(&[
+            (0, fk_midi::testing::meta(0x01, b"@TBallad title")),
+            (0, on(0, 60)),
+            (0, lyr(b"One ")),
+            (240, lyr(b"line\r")),
+            (480, lyr(b"Two")),
+            (960, off(0, 60)),
+        ]);
+        let mut rig = Rig::new(Config::default());
+        let p = rig.file("Ballad.mid", &bytes);
+        rig.send(Command::OpenSong(p));
+        rig.tick(10);
+        rig.tick(10);
+        let snap = rig.snap();
+        let song = snap.song.as_ref().unwrap();
+        assert_eq!(song.lyrics.lines.len(), 2);
+        assert_eq!(song.lyrics.lines[0].text(), "One line");
+        assert_eq!(song.title.as_deref(), Some("Ballad title"));
+    }
+
+    #[test]
     fn open_song_loads_it_stopped_and_in_front() {
         let mut rig = with_song(Config::default());
         for _ in 0..50 {

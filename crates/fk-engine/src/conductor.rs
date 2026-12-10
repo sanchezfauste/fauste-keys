@@ -34,7 +34,7 @@ use fk_synth::fx::EffectSettings;
 
 use crate::audio::{AudioOut, AudioReport};
 use crate::command::{RenderCommand, RenderEvent, SoundAdjust};
-use crate::loader::{Job, LoadError, Loaded, Loader};
+use crate::loader::{Job, LoadError, Loaded, Loader, SongFile};
 use crate::render::RenderLink;
 use crate::snapshot::{
     AppSnapshot, AudioHost, DEFAULT_PART_VOLUME, Front, Notice, PartSound, SongChannel, SongInfo,
@@ -994,16 +994,18 @@ impl Conductor {
         }
     }
 
-    fn song_loaded(&mut self, path: PathBuf, result: Result<Arc<Song>, LoadError>) {
+    fn song_loaded(&mut self, path: PathBuf, result: Result<SongFile, LoadError>) {
         self.loading.retain(|p| *p != path);
         match result {
             Ok(_) if self.wanted_song.as_ref().is_some_and(|w| *w != path) => {
                 tracing::debug!("{} loaded too late; not used", path.display());
             }
-            Ok(song) => {
+            Ok(SongFile { song, lyrics }) => {
                 let (sounds, channels) = self.song_sounds(&song);
                 self.song = Some(SongInfo {
                     name: stem(&path),
+                    title: lyrics.title.clone(),
+                    lyrics,
                     path,
                     bars: song.bars(),
                     channels,
