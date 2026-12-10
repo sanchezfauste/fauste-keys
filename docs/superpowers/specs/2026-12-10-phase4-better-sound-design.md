@@ -310,8 +310,9 @@ unknown value is reported once per file, as today.
 
 - **Signalling** uses atomics in the shared memory: the render spins on
   the `done` word until its deadline. "Block ready" also wakes the
-  helper through the kernel (plan 4.6: a named pipe on Unix, a named
-  semaphore on Windows, one non-blocking call per request), as a helper
+  helper through the kernel (plan 4.6: a futex on Linux, a named
+  semaphore on Windows, a named pipe on macOS; one non-blocking call per
+  request, the one system call the render makes), as a helper
   polling with short sleeps woke milliseconds late on a busy system.
 - **The choice** is stored beside the sampler sound
   (`sound.keyboard_plugins`, `PartSettings::plugin` with `id`, `path`,

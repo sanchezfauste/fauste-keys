@@ -906,11 +906,14 @@ part.
   frames, event count, stop), the block's events (frame; status, data
   and length packed), and two channels of `max_block` `f32` bits. The
   app side (`is_idle`, `begin`, `push_event`, `request`, `wait`,
-  `read_audio`, `stop`) never allocates or locks; `wait` spins until a
-  deadline, and `request` makes one non-blocking system call, the
-  host's wake-up (`wake`: a named pipe beside the link file on Unix,
-  written with `O_NONBLOCK`; a named semaphore on Windows; the link
-  header carries its process id and number). The host spins 50 µs, then
+  `read_audio`, `stop`) never allocates or takes a user-space lock;
+  `wait` spins until a deadline, and `request` makes one non-blocking
+  system call, the host's wake-up (`wake`): a futex wake on the shared
+  `request` word on Linux (no sleeping lock), a named semaphore on
+  Windows (the link header carries its process id and number), and on
+  macOS a named pipe beside the link file written with `O_NONBLOCK`
+  (the kernel briefly serialises it with the helper's read; the
+  address-based waits that avoid this are recent or private there). The host spins 50 µs, then
   waits on the wake-up in the kernel (checking for a stop every 20 ms),
   as sleeping in short steps wakes milliseconds late on a busy system;
   without a wake-up it falls back to yielding, then 100 µs sleeps. The

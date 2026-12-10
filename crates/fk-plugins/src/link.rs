@@ -16,9 +16,10 @@
 //! and [`Link::complete`]s; the app [`Link::wait`]s with a deadline and
 //! reads the audio. The app writes events only while the host is idle
 //! ([`Link::is_idle`]), so the host never reads a half-written block.
-//! App-side calls never allocate or lock; `request` makes one
-//! non-blocking system call, the host's wake-up (`crate::wake`), so the
-//! host waits in the kernel instead of polling with sleeps.
+//! App-side calls never allocate or take a user-space lock; `request`
+//! makes one non-blocking system call, the host's wake-up
+//! (`crate::wake`), so the host waits in the kernel instead of polling
+//! with sleeps.
 
 use std::fs::OpenOptions;
 use std::io;
@@ -243,8 +244,8 @@ impl Link {
         if let Some(w) = self.word(W_REQUEST) {
             w.store(seq, Ordering::Release);
         }
-        if let Some(w) = &self.wake {
-            w.signal();
+        if let (Some(w), Some(word)) = (&self.wake, self.word(W_REQUEST)) {
+            w.signal(word);
         }
         seq
     }
@@ -314,7 +315,7 @@ impl Link {
             if waited < SPIN {
                 std::hint::spin_loop();
             } else if let Some(w) = &self.wake {
-                w.wait(WAKE_CHECK);
+                w.wait(request, seq, WAKE_CHECK);
             } else if waited < YIELD {
                 std::thread::yield_now();
             } else {
