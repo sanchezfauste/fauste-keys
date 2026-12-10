@@ -311,6 +311,9 @@ pub struct Conductor {
     song_data: Option<Arc<Song>>,
     /// The song last asked for (the last choice wins).
     wanted_song: Option<PathBuf>,
+    /// A recalled registration's song settings, applied once that song
+    /// has loaded: path, ratio, mutes, solos.
+    on_song_load: Option<(PathBuf, u16, u16, u16)>,
     song_ratio: u16,
     song_mutes: u16,
     song_solos: u16,
@@ -408,6 +411,7 @@ impl Conductor {
             song: None,
             song_data: None,
             wanted_song: None,
+            on_song_load: None,
             song_ratio: 100,
             song_mutes: 0,
             song_solos: 0,
@@ -515,14 +519,8 @@ impl Conductor {
                 self.open_style(path);
             }
             Command::OpenSong(path) => {
-                // A song and a style preview never play together.
-                self.end_preview(true);
-                self.wanted_song = Some(path.clone());
-                self.loading.push(path.clone());
-                self.loader.submit(Job::Song {
-                    path,
-                    max_bytes: self.config.limits.max_smf_bytes,
-                });
+                self.on_song_load = None;
+                self.open_song(path);
             }
             Command::Song(r) => self.song_request(r),
             Command::ShowStyle => self.front = Front::Style,
@@ -1043,6 +1041,11 @@ impl Conductor {
                     sounds,
                 });
                 self.song_data = Some(song);
+                if let Some((p, ratio, mutes, solos)) = self.on_song_load.take()
+                    && self.song.as_ref().is_some_and(|s| s.path == p)
+                {
+                    self.apply_song_settings(ratio, mutes, solos);
+                }
             }
             Err(e) => self.message(&path, &e),
         }
@@ -1184,6 +1187,7 @@ impl Conductor {
     /// The current set-up as a registration.
     fn capture(&self, name: String) -> Registration {
         let t = self.transport();
+        let song_front = self.front == Front::Song && self.song.is_some();
         let parts = std::array::from_fn(|i| PartSettings {
             sound: self.config.sound.keyboard.get(i).cloned().flatten(),
             volume: self
@@ -1219,6 +1223,16 @@ impl Conductor {
             eq_low_db: s.eq_low_db,
             eq_mid_db: s.eq_mid_db,
             eq_high_db: s.eq_high_db,
+            song: song_front
+                .then(|| {
+                    self.song
+                        .as_ref()
+                        .map(|s| s.path.to_string_lossy().into_owned())
+                })
+                .flatten(),
+            song_tempo_ratio: if song_front { self.song_ratio } else { 100 },
+            song_mutes: if song_front { self.song_mutes } else { 0 },
+            song_solos: if song_front { self.song_solos } else { 0 },
         }
     }
 
@@ -1344,6 +1358,9 @@ impl Conductor {
                 }
             }
         }
+        if style {
+            self.recall_song(&reg);
+        }
         if transpose {
             self.request(Request::SetTranspose(reg.transpose));
         }
@@ -1389,6 +1406,55 @@ impl Conductor {
         }
         if cfg != self.config {
             self.set_config(cfg);
+        }
+    }
+
+    fn open_song(&mut self, path: PathBuf) {
+        // A song and a style preview never play together.
+        self.end_preview(true);
+        self.wanted_song = Some(path.clone());
+        self.loading.push(path.clone());
+        self.loader.submit(Job::Song {
+            path,
+            max_bytes: self.config.limits.max_smf_bytes,
+        });
+    }
+
+    /// A registration's song ratio, mutes and solos on the loaded song.
+    fn apply_song_settings(&mut self, ratio: u16, mutes: u16, solos: u16) {
+        self.song_request(SongRequest::SetTempoRatio(ratio));
+        for ch in 0..16u8 {
+            let bit = 1u16 << ch;
+            if (self.song_mutes & bit != 0) != (mutes & bit != 0) {
+                self.song_request(SongRequest::SetMute(ch, mutes & bit != 0));
+            }
+            if (self.song_solos & bit != 0) != (solos & bit != 0) {
+                self.song_request(SongRequest::SetSolo(ch, solos & bit != 0));
+            }
+        }
+    }
+
+    /// The song part of a recall (the style group not frozen): the
+    /// registration's song loads cued and comes to the front; without
+    /// one, the style comes to the front unless a song is playing.
+    fn recall_song(&mut self, reg: &Registration) {
+        let settings = (reg.song_tempo_ratio, reg.song_mutes, reg.song_solos);
+        match reg.song.as_ref().map(PathBuf::from) {
+            Some(p) if self.song.as_ref().is_some_and(|s| s.path == p) => {
+                self.on_song_load = None;
+                self.wanted_song = Some(p);
+                self.apply_song_settings(settings.0, settings.1, settings.2);
+                self.front = Front::Song;
+            }
+            Some(p) => {
+                self.on_song_load = Some((p.clone(), settings.0, settings.1, settings.2));
+                self.open_song(p);
+            }
+            None => {
+                if !self.song_playing() {
+                    self.front = Front::Style;
+                }
+            }
         }
     }
 

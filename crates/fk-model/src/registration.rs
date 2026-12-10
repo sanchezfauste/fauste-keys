@@ -11,7 +11,7 @@ use crate::transport::{TEMPO_MAX, TEMPO_MIN};
 /// A part of a registration that recall can leave alone ("frozen").
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum FreezeGroup {
-    /// The style, its tempo, variation and part mutes.
+    /// The style, its tempo, variation and part mutes, and the MIDI song.
     Style,
     /// Each keyboard part's sound, volume, octave and on/off.
     Sounds,
@@ -84,6 +84,14 @@ pub struct Registration {
     pub eq_low_db: f32,
     pub eq_mid_db: f32,
     pub eq_high_db: f32,
+    /// The MIDI song file, when one was in front at store; `None` keeps
+    /// the loaded song.
+    pub song: Option<String>,
+    /// The song's tempo ratio, %, 25..=400.
+    pub song_tempo_ratio: u16,
+    /// Bit c: song channel c muted / soloed.
+    pub song_mutes: u16,
+    pub song_solos: u16,
 }
 
 impl Default for Registration {
@@ -107,6 +115,10 @@ impl Default for Registration {
             eq_low_db: 0.0,
             eq_mid_db: 0.0,
             eq_high_db: 0.0,
+            song: None,
+            song_tempo_ratio: 100,
+            song_mutes: 0,
+            song_solos: 0,
         }
     }
 }
@@ -116,6 +128,7 @@ impl Registration {
     pub fn sanitize(&mut self) {
         self.tempo = self.tempo.clamp(TEMPO_MIN, TEMPO_MAX);
         self.transpose = self.transpose.clamp(-12, 12);
+        self.song_tempo_ratio = self.song_tempo_ratio.clamp(25, 400);
         self.split_point = self.split_point.min(127);
         for p in &mut self.parts {
             p.octave = p.octave.clamp(-2, 2);

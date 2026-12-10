@@ -359,3 +359,135 @@ fn a_store_marks_only_its_bank_changed() {
     let snap = rig.snap();
     assert_eq!((snap.banks[0].revision, snap.banks[1].revision), (1, 0));
 }
+
+mod songs {
+    use fk_engine::conductor::Command;
+    use fk_engine::snapshot::Front;
+    use fk_engine::{SongRequest, SongState};
+    use fk_model::config::Config;
+    use fk_model::control::ControlAction;
+    use fk_model::registration::FreezeGroup;
+
+    use super::{act, rig_with, store};
+    use crate::conductor::{Rig, running};
+    use crate::support::{off, on, song_bytes};
+
+    fn song_file(rig: &Rig, name: &str) -> std::path::PathBuf {
+        rig.file(
+            name,
+            &song_bytes(&[
+                (0, on(0, 60)),
+                (0, on(9, 36)),
+                (100, off(9, 36)),
+                (96_000, off(0, 60)),
+            ]),
+        )
+    }
+
+    fn open(rig: &mut Rig, p: &std::path::Path) {
+        rig.send(Command::OpenSong(p.to_path_buf()));
+        rig.tick(10);
+        rig.tick(10);
+    }
+
+    fn state(rig: &Rig) -> SongState {
+        SongState::from_u32(rig.h.telemetry.song_state())
+    }
+
+    fn song_name(rig: &Rig) -> Option<String> {
+        rig.snap().song.as_ref().map(|s| s.name.clone())
+    }
+
+    /// Song A in front at ratio 120 with channel 10 muted, stored in slot 0.
+    fn store_song_a(rig: &mut Rig) -> std::path::PathBuf {
+        let a = song_file(rig, "A.mid");
+        open(rig, &a);
+        rig.send(Command::Song(SongRequest::SetTempoRatio(120)));
+        rig.send(Command::Song(SongRequest::SetMute(9, true)));
+        rig.tick(10);
+        store(rig, 0, "With song");
+        a
+    }
+
+    #[test]
+    fn store_keeps_the_song_in_front() {
+        let (mut rig, _) = rig_with(Config::default());
+        let a = store_song_a(&mut rig);
+        let snap = rig.snap();
+        let reg = snap.banks[0].slots[0].as_ref().unwrap();
+        assert_eq!(reg.song.as_deref(), a.to_str());
+        assert_eq!(reg.song_tempo_ratio, 120);
+        assert_eq!(reg.song_mutes, 1 << 9);
+        rig.send(Command::ShowStyle);
+        rig.tick(10);
+        store(&mut rig, 1, "Style only");
+        let snap = rig.snap();
+        assert_eq!(snap.banks[0].slots[1].as_ref().unwrap().song, None);
+    }
+
+    #[test]
+    fn recall_with_a_song_loads_it_cued() {
+        let (mut rig, _) = rig_with(Config::default());
+        store_song_a(&mut rig);
+        let b = song_file(&rig, "B.mid");
+        open(&mut rig, &b);
+        rig.send(Command::Song(SongRequest::PlayPause));
+        rig.tick(10);
+        assert_eq!(state(&rig), SongState::Playing);
+        act(&mut rig, ControlAction::Registration(0));
+        rig.tick(10);
+        rig.tick(10);
+        assert_eq!(song_name(&rig).as_deref(), Some("A"));
+        assert_eq!(state(&rig), SongState::Stopped);
+        let snap = rig.snap();
+        assert_eq!(snap.front, Front::Song);
+        assert_eq!(snap.song_ratio, 120);
+        assert_eq!(snap.song_mutes, 1 << 9);
+        assert_eq!(rig.h.telemetry.song_tempo(), 14_400);
+    }
+
+    #[test]
+    fn recalling_a_song_leaves_the_style_playing() {
+        let (mut rig, _) = rig_with(Config::default());
+        store_song_a(&mut rig);
+        rig.send(Command::ShowStyle);
+        act(&mut rig, ControlAction::StartStop);
+        assert!(running(&rig));
+        act(&mut rig, ControlAction::Registration(0));
+        rig.tick(10);
+        assert!(running(&rig), "the style plays until the song starts");
+        assert_eq!(song_name(&rig).as_deref(), Some("A"));
+        assert_eq!(state(&rig), SongState::Stopped);
+    }
+
+    #[test]
+    fn recall_without_a_song_brings_the_style_front() {
+        let (mut rig, _) = rig_with(Config::default());
+        let a = store_song_a(&mut rig);
+        rig.send(Command::ShowStyle);
+        rig.tick(10);
+        store(&mut rig, 1, "Style only");
+        open(&mut rig, &a);
+        assert_eq!(rig.snap().front, Front::Song);
+        act(&mut rig, ControlAction::Registration(1));
+        assert_eq!(rig.snap().front, Front::Style);
+        assert_eq!(
+            song_name(&rig).as_deref(),
+            Some("A"),
+            "the song stays loaded"
+        );
+    }
+
+    #[test]
+    fn freeze_style_keeps_the_song() {
+        let mut cfg = Config::default();
+        cfg.registration.freeze = vec![FreezeGroup::Style];
+        let (mut rig, _) = rig_with(cfg);
+        store_song_a(&mut rig);
+        let b = song_file(&rig, "B.mid");
+        open(&mut rig, &b);
+        act(&mut rig, ControlAction::Registration(0));
+        rig.tick(10);
+        assert_eq!(song_name(&rig).as_deref(), Some("B"));
+    }
+}
