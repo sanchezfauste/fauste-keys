@@ -3,5 +3,6 @@
 mod casm;
 mod corpus;
 mod mdb;
+mod presets;
 mod sections;
 mod support;

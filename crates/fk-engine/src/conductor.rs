@@ -278,6 +278,8 @@ pub struct Conductor {
     start: Instant,
     sources: Sources,
     style: Option<StyleInfo>,
+    /// The loaded style's keyboard presets.
+    presets: Vec<fk_style::StylePreset>,
     style_sounds: Vec<PartSound>,
     keyboard: [Option<String>; 4],
     substitutions: Vec<Substitution>,
@@ -408,6 +410,7 @@ impl Conductor {
             start: now,
             sources: Sources::default(),
             style: None,
+            presets: Vec::new(),
             style_sounds: Vec::new(),
             keyboard: [None, None, None, None],
             substitutions: Vec::new(),
@@ -983,6 +986,10 @@ impl Conductor {
                 }
                 return;
             }
+            ControlAction::StylePreset(n) => {
+                self.apply_preset(usize::from(n));
+                return;
+            }
             ControlAction::RotarySpeed => {
                 self.rotary_fast = !self.rotary_fast;
                 self.send(RenderCommand::SetRotaryFast(self.rotary_fast));
@@ -1474,6 +1481,57 @@ impl Conductor {
         self.recall(slot);
     }
 
+    /// Sets up the keyboard parts as the style's preset `n` says: each
+    /// part's sound (through the sound map, replacing a plugin; a sound
+    /// that resolves to nothing leaves the part as it is) and volume; the
+    /// accompaniment goes on. Which parts are on is left alone: the
+    /// preset's sounds do not say it (Phase 5 design §5.2). Nothing happens
+    /// during a style preview, whose presets are not the loaded style's.
+    fn apply_preset(&mut self, n: usize) {
+        if self.previewing() {
+            return;
+        }
+        let Some(preset) = self.presets.get(n).copied() else {
+            return;
+        };
+        self.request(Request::Accompaniment(true));
+        for (i, part) in KeyboardPart::ALL.into_iter().enumerate() {
+            let Some(p) = preset.parts.get(i).copied().flatten() else {
+                continue;
+            };
+            let req = SoundRequest {
+                msb: (p.bank >> 7) as u8,
+                lsb: (p.bank & 0x7F) as u8,
+                program: p.program,
+                drum: false,
+            };
+            let choice = self
+                .sound_map
+                .resolve(&req, &self.config.sound.drum_bank_msbs, &self.sources)
+                .sound
+                .and_then(|s| self.sources.choice(s));
+            if let Some(choice) = choice {
+                if self
+                    .config
+                    .sound
+                    .keyboard_plugins
+                    .get(i)
+                    .is_some_and(Option::is_some)
+                {
+                    self.set_keyboard_plugin(part, None);
+                }
+                if let Some(slot) = self.config.sound.keyboard.get_mut(i)
+                    && slot.as_ref() != Some(&choice)
+                {
+                    *slot = Some(choice);
+                    self.revision += 1;
+                    self.install_keyboard(part);
+                }
+            }
+            self.set_part_volume(part, p.volume);
+        }
+    }
+
     /// Applies `slot` of the selected bank, leaving the frozen groups
     /// alone. Never starts or stops the style.
     fn recall(&mut self, slot: usize) {
@@ -1725,7 +1783,9 @@ impl Conductor {
                             path: path.clone(),
                             sections: style.sections.iter().map(|s| s.section).collect(),
                             tempo: style.tempo,
+                            presets: u8::try_from(style.presets.len()).unwrap_or(u8::MAX),
                         });
+                        self.presets.clone_from(&style.presets);
                         self.style_sounds.clear();
                         self.substitutions.clear();
                         self.reported.clear();
