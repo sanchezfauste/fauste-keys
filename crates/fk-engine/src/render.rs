@@ -304,6 +304,7 @@ impl Render {
         self.out.hand_off();
         self.apply_commands();
         self.drain_input();
+        self.chord_window(len);
         // The plugins start on this chunk while the rest is rendered.
         self.out.signal_plugins();
         self.out.hand_off();
@@ -504,6 +505,26 @@ impl Render {
         self.sequencer.chord_changed(chord, frame, &mut self.out);
     }
 
+    /// The full-keyboard window in frames (R9).
+    fn window_frames(&self) -> u32 {
+        (u64::from(self.arranger.full_keyboard_window_ms) * u64::from(self.rate) / 1000) as u32
+    }
+
+    /// Advances the full-keyboard window by this pass (R9).
+    fn chord_window(&mut self, len: usize) {
+        let window_frames = self.window_frames();
+        let ctx = Context {
+            out: &mut self.out,
+            touch: &self.touch,
+            arranger: &self.arranger,
+            transpose: self.transport.transpose(),
+            window_frames,
+        };
+        if self.keyboard.tick(len as u32, &ctx).chord_changed {
+            self.chord_news(0);
+        }
+    }
+
     /// The zones follow the transport's accompaniment switch (R2).
     fn sync_zones(&mut self) {
         self.keyboard.zones.accompaniment = self.transport.accompaniment();
@@ -517,11 +538,13 @@ impl Render {
             let Ok(e) = self.input.pop() else {
                 break;
             };
+            let window_frames = self.window_frames();
             let mut ctx = Context {
                 out: &mut self.out,
                 touch: &self.touch,
                 arranger: &self.arranger,
                 transpose: self.transport.transpose(),
+                window_frames,
             };
             self.held_keys.note(e.message);
             let n = self.keyboard.input(e.message, 0, &mut ctx);

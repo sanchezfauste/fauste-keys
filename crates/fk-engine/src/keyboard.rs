@@ -3,9 +3,9 @@
 
 use fk_midi::MidiMessage;
 use fk_model::chord::Chord;
-use fk_model::config::ArrangerConfig;
+use fk_model::config::{ArrangerConfig, ChordMode};
 use fk_model::note::KeySet;
-use fk_model::recognize::{Recognition, recognize};
+use fk_model::recognize::{ChordWindow, Recognition, recognize};
 use fk_model::touch::VelocityCurve;
 use fk_model::zones::{KeyboardPart, KeyboardRouter, ZoneSettings};
 
@@ -54,6 +54,8 @@ pub(crate) struct Keyboard {
     /// the note-off finds it whatever changed in between (R3).
     sounding: [[u8; 128]; 4],
     chord: Option<Chord>,
+    /// Full-keyboard mode: the keys are read when this ends (R9).
+    window: ChordWindow,
 }
 
 impl Keyboard {
@@ -65,6 +67,7 @@ impl Keyboard {
             input_transpose,
             sounding: [[NONE; 128]; 4],
             chord: None,
+            window: ChordWindow::default(),
         }
     }
 
@@ -137,7 +140,8 @@ impl Keyboard {
     fn press(&mut self, key: u8, vel: u8, frame: usize, ctx: &mut Context<'_>) -> KeyNews {
         let key = self.shifted(key);
         let before = self.router.chord_keys();
-        let parts = self.router.note_on(key, &self.zones);
+        let full = ctx.arranger.chord_mode == ChordMode::FullKeyboard;
+        let parts = self.router.note_on_mode(key, &self.zones, full);
         for part in parts.iter() {
             let ch = channel(part);
             let octave = self.octave.get(part_index(part)).copied().unwrap_or(0);
@@ -207,6 +211,7 @@ impl Keyboard {
             return news;
         }
         if now.is_empty() {
+            self.window.cancel();
             news.chord_zone_released = true;
             if !ctx.arranger.left_hold && self.chord.take().is_some() {
                 news.chord_changed = true;
@@ -220,16 +225,38 @@ impl Keyboard {
         if now.len() < before.len() {
             return news;
         }
+        if ctx.arranger.chord_mode == ChordMode::FullKeyboard {
+            // The hand lands over a few milliseconds: read the keys once
+            // it has (R9).
+            self.window.arm(ctx.window_frames);
+            return news;
+        }
+        news.chord_changed = self.read_chord(now, ctx);
+        news
+    }
+
+    /// Counts `frames` of time; reads the held keys when a full-keyboard
+    /// window ends (R9).
+    pub fn tick(&mut self, frames: u32, ctx: &Context<'_>) -> KeyNews {
+        let mut news = KeyNews::default();
+        if self.window.advance(frames) {
+            news.chord_changed = self.read_chord(self.router.chord_keys(), ctx);
+        }
+        news
+    }
+
+    /// Recognizes `keys`; `true` when the chord changed.
+    fn read_chord(&mut self, keys: KeySet, ctx: &Context<'_>) -> bool {
         if let Recognition::Chord(c) =
-            recognize(now, ctx.arranger.chord_mode, ctx.arranger.bass_inversion)
+            recognize(keys, ctx.arranger.chord_mode, ctx.arranger.bass_inversion)
         {
             let c = c.transposed(ctx.transpose);
             if self.chord != Some(c) {
                 self.chord = Some(c);
-                news.chord_changed = true;
+                return true;
             }
         }
-        news
+        false
     }
 }
 
@@ -247,6 +274,7 @@ impl Keyboard {
             }
         }
         self.router.clear();
+        self.window.cancel();
     }
 }
 
@@ -257,6 +285,8 @@ pub(crate) struct Context<'a> {
     pub arranger: &'a ArrangerConfig,
     /// The transport's transpose (R25).
     pub transpose: i8,
+    /// The full-keyboard window, in frames (R9).
+    pub window_frames: u32,
 }
 
 fn offset(key: u8, by: i8) -> u8 {
