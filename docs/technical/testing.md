@@ -43,7 +43,8 @@
   `cargo test --release -p fk-midi --test it corpus:: -- --ignored --nocapture`
   parses every `.mid`/`.midi`/`.kar` file and prints a count per outcome,
   the files with warnings, and for each file the song built from it
-  (bars, events, tempo changes, channels with notes). It passes with a note when the folder is
+  (bars, events, tempo changes, channels with notes) and its lyrics
+  (lines, credits, title and the first two lines). It passes with a note when the folder is
   empty.
 - **Style corpus** (ignored, never in CI): with a style folder in
   `FK_TEST_STYLES` (default `test-data/styles`),

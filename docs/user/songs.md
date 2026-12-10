@@ -55,7 +55,27 @@ during a song does not take Start/Stop away from it.
 While a song plays, the keys never start the style (sync start waits), so
 you can add notes in the chord zone.
 
+## Lyrics
+
+When the song carries lyrics, they show under the song panel: the line
+being sung, its syllables lighting up as they are reached, and the next
+line under it, dimmed. Before the first line, it waits dimmed. A gap
+before a line marks a new verse.
+
+- Lyrics are read from the file's lyric events, or, when it has none,
+  from its busiest text track (a track with only a few words, such as an
+  instrument name, is not taken as lyrics).
+- Accented text reads right whether the file was saved as UTF-8 or in
+  the older Western European encoding.
+- Lines the file gives before the music starts (who sequenced it, a
+  notice) are not shown as lyrics: hover over the song's name to read
+  them, with the artist. When the file gives a title, the panel shows it
+  instead of the file name.
+- Only you see the lyrics: there is no second window for an audience.
+
 ## Stage mode
 
 With the song in front, the stage view shows its transport and position
-in large buttons instead of the section buttons.
+in large buttons instead of the section buttons, and the lyrics large
+across the screen. **Settings › Interface › Lyrics size on stage** sets
+how large (1 to 4 times the main screen's size, 2 by default).

@@ -114,3 +114,6 @@ Pedals, controls and computer keys are set in **Controls**.
   3.
 - **Stage mode (full screen)**: the stage view (see
   [setlists and stage mode](setlists.md)); also F11.
+- **Lyrics size on stage**: how large a song's lyrics show on the stage
+  view, 1 to 4 times their size on the main screen (2 by default; see
+  [MIDI songs](songs.md#lyrics)).

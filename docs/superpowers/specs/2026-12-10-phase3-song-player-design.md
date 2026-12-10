@@ -247,6 +247,18 @@ Three plans, in this order, each merged before the next:
 - Highlight timing uses the song tick the render publishes every block;
   no prediction *(call: a block is about 3 ms, a frame 16 ms)*.
 
+### As built (plan 3.2)
+
+- Text events give lyrics only from a track with at least 8 non-blank
+  ones; the collection had single text events (an instrument name, a
+  code, a whole untimed lyric block) that would otherwise show.
+- `@T` headers are read from every text and lyric event, not only the
+  lyric source: files keep them in text events beside lyric events.
+- No DOS code page detection: the one file with a DOS-encoded `é` mixes
+  it with Windows-1252 ones.
+- The stage view shows the song's transport and position row (plan 3.1)
+  with the lyrics under it.
+
 ## 3.3 Songs everywhere
 
 ### Library (`fk-library`)

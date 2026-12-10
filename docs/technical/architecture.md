@@ -553,6 +553,29 @@ the synth up to the message's frame, so style events are sample-accurate.
   R31), kept while it has room. Tests read it with
   `event_log()`.
 
+## Lyrics
+
+`fk_midi::Lyrics::from_smf` reads a file's lyrics, off the audio thread
+(the loader builds them with the song; the snapshot's `SongInfo` carries
+them in an `Arc` with the title):
+
+- **Source:** the lyric events (meta `05`) of every track when one has
+  text; else the text events (meta `01`) of the track with the most
+  non-blank ones, if it has at least 8 (`MIN_TEXT_EVENTS`: fewer are an
+  instrument name, a code or untimed text). Merged by tick.
+- **Decoding** (`decode_text`): UTF-8 when valid, else Windows-1252 (its
+  five undefined bytes dropped); control characters other than `\r` and
+  `\n` dropped.
+- **Lines:** `\r`, `\n` and `\r\n` end a line (two in a row: the next is
+  a paragraph), a leading `/` starts a line and a leading `\` a
+  paragraph; `_` is a space; empty syllables and blank lines are dropped.
+- **Headers and credits:** `@` events are never sung; the first two `@T`
+  headers, from any text or lyric event, are the title and the artist.
+  Lines sung entirely before the first note-on are credits.
+- **Display:** `line_at(tick)` (the last line whose first syllable is
+  reached) and `LyricLine::reached(tick)` drive the UI from the render's
+  published song tick.
+
 ## Song sequencer
 
 `fk_midi::Song::from_smf` merges every track's channel events into one
