@@ -1,0 +1,280 @@
+# Phase 4 — Better sound (design)
+
+This is the design of roadmap Phase 4 of
+[`2026-12-08-fauste-keys-design.md`](2026-12-08-fauste-keys-design.md)
+(§4.4, §4.1 step 7, §9). It is binding for the Phase 4 plans. As in
+the earlier phases, *(call)* marks a decision taken here, and each plan
+adds its "As built" notes.
+
+## Intent
+
+Make the instruments the player already has sound as good as they can,
+then let in sounds from outside.
+
+The maintainer chose the order on 2026-12-10. The sound of the libraries
+comes first: articulations, large libraries streamed from disk, and
+insert effects on the keyboard parts. Plugin instruments come last. The
+"guided download" is a guide the player reads: the app never downloads
+anything.
+
+**Goals**
+- More of the SFZ format's expressive opcodes, so that well-made
+  libraries play as their authors meant: legato and first-note triggers,
+  controller-gated regions (pedal-down samples), key and velocity
+  crossfades, damper-aware release samples, polyphony limits, and amp
+  key tracking.
+- A grand piano of several GB plays without loading fully. Only the
+  start of each sample stays in memory; the rest streams from disk on a
+  reader thread.
+- One insert effect per keyboard part: rotary speaker, amp simulation,
+  delay, distortion or phaser. The rotary speed is switchable from a
+  pedal, and registrations keep the effect.
+- A guide that tells the player what kinds of free libraries to look
+  for, their licences, and how to add them.
+- CLAP instruments on the keyboard parts, hosted outside the app's
+  process, so that a crashing plugin never stops the audio.
+
+**Non-goals**
+- Downloading from the app.
+- Insert effects on the accompaniment or song parts. *(call: they are
+  keyboard-part effects in this phase; the effect code is per channel,
+  so extending them later costs little)*
+- VST3 (Phase 7).
+- Plugin effects.
+- Editing SFZ.
+
+**Anti-goals**
+- Any extra latency on the keyboard path, from streaming or from
+  effects.
+- Any blocking or allocation on the audio thread (rule 5).
+- Naming any product: the guide describes kinds of libraries and
+  licences, never names (rule 2).
+
+## Plans
+
+| Plan | Content |
+|---|---|
+| 4.1 SFZ articulations | New opcodes in the loader and the voice start rules |
+| 4.2 Disk streaming | Preload plus a reader thread for large PCM samples |
+| 4.3 Insert effects | Rotary, amp, delay, distortion, phaser on the keyboard parts |
+| 4.4 Sound guide | A user page and an in-app pointer |
+| 4.5 CLAP instruments | An out-of-process plugin host for the keyboard parts |
+
+## 4.1 SFZ articulations (`fk-synth`)
+
+New opcodes. Each value is clamped to the range given here, and an
+unknown value is reported once per file, as today.
+
+- **Triggers:**
+  - `trigger=first`: plays only when no other note sounds on the
+    channel.
+  - `trigger=legato`: plays only when another note sounds on the
+    channel.
+  - `trigger=release` already exists. It now waits for the damper: a key
+    released while CC64 ≥ 64 starts its release regions when the pedal
+    lifts, with the note-on velocity, and `rt_decay` counts from the
+    key's release. *(call: this is how pianos sound)*
+  - A note released under the damper and struck again before the pedal
+    lifts starts no release region for the earlier strike.
+- **Controller conditions:**
+  - `loccN`/`hiccN` (N 0–127): a region plays only while the channel's
+    controller N is inside the range when the note starts.
+  - The channel keeps the last value of every controller for this.
+    *(call: the conditions are checked at note-on only; `on_loccN` and
+    `on_hiccN` triggers are not supported)*
+- **Crossfades:**
+  - `xfin_lokey`/`xfin_hikey`, `xfout_lokey`/`xfout_hikey`,
+    `xfin_lovel`/`xfin_hivel`, `xfout_lovel`/`xfout_hivel`: gain ramps
+    over keys and velocities.
+  - `xf_keycurve` and `xf_velcurve` take `power` (default, equal power)
+    or `gain` (linear).
+- **Gain:** `amp_keytrack` (dB per key, ±96) and `amp_keycenter`
+  (default 60).
+- **Polyphony:**
+  - `polyphony=N`: at most N voices of the region's `group` at once.
+  - `note_polyphony=N`: at most N voices per key within the group.
+  - The oldest voice over the limit is released fast, through the fade
+    used for stolen voices.
+- **Note-off modes:**
+  - `off_mode=fast|normal` (default fast) and `off_time` (seconds,
+    0–100), for voices cut by `off_by`.
+  - `normal` releases with the region's own release time.
+  - `off_time` overrides the release time.
+- **Pitch:** `pitch_veltrack` (cents at velocity 127, ±9600).
+- **Fuzzing:** the `sfz` fuzz target covers the new opcodes. A corpus
+  run (`FK_TEST_SFZ`) prints the opcodes each library leaves unsupported,
+  so the next gaps are visible.
+
+## 4.2 Disk streaming (`fk-synth`, `fk-engine`)
+
+- **When:** a sample is streamed when its decoded size is above
+  `sound.stream_threshold_bytes`. That field defaults to 2 MiB and takes
+  0 (never) or 64 KiB–1 GiB. It is a new Config field with a range and
+  lenient loading.
+- **Which files:** only PCM WAV is streamed. FLAC, Ogg and SF2/SF3
+  samples load fully as today. *(call: they cannot be read from an
+  arbitrary frame without a decoder per voice; most large libraries ship
+  WAV)*
+- **Preload:** the first `sound.stream_preload_frames` frames of a
+  streamed sample stay in memory. The default is 65 536, about 1.4 s at
+  48 kHz; the range is 4 096–1 048 576. The preload counts against
+  `limits.max_sample_memory_bytes`, so libraries far larger than memory
+  load.
+- **Reader thread** (`fk-engine`):
+  - Owns the open files: one handle per streamed sample file, opened
+    lazily and kept open while the instrument lives.
+  - Fills per-voice ring buffers allocated when the synth is built:
+    `max_voices` rings of `sound.stream_buffer_frames` frames each,
+    default 32 768, range 4 096–262 144.
+  - Talks to the render through a lock-free queue of requests (voice
+    slot, sample, start frame, generation) and atomic fill counters.
+- **On the audio thread:**
+  - A streamed voice plays from the preload, then from its ring.
+  - It never waits. If the ring is empty, the voice outputs silence for
+    that block and an underrun counter in the telemetry grows.
+  - The generation number makes a stolen or restarted voice ignore
+    frames meant for its earlier note.
+- **Loops:** a loop inside the preload plays from memory. A loop past
+  the preload is streamed, with the reader following the loop points.
+- **Errors:** a file that disappears or fails to read mid-play makes the
+  voice silent and logs once from the reader thread.
+- **Testing:** an Offline-backend test streams a sample larger than the
+  threshold and compares it frame-exact with the fully loaded result.
+  `assert_no_alloc` covers the render. A slow-reader test checks that an
+  underrun gives silence, not a stall.
+
+## 4.3 Insert effects (`fk-synth`, `fk-model`, `fk-engine`, `fk-app`)
+
+- **Where in the render:** one insert slot per keyboard part (Right 1–3,
+  Left). It sits after the part's voices and before its reverb and
+  chorus sends and the group mix (§4.1 step 7).
+- **Effect types (`InsertType`):**
+  - `None`
+  - `Rotary`: a two-rotor simulation (horn and drum) with amplitude and
+    Doppler modulation, slow/fast speeds with acceleration, and drive.
+  - `Amp`: a pre-gain soft clip, a 3-band tone stack and a cabinet
+    low-pass, with drive, tone and level.
+  - `Delay`: stereo or ping-pong, with time in ms or synced to the
+    tempo, feedback and mix.
+  - `Distortion`: hard or soft clip, with drive, tone and level.
+  - `Phaser`: a 4- or 8-stage all-pass chain, with rate, depth, feedback
+    and mix.
+- **Settings:**
+  - Each part has `InsertSettings { kind, params: [f32; 4], mix }`.
+  - Four normalised parameters (0–1) are named per type in the UI.
+  - The settings live in `config.sound.inserts` (four entries) and are
+    kept by registrations in the Sounds group.
+- **Rotary speed:**
+  - The `RotarySpeed` action toggles slow and fast.
+  - By default it is bound to CC 1 above 64 on the part's channel, and
+    to the key `R`.
+  - The UI shows the speed.
+- **Real-time safety:**
+  - Every effect is preallocated for the longest delay it can use, and
+    a type change swaps prebuilt state without allocating.
+  - Changes reach the render as `RenderCommand::SetInsert(part,
+    settings)`.
+- **UI:** each part's strip gets an "FX" button. It opens a small panel
+  with the type, the four named parameters, mix, and (for Rotary) the
+  speed.
+
+## 4.4 Sound guide (docs, `fk-app`)
+
+- **`docs/user/sounds.md`** covers:
+  - what a General MIDI SoundFont gives (every style part has a sound)
+    and what SFZ instruments add (one deep instrument per part);
+  - what to look for: sampled velocity layers, release samples, a
+    permissive licence;
+  - licences explained (permissive, share-alike, non-commercial);
+  - where such libraries are usually published, described by kind of
+    site with no names;
+  - how to add a library and map it in the sound map.
+
+  It names no product (rule 2).
+- **In the app:** a "Where to find sounds" link in Settings › Sounds
+  opens the guide's page in the system browser. The page is the one in
+  the repository at the app's version. The app does not fetch it.
+
+## 4.5 CLAP instruments (`fk-plugins`, `fk-engine`, `fk-app`)
+
+- **Hosting** *(call: out of process, as the roadmap asks for crash
+  safety)*:
+  - A helper binary, `fauste-keys-plugin-host`, loads one CLAP plugin
+    per process.
+  - The host and the app share memory: per-block audio buffers and an
+    event ring, with two semaphores to signal "block ready" and "block
+    done".
+  - On each block, the render writes the part's events and signals. It
+    then renders the rest of the mix and waits for "done" only at the
+    end of the block, with a deadline of a fraction
+    (`tuning.plugin_deadline_ratio`, default 0.5) of the block's
+    duration.
+  - A block the plugin misses is silent for that part. The counter of
+    misses grows, and after `tuning.plugin_misses_to_drop` (default 50)
+    misses in a row the part falls back to its sampler sound and a
+    notice shows.
+  - A host process that exits is noticed by the conductor. The part
+    falls back to the sampler and the audio never stops.
+- **Latency:** the plugin renders the same block as the rest of the mix,
+  so it adds none. *(call: no extra buffering; a plugin that cannot keep
+  up is cut, not delayed)*
+- **`fk-plugins`:**
+  - It is the one crate allowed `unsafe` (rule 6). Each `unsafe` block
+    has a `// SAFETY:` note.
+  - It wraps the CLAP C API for the host binary: scanning, loading,
+    activation, the process call, parameters by id, and state
+    save/restore.
+  - `fk-engine` depends on its safe IPC side.
+- **Scanning:**
+  - The host binary scans the standard CLAP folders for each OS, plus
+    `plugins.folders`, out of process.
+  - It lists each plugin's id, name and vendor, and whether it is an
+    instrument.
+  - The list is cached in `plugins.json`.
+- **Use:**
+  - A keyboard part's sound can be a plugin instrument as well as a
+    sampler sound (`SoundChoice` gains a `Plugin { id, state }` variant).
+  - Registrations keep it, with the plugin's saved state.
+  - The plugin's own window opens from the part's strip (host-side
+    window). Embedding it in the app's window is not attempted *(call)*.
+- **Testing:**
+  - A test plugin built in the repository (a sine instrument, in C or in
+    Rust through a CLAP binding) exercises load, process, deadline miss
+    (it sleeps on a key), and crash (it aborts on a key).
+  - CI builds and runs it on all three OSes.
+
+## Configuration
+
+New fields, each with its default and range in `Config::validate`:
+
+| Field | Default | Range |
+|---|---|---|
+| `sound.stream_threshold_bytes` | 2 MiB | 0, or 64 KiB–1 GiB |
+| `sound.stream_preload_frames` | 65 536 | 4 096–1 048 576 |
+| `sound.stream_buffer_frames` | 32 768 | 4 096–262 144 |
+| `sound.inserts` | four `None` inserts | — |
+| `plugins.folders` | none | — |
+| `tuning.plugin_deadline_ratio` | 0.5 | 0.1–0.9 |
+| `tuning.plugin_misses_to_drop` | 50 | 1–10 000 |
+
+The configuration schema becomes 4.
+
+## Testing
+
+Each plan names its tests:
+- the SFZ opcode tests use `MemFiles` and render through the synth with
+  the Offline backend;
+- streaming is compared frame-exact with full loading;
+- each effect has golden-free property tests (silence in, silence out;
+  bounded output; a bypassed effect at mix 0 gives the dry signal; a
+  type change does not allocate);
+- the plugin host has end-to-end tests with the test plugin.
+
+## What is left to the builder
+
+These are left to the builder:
+- the DSP details of each effect;
+- the ring and IPC layouts;
+- the widget layout.
+
+Each plan pins its own values.
