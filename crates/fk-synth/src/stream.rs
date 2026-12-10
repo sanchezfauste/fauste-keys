@@ -330,10 +330,14 @@ impl Rings {
 
 /// One reader pass: each ring with a request gets at most one chunk of
 /// frames. Paths that failed to read are added to `failed` once per
-/// request. Returns whether any frame was read. Runs on the reader
-/// thread, never the render.
-pub fn serve(rings: &Rings, files: &(impl FileSource + ?Sized), failed: &mut Vec<PathBuf>) -> bool {
-    let mut busy = false;
+/// request. Returns the frames read. Runs on the reader thread, never
+/// the render.
+pub fn serve(
+    rings: &Rings,
+    files: &(impl FileSource + ?Sized),
+    failed: &mut Vec<PathBuf>,
+) -> usize {
+    let mut frames = 0;
     let mut buf: Vec<f32> = Vec::new();
     for ring in rings.rings.iter() {
         let generation = ring.request.load(Ordering::Acquire);
@@ -389,7 +393,7 @@ pub fn serve(rings: &Rings, files: &(impl FileSource + ?Sized), failed: &mut Vec
             ring.failed.store(generation, Ordering::Relaxed);
             failed.push(src.path.clone());
         }
-        busy |= got > 0;
+        frames += got;
     }
-    busy
+    frames
 }

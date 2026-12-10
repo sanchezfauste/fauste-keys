@@ -22,6 +22,7 @@ use crate::parts::Feel;
 use crate::sequencer::Sequencer;
 use crate::snapshot::TransportView;
 use crate::song::{SongSequencer, SongState};
+use crate::stream::StreamReader;
 use crate::telemetry::{Telemetry, set};
 
 const ALL_SOUND_OFF: u8 = 120;
@@ -81,6 +82,8 @@ pub struct RenderHandle {
     pub events: Consumer<RenderEvent>,
     pub garbage: Consumer<Garbage>,
     pub telemetry: Arc<Telemetry>,
+    /// The disk streaming reader, when the synth streams.
+    pub stream: Option<StreamReader>,
 }
 
 /// The render's queues the conductor keeps: everything but MIDI input,
@@ -90,6 +93,8 @@ pub struct RenderLink {
     pub events: Consumer<RenderEvent>,
     pub garbage: Consumer<Garbage>,
     pub telemetry: Arc<Telemetry>,
+    /// Kept for as long as the render may play streamed samples.
+    pub stream: Option<StreamReader>,
 }
 
 impl RenderHandle {
@@ -101,6 +106,7 @@ impl RenderHandle {
                 events: self.events,
                 garbage: self.garbage,
                 telemetry: self.telemetry,
+                stream: self.stream,
             },
             self.input,
         )
@@ -198,12 +204,18 @@ impl Render {
             transport: Transport::new(SectionSet::default(), DEFAULT_TEMPO, &s.arranger),
         };
         set::transport(&telemetry, TransportView::of(&render.transport).bits());
+        let stream = render
+            .out
+            .synth
+            .rings()
+            .and_then(|rings| StreamReader::spawn(rings, Arc::clone(&telemetry)));
         let handle = RenderHandle {
             commands: cmd_tx,
             input: in_tx,
             events: ev_rx,
             garbage: gb_rx,
             telemetry,
+            stream,
         };
         (render, handle)
     }
