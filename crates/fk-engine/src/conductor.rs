@@ -532,14 +532,14 @@ impl Conductor {
             Command::Preview(None) => self.end_preview(true),
             Command::AddLibraryFolder(path) => {
                 let p = path.to_string_lossy().into_owned();
-                if !self.config.library.style_folders.contains(&p) {
-                    self.config.library.style_folders.push(p);
+                if !self.config.library.folders.contains(&p) {
+                    self.config.library.folders.push(p);
                     self.revision += 1;
                 }
             }
             Command::RemoveLibraryFolder(path) => {
                 let p = path.to_string_lossy();
-                let folders = &mut self.config.library.style_folders;
+                let folders = &mut self.config.library.folders;
                 let before = folders.len();
                 folders.retain(|f| *f != p);
                 if folders.len() != before {
@@ -1049,9 +1049,7 @@ impl Conductor {
         cfg.controls.shortcuts.clone_from(&old.controls.shortcuts);
         cfg.setlists.active.clone_from(&old.setlists.active);
         cfg.arranger.split_point = old.arranger.split_point;
-        cfg.library
-            .style_folders
-            .clone_from(&old.library.style_folders);
+        cfg.library.folders.clone_from(&old.library.folders);
         for w in cfg.validate() {
             tracing::warn!("{}: {}", w.field, w.message);
         }

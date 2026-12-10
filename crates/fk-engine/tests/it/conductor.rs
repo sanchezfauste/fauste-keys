@@ -853,7 +853,7 @@ fn add_library_folder_once() {
     rig.send(Command::AddLibraryFolder(folder));
     rig.tick(10);
     let snap = rig.snap();
-    assert_eq!(snap.config.library.style_folders, ["/music/styles"]);
+    assert_eq!(snap.config.library.folders, ["/music/styles"]);
     assert_eq!(snap.config_revision, before + 1);
 }
 
@@ -866,13 +866,13 @@ fn library_folders_survive_a_stale_config_and_remove_by_command() {
     rig.tick(10);
     rig.send(Command::SetConfig(Box::new(stale)));
     rig.tick(10);
-    assert_eq!(rig.snap().config.library.style_folders, ["/a", "/b"]);
+    assert_eq!(rig.snap().config.library.folders, ["/a", "/b"]);
     let before = rig.snap().config_revision;
     rig.send(Command::RemoveLibraryFolder(PathBuf::from("/a")));
     rig.send(Command::RemoveLibraryFolder(PathBuf::from("/missing")));
     rig.tick(10);
     let snap = rig.snap();
-    assert_eq!(snap.config.library.style_folders, ["/b"]);
+    assert_eq!(snap.config.library.folders, ["/b"]);
     assert_eq!(snap.config_revision, before + 1);
 }
 

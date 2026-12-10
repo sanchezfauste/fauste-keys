@@ -171,7 +171,7 @@ impl Services {
             self.ports.set_inputs(self.inputs.clone());
         }
         // The library follows the folder list, from the first round on.
-        let folders = &c.library.style_folders;
+        let folders = &c.library.folders;
         if self.scanned.as_ref() != Some(folders) {
             let sent = self.library.requests.send(LibraryRequest::Rescan {
                 roots: folders.iter().map(std::path::PathBuf::from).collect(),

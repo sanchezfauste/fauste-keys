@@ -40,7 +40,7 @@ fn hit(name: &str, song: Option<(&str, f32)>) -> StyleHit {
 fn with_folders(fake: &FakeController) {
     fake.set(|s| {
         let mut c = (*s.config).clone();
-        c.library.style_folders = vec!["/styles".to_owned()];
+        c.library.folders = vec!["/styles".to_owned()];
         s.config = Arc::new(c);
     });
 }

@@ -25,7 +25,7 @@ fk-backends`; `fk-backends → fk-model`; `fk-control → fk-midi, fk-model`; `f
 ## Library
 
 `fk-library` keeps a cache of every style file under
-`library.style_folders` in `library.sqlite` (`PRAGMA user_version` 1).
+`library.folders` in `library.sqlite` (`PRAGMA user_version` 1).
 Losing it loses nothing: it is deleted and rebuilt when it does not open,
 is not a database, or has another layout.
 
@@ -964,7 +964,7 @@ input-port choices, and saves the configuration when the snapshot's
 `config_revision` moved; between rounds it runs the file dialogs
 (`ServiceRequest::{OpenStyle, AddSources, AddLibraryFolder}`, on a
 dialog thread of its own) and sends their answers to the conductor,
-sends the library a `Rescan` when `library.style_folders` differs from
+sends the library a `Rescan` when `library.folders` differs from
 the folders it last sent (so the first round scans at start), toggles a
 favourite (`ServiceRequest::ToggleFavourite`: published in the session's
 `favourites` and saved to `favourites.json`), lists the audio hosts and

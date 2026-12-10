@@ -281,12 +281,13 @@ impl Default for UiConfig {
     }
 }
 
-/// The style library (Phase 2 design §2.1).
+/// The library of styles and songs (Phase 2 design §2.1, Phase 3 §3.3).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LibraryConfig {
-    /// Folders scanned for styles. Default none; at most 64.
-    pub style_folders: Vec<String>,
+    /// Folders scanned for styles and MIDI songs. Default none; at most 64.
+    /// Schema 2 called it `style_folders`.
+    pub folders: Vec<String>,
     /// Most rows a search returns. Default 500; 10..=5000.
     pub max_results: u32,
 }
@@ -294,7 +295,7 @@ pub struct LibraryConfig {
 impl Default for LibraryConfig {
     fn default() -> Self {
         Self {
-            style_folders: Vec::new(),
+            folders: Vec::new(),
             max_results: 500,
         }
     }
@@ -328,7 +329,7 @@ pub struct SetlistConfig {
 }
 
 /// Folders a library may scan.
-pub const MAX_STYLE_FOLDERS: usize = 64;
+pub const MAX_LIBRARY_FOLDERS: usize = 64;
 
 /// Bindings, shortcuts and switches (spec §4.6).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -457,7 +458,7 @@ impl Default for Tuning {
 impl Config {
     /// The layout version this build writes.
     /// 2: default shortcuts added since 1 are merged into older files.
-    pub const SCHEMA_VERSION: u32 = 2;
+    pub const SCHEMA_VERSION: u32 = 3;
 
     /// Clamps every value into its range and returns what changed.
     pub fn validate(&mut self) -> Vec<ConfigWarning> {
@@ -503,11 +504,11 @@ impl Config {
 
         let l = &mut self.library;
         clamp_to(&mut l.max_results, 10, 5000, "library.max_results", &mut w);
-        if l.style_folders.len() > MAX_STYLE_FOLDERS {
-            l.style_folders.truncate(MAX_STYLE_FOLDERS);
+        if l.folders.len() > MAX_LIBRARY_FOLDERS {
+            l.folders.truncate(MAX_LIBRARY_FOLDERS);
             w.push(ConfigWarning {
-                field: "library.style_folders",
-                message: format!("more than {MAX_STYLE_FOLDERS} folders; the rest dropped"),
+                field: "library.folders",
+                message: format!("more than {MAX_LIBRARY_FOLDERS} folders; the rest dropped"),
             });
         }
 

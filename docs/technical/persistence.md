@@ -27,7 +27,10 @@ newest usable backup is used; a file whose
 defaults are used. A file written under schema 1 gains the default
 shortcuts added in schema 2 (library, registration, setlist and stage
 keys: `shortcut_schema`) whose action has no shortcut and whose key is
-free; from then on it is saved as schema 2 and nothing is added again. Each field is read on its own: a bad value falls back to
+free; from then on it is saved as the current schema and nothing is
+added again. Schema 3 renamed `library.style_folders` to
+`library.folders` (the folders hold styles and MIDI songs): an older file
+has it renamed when it loads. Each field is read on its own: a bad value falls back to
 its default with a warning, numbers are rounded and saturated into integer
 fields, unknown fields are ignored with a warning, and then
 `Config::validate` clamps every value into its range.
@@ -36,7 +39,7 @@ fields, unknown fields are ignored with a warning, and then
 
 | Field | Default | Range |
 |---|---|---|
-| `schema_version` | 2 | — |
+| `schema_version` | 3 | — |
 | `audio.host`, `audio.device` | none (system default) | — |
 | `audio.sample_rate` | 48000 | 22050..=192000 |
 | `audio.buffer_frames` | 128 | 16..=4096 |
@@ -77,7 +80,7 @@ fields, unknown fields are ignored with a warning, and then
 | `controls.switch_threshold` | 64 | 1..=127 |
 | `controls.switch_hysteresis` | 8 | 0..=32, and below `controls.switch_threshold` |
 | `controls.switch_debounce_ms` | 40 | 0..=500 |
-| `library.style_folders` | none | at most 64; the rest dropped with a warning |
+| `library.folders` | none | at most 64; the rest dropped with a warning (schema 2: `library.style_folders`) |
 | `library.max_results` | 500 | 10..=5000 |
 | `registration.slots_per_bank` | 8 | 1..=16 |
 | `registration.freeze` | none | any of `Style`, `Sounds`, `Split`, `Transpose`, `Effects`; a group listed twice is kept once, with a warning |

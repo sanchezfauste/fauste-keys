@@ -10,7 +10,7 @@ use crate::ui::app::Frame;
 use crate::ui::widgets::{self, Look};
 
 pub(super) fn show(ui: &mut Ui, f: &Frame<'_>) {
-    let folders = &f.snap.config.library.style_folders;
+    let folders = &f.snap.config.library.folders;
     if folders.is_empty() {
         ui.label(f.t.tr("library-no-folders"));
     }

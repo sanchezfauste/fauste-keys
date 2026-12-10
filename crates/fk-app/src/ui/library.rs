@@ -161,7 +161,7 @@ impl LibraryBrowser {
             self.shown = Some(Arc::clone(&view.results));
             self.selected = keep.and_then(|p| self.rows().iter().position(|h| h.path == p));
         }
-        let no_folders = f.snap.config.library.style_folders.is_empty();
+        let no_folders = f.snap.config.library.folders.is_empty();
         if !no_folders {
             self.search(f, view.count, view.scanning.is_some());
         }

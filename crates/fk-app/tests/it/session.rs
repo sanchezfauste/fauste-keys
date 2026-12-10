@@ -298,7 +298,7 @@ fn a_library_folder_is_added_and_scanned() {
     assert!(wait_for(&s.handle.snapshot, |x| x
         .config
         .library
-        .style_folders
+        .folders
         .contains(&want)));
     let view = std::sync::Arc::clone(&s.library.view);
     assert!(until(|| view.load().count == 2));

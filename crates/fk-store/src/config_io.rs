@@ -61,6 +61,17 @@ fn read(path: &Path) -> Candidate {
     }
 }
 
+/// Renames what earlier schemas called otherwise: `library.style_folders`
+/// (schema 2) is `library.folders`.
+fn migrate(value: &mut Value) {
+    if let Some(Value::Object(library)) = value.get_mut("library")
+        && !library.contains_key("folders")
+        && let Some(old) = library.remove("style_folders")
+    {
+        library.insert("folders".to_owned(), old);
+    }
+}
+
 /// Gives a configuration written under schema `written` the default
 /// shortcuts added since, unless their action already has a shortcut or
 /// their key is taken.
@@ -114,7 +125,8 @@ pub fn load_config(path: &Path, backups: usize) -> LoadedConfig {
                     }
                 }
             }
-            Candidate::Json(value) => {
+            Candidate::Json(mut value) => {
+                migrate(&mut value);
                 let mut config = config_from_value(&value, &mut warnings);
                 let written = value
                     .get("schema_version")
