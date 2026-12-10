@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/*", "crates/fk-plugins/test-sine"]
 exclude = ["fuzz", "vendor"]
 
 [workspace.package]
@@ -26,6 +26,10 @@ directories = "6.0.0"
 tracing = "0.1.44"
 proptest = "1.11.0"
 tempfile = "3.27.0"
+clap-sys = "0.6.0"
+libloading = "0.9.1"
+memmap2 = "0.9.12"
+base64 = "0.22"
 assert_no_alloc = "1.1.2"
 rtrb = "0.4.1"
 crossbeam-channel = "0.5.17"
@@ -35,6 +39,7 @@ midir = "0.11.2"
 thread-priority = "3.1.1"
 fk-control = { path = "crates/fk-control" }
 cpal = { version = "0.18.2", features = ["realtime"] }
+fk-plugins = { path = "crates/fk-plugins" }
 fk-app = { path = "crates/fk-app" }
 eframe = { version = "0.37.0", default-features = false, features = ["accesskit", "default_fonts", "glow", "links", "wayland", "x11", "persistence"] }
 egui = "0.37.0"

@@ -48,6 +48,12 @@ pub enum LoadError {
     Unreadable(String),
     /// The file was read but is not what it claims to be.
     Invalid(String),
+    /// A plugin instrument did not start (the detail says why); its part
+    /// plays its sampler sound.
+    PluginFailed(String),
+    /// A plugin instrument stopped or was too slow; its part plays its
+    /// sampler sound.
+    PluginStopped,
 }
 
 impl std::fmt::Display for LoadError {
@@ -65,6 +71,8 @@ impl std::fmt::Display for LoadError {
             LoadError::NotASoundFile => f.write_str("not a sound file (SF2, SF3 or SFZ)"),
             LoadError::Unreadable(e) => write!(f, "cannot read the file: {e}"),
             LoadError::Invalid(e) => write!(f, "{e}"),
+            LoadError::PluginFailed(e) => write!(f, "the plugin did not start: {e}"),
+            LoadError::PluginStopped => f.write_str("the plugin stopped or was too slow"),
         }
     }
 }

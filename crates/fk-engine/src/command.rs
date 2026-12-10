@@ -5,6 +5,8 @@
 use fk_model::insert::InsertSettings;
 use std::sync::Arc;
 
+use fk_plugins::link::Link;
+
 use fk_midi::{MidiMessage, Song};
 use fk_model::chord::Chord;
 use fk_model::config::ArrangerConfig;
@@ -60,6 +62,13 @@ pub enum RenderCommand {
     },
     /// The rotary inserts slow or fast.
     SetRotaryFast(bool),
+    /// A keyboard part plays a CLAP plugin through this link (`None`: its
+    /// sampler sound again); the old link leaves through the garbage
+    /// queue.
+    SetPlugin {
+        part: KeyboardPart,
+        link: Option<Arc<Link>>,
+    },
     SetGroupVolume {
         group: u8,
         gain: f32,
@@ -106,6 +115,9 @@ pub enum RenderEvent {
     },
     /// The style stopped (by Stop, an ending, sync stop or Panic).
     Stopped,
+    /// A part's plugin missed too many blocks in a row: fall back to the
+    /// sampler.
+    PluginDropped(KeyboardPart),
 }
 
 /// Something the render let go of. The conductor drops it, never the
@@ -117,6 +129,7 @@ pub enum Garbage {
     Touch(Box<VelocityCurve>),
     Song(Arc<Song>),
     SongSounds(Arc<SongSounds>),
+    PluginLink(Arc<Link>),
 }
 
 /// A message the render sent to the synth, for tests and listening

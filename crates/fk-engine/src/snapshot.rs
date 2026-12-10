@@ -14,6 +14,8 @@ use fk_model::soundmap::{Fallback, SoundMap};
 
 use fk_model::zones::ZoneSettings;
 
+use fk_plugins::client::PluginEntry;
+
 use crate::audio::AudioReport;
 use crate::loader::LoadError;
 
@@ -95,6 +97,15 @@ pub struct AppSnapshot {
     pub front: Front,
     /// The rotary inserts' shared speed switch.
     pub rotary_fast: bool,
+    /// The CLAP instruments the last scan found.
+    pub plugins: Arc<Vec<PluginEntry>>,
+    /// Grows when a scan changes `plugins`, so the services thread knows
+    /// when to keep the list.
+    pub plugins_revision: u64,
+    pub plugin_scan_running: bool,
+    /// Per keyboard part: its plugin plays (its process is ready); false
+    /// while it starts and for a sampler sound.
+    pub keyboard_plugins_live: [bool; 4],
 }
 
 /// The last of the style and the song loaded or started (Phase 3 design
@@ -169,6 +180,10 @@ impl Default for AppSnapshot {
             song_solos: 0,
             front: Front::Style,
             rotary_fast: false,
+            plugins: Arc::new(Vec::new()),
+            plugins_revision: 0,
+            plugin_scan_running: false,
+            keyboard_plugins_live: [false; 4],
         }
     }
 }

@@ -3,14 +3,15 @@
 
 use egui::{RichText, ScrollArea};
 use fk_engine::conductor::Command;
+use fk_engine::plugins::PluginEntry;
 use fk_engine::snapshot::SourceInfo;
-use fk_model::control::SoundChoice;
+use fk_model::control::{PluginSound, SoundChoice};
 use fk_model::soundmap::Target;
 use fk_model::zones::KeyboardPart;
 
 use super::app::Frame;
 use super::fonts;
-use super::parts::part_key;
+use super::parts::{part_index, part_key};
 use crate::session::ServiceRequest;
 
 /// A preset of a source.
@@ -108,6 +109,22 @@ pub fn group<'a>(
     out
 }
 
+/// The plugin instruments whose name or maker contains `query` (case
+/// ignored), by name.
+pub fn plugins_matching<'a>(all: &'a [PluginEntry], query: &str) -> Vec<&'a PluginEntry> {
+    let q = query.trim().to_lowercase();
+    let mut out: Vec<&PluginEntry> = all
+        .iter()
+        .filter(|p| {
+            q.is_empty()
+                || p.name.to_lowercase().contains(&q)
+                || p.vendor.to_lowercase().contains(&q)
+        })
+        .collect();
+    out.sort_by_key(|p| p.name.to_lowercase());
+    out
+}
+
 /// What a chosen sound is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PickFor {
@@ -140,14 +157,27 @@ impl Picker {
     /// Sends the choice of `e` for this picker's target.
     fn choose(&self, f: &Frame<'_>, e: &Entry) {
         match self.target {
-            PickFor::Part(part) => f.send(Command::SetKeyboardSound {
-                part,
-                sound: SoundChoice {
-                    source: e.source.clone(),
-                    bank: e.bank,
-                    program: e.program,
-                },
-            }),
+            PickFor::Part(part) => {
+                // A sampler sound chosen for a plugin part plays instead of
+                // the plugin.
+                if f.snap
+                    .config
+                    .sound
+                    .keyboard_plugins
+                    .get(part_index(part))
+                    .is_some_and(Option::is_some)
+                {
+                    f.send(Command::SetKeyboardPlugin { part, plugin: None });
+                }
+                f.send(Command::SetKeyboardSound {
+                    part,
+                    sound: SoundChoice {
+                        source: e.source.clone(),
+                        bank: e.bank,
+                        program: e.program,
+                    },
+                });
+            }
             PickFor::MapEntry { bank, program } => {
                 let (msb, lsb) = ((bank >> 7) as u8, (bank & 0x7F) as u8);
                 let key = (msb, Some(lsb), Some(program));
@@ -219,13 +249,43 @@ impl Picker {
                 } else {
                     ui.weak(t.tr("picker-sources-in-settings"));
                 }
+                let plugins: Vec<&PluginEntry> = match self.target {
+                    PickFor::Part(_) => plugins_matching(&f.snap.plugins, &self.query),
+                    PickFor::MapEntry { .. } => Vec::new(),
+                };
                 let groups = group(&all, &f.snap.config.sound.drum_bank_msbs, &self.query);
                 if all.is_empty() {
                     ui.label(t.tr("picker-no-sources"));
-                } else if groups.is_empty() {
+                } else if groups.is_empty() && plugins.is_empty() {
                     ui.label(t.tr("picker-no-match"));
                 }
                 ScrollArea::vertical().show(ui, |ui| {
+                    if let (PickFor::Part(part), false) = (self.target, plugins.is_empty()) {
+                        egui::CollapsingHeader::new(
+                            RichText::new(t.tr("picker-plugins")).font(fonts::medium(13.0)),
+                        )
+                        .id_salt("plugins")
+                        .default_open(true)
+                        .show(ui, |ui| {
+                            for p in &plugins {
+                                let r = ui
+                                    .selectable_label(false, &p.name)
+                                    .on_hover_text(format!("{} · {}", p.vendor, p.path));
+                                if r.clicked() {
+                                    f.send(Command::SetKeyboardPlugin {
+                                        part,
+                                        plugin: Some(PluginSound {
+                                            id: p.id.clone(),
+                                            path: p.path.clone(),
+                                            name: p.name.clone(),
+                                            state: None,
+                                        }),
+                                    });
+                                    chosen = true;
+                                }
+                            }
+                        });
+                    }
                     for (family, list) in groups {
                         egui::CollapsingHeader::new(
                             RichText::new(t.tr(family_key(family))).font(fonts::medium(13.0)),

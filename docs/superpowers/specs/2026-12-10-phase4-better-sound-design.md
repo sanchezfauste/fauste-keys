@@ -305,6 +305,30 @@ unknown value is reported once per file, as today.
     (it sleeps on a key), and crash (it aborts on a key).
   - CI builds and runs it on all three OSes.
 
+### As built (plan 4.5)
+
+- **Signalling** uses atomics in the shared memory, not semaphores: the
+  render spins on the `done` word until its deadline, and the helper
+  waits with a spin, yield and sleep backoff.
+- **The choice** is stored beside the sampler sound
+  (`sound.keyboard_plugins`, `PartSettings::plugin` with `id`, `path`,
+  `name` and a base64 `state`), not as a `SoundChoice` variant: the
+  sampler sound stays as the fallback and stored files keep their shape.
+- **A plugin part** has no insert effect (the plugin renders the whole
+  block; the synth renders inserts between events). Its volume, pan and
+  sends are the channel's CC 7/11, 10, 91 and 93, kept by the host; bank
+  and program changes are not sent to the plugin.
+- **A block** the plugin is still busy with when the next one comes is
+  missed too, so a hung plugin falls back as a slow one does. A plugin
+  that fails, ends or falls back has its choice cleared.
+- **Scanning** looks only at `.clap` files and bundles, one helper
+  process per file. The list is kept by the app in `plugins.json`.
+- **Not in this plan:** the plugin's own window and parameters by id
+  (plan 4.6). Until then a plugin plays its default or stored state.
+- The test plugin is Rust (`crates/fk-plugins/test-sine`, through
+  `clap-sys`); the tests build it and the helper with a nested
+  `cargo build` into `target/fk-plugins-test`.
+
 ## Configuration
 
 New fields, each with its default and range in `Config::validate`:
@@ -315,11 +339,16 @@ New fields, each with its default and range in `Config::validate`:
 | `sound.stream_preload_frames` | 65 536 | 4 096–1 048 576 |
 | `sound.stream_buffer_frames` | 16 384 | 4 096–262 144 |
 | `sound.inserts` | four `None` inserts | — |
-| `plugins.folders` | none | — |
+| `sound.keyboard_plugins` | four `null`s | — |
+| `plugins.folders` | none | at most 64 |
 | `tuning.plugin_deadline_ratio` | 0.5 | 0.1–0.9 |
 | `tuning.plugin_misses_to_drop` | 50 | 1–10 000 |
+| `tuning.plugin_events_per_block` | 1024 | 64–65 536 |
+| `tuning.plugin_scan_timeout_ms` | 10 000 | 1000–120 000 |
+| `limits.plugin_scan_files` | 10 000 | 100–100 000 |
 
-The configuration schema stays 3 (no migration is needed).
+The configuration schema is 4 (plan 4.3 added the rotary-speed key);
+the new fields need no migration.
 
 ## Testing
 

@@ -57,6 +57,12 @@ pub struct RenderSettings {
     pub sounding_notes_per_part: usize,
     /// Events kept by [`Render::event_log`]; 0 keeps none.
     pub event_log: usize,
+    /// The share of a chunk's duration the render waits for a plugin.
+    pub plugin_deadline_ratio: f32,
+    /// Chunks a plugin may miss in a row before its part falls back.
+    pub plugin_misses_to_drop: u32,
+    /// Events kept per plugin part while its plugin is busy.
+    pub plugin_events: usize,
 }
 
 impl RenderSettings {
@@ -76,6 +82,9 @@ impl RenderSettings {
             max_commands_per_block: cfg.tuning.max_commands_per_block as usize,
             sounding_notes_per_part: cfg.tuning.sounding_notes_per_part as usize,
             event_log: 0,
+            plugin_deadline_ratio: cfg.tuning.plugin_deadline_ratio,
+            plugin_misses_to_drop: cfg.tuning.plugin_misses_to_drop,
+            plugin_events: cfg.tuning.plugin_events_per_block as usize,
         }
     }
 }
@@ -89,6 +98,9 @@ pub struct RenderHandle {
     pub telemetry: Arc<Telemetry>,
     /// The disk streaming reader, when the synth streams.
     pub stream: Option<StreamReader>,
+    /// The render's sample rate and largest chunk, for plugin links.
+    pub sample_rate: u32,
+    pub max_block: usize,
 }
 
 /// The render's queues the conductor keeps: everything but MIDI input,
@@ -100,6 +112,9 @@ pub struct RenderLink {
     pub telemetry: Arc<Telemetry>,
     /// Kept for as long as the render may play streamed samples.
     pub stream: Option<StreamReader>,
+    /// The render's sample rate and largest chunk, for plugin links.
+    pub sample_rate: u32,
+    pub max_block: usize,
 }
 
 impl RenderHandle {
@@ -112,6 +127,8 @@ impl RenderHandle {
                 garbage: self.garbage,
                 telemetry: self.telemetry,
                 stream: self.stream,
+                sample_rate: self.sample_rate,
+                max_block: self.max_block,
             },
             self.input,
         )
@@ -142,6 +159,8 @@ pub struct Render {
     arranger: ArrangerConfig,
     keyboard: Keyboard,
     transport: Transport,
+    plugin_deadline_ratio: f32,
+    plugin_misses_to_drop: u32,
 }
 
 /// One bit per key held on the input.
@@ -183,7 +202,15 @@ impl Render {
         for (part, insert) in KeyboardPart::ALL.into_iter().zip(&s.inserts) {
             synth.set_insert(keyboard::channel(part), insert);
         }
-        let out = Output::new(synth, Buses::new(max_block), s.event_log, ev_tx, gb_tx);
+        let out = Output::new(
+            synth,
+            Buses::new(max_block),
+            max_block,
+            s.plugin_events.max(1),
+            s.event_log,
+            ev_tx,
+            gb_tx,
+        );
         let render = Render {
             out,
             effects: Effects::new(&s.effects, s.sample_rate, max_block),
@@ -205,6 +232,8 @@ impl Render {
             arranger: s.arranger.clone(),
             keyboard: Keyboard::new(&s.arranger, s.input_transpose),
             transport: Transport::new(SectionSet::default(), DEFAULT_TEMPO, &s.arranger),
+            plugin_deadline_ratio: s.plugin_deadline_ratio.clamp(0.0, 1.0),
+            plugin_misses_to_drop: s.plugin_misses_to_drop.max(1),
         };
         set::transport(&telemetry, TransportView::of(&render.transport).bits());
         let stream = render
@@ -219,6 +248,8 @@ impl Render {
             garbage: gb_rx,
             telemetry,
             stream,
+            sample_rate: s.sample_rate.max(1),
+            max_block,
         };
         (render, handle)
     }
@@ -273,6 +304,8 @@ impl Render {
         self.out.hand_off();
         self.apply_commands();
         self.drain_input();
+        // The plugins start on this chunk while the rest is rendered.
+        self.out.signal_plugins();
         self.out.hand_off();
         let feel = Feel {
             chord: self.keyboard.chord(),
@@ -285,6 +318,11 @@ impl Render {
         self.song
             .advance(len, self.transport.transpose(), &mut self.out);
         self.out.finish();
+        self.out.mix_plugins(
+            self.rate,
+            self.plugin_deadline_ratio,
+            self.plugin_misses_to_drop,
+        );
         self.effects
             .process(&self.out.buses, len, &mut self.left, &mut self.right);
         self.frames += len as u64;
@@ -294,7 +332,9 @@ impl Render {
     /// many things), and whether it must wait anyway.
     fn needs(&self, cmd: &RenderCommand) -> (usize, bool) {
         match cmd {
-            RenderCommand::SetInstrument { .. } | RenderCommand::SetTouch(_) => (1, false),
+            RenderCommand::SetInstrument { .. }
+            | RenderCommand::SetTouch(_)
+            | RenderCommand::SetPlugin { .. } => (1, false),
             RenderCommand::LoadStyle(_) => {
                 let (room, wait) = self.sequencer.load_needs(self.transport.running());
                 (usize::from(room), wait)
@@ -362,6 +402,9 @@ impl Render {
                     .set_insert(keyboard::channel(part), &settings);
             }
             RenderCommand::SetRotaryFast(fast) => self.out.synth.set_rotary_fast(fast),
+            RenderCommand::SetPlugin { part, link } => {
+                self.out.set_plugin(keyboard::channel(part), link);
+            }
             RenderCommand::SetGroupVolume { group, gain } => {
                 self.out.synth.set_group_gain(usize::from(group), gain);
             }

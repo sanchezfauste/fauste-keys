@@ -10,6 +10,8 @@ notice-unreadable = { $file }: cannot be read ({ $detail })
 notice-invalid = { $file }: not a valid file ({ $detail })
 notice-over-memory = { $file }: the sample memory limit of { $limit } MiB is reached; some sounds are missing
 notice-not-found = { $file }: does not exist
+notice-plugin-failed = { $file }: the plugin did not start ({ $detail }); the part plays its sampler sound
+notice-plugin-stopped = { $file }: the plugin stopped or was too slow; the part plays its sampler sound
 notice-permission-denied = { $file }: no permission to read it
 notice-damaged = { $file }: was damaged; a copy was kept and the defaults are used
 
@@ -71,6 +73,7 @@ part-right2 = Right 2
 part-right3 = Right 3
 part-left = Left
 part-sound = { $part } sound: { $name }
+part-plugin-starting = { $name } (starting)
 part-no-sound = none
 part-on = ON
 part-off = OFF
@@ -119,6 +122,7 @@ fallback-nothing = silent: no sound found
 picker-title = Sound for { $part }
 picker-add-sources = Add sound libraries…
 picker-search = Search sounds
+picker-plugins = Plugins
 picker-no-sources = No sound library loaded yet.
 picker-no-match = No sound matches the search.
 family-piano = Piano
@@ -254,6 +258,16 @@ settings-bass-inversion = Bass inversion
 settings-tap-starts = Tapping while stopped starts the style
 settings-stop-with-ending = Stop plays the ending
 settings-sources = Sound libraries
+settings-plugins = Plugin instruments (CLAP)
+settings-plugins-add-folder = Add plugin folder…
+settings-plugins-remove-folder = Remove plugin folder { $folder }
+settings-plugins-rescan = Rescan plugins
+settings-plugins-scanning = Looking for plugins…
+settings-plugins-none = No plugin instruments found yet.
+settings-plugins-found = { $count ->
+    [one] One plugin instrument found.
+   *[other] { $count } plugin instruments found.
+}
 settings-sounds-guide = Where to find sounds
 settings-source-detail = { $sounds } sounds · { $memory } · { $warnings } warnings
 settings-remove-source = Remove { $name }

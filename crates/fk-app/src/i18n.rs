@@ -193,5 +193,10 @@ pub fn notice_text(t: &I18n, n: &Notice) -> String {
         LoadError::Invalid(d) => {
             t.tr_args("notice-invalid", &[file, ("detail", Arg::from(d.as_str()))])
         }
+        LoadError::PluginFailed(d) => t.tr_args(
+            "notice-plugin-failed",
+            &[file, ("detail", Arg::from(d.as_str()))],
+        ),
+        LoadError::PluginStopped => t.tr_args("notice-plugin-stopped", &[file]),
     }
 }

@@ -107,6 +107,28 @@ For the style parts:
   substitutions, and **Choose sound…** fixes one for good. The choice
   is kept in the sound map.
 
+## CLAP instruments
+
+A keyboard part can also play a **CLAP instrument plugin**: a synthesizer
+or sampler program in a `.clap` file. Plugins are not built into Fauste
+Keys and are not shipped with it; many free and open-source ones exist,
+and their makers' pages say which systems they run on.
+
+1. Install the plugin as its installer or page says. CLAP plugins go in
+   the system's CLAP folder: `~/.clap` or `/usr/lib/clap` on Linux,
+   `C:\Program Files\Common Files\CLAP` on Windows, and
+   `~/Library/Audio/Plug-Ins/CLAP` on macOS. A plugin kept elsewhere is
+   found once its folder is added in
+   [Settings › Sound](settings.md#sound).
+2. **Rescan plugins** in Settings › Sound.
+3. In the sound picker of a keyboard part, choose it under **Plugins**.
+
+Each plugin runs in a process of its own, so a plugin that crashes or
+cannot keep up with the audio never stops the sound: its part goes back
+to its library sound and a notice says so. Plugins play only on the
+keyboard parts; the style parts and MIDI songs always play your sound
+libraries. Registrations keep the plugin a part plays and its settings.
+
 ## A suggested set-up
 
 - One good **General MIDI SoundFont** for the styles, added first: a

@@ -245,3 +245,51 @@ fn stream_rings_are_bounded_in_memory() {
     assert!(bytes <= 256 << 20, "{bytes}");
     assert!(w.iter().any(|x| x.field == "sound.stream_buffer_frames"));
 }
+
+#[test]
+fn plugin_fields_have_defaults_and_ranges() {
+    let mut c = Config::default();
+    assert!(c.plugins.folders.is_empty());
+    assert_eq!(c.tuning.plugin_deadline_ratio, 0.5);
+    assert_eq!(c.tuning.plugin_misses_to_drop, 50);
+    assert!(c.sound.keyboard_plugins.iter().all(Option::is_none));
+    c.tuning.plugin_deadline_ratio = 2.0;
+    c.tuning.plugin_misses_to_drop = 0;
+    c.plugins.folders = (0..70).map(|i| format!("/p{i}")).collect();
+    let w = c.validate();
+    for f in [
+        "tuning.plugin_deadline_ratio",
+        "tuning.plugin_misses_to_drop",
+        "plugins.folders",
+    ] {
+        assert!(w.iter().any(|x| x.field == f), "{f}");
+    }
+    assert_eq!(c.tuning.plugin_deadline_ratio, 0.9);
+    assert_eq!(c.tuning.plugin_misses_to_drop, 1);
+    assert_eq!(c.plugins.folders.len(), 64);
+    c.tuning.plugin_deadline_ratio = f32::NAN;
+    c.validate();
+    assert_eq!(c.tuning.plugin_deadline_ratio, 0.5);
+}
+
+#[test]
+fn plugin_capacities_have_defaults_and_ranges() {
+    let mut c = Config::default();
+    assert_eq!(c.tuning.plugin_events_per_block, 1024);
+    assert_eq!(c.tuning.plugin_scan_timeout_ms, 10_000);
+    assert_eq!(c.limits.plugin_scan_files, 10_000);
+    c.tuning.plugin_events_per_block = 1;
+    c.tuning.plugin_scan_timeout_ms = 1;
+    c.limits.plugin_scan_files = u32::MAX;
+    let w = c.validate();
+    for f in [
+        "tuning.plugin_events_per_block",
+        "tuning.plugin_scan_timeout_ms",
+        "limits.plugin_scan_files",
+    ] {
+        assert!(w.iter().any(|x| x.field == f), "{f}");
+    }
+    assert_eq!(c.tuning.plugin_events_per_block, 64);
+    assert_eq!(c.tuning.plugin_scan_timeout_ms, 1000);
+    assert_eq!(c.limits.plugin_scan_files, 100_000);
+}

@@ -102,3 +102,19 @@ fn old_registration_has_no_song() {
     odd.sanitize();
     assert_eq!(odd.song_tempo_ratio, 400);
 }
+
+#[test]
+fn old_registration_has_no_plugin() {
+    use fk_model::control::PluginSound;
+    let r: Registration = serde_json::from_str(r#"{"name": "Old"}"#).unwrap();
+    assert!(r.parts.iter().all(|p| p.plugin.is_none()));
+    let mut r = Registration::default();
+    r.parts[0].plugin = Some(PluginSound {
+        id: "x.sine".into(),
+        path: "/p/sine.clap".into(),
+        name: "Sine".into(),
+        state: Some("AAE=".into()),
+    });
+    let back: Registration = serde_json::from_str(&serde_json::to_string(&r).unwrap()).unwrap();
+    assert_eq!(back, r);
+}

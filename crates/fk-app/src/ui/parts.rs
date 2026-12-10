@@ -294,8 +294,25 @@ fn keyboard_parts(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState) {
                 .selectable(false),
             );
             let index = part_index(part);
-            let sound = f.snap.keyboard.get(index).cloned().flatten();
-            let shown = sound.clone().unwrap_or_else(|| t.tr("part-no-sound"));
+            let plugin = f
+                .snap
+                .config
+                .sound
+                .keyboard_plugins
+                .get(index)
+                .cloned()
+                .flatten();
+            let shown = match plugin {
+                Some(p) if f.snap.keyboard_plugins_live.get(index) == Some(&true) => p.name,
+                Some(p) => t.tr_args("part-plugin-starting", &[("name", p.name.as_str().into())]),
+                None => f
+                    .snap
+                    .keyboard
+                    .get(index)
+                    .cloned()
+                    .flatten()
+                    .unwrap_or_else(|| t.tr("part-no-sound")),
+            };
             let sound_name = t.tr_args(
                 "part-sound",
                 &[

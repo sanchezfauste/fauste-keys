@@ -55,6 +55,11 @@ impl AppPaths {
         self.data.join("registrations")
     }
 
+    /// The CLAP instruments the last plugin scan found: a cache.
+    pub fn plugins_file(&self) -> PathBuf {
+        self.data.join("plugins.json")
+    }
+
     /// The style library's index: a cache, rebuilt when lost.
     pub fn library_file(&self) -> PathBuf {
         self.data.join("library.sqlite")
