@@ -8,10 +8,17 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+clap-sys.workspace = true
+libloading.workspace = true
 memmap2.workspace = true
+
+[features]
+# Builds the test plugin and the helper for tests (`testing::build_test_artifacts`).
+testing = []
 
 [dev-dependencies]
 tempfile.workspace = true
+fk-plugins = { workspace = true, features = ["testing"] }
 
 [[test]]
 name = "it"

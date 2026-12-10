@@ -5,4 +5,7 @@
 //! (`fauste-keys-plugin-host`); the app and that process share one mapped
 //! file per plugin, the [`link`].
 
+pub mod clap;
 pub mod link;
+#[cfg(feature = "testing")]
+pub mod testing;

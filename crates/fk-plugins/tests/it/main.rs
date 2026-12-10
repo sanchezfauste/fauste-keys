@@ -5,4 +5,5 @@
     clippy::indexing_slicing
 )]
 
+mod clap;
 mod link;
