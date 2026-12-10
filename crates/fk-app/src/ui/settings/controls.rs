@@ -19,15 +19,90 @@ use crate::ui::widgets::{self, Look, edit_config, gesture_number};
 
 const ICON: egui::Vec2 = egui::Vec2::new(26.0, 22.0);
 
+/// What a question would do when answered Move.
+#[derive(Clone, Debug)]
+enum Intent {
+    /// Give the action this key.
+    Key(String),
+    /// Give the action its default control and key.
+    Reset,
+}
+
 /// A move that takes a control or key from another action, waiting for
-/// Move or Keep.
+/// Move or Keep. The lists are worked out again from the snapshot of the
+/// frame Move is pressed in, so nothing learned meanwhile is lost.
 #[derive(Clone, Debug)]
 struct Ask {
     action: ControlAction,
-    /// What it would take, as shown, and from which action.
+    intent: Intent,
+}
+
+/// The lists an intent gives, from `f`'s snapshot, and what it would take
+/// from other actions (as shown, and from which action).
+struct Plan {
     taken: Vec<(String, ControlAction)>,
     bindings: Option<Vec<Binding>>,
     shortcuts: Option<Vec<Shortcut>>,
+}
+
+/// A key name as egui spells it (`ArrowUp` and `Up` are one key); a name
+/// egui does not know stays as it is.
+fn canon(key: &str) -> String {
+    egui::Key::from_name(key).map_or_else(|| key.to_owned(), |k| k.name().to_owned())
+}
+
+/// The shortcuts with every key spelled one way.
+fn canon_shortcuts(list: &[Shortcut]) -> Vec<Shortcut> {
+    list.iter()
+        .map(|s| Shortcut {
+            key: canon(&s.key),
+            action: s.action,
+        })
+        .collect()
+}
+
+fn plan(f: &Frame<'_>, action: ControlAction, intent: &Intent) -> Plan {
+    let c = &f.snap.config.controls;
+    let current = canon_shortcuts(&c.shortcuts);
+    let mut taken = Vec::new();
+    let mut shortcuts = current.clone();
+    let mut bindings = c.bindings.clone();
+    let key = match intent {
+        Intent::Key(k) => Some(canon(k)),
+        Intent::Reset => {
+            shortcuts.retain(|s| s.action != action);
+            bindings.retain(|b| b.action != action);
+            if let Some(source) = default_control(action) {
+                if let Some(other) = control_owner(&c.bindings, &source, action) {
+                    taken.push((source_name(f.t, &source), other));
+                }
+                bind_control(&mut bindings, Binding { source, action });
+            }
+            default_key(action).map(|k| canon(&k))
+        }
+    };
+    if let Some(key) = key {
+        if let Some(other) = key_owner(&current, &key, action) {
+            taken.push((key.clone(), other));
+        }
+        bind_key(&mut shortcuts, Shortcut { key, action });
+    }
+    Plan {
+        taken,
+        bindings: (bindings != c.bindings).then_some(bindings),
+        shortcuts: (shortcuts != current || current != c.shortcuts).then_some(shortcuts),
+    }
+}
+
+/// Works an intent out and applies it, or asks first when it takes
+/// something from another action.
+fn propose(f: &Frame<'_>, state: &mut ControlsState, action: ControlAction, intent: Intent) {
+    let p = plan(f, action, &intent);
+    if p.taken.is_empty() {
+        apply(f, p);
+    } else {
+        state.ask = Some(Ask { action, intent });
+    }
 }
 
 #[derive(Default)]
@@ -44,7 +119,10 @@ impl ControlsState {
     /// Whether this tab takes the keyboard (Escape cancels here rather
     /// than leaving the settings).
     pub(crate) fn capturing(&self, f: &Frame<'_>) -> bool {
-        self.key_learn.is_some() || self.ask.is_some() || f.snap.learn_offer.is_some()
+        self.key_learn.is_some()
+            || self.ask.is_some()
+            || f.snap.learn.is_some()
+            || f.snap.learn_offer.is_some()
     }
 
     /// Drops any learning or question.
@@ -67,6 +145,14 @@ pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut ControlsState) {
         f.send(Command::SetShortcuts(default_shortcuts()));
     }
     learning(ui, f, state);
+    // Escape stops a MIDI learn (a key learn reads its own Escape).
+    if f.snap.learn.is_some()
+        && state.ask.is_none()
+        && f.snap.learn_offer.is_none()
+        && ui.input(|i| i.key_pressed(egui::Key::Escape))
+    {
+        f.send(Command::Learn(None));
+    }
     read_key(ui, f, state);
     table(ui, f, state);
     ask(ui.ctx(), f, state);
@@ -163,29 +249,7 @@ fn read_key(ui: &mut Ui, f: &Frame<'_>, state: &mut ControlsState) {
     if key == egui::Key::Escape {
         return;
     }
-    let key = key.name().to_owned();
-    let mut list = f.snap.config.controls.shortcuts.clone();
-    let other = key_owner(&list, &key, action);
-    bind_key(
-        &mut list,
-        Shortcut {
-            key: key.clone(),
-            action,
-        },
-    );
-    match other {
-        Some(other) => {
-            state.ask = Some(Ask {
-                action,
-                taken: vec![(key, other)],
-                bindings: None,
-                shortcuts: Some(list),
-            });
-        }
-        None => {
-            f.send(Command::SetShortcuts(list));
-        }
-    }
+    propose(f, state, action, Intent::Key(key.name().to_owned()));
 }
 
 fn table(ui: &mut Ui, f: &Frame<'_>, state: &mut ControlsState) {
@@ -236,7 +300,7 @@ fn table(ui: &mut Ui, f: &Frame<'_>, state: &mut ControlsState) {
                     f.send(Command::SetBindings(list));
                 }
                 let key = cfg.controls.shortcuts.iter().find(|s| s.action == action);
-                ui.label(key.map_or("–", |s| s.key.as_str()));
+                ui.label(key.map_or_else(|| "–".to_owned(), |s| canon(&s.key)));
                 let learn = arg("settings-learn-key");
                 let look = if state.key_learn == Some(action) {
                     Look::Lit
@@ -284,54 +348,18 @@ fn table(ui: &mut Ui, f: &Frame<'_>, state: &mut ControlsState) {
                 )
                 .clicked()
                 {
-                    reset_action(f, state, action);
+                    propose(f, state, action, Intent::Reset);
                 }
                 ui.end_row();
             }
         });
 }
 
-/// Gives `action` back its default control and key (none when it has
-/// none), asking first if another action has them now.
-fn reset_action(f: &Frame<'_>, state: &mut ControlsState, action: ControlAction) {
-    let c = &f.snap.config.controls;
-    let mut taken = Vec::new();
-    let mut bindings = c.bindings.clone();
-    bindings.retain(|b| b.action != action);
-    if let Some(source) = default_control(action) {
-        if let Some(other) = control_owner(&c.bindings, &source, action) {
-            taken.push((source_name(f.t, &source), other));
-        }
-        bind_control(&mut bindings, Binding { source, action });
-    }
-    let mut shortcuts = c.shortcuts.clone();
-    shortcuts.retain(|s| s.action != action);
-    if let Some(key) = default_key(action) {
-        if let Some(other) = key_owner(&c.shortcuts, &key, action) {
-            taken.push((key.clone(), other));
-        }
-        bind_key(&mut shortcuts, Shortcut { key, action });
-    }
-    let bindings = (bindings != c.bindings).then_some(bindings);
-    let shortcuts = (shortcuts != c.shortcuts).then_some(shortcuts);
-    let ask = Ask {
-        action,
-        taken,
-        bindings,
-        shortcuts,
-    };
-    if ask.taken.is_empty() {
-        apply(f, ask);
-    } else {
-        state.ask = Some(ask);
-    }
-}
-
-fn apply(f: &Frame<'_>, ask: Ask) {
-    if let Some(b) = ask.bindings {
+fn apply(f: &Frame<'_>, p: Plan) {
+    if let Some(b) = p.bindings {
         f.send(Command::SetBindings(b));
     }
-    if let Some(s) = ask.shortcuts {
+    if let Some(s) = p.shortcuts {
         f.send(Command::SetShortcuts(s));
     }
 }
@@ -341,7 +369,7 @@ fn apply(f: &Frame<'_>, ask: Ask) {
 fn ask(ctx: &egui::Context, f: &Frame<'_>, state: &mut ControlsState) {
     let t = f.t;
     let (lines, action) = match (&state.ask, &f.snap.learn_offer) {
-        (Some(a), _) => (a.taken.clone(), a.action),
+        (Some(a), _) => (plan(f, a.action, &a.intent).taken, a.action),
         (None, Some((b, other))) => (vec![(source_name(t, &b.source), *other)], b.action),
         (None, None) => return,
     };
@@ -379,7 +407,7 @@ fn ask(ctx: &egui::Context, f: &Frame<'_>, state: &mut ControlsState) {
     match state.ask.take() {
         Some(a) => {
             if yes {
-                apply(f, a);
+                apply(f, plan(f, a.action, &a.intent));
             }
         }
         None => {

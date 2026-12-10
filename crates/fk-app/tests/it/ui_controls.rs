@@ -281,3 +281,72 @@ fn leaving_the_tab_cancels_learning() {
     h.run_steps(2);
     assert!(shortcut_lists(&fake).is_empty());
 }
+
+#[test]
+fn escape_cancels_control_learning_without_leaving() {
+    let (mut h, fake) = harness();
+    controls(&mut h);
+    fake.set(|s| s.learn = Some(A::Fill));
+    h.run_steps(2);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(matches!(fake.commands().last(), Some(Command::Learn(None))));
+    assert!(h.query_by_label("Learn a key for Fill").is_some());
+}
+
+#[test]
+fn learning_an_arrow_key_sees_its_owner() {
+    let (mut h, fake) = harness();
+    controls(&mut h);
+    h.get_by_label("Learn a key for Fill").click();
+    h.run_steps(2);
+    h.key_press(egui::Key::ArrowUp);
+    h.run_steps(2);
+    assert!(h.query_by_label_contains("is used by Tempo up").is_some());
+    h.get_by_label("Move").click();
+    h.run_steps(2);
+    let s = shortcut_lists(&fake);
+    assert_eq!(s.len(), 1);
+    assert!(!s[0].iter().any(|x| x.action == A::TempoUp));
+    let fill = key_of(&s[0], A::Fill).unwrap();
+    assert_eq!(egui::Key::from_name(fill), Some(egui::Key::ArrowUp));
+}
+
+#[test]
+fn move_uses_the_lists_as_they_are_then() {
+    let (mut h, fake) = harness();
+    fake.set(|s| {
+        let mut c = (*s.config).clone();
+        c.controls.bindings = vec![Binding {
+            source: cc(66),
+            action: A::Break,
+        }];
+        s.config = Arc::new(c);
+    });
+    controls(&mut h);
+    h.get_by_label("Reset Start / stop").click();
+    h.run_steps(2);
+    assert!(h.query_by_label_contains("is used by Break").is_some());
+    // A control learned while the question is open.
+    fake.set(|s| {
+        let mut c = (*s.config).clone();
+        c.controls.bindings.push(Binding {
+            source: cc(80),
+            action: A::Fill,
+        });
+        s.config = Arc::new(c);
+    });
+    h.run_steps(2);
+    h.get_by_label("Move").click();
+    h.run_steps(2);
+    let b = binding_lists(&fake);
+    assert_eq!(b.len(), 1, "{b:?}");
+    assert!(b[0].contains(&Binding {
+        source: cc(80),
+        action: A::Fill
+    }));
+    assert!(b[0].contains(&Binding {
+        source: cc(66),
+        action: A::StartStop
+    }));
+}

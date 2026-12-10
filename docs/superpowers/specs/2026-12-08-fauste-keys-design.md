@@ -134,7 +134,7 @@ Examples per group (the full list of fields with defaults and ranges is `docs/te
 | `arranger` | chord mode (`Fingered`), split point (key 54, F#3), sync start/stop, fill-on-variation-change (on), late-fill threshold (0.75 of a bar), tap-tempo taps (4), tempo hold (off), left hold (on), bass inversion (off) | Settings and the main screen |
 | `sound` | sound sources, sound map file, max voices (256), master volume, reverb/chorus defaults | Settings |
 | `ui` | language, stage mode, scale, status messages kept (20) | Settings |
-| `controls` | bindings (soft pedal → next variation, sostenuto → start/stop), computer-keyboard shortcuts, switch threshold (64), hysteresis (8) and debounce (40 ms) | Settings (bindings through Learn) and the config file |
+| `controls` | bindings (soft pedal → next variation, sostenuto → start/stop), computer-keyboard shortcuts, switch threshold (64), hysteresis (8) and debounce (40 ms) | Settings › Controls (bindings and shortcuts through learn, remove and reset; switch threshold, hysteresis, debounce) and the config file |
 | `limits` | max style file bytes (8 MiB), max SMF bytes (16 MiB), max sample memory (4 GiB), max SFZ regions (100 000), backup count | config file only |
 | `tuning` | render command batch, conductor tick, release tail limit, voice-steal fade ms, MIDI queue capacity, audio watchdog (500 ms), audio start grace (3000 ms), reconnect interval (2000 ms), loader threads (1), conductor queue capacity | config file only (advanced) |
 
@@ -339,7 +339,7 @@ egui/eframe like Fauste Player, with its dark theme as the starting point (the s
 
 ### 6.3 Settings (Phase 1)
 
-Audio (backend/host, device, sample rate, buffer size, measured output latency, real-time priority state), MIDI (input ports, touch response with a curve preview, bindings list with Learn; local echo comes with MIDI output in Phase 6), Arranger (chord mode, split point, sync stop, fill on change, late-fill threshold, tempo hold, left hold, bass inversion, tap tempo), Sound (sound sources: add/remove SF2/SF3/SFZ files, memory used; sound map: view substitutions, edit an entry by picking a sound; max voices; reverb and chorus type), Interface (language, scale).
+Audio (backend/host, device, sample rate, buffer size, measured output latency, real-time priority state), MIDI (input ports, touch response with a curve preview; local echo comes with MIDI output in Phase 6), Controls (Phase 2: switch threshold, hysteresis, debounce; every bindable action's MIDI control and computer key, with learn, remove and reset; Restore all defaults), Arranger (chord mode, split point, sync stop, fill on change, late-fill threshold, tempo hold, left hold, bass inversion, tap tempo), Sound (sound sources: add/remove SF2/SF3/SFZ files, memory used; sound map: view substitutions, edit an entry by picking a sound; max voices; reverb and chorus type), Interface (language, scale).
 
 ### 6.4 Panic isolation
 

@@ -4,7 +4,7 @@ Fauste Keys is a Cargo workspace (spec §2.1). Implemented so far:
 
 | Crate | Status | Content |
 |---|---|---|
-| `fk-model` | partial | `config` (every user value with default and range), `control` (`ControlAction`, bindings, `Switch`, default shortcuts), `note` (`KeySet`, `PitchClass`), `chord` (the 34-type chord dictionary, `Chord`), `recognize` (fingered and single-finger chord recognition, R6–R8, R10), `touch` (`VelocityCurve`, R5), `zones` (`KeyboardRouter`, R1–R3), `section` (`Section`, `SectionSet` with the R20/R22 fallbacks), `transport` (the section state machine, R13–R28), `tap` (`TapTempo`, R24), `transpose` (`transpose_note`, `ChannelRules`, `retrigger`, R29–R31), `soundmap` (`SoundMap`, request resolution, velocity zones), `registration` (`Registration`, `PartSettings`, `Bank`, `FreezeGroup`), `setlist` (`Setlist`, `SetlistEntry`) |
+| `fk-model` | partial | `config` (every user value with default and range), `control` (`ControlAction`, bindings, `Switch`, default shortcuts, the assignment rules `bind_control`/`bind_key`, `control_owner`/`key_owner`, `default_control`/`default_key`), `note` (`KeySet`, `PitchClass`), `chord` (the 34-type chord dictionary, `Chord`), `recognize` (fingered and single-finger chord recognition, R6–R8, R10), `touch` (`VelocityCurve`, R5), `zones` (`KeyboardRouter`, R1–R3), `section` (`Section`, `SectionSet` with the R20/R22 fallbacks), `transport` (the section state machine, R13–R28), `tap` (`TapTempo`, R24), `transpose` (`transpose_note`, `ChannelRules`, `retrigger`, R29–R31), `soundmap` (`SoundMap`, request resolution, velocity zones), `registration` (`Registration`, `PartSettings`, `Bank`, `FreezeGroup`), `setlist` (`Setlist`, `SetlistEntry`) |
 | `fk-midi` | done for Phase 1 | `MidiMessage` (live input parsing, wire bytes), `parse_smf` (format 0 and 1, total, with warnings for damaged tracks), `trailing_chunks` (the chunks after the tracks, used for style files); `testing::SmfWriter` behind the `testing` feature |
 | `fk-library` | Phase 2 | `Index` (SQLite, never fails to open: rebuilt when damaged or of another layout, in memory as the last resort), `scan` (incremental, cancellable, with progress), `search` and `folders`, `fold`; the `fk-library` thread (`spawn_library`, `LibraryRequest`, `LibraryView`) |
 | `fk-store` | partial | `AppPaths` (`FAUSTE_KEYS_HOME`), `write_atomic` with backups, `load_config`/`save_config` (lenient, quarantine, newer-version protection), `load_sound_map`/`save_sound_map`, `load_favourites`/`save_favourites`, `load_banks`/`save_bank`/`bank_file_name`, `load_setlists`/`save_setlist` (both on `named_files`: listing, backups, set-aside, names kept apart), `AppPaths::favourites_file`, `library_file`, `registrations_dir` and `setlists_dir` |
@@ -948,9 +948,10 @@ bindable action with its control and key, each learned, removed or reset
 to its default; a key is learned in the UI from the next key press
 without Ctrl, Alt or Command, Escape cancelling; a learned or reset
 control or key that another action has opens a Move / Keep window, as
-does the conductor's `learn_offer`; a learning still waiting is
-cancelled when the tab or the settings close, and Escape answers the
-tab before it leaves the settings),
+does the conductor's `learn_offer` (Move works the lists out again from the snapshot of that frame; keys are compared and saved as egui spells them, so `ArrowUp` and `Up` are one key); a learning still waiting is
+cancelled when the tab or the settings close; while a control or key is
+being learned or a Move / Keep window is open, Escape cancels or answers
+Keep instead of leaving the settings),
 `SetZones`, `AddSource`/`RemoveSource`, the library folders
 (`RemoveLibraryFolder`, `ServiceRequest::AddLibraryFolder`, and a
 `LibraryRequest::Rescan` sent straight to the library), and `SetMapEntry`, which the

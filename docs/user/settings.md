@@ -2,7 +2,8 @@
 
 The gear button at the top right opens the settings; **Back**, the gear
 or Escape returns to the main screen (with a list open, Escape closes the
-list first). While the settings are open the
+list first; in Controls it first cancels a control or key being learned
+and answers Keep in the Move / Keep window). While the settings are open the
 computer-keyboard shortcuts are off, but the MIDI keyboard and the pedals
 keep playing. Every change is saved on its own.
 
@@ -40,6 +41,7 @@ the maximum number of voices.
   for a light touch, *Hard* needs a firmer one, *Fixed* plays every note
   at one velocity. The small graph shows the curve: the played velocity
   across, the sounding one up.
+
 Pedals, controls and computer keys are set in **Controls**.
 
 ## Controls
