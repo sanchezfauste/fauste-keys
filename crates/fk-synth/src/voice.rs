@@ -342,8 +342,7 @@ impl Voice {
         self.base_cents = (f32::from(key) - f32::from(r.root_key)) * self.keytrack
             + finite(r.tune_cents, 0.0)
             + vel_cents;
-        let key_db =
-            (f32::from(key) - f32::from(r.amp_keycenter)) * finite(r.amp_keytrack_db, 0.0);
+        let key_db = (f32::from(key) - f32::from(r.amp_keycenter)) * finite(r.amp_keytrack_db, 0.0);
         let gain = db_to_gain(finite(r.gain_db, 0.0) + key_db)
             * velocity_gain(&r.velocity_gain, vel)
             * r.xf.gain(key, vel)

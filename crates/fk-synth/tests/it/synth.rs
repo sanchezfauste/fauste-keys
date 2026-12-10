@@ -4,8 +4,8 @@ use assert_no_alloc::assert_no_alloc;
 use fk_midi::MidiMessage;
 use fk_model::config::SampleStorage;
 use fk_synth::{
-    Buses, Instrument, KeySwitch, LoopMode, OffMode, Region, Sample, Synth, SynthEvent, SynthSettings,
-    Trigger, VelocityGain,
+    Buses, Instrument, KeySwitch, LoopMode, OffMode, Region, Sample, Synth, SynthEvent,
+    SynthSettings, Trigger, VelocityGain,
 };
 
 use crate::support::{SR, rising_crossings, rms, sine_values};
@@ -956,7 +956,11 @@ fn first_plays_only_without_other_keys() {
     on(&mut s, 60, 100);
     assert_eq!(regions_playing(&s), vec![0]);
     on(&mut s, 62, 100);
-    assert_eq!(regions_playing(&s), vec![0, 1], "62 plays the legato region");
+    assert_eq!(
+        regions_playing(&s),
+        vec![0, 1],
+        "62 plays the legato region"
+    );
     assert_eq!(s.active_voices(), 2, "62 did not play the first region");
 }
 
@@ -1216,4 +1220,21 @@ fn off_time_sets_the_choke_time() {
     assert_eq!(keys(&s), vec![60, 70], "not cut at once");
     render(&mut s, 1200);
     assert_eq!(keys(&s), vec![70]);
+}
+
+#[test]
+fn a_new_instrument_drops_waiting_releases() {
+    let inst = with_release(|_| {});
+    let mut s = ready(16, &inst);
+    cc(&mut s, 64, 127);
+    on(&mut s, 60, 100);
+    off(&mut s, 60);
+    let other = with_release(|_| {});
+    s.set_instrument(0, 0, Some(other));
+    cc(&mut s, 64, 0);
+    assert_eq!(
+        release_voices(&s),
+        0,
+        "the waiting release was the old sound's"
+    );
 }

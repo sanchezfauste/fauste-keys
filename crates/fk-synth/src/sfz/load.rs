@@ -12,8 +12,8 @@ use super::{SfzRegion, parse_sfz};
 use crate::LoadOptions;
 use crate::decode::{DecodeError, decode_audio};
 use crate::instrument::{
-    Envelope, FilterParams, Instrument, KeySwitch, LoadWarning, LoopMode, OffMode, Preset, Region, Sample,
-    SoundBank, Trigger, VelocityGain,
+    Envelope, FilterParams, Instrument, KeySwitch, LoadWarning, LoopMode, OffMode, Preset, Region,
+    Sample, SoundBank, Trigger, VelocityGain,
 };
 
 /// Where an instrument's text and samples come from.
@@ -422,9 +422,7 @@ impl Loader<'_> {
                 let lo = other.starts_with("locc");
                 match r.cc_ranges.iter_mut().find(|(n, _, _)| *n == cc) {
                     Some((_, l, h)) => *(if lo { l } else { h }) = x,
-                    None => r
-                        .cc_ranges
-                        .push(if lo { (cc, x, 127) } else { (cc, 0, x) }),
+                    None => r.cc_ranges.push(if lo { (cc, x, 127) } else { (cc, 0, x) }),
                 }
             }
             other => match other

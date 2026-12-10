@@ -340,9 +340,11 @@ fn articulation_opcodes_map_to_the_region() {
     assert_eq!(r.note_polyphony, Some(2));
     assert_eq!(r.off_mode, OffMode::Normal);
     assert_eq!(r.off_time, Some(0.3));
-    assert!(b.warnings.iter().any(
-        |w| matches!(w, LoadWarning::UnknownOpcode { name, .. } if name == "lohdcc1")
-    ));
+    assert!(
+        b.warnings
+            .iter()
+            .any(|w| matches!(w, LoadWarning::UnknownOpcode { name, .. } if name == "lohdcc1"))
+    );
 }
 
 #[test]

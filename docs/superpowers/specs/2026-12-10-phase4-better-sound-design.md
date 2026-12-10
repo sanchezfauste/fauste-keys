@@ -105,6 +105,16 @@ unknown value is reported once per file, as today.
   run (`FK_TEST_SFZ`) prints the opcodes each library leaves unsupported,
   so the next gaps are visible.
 
+### As built (plan 4.1)
+
+- `First` and `Legato` look at the channel's keys down; a note held only
+  by a pedal does not count.
+- `polyphony` and `note_polyphony` count released voices too (not only
+  held ones), so re-struck keys with long releases do not pile up.
+- `off_time` applies whatever `off_mode` says.
+- Waiting release regions are also dropped when the channel's instrument
+  changes, like held keys.
+
 ## 4.2 Disk streaming (`fk-synth`, `fk-engine`)
 
 - **When:** a sample is streamed when its decoded size is above

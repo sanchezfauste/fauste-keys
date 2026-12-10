@@ -223,6 +223,7 @@ impl Synth {
             // the new one.
             if !same {
                 k.vel = [0; 128];
+                k.pending = [0; 128];
             }
             k.switch = instrument
                 .as_ref()
@@ -600,11 +601,7 @@ impl Synth {
             *p = 0;
         }
         // Other keys of the channel down, for first and legato regions.
-        let others = keys
-            .vel
-            .iter()
-            .enumerate()
-            .any(|(j, v)| *v > 0 && j != k);
+        let others = keys.vel.iter().enumerate().any(|(j, v)| *v > 0 && j != k);
         if let (Some(v), Some(t)) = (keys.vel.get_mut(k), keys.since.get_mut(k)) {
             *v = vel;
             *t = clock;
