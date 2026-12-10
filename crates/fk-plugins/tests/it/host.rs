@@ -261,3 +261,28 @@ fn a_state_answer_while_blocks_run() {
         assert_eq!(blocks.join().unwrap(), 200);
     });
 }
+
+/// A block at a time, paced as a sound card would (one every 5 ms): the
+/// helper answers well within a block even after idling between them.
+#[test]
+fn the_helper_answers_paced_blocks_quickly() {
+    let r = start();
+    let mut times = Vec::new();
+    for _ in 0..200 {
+        std::thread::sleep(Duration::from_millis(5));
+        r.link.begin();
+        let at = Instant::now();
+        let seq = r.link.request(256);
+        let done = r.link.wait(seq, at + Duration::from_millis(100));
+        times.push(at.elapsed());
+        assert!(done, "a block took over 100 ms");
+    }
+    times.sort();
+    let p50 = times[100];
+    let p90 = times[180];
+    let max = times[199];
+    assert!(
+        p90 < Duration::from_millis(2),
+        "round trips: p50 {p50:?}, p90 {p90:?}, max {max:?}"
+    );
+}
