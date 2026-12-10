@@ -13,6 +13,11 @@ pub struct LoadOptions {
     pub max_regions: u32,
     /// SFZ text read, includes counted.
     pub max_sfz_text_bytes: u64,
+    /// A PCM WAV sample larger than this once decoded streams from disk;
+    /// 0 never streams.
+    pub stream_threshold_bytes: u64,
+    /// Frames of a streamed sample kept in memory.
+    pub preload_frames: usize,
 }
 
 impl LoadOptions {
@@ -22,6 +27,8 @@ impl LoadOptions {
             max_sample_bytes: cfg.limits.max_sample_memory_bytes,
             max_regions: cfg.limits.max_sfz_regions,
             max_sfz_text_bytes: cfg.limits.max_sfz_text_bytes,
+            stream_threshold_bytes: cfg.sound.stream_threshold_bytes,
+            preload_frames: cfg.sound.stream_preload_frames as usize,
         }
     }
 }

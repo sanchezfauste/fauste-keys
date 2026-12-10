@@ -10,6 +10,7 @@ mod instrument;
 mod options;
 pub mod sf2;
 pub mod sfz;
+pub mod stream;
 mod synth;
 #[cfg(feature = "testing")]
 pub mod testing;

@@ -61,6 +61,9 @@ fields, unknown fields are ignored with a warning, and then
 | `arranger.stop_with_ending` | false | — |
 | `sound.sources` | empty | — |
 | `sound.max_voices` | 256 | 16..=2048 |
+| `sound.stream_threshold_bytes` | 2 MiB | 0 (never) or 64 KiB..=1 GiB |
+| `sound.stream_preload_frames` | 65 536 | 4 096..=1 048 576 |
+| `sound.stream_buffer_frames` | 16 384 | 4 096..=262 144, and at most 256 MiB of rings over all voices (`max_voices` · frames · 8 bytes) |
 | `sound.master_volume` | 0.8 | 0.0..=1.0 |
 | `sound.drum_bank_msbs` | `[120, 126, 127]` | each 0..=127 |
 | `sound.sample_storage` | `F32` | `F32`, `I16` |

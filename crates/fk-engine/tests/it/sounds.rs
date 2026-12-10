@@ -15,6 +15,8 @@ fn bank(presets: &[(u16, u16, &str)]) -> fk_synth::SoundBank {
             max_sample_bytes: 1 << 30,
             max_regions: 100_000,
             max_sfz_text_bytes: 1 << 20,
+            stream_threshold_bytes: 0,
+            preload_frames: 0,
         },
     )
     .unwrap_or(fk_synth::SoundBank {

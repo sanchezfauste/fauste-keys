@@ -16,6 +16,7 @@ mod sequencer;
 pub mod snapshot;
 mod song;
 pub mod sounds;
+pub mod stream;
 mod telemetry;
 
 pub use command::{Garbage, InputEvent, LoggedEvent, RenderCommand, RenderEvent, SoundAdjust};

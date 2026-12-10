@@ -442,3 +442,44 @@ fn a_new_telemetry_shows_nothing_playing() {
     assert_eq!(t.bar(), 0);
     assert_eq!(t.chord(), 0);
 }
+
+#[test]
+fn a_streamed_sample_plays_through_the_reader_thread() {
+    let dir = std::env::temp_dir().join(format!("fk-engine-stream-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let wav = fk_synth::testing::WavWriter::new(SR, 1)
+        .samples(&vec![0.5; 200_000])
+        .build();
+    std::fs::write(dir.join("big.wav"), wav).unwrap();
+    std::fs::write(
+        dir.join("i.sfz"),
+        "<region> sample=big.wav pitch_keycenter=60 ampeg_release=0",
+    )
+    .unwrap();
+    let mut cfg = fk_model::config::Config::default();
+    cfg.sound.stream_threshold_bytes = 64 << 10;
+    cfg.sound.stream_preload_frames = 4096;
+    let opts = fk_synth::LoadOptions::from_config(&cfg);
+    let bank =
+        fk_synth::sfz::load_sfz(&dir.join("i.sfz"), &fk_synth::sfz::DiskFiles, &opts).unwrap();
+    let inst = Arc::new(bank.presets[0].instrument.clone());
+    assert!(inst.samples[0].stream.is_some());
+
+    let (mut r, mut h) = render();
+    assert!(h.stream.is_some(), "the default settings stream");
+    send(&mut h, set(KEYBOARD, 0, &inst));
+    send(&mut h, note_on(60));
+    run(&mut r, BLOCK);
+    // Wait on the reader, not on a clock.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while h.telemetry.stream_frames() < 8192 && std::time::Instant::now() < deadline {
+        std::thread::yield_now();
+    }
+    assert!(h.telemetry.stream_frames() >= 8192, "the reader read ahead");
+    let out = run(&mut r, 8000);
+    // Stereo frames: the preload ends near frame 4096.
+    let past: Vec<f32> = out.chunks(2).skip(5000).map(|f| f[0]).collect();
+    assert!(peak(&past) > 0.1, "frames past the preload sound");
+    drop(h);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

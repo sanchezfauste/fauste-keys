@@ -75,6 +75,10 @@ telemetry! {
     chord: AtomicU32 => u32,
     /// Commands left in the queue past the per-block budget, summed.
     commands_deferred: AtomicU64 => u64,
+    /// Blocks in which a streamed voice wanted frames not read yet.
+    stream_underruns: AtomicU64 => u64,
+    /// Frames the streaming reader has read, summed.
+    stream_frames: AtomicU64 => u64,
     /// Events the full event queue refused.
     events_dropped: AtomicU64 => u64,
     /// Items waiting in the garbage queue.

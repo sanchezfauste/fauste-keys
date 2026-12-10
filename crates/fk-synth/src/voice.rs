@@ -6,7 +6,10 @@
 use std::sync::Arc;
 
 use crate::dsp::{EnvelopeState, Lfo, LowPass, Stage};
+use std::cell::Cell;
+
 use crate::instrument::{Envelope, Instrument, LoopMode, OffMode, Region, Sample, VelocityGain};
+use crate::stream::{Ring, Rings};
 
 /// Frames between pitch and filter updates.
 const CONTROL_FRAMES: usize = 16;
@@ -113,6 +116,18 @@ pub struct Voice {
     /// The loop has wrapped at least once: the frames before its start
     /// are read from its end.
     wrapped: bool,
+    /// A streamed sample's ring: (ring, request generation, first frame).
+    pub(crate) ring: Option<(usize, u32, u64)>,
+}
+
+/// Where a streamed voice reads the frames past its sample's preload.
+struct StreamView<'a> {
+    /// `None`: no ring was free when the voice started.
+    ring: Option<&'a Ring>,
+    generation: u32,
+    start: u64,
+    resident: usize,
+    starved: Cell<bool>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -161,6 +176,7 @@ impl Default for Voice {
             out_rate: 48_000.0,
             increment: 1.0,
             wrapped: false,
+            ring: None,
         }
     }
 }
@@ -306,6 +322,7 @@ impl Voice {
         self.held = false;
         self.sostenuto = false;
         self.release_frames = 0;
+        self.ring = None;
         let Some(r) = instrument.regions.get(region) else {
             return old;
         };
@@ -430,7 +447,7 @@ impl Voice {
 
     /// The sample value at integer index `i`, with the loop applied.
     #[inline]
-    fn at(&self, sample: &Sample, i: i64, ch: usize) -> f32 {
+    fn at(&self, sample: &Sample, view: Option<&StreamView<'_>>, i: i64, ch: usize) -> f32 {
         let mut i = i;
         if self.looping {
             let ls = self.loop_start as i64;
@@ -444,18 +461,38 @@ impl Voice {
         if i < self.start as i64 || i >= self.end as i64 {
             return 0.0;
         }
-        sample.value(i as usize, ch)
+        let i = i as usize;
+        match view {
+            Some(v) if i >= v.resident => {
+                if ch >= usize::from(sample.channels) {
+                    return 0.0;
+                }
+                match v
+                    .ring
+                    .and_then(|r| r.frame(v.generation, v.start, i as u64, ch))
+                {
+                    Some(x) => x,
+                    None => {
+                        if !v.ring.is_some_and(|r| r.ended(v.generation)) {
+                            v.starved.set(true);
+                        }
+                        0.0
+                    }
+                }
+            }
+            _ => sample.value(i, ch),
+        }
     }
 
     #[inline]
-    fn interpolate(&self, sample: &Sample, ch: usize) -> f32 {
+    fn interpolate(&self, sample: &Sample, view: Option<&StreamView<'_>>, ch: usize) -> f32 {
         let base = self.pos.floor();
         let t = (self.pos - base) as f32;
         let i = base as i64;
-        let x0 = self.at(sample, i - 1, ch);
-        let x1 = self.at(sample, i, ch);
-        let x2 = self.at(sample, i + 1, ch);
-        let x3 = self.at(sample, i + 2, ch);
+        let x0 = self.at(sample, view, i - 1, ch);
+        let x1 = self.at(sample, view, i, ch);
+        let x2 = self.at(sample, view, i + 1, ch);
+        let x3 = self.at(sample, view, i + 2, ch);
         let c1 = 0.5 * (x2 - x0);
         let c2 = x0 - 2.5 * x1 + 2.0 * x2 - 0.5 * x3;
         let c3 = 0.5 * (x3 - x0) + 1.5 * (x1 - x2);
@@ -464,6 +501,17 @@ impl Voice {
 
     /// Adds this voice into `out` for `out`'s length.
     pub fn render(&mut self, out: &mut BusSlices<'_>, mods: &VoiceMods) {
+        self.render_streamed(out, mods, None);
+    }
+
+    /// Like `render`, reading a streamed sample's later frames from
+    /// `rings`.
+    pub(crate) fn render_streamed(
+        &mut self,
+        out: &mut BusSlices<'_>,
+        mods: &VoiceMods,
+        rings: Option<&Rings>,
+    ) {
         if !self.active {
             return;
         }
@@ -473,11 +521,17 @@ impl Voice {
             self.active = false;
             return;
         };
-        self.render_with(&inst, out, mods);
+        self.render_with(&inst, out, mods, rings);
         self.instrument = Some(inst);
     }
 
-    fn render_with(&mut self, inst: &Instrument, out: &mut BusSlices<'_>, mods: &VoiceMods) {
+    fn render_with(
+        &mut self,
+        inst: &Instrument,
+        out: &mut BusSlices<'_>,
+        mods: &VoiceMods,
+        rings: Option<&Rings>,
+    ) {
         let Some(sample) = inst
             .regions
             .get(self.region)
@@ -486,6 +540,18 @@ impl Voice {
             self.active = false;
             return;
         };
+        // A streamed sample without a ring plays its preload, then silence.
+        let resident = sample.resident_frames();
+        let streamed = sample.stream.is_some();
+        let ring = self.ring.and_then(|(r, g, s)| Some((rings?.get(r)?, g, s)));
+        let view = streamed.then(|| StreamView {
+            ring: ring.map(|(r, _, _)| r),
+            generation: ring.map_or(0, |(_, g, _)| g),
+            start: ring.map_or(u64::MAX, |(_, _, s)| s),
+            resident,
+            starved: Cell::new(false),
+        });
+        let view = view.as_ref();
         let stereo = sample.channels == 2;
         let pan = (self.pan + mods.pan).clamp(-1.0, 1.0);
         let angle = (pan + 1.0) * std::f32::consts::FRAC_PI_4;
@@ -534,9 +600,12 @@ impl Voice {
                     self.release_frames += 1;
                 }
                 let (mut l, mut r) = if stereo {
-                    (self.interpolate(sample, 0), self.interpolate(sample, 1))
+                    (
+                        self.interpolate(sample, view, 0),
+                        self.interpolate(sample, view, 1),
+                    )
                 } else {
-                    let v = self.interpolate(sample, 0);
+                    let v = self.interpolate(sample, view, 0);
                     (v, v)
                 };
                 if let Some(f) = &mut self.filter {
@@ -574,6 +643,19 @@ impl Voice {
                 if !self.active {
                     break;
                 }
+            }
+        }
+        if let Some(v) = view {
+            if v.starved.get()
+                && let Some(r) = rings
+            {
+                r.underrun();
+            }
+            if let Some((ring, _, start)) = ring {
+                // Frames before the one the next block interpolates from
+                // are no longer needed.
+                let needed = (self.pos.floor() as u64).saturating_sub(1);
+                ring.release_to(needed.saturating_sub(start));
             }
         }
     }

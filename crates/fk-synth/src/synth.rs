@@ -9,6 +9,7 @@ use fk_model::config::Config;
 
 use crate::channel::{ChannelChange, ChannelState};
 use crate::instrument::{Instrument, Trigger};
+use crate::stream::Rings;
 use crate::voice::{BusSlices, StartParams, Voice};
 
 /// Channels per group.
@@ -29,6 +30,8 @@ pub struct SynthSettings {
     pub max_block: usize,
     pub steal_fade_ms: f32,
     pub release_tail_limit_ms: u32,
+    /// Frames of each voice's streaming ring; 0 builds no rings.
+    pub stream_buffer_frames: usize,
 }
 
 impl SynthSettings {
@@ -45,6 +48,7 @@ impl SynthSettings {
             max_block,
             steal_fade_ms: cfg.tuning.voice_steal_fade_ms,
             release_tail_limit_ms: cfg.tuning.release_tail_limit_ms,
+            stream_buffer_frames: cfg.sound.stream_buffer_frames as usize,
         }
     }
 }
@@ -151,6 +155,10 @@ pub struct Synth {
     age: u64,
     steal_fade: u32,
     tail_limit: u64,
+    /// One streaming ring per voice slot, when streaming is on.
+    rings: Option<Arc<Rings>>,
+    /// Scratch for finding a free ring.
+    ring_busy: Vec<bool>,
 }
 
 impl Synth {
@@ -187,7 +195,58 @@ impl Synth {
             age: 0,
             steal_fade: ms_to_frames(s.steal_fade_ms),
             tail_limit: u64::from(s.release_tail_limit_ms) * u64::from(s.sample_rate) / 1000,
+            rings: (s.stream_buffer_frames > 0)
+                .then(|| Rings::new(voices, s.stream_buffer_frames))
+                .flatten()
+                .map(Arc::new),
+            ring_busy: vec![
+                false;
+                if s.stream_buffer_frames > 0 {
+                    voices
+                } else {
+                    0
+                }
+            ],
         }
+    }
+
+    /// The streaming rings, for the reader thread.
+    pub fn rings(&self) -> Option<Arc<Rings>> {
+        self.rings.clone()
+    }
+
+    /// Takes a free ring for voice slot `slot` when region `region` plays
+    /// a streamed sample, and asks for its frames past the preload.
+    fn claim_ring(
+        &mut self,
+        slot: usize,
+        inst: &Instrument,
+        region: usize,
+    ) -> Option<(usize, u32, u64)> {
+        let rings = self.rings.as_ref()?;
+        let r = inst.regions.get(region)?;
+        let sample = inst.samples.get(r.sample)?;
+        let source = sample.stream.as_ref()?;
+        self.ring_busy.fill(false);
+        let others = self
+            .voices
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != slot)
+            .map(|(_, v)| v)
+            .chain(self.fading.iter());
+        for v in others.filter(|v| v.is_active()) {
+            if let Some(b) = v.ring.and_then(|(i, _, _)| self.ring_busy.get_mut(i)) {
+                *b = true;
+            }
+        }
+        let free = self.ring_busy.iter().position(|b| !b)?;
+        // Two frames before the region's start, for the interpolation.
+        let start = (sample.resident_frames() as u64).max((r.start as u64).saturating_sub(2));
+        let generation = rings
+            .get(free)?
+            .ask(source.id, start, sample.frames() as u64);
+        Some((free, generation, start))
     }
 
     fn index(&self, group: usize, channel: u8) -> Option<usize> {
@@ -704,10 +763,12 @@ impl Synth {
             gain: gain * if soft { SOFT_GAIN } else { 1.0 },
         };
         let slot = self.free_slot(first);
+        let ring = self.claim_ring(slot, inst, region);
         let v = self.voices.get_mut(slot)?;
         if let Some(old) = v.start(inst, region, key, vel, params) {
             retire(&mut self.retired, &mut self.retire_overflows, old);
         }
+        v.ring = ring;
         v.group = group;
         v.channel = ch;
         self.age += 1;
@@ -826,6 +887,7 @@ impl Synth {
             retire_overflows,
             steal_fade,
             tail_limit,
+            rings,
             ..
         } = self;
         for v in voices.iter_mut().chain(fading.iter_mut()) {
@@ -844,7 +906,7 @@ impl Synth {
                 reverb: [&mut *rl, &mut *rr],
                 chorus: [&mut *cl, &mut *cr],
             };
-            v.render(&mut bus, &mods);
+            v.render_streamed(&mut bus, &mods, rings.as_deref());
             if !v.is_active()
                 && let Some(old) = v.take_instrument()
             {

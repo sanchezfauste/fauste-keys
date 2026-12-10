@@ -19,7 +19,10 @@ pub struct Sample {
     pub rate: u32,
     /// 1 or 2.
     pub channels: u8,
+    /// The values in memory: all of them, or a streamed sample's preload.
     pub data: SampleData,
+    /// Set when the frames past `data` stream from disk.
+    pub stream: Option<Arc<crate::stream::StreamSource>>,
 }
 
 impl Sample {
@@ -42,6 +45,7 @@ impl Sample {
             rate,
             channels: channels.clamp(1, 2),
             data,
+            stream: None,
         }
     }
 
@@ -67,6 +71,7 @@ impl Sample {
             rate,
             channels: channels.clamp(1, 2),
             data,
+            stream: None,
         }
     }
 
@@ -77,7 +82,16 @@ impl Sample {
         }
     }
 
+    /// Frames of the whole sample, streamed ones included.
     pub fn frames(&self) -> usize {
+        match &self.stream {
+            Some(s) => usize::try_from(s.layout.frames).unwrap_or(usize::MAX),
+            None => self.resident_frames(),
+        }
+    }
+
+    /// Frames held in memory.
+    pub fn resident_frames(&self) -> usize {
         self.len() / usize::from(self.channels.max(1))
     }
 

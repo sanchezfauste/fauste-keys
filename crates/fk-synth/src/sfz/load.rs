@@ -15,6 +15,7 @@ use crate::instrument::{
     Envelope, FilterParams, Instrument, KeySwitch, LoadWarning, LoopMode, OffMode, Preset, Region,
     Sample, SoundBank, Trigger, VelocityGain,
 };
+use crate::stream::{decode_pcm, register, wav_layout};
 
 /// Where an instrument's text and samples come from.
 pub trait FileSource {
@@ -23,6 +24,14 @@ pub trait FileSource {
     /// skip a file that could never fit.
     fn size(&self, _path: &Path) -> Option<u64> {
         None
+    }
+    /// Up to `len` bytes from `offset` (fewer at the end of the file,
+    /// none past it).
+    fn read_range(&self, path: &Path, offset: u64, len: usize) -> std::io::Result<Vec<u8>> {
+        let all = self.read(path)?;
+        let start = usize::try_from(offset).unwrap_or(usize::MAX).min(all.len());
+        let end = start.saturating_add(len).min(all.len());
+        Ok(all.get(start..end).map(<[u8]>::to_vec).unwrap_or_default())
     }
 }
 
@@ -36,6 +45,15 @@ impl FileSource for DiskFiles {
 
     fn size(&self, path: &Path) -> Option<u64> {
         std::fs::metadata(path).ok().map(|m| m.len())
+    }
+
+    fn read_range(&self, path: &Path, offset: u64, len: usize) -> std::io::Result<Vec<u8>> {
+        use std::io::{Read, Seek, SeekFrom};
+        let mut f = std::fs::File::open(path)?;
+        f.seek(SeekFrom::Start(offset))?;
+        let mut out = Vec::with_capacity(len.min(1 << 24));
+        f.take(len as u64).read_to_end(&mut out)?;
+        Ok(out)
     }
 }
 
@@ -199,6 +217,112 @@ impl Loader<'_> {
     }
 
     fn decode(&mut self, path: &Path, written: &str) -> Slot {
+        if let Some(slot) = self.stream(path, written) {
+            return slot;
+        }
+        match self.decode_full(path, written) {
+            Ok((sample, looped)) => {
+                self.bytes_used += sample.bytes() as u64;
+                self.samples.push(Arc::new(sample));
+                Slot::Loaded {
+                    index: self.samples.len() - 1,
+                    looped,
+                }
+            }
+            Err(slot) => slot,
+        }
+    }
+
+    /// A PCM WAV file larger than the streaming threshold once decoded:
+    /// only its preload is read. `None` when it does not stream.
+    fn stream(&mut self, path: &Path, written: &str) -> Option<Slot> {
+        let threshold = self.opts.stream_threshold_bytes;
+        let wav = path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("wav"));
+        if threshold == 0 || !wav {
+            return None;
+        }
+        let layout = wav_layout(self.files, path)?;
+        let per_value: u64 = match self.opts.storage {
+            SampleStorage::F32 => 4,
+            SampleStorage::I16 => 2,
+        };
+        let decoded = layout
+            .frames
+            .saturating_mul(u64::from(layout.channels))
+            .saturating_mul(per_value);
+        if decoded <= threshold {
+            return None;
+        }
+        let ch = usize::from(layout.channels);
+        let preload = self
+            .opts
+            .preload_frames
+            .min(usize::try_from(layout.frames).unwrap_or(usize::MAX));
+        let bytes = self
+            .files
+            .read_range(
+                path,
+                layout.data_offset,
+                preload * ch * layout.format.bytes(),
+            )
+            .ok()?;
+        let mut values = vec![0.0; preload * ch];
+        let n = decode_pcm(&bytes, layout.format, layout.channels, &mut values);
+        values.truncate(n * ch);
+        let mut sample = Sample::from_f32(
+            written,
+            layout.rate,
+            layout.channels,
+            &values,
+            self.opts.storage,
+        );
+        let size = sample.bytes() as u64;
+        if self.bytes_used.saturating_add(size) > self.opts.max_sample_bytes {
+            return Some(Slot::NoMemory);
+        }
+        sample.stream = Some(register(path.to_path_buf(), layout, n));
+        self.bytes_used += size;
+        self.samples.push(Arc::new(sample));
+        Some(Slot::Loaded {
+            index: self.samples.len() - 1,
+            looped: layout.looped,
+        })
+    }
+
+    /// Loads a streamed sample fully in its place (a region loops past
+    /// its preload); `false` when it does not fit.
+    fn promote(&mut self, index: usize) -> bool {
+        let Some(old) = self.samples.get(index).cloned() else {
+            return false;
+        };
+        let Some(source) = old.stream.clone() else {
+            return true;
+        };
+        let old_bytes = old.bytes() as u64;
+        self.bytes_used = self.bytes_used.saturating_sub(old_bytes);
+        match self.decode_full(&source.path, &old.name) {
+            Ok((sample, _)) => {
+                self.bytes_used += sample.bytes() as u64;
+                if let Some(slot) = self.samples.get_mut(index) {
+                    *slot = Arc::new(sample);
+                }
+                true
+            }
+            Err(_) => {
+                self.bytes_used += old_bytes;
+                false
+            }
+        }
+    }
+
+    /// Decodes a whole file; checks it fits but does not count it.
+    fn decode_full(
+        &mut self,
+        path: &Path,
+        written: &str,
+    ) -> Result<(Sample, Option<(u32, u32)>), Slot> {
         let left = self.opts.max_sample_bytes.saturating_sub(self.bytes_used);
         // The decoder counts `f32` values; i16 storage halves the cost.
         let budget = match self.opts.storage {
@@ -211,12 +335,12 @@ impl Loader<'_> {
             .size(path)
             .is_some_and(|n| n > budget.saturating_mul(2).saturating_add(1 << 16))
         {
-            return Slot::NoMemory;
+            return Err(Slot::NoMemory);
         }
         let Ok(bytes) = self.files.read(path) else {
             self.warnings
                 .push(LoadWarning::MissingSample(written.to_owned()));
-            return Slot::Unusable;
+            return Err(Slot::Unusable);
         };
         let ext = path
             .extension()
@@ -224,11 +348,11 @@ impl Loader<'_> {
             .unwrap_or_default();
         let decoded = match decode_audio(&bytes, &ext, budget) {
             Ok(d) => d,
-            Err(DecodeError::TooLarge) => return Slot::NoMemory,
+            Err(DecodeError::TooLarge) => return Err(Slot::NoMemory),
             Err(_) => {
                 self.warnings
                     .push(LoadWarning::UndecodableSample(written.to_owned()));
-                return Slot::Unusable;
+                return Err(Slot::Unusable);
             }
         };
         let sample = Sample::from_f32(
@@ -240,14 +364,9 @@ impl Loader<'_> {
         );
         let bytes = sample.bytes() as u64;
         if self.bytes_used.saturating_add(bytes) > self.opts.max_sample_bytes {
-            return Slot::NoMemory;
+            return Err(Slot::NoMemory);
         }
-        self.bytes_used += bytes;
-        self.samples.push(Arc::new(sample));
-        Slot::Loaded {
-            index: self.samples.len() - 1,
-            looped: decoded.loop_points,
-        }
+        Ok((sample, decoded.loop_points))
     }
 
     fn region(&mut self, r: &SfzRegion) -> Option<Region> {
@@ -302,6 +421,18 @@ impl Loader<'_> {
         region.loop_end = m.loop_end.unwrap_or(file_le).min(frames);
         region.loop_start = m.loop_start.unwrap_or(file_ls).min(region.loop_end);
         region.start = region.start.min(frames);
+        let loops_past_preload = matches!(
+            region.loop_mode,
+            LoopMode::Continuous | LoopMode::UntilRelease
+        ) && self
+            .samples
+            .get(index)
+            .and_then(|s| s.stream.as_ref())
+            .is_some_and(|s| region.loop_end > s.preload);
+        if loops_past_preload && !self.promote(index) {
+            self.no_memory += 1;
+            return None;
+        }
         if !m.points.is_empty() {
             region.velocity_gain = VelocityGain::Curve(Box::new(curve(&m.points)));
         } else if let Some(t) = m.veltrack {

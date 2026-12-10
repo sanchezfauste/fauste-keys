@@ -207,3 +207,41 @@ fn lyrics_scale_is_validated() {
     c.validate();
     assert_eq!(c.ui.lyrics_scale, 2.0);
 }
+
+#[test]
+fn stream_fields_have_defaults_and_ranges() {
+    let mut c = Config::default();
+    assert_eq!(c.sound.stream_threshold_bytes, 2 << 20);
+    assert_eq!(c.sound.stream_preload_frames, 65_536);
+    assert_eq!(c.sound.stream_buffer_frames, 16_384);
+    c.sound.stream_threshold_bytes = 1024;
+    c.sound.stream_preload_frames = 1;
+    c.sound.stream_buffer_frames = 1 << 30;
+    let w = c.validate();
+    for f in [
+        "sound.stream_threshold_bytes",
+        "sound.stream_preload_frames",
+        "sound.stream_buffer_frames",
+    ] {
+        assert!(w.iter().any(|x| x.field == f), "{f}");
+    }
+    assert_eq!(c.sound.stream_threshold_bytes, 64 << 10);
+    assert_eq!(c.sound.stream_preload_frames, 4096);
+    // 262 144 at most, then the ring memory cap for 256 voices.
+    assert_eq!(c.sound.stream_buffer_frames, 131_072);
+    c.sound.stream_threshold_bytes = 0;
+    let w = c.validate();
+    assert_eq!(c.sound.stream_threshold_bytes, 0, "0 turns streaming off");
+    assert!(w.is_empty(), "{w:?}");
+}
+
+#[test]
+fn stream_rings_are_bounded_in_memory() {
+    let mut c = Config::default();
+    c.sound.max_voices = 2048;
+    c.sound.stream_buffer_frames = 262_144;
+    let w = c.validate();
+    let bytes = u64::from(c.sound.max_voices) * u64::from(c.sound.stream_buffer_frames) * 8;
+    assert!(bytes <= 256 << 20, "{bytes}");
+    assert!(w.iter().any(|x| x.field == "sound.stream_buffer_frames"));
+}

@@ -13,6 +13,8 @@ fn opts(max_sample_bytes: u64) -> LoadOptions {
         max_sample_bytes,
         max_regions: 100_000,
         max_sfz_text_bytes: 1 << 20,
+        stream_threshold_bytes: 0,
+        preload_frames: 0,
     }
 }
 
