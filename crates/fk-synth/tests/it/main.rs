@@ -18,6 +18,7 @@ mod sf2_read;
 mod sfz_corpus;
 mod sfz_load;
 mod sfz_parse;
+mod stream;
 mod support;
 mod synth;
 mod voice;

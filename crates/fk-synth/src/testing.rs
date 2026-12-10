@@ -325,6 +325,10 @@ impl WavWriter {
             let x = x.clamp(-1.0, 1.0);
             match (self.float, self.bits) {
                 (true, _) => data.extend_from_slice(&x.to_le_bytes()),
+                (false, 32) => {
+                    let v = (f64::from(x) * 2_147_483_647.0).round() as i32;
+                    data.extend_from_slice(&v.to_le_bytes());
+                }
                 (false, 24) => {
                     let v = (x * 8_388_607.0).round() as i32;
                     data.extend_from_slice(&v.to_le_bytes()[..3]);

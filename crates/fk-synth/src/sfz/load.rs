@@ -24,6 +24,14 @@ pub trait FileSource {
     fn size(&self, _path: &Path) -> Option<u64> {
         None
     }
+    /// Up to `len` bytes from `offset` (fewer at the end of the file,
+    /// none past it).
+    fn read_range(&self, path: &Path, offset: u64, len: usize) -> std::io::Result<Vec<u8>> {
+        let all = self.read(path)?;
+        let start = usize::try_from(offset).unwrap_or(usize::MAX).min(all.len());
+        let end = start.saturating_add(len).min(all.len());
+        Ok(all.get(start..end).map(<[u8]>::to_vec).unwrap_or_default())
+    }
 }
 
 /// The file system.
@@ -36,6 +44,15 @@ impl FileSource for DiskFiles {
 
     fn size(&self, path: &Path) -> Option<u64> {
         std::fs::metadata(path).ok().map(|m| m.len())
+    }
+
+    fn read_range(&self, path: &Path, offset: u64, len: usize) -> std::io::Result<Vec<u8>> {
+        use std::io::{Read, Seek, SeekFrom};
+        let mut f = std::fs::File::open(path)?;
+        f.seek(SeekFrom::Start(offset))?;
+        let mut out = Vec::with_capacity(len.min(1 << 24));
+        f.take(len as u64).read_to_end(&mut out)?;
+        Ok(out)
     }
 }
 
