@@ -672,8 +672,14 @@ impl Synth {
                     && v.channel == ch
                     && v.off_by() == r.group
             }) {
-                v.fade_out(fade);
+                v.choke(fade);
             }
+        }
+        if let Some(n) = r.polyphony {
+            self.limit(group, ch, r.group, None, n);
+        }
+        if let Some(n) = r.note_polyphony {
+            self.limit(group, ch, r.group, Some(key), n);
         }
         let soft = self.channels.get(i).is_some_and(ChannelState::soft);
         let params = StartParams {
@@ -690,6 +696,31 @@ impl Synth {
         self.age += 1;
         v.age = self.age;
         Some(v)
+    }
+
+    /// Fades the oldest voices of region group `region_group` on the channel
+    /// (of `key` only, when given) until fewer than `max` sound, leaving
+    /// room for one more.
+    fn limit(&mut self, group: usize, ch: u8, region_group: u32, key: Option<u8>, max: u32) {
+        let fade = self.steal_fade;
+        loop {
+            let mine = |v: &&mut Voice| {
+                v.is_active()
+                    && !v.is_fading()
+                    && v.group == group
+                    && v.channel == ch
+                    && v.region_group() == region_group
+                    && key.is_none_or(|k| v.key == k)
+            };
+            let count = self.voices.iter_mut().filter(mine).count();
+            if count < max as usize {
+                return;
+            }
+            match self.voices.iter_mut().filter(mine).min_by_key(|v| v.age) {
+                Some(v) => v.fade_out(fade.max(1)),
+                None => return,
+            }
+        }
     }
 
     /// A slot for a new voice: a free one, else a stolen one moved to a

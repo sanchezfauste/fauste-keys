@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use crate::dsp::{EnvelopeState, Lfo, LowPass, Stage};
-use crate::instrument::{Envelope, Instrument, LoopMode, Region, Sample, VelocityGain};
+use crate::instrument::{Envelope, Instrument, LoopMode, OffMode, Region, Sample, VelocityGain};
 
 /// Frames between pitch and filter updates.
 const CONTROL_FRAMES: usize = 16;
@@ -247,6 +247,35 @@ impl Voice {
 
     pub(crate) fn off_by(&self) -> u32 {
         self.region_ref().map_or(0, |r| r.off_by)
+    }
+
+    /// The `group` of the region this voice plays.
+    pub(crate) fn region_group(&self) -> u32 {
+        self.region_ref().map_or(0, |r| r.group)
+    }
+
+    /// Stops the voice because a region of its `off_by` group started:
+    /// over `off_time` when the region gives one, else with its own
+    /// release (`off_mode=normal`) or a `fade`-frame fade (fast).
+    pub(crate) fn choke(&mut self, fade: u32) {
+        let Some(r) = self.region_ref() else {
+            self.fade_out(fade);
+            return;
+        };
+        let (mode, time, release) = (r.off_mode, r.off_time, r.amp_env.release);
+        let release_with = |v: &mut Voice, scale: f32| {
+            // A one-shot ignores note-offs; a choke still releases it.
+            if v.loop_mode == LoopMode::OneShot {
+                v.loop_mode = LoopMode::NoLoop;
+            }
+            v.release(scale);
+        };
+        match (time, mode) {
+            (Some(t), _) if release > 0.0 => release_with(self, t / release),
+            (Some(t), _) => self.fade_out((t * self.out_rate) as u32),
+            (None, OffMode::Normal) => release_with(self, 1.0),
+            (None, OffMode::Fast) => self.fade_out(fade),
+        }
     }
 
     fn region_ref(&self) -> Option<&Region> {

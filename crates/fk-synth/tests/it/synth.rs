@@ -4,7 +4,7 @@ use assert_no_alloc::assert_no_alloc;
 use fk_midi::MidiMessage;
 use fk_model::config::SampleStorage;
 use fk_synth::{
-    Buses, Instrument, KeySwitch, LoopMode, Region, Sample, Synth, SynthEvent, SynthSettings,
+    Buses, Instrument, KeySwitch, LoopMode, OffMode, Region, Sample, Synth, SynthEvent, SynthSettings,
     Trigger, VelocityGain,
 };
 
@@ -1138,4 +1138,82 @@ fn rt_decay_counts_from_the_key_release() {
     };
     let db = 20.0 * (level(true) / level(false)).log10();
     assert!(db.abs() < 0.3, "{db} dB");
+}
+
+#[test]
+fn polyphony_limits_a_group() {
+    let inst = instrument(0.05, |r| {
+        r.group = 1;
+        r.polyphony = Some(1);
+    });
+    let mut s = ready(16, &inst);
+    on(&mut s, 60, 100);
+    on(&mut s, 62, 100);
+    on(&mut s, 64, 100);
+    render(&mut s, 200);
+    assert_eq!(keys(&s), vec![64]);
+}
+
+#[test]
+fn note_polyphony_limits_one_key() {
+    let inst = instrument(0.05, |r| {
+        r.loop_mode = LoopMode::OneShot;
+        r.note_polyphony = Some(1);
+    });
+    let mut s = ready(16, &inst);
+    for _ in 0..3 {
+        on(&mut s, 60, 100);
+        render(&mut s, 10);
+    }
+    on(&mut s, 62, 100);
+    render(&mut s, 200);
+    assert_eq!(keys(&s), vec![60, 62], "one voice of 60 left, 62 untouched");
+}
+
+/// Region 0 (keys up to 69) is turned off by group 2, which region 1
+/// (keys 70 and up) belongs to.
+fn choked(edit: impl Fn(&mut Region)) -> Arc<Instrument> {
+    layered(&[
+        &|r| {
+            r.keys = (0, 69);
+            r.off_by = 2;
+            r.amp_env.release = 0.5;
+            edit(r);
+        },
+        &|r| {
+            r.keys = (70, 127);
+            r.group = 2;
+        },
+    ])
+}
+
+#[test]
+fn off_mode_normal_releases_with_the_region_release() {
+    let mut s = ready(16, &choked(|r| r.off_mode = OffMode::Normal));
+    on(&mut s, 60, 100);
+    on(&mut s, 70, 100);
+    render(&mut s, 2400);
+    assert_eq!(keys(&s), vec![60, 70], "60 releases over 0.5 s");
+    let mut fast = ready(16, &choked(|_| {}));
+    on(&mut fast, 60, 100);
+    on(&mut fast, 70, 100);
+    render(&mut fast, 2400);
+    assert_eq!(keys(&fast), vec![70], "fast mode fades at once");
+}
+
+#[test]
+fn off_time_sets_the_choke_time() {
+    let mut s = ready(
+        16,
+        &choked(|r| {
+            r.off_mode = OffMode::Normal;
+            r.off_time = Some(0.01);
+        }),
+    );
+    on(&mut s, 60, 100);
+    on(&mut s, 70, 100);
+    render(&mut s, 240);
+    assert_eq!(keys(&s), vec![60, 70], "not cut at once");
+    render(&mut s, 1200);
+    assert_eq!(keys(&s), vec![70]);
 }
