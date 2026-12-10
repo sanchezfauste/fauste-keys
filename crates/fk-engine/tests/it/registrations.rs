@@ -525,3 +525,61 @@ mod songs {
         assert_eq!(rig.snap().song_mutes, 1 << 9);
     }
 }
+
+mod inserts {
+    use super::*;
+    use fk_model::insert::{InsertKind, InsertSettings};
+
+    fn set_insert(rig: &mut Rig, part: KeyboardPart, kind: InsertKind) {
+        rig.send(Command::SetInsert {
+            part,
+            settings: InsertSettings::for_kind(kind),
+        });
+        rig.tick(10);
+    }
+
+    #[test]
+    fn set_insert_reaches_the_config() {
+        let (mut rig, _) = rig_with(Config::default());
+        let before = rig.snap().config_revision;
+        set_insert(&mut rig, KeyboardPart::Right2, InsertKind::Phaser);
+        let snap = rig.snap();
+        assert_eq!(snap.config.sound.inserts[1].kind, InsertKind::Phaser);
+        assert!(snap.config_revision > before);
+    }
+
+    #[test]
+    fn rotary_speed_toggles() {
+        let (mut rig, _) = rig_with(Config::default());
+        assert!(!rig.snap().rotary_fast);
+        act(&mut rig, ControlAction::RotarySpeed);
+        assert!(rig.snap().rotary_fast);
+        act(&mut rig, ControlAction::RotarySpeed);
+        assert!(!rig.snap().rotary_fast);
+    }
+
+    #[test]
+    fn registrations_keep_the_inserts() {
+        let (mut rig, _) = rig_with(Config::default());
+        set_insert(&mut rig, KeyboardPart::Right1, InsertKind::Delay);
+        store(&mut rig, 0, "Echo");
+        assert_eq!(
+            rig.snap().banks[0].slots[0].as_ref().unwrap().parts[0]
+                .insert
+                .kind,
+            InsertKind::Delay
+        );
+        set_insert(&mut rig, KeyboardPart::Right1, InsertKind::Amp);
+        act(&mut rig, ControlAction::Registration(0));
+        assert_eq!(rig.snap().config.sound.inserts[0].kind, InsertKind::Delay);
+
+        // With Sounds frozen the insert stays as it is.
+        set_insert(&mut rig, KeyboardPart::Right1, InsertKind::Amp);
+        let mut cfg = (*rig.snap().config).clone();
+        cfg.registration.freeze = vec![FreezeGroup::Sounds];
+        rig.send(Command::SetConfig(Box::new(cfg)));
+        rig.tick(10);
+        act(&mut rig, ControlAction::Registration(0));
+        assert_eq!(rig.snap().config.sound.inserts[0].kind, InsertKind::Amp);
+    }
+}

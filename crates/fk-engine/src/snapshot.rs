@@ -93,6 +93,8 @@ pub struct AppSnapshot {
     /// Which of the style and the song the start/stop and tempo actions
     /// act on.
     pub front: Front,
+    /// The rotary inserts' shared speed switch.
+    pub rotary_fast: bool,
 }
 
 /// The last of the style and the song loaded or started (Phase 3 design
@@ -166,6 +168,7 @@ impl Default for AppSnapshot {
             song_mutes: 0,
             song_solos: 0,
             front: Front::Style,
+            rotary_fast: false,
         }
     }
 }

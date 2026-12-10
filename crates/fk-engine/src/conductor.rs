@@ -144,6 +144,11 @@ pub enum Command {
         part: KeyboardPart,
         octave: i8,
     },
+    /// A keyboard part's insert effect.
+    SetInsert {
+        part: KeyboardPart,
+        settings: InsertSettings,
+    },
     /// CC7 of a keyboard part, 0–127.
     SetPartVolume {
         part: KeyboardPart,
@@ -319,6 +324,7 @@ pub struct Conductor {
     song_mutes: u16,
     song_solos: u16,
     front: Front,
+    rotary_fast: bool,
 }
 
 impl Conductor {
@@ -417,6 +423,7 @@ impl Conductor {
             song_mutes: 0,
             song_solos: 0,
             front: Front::Style,
+            rotary_fast: false,
         };
         let sources: Vec<PathBuf> = c.config.sound.sources.iter().map(PathBuf::from).collect();
         for path in sources {
@@ -704,6 +711,7 @@ impl Conductor {
             }
             Command::SetOctave { part, octave } => self.set_octave(part, octave),
             Command::SetPartVolume { part, value } => self.set_part_volume(part, value),
+            Command::SetInsert { part, settings } => self.set_insert(part, settings),
             Command::SetGroupVolume { group, gain } => {
                 if let Some(g) = self.group_volumes.get_mut(usize::from(group)) {
                     *g = gain;
@@ -883,6 +891,12 @@ impl Conductor {
                 } else {
                     tracing::info!("setlist entry {} cannot be played", n + 1);
                 }
+                return;
+            }
+            ControlAction::RotarySpeed => {
+                self.rotary_fast = !self.rotary_fast;
+                self.send(RenderCommand::SetRotaryFast(self.rotary_fast));
+                self.changed = true;
                 return;
             }
             ControlAction::StageMode => {
@@ -1090,6 +1104,18 @@ impl Conductor {
         if cfg.sound != self.config.sound {
             self.send(RenderCommand::SetEffects(EffectSettings::from_config(&cfg)));
         }
+        for ((part, new), old) in KeyboardPart::ALL
+            .into_iter()
+            .zip(cfg.sound.inserts)
+            .zip(self.config.sound.inserts)
+        {
+            if new != old {
+                self.send(RenderCommand::SetInsert {
+                    part,
+                    settings: new,
+                });
+            }
+        }
         self.config = cfg;
         self.revision += 1;
     }
@@ -1131,6 +1157,17 @@ impl Conductor {
             *o = octave;
         }
         self.send(RenderCommand::SetOctave { part, octave });
+    }
+
+    fn set_insert(&mut self, part: KeyboardPart, mut settings: InsertSettings) {
+        settings.sanitize();
+        if let Some(i) = self.config.sound.inserts.get_mut(part_index(part))
+            && *i != settings
+        {
+            *i = settings;
+            self.revision += 1;
+            self.send(RenderCommand::SetInsert { part, settings });
+        }
     }
 
     fn set_part_volume(&mut self, part: KeyboardPart, value: u8) {
@@ -1200,7 +1237,13 @@ impl Conductor {
             on: KeyboardPart::ALL
                 .get(i)
                 .is_some_and(|p| self.zones.enabled.contains(*p)),
-            insert: InsertSettings::default(),
+            insert: self
+                .config
+                .sound
+                .inserts
+                .get(i)
+                .copied()
+                .unwrap_or_default(),
         });
         let s = &self.config.sound;
         Registration {
@@ -1404,6 +1447,7 @@ impl Conductor {
                 }
                 self.set_part_volume(part, p.volume);
                 self.set_octave(part, p.octave);
+                self.set_insert(part, p.insert);
                 if p.on {
                     zones.enabled.insert(part);
                 } else {
@@ -1869,6 +1913,7 @@ impl Conductor {
             song_mutes: self.song_mutes,
             song_solos: self.song_solos,
             front: self.front,
+            rotary_fast: self.rotary_fast,
             messages: self.messages.iter().cloned().collect(),
             zones: self.zones,
             part_volumes: self.part_volumes,

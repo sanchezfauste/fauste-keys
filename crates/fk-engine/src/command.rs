@@ -2,6 +2,7 @@
 //! alone, so a feature adds a variant and the compiler shows every place
 //! to update.
 
+use fk_model::insert::InsertSettings;
 use std::sync::Arc;
 
 use fk_midi::{MidiMessage, Song};
@@ -52,6 +53,13 @@ pub enum RenderCommand {
         msg: MidiMessage,
     },
     SetEffects(EffectSettings),
+    /// A keyboard part's insert effect.
+    SetInsert {
+        part: KeyboardPart,
+        settings: InsertSettings,
+    },
+    /// The rotary inserts slow or fast.
+    SetRotaryFast(bool),
     SetGroupVolume {
         group: u8,
         gain: f32,
