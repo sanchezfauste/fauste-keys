@@ -57,6 +57,37 @@ pub struct PartsState {
     master: Option<f32>,
     /// The part whose insert effect panel is open.
     pub fx: Option<KeyboardPart>,
+    /// The insert settings of a slider being dragged: previewed every
+    /// frame, saved once when the drag ends.
+    fx_drag: Option<InsertSettings>,
+}
+
+/// Sends a slider's insert change: a preview while it is dragged, the
+/// saved setting when the drag ends or a key moved it.
+fn fx_gesture(
+    f: &Frame<'_>,
+    part: KeyboardPart,
+    r: &egui::Response,
+    changed: Option<InsertSettings>,
+    drag: &mut Option<InsertSettings>,
+) {
+    if let Some(settings) = changed {
+        // Held (pressed, before the drag threshold too), dragged, or the
+        // drag's last frame (saved below).
+        if r.dragged() || r.is_pointer_button_down_on() || r.drag_stopped() {
+            *drag = Some(settings);
+            if !r.drag_stopped() {
+                f.send(Command::PreviewInsert { part, settings });
+            }
+        } else {
+            f.send(Command::SetInsert { part, settings });
+        }
+    }
+    if r.drag_stopped()
+        && let Some(settings) = drag.take()
+    {
+        f.send(Command::SetInsert { part, settings });
+    }
 }
 
 /// The insert kinds, in the order the panel lists them.
@@ -128,7 +159,12 @@ fn insert_of(f: &Frame<'_>, part: KeyboardPart) -> InsertSettings {
 }
 
 /// The insert effect panel of `part`; returns whether it stays open.
-fn fx_panel(ctx: &egui::Context, f: &Frame<'_>, part: KeyboardPart) -> bool {
+fn fx_panel(
+    ctx: &egui::Context,
+    f: &Frame<'_>,
+    part: KeyboardPart,
+    drag: &mut Option<InsertSettings>,
+) -> bool {
     let t = f.t;
     let name = t.tr(part_key(part));
     let title = t.tr_args("fx-title", &[("part", name.as_str().into())]);
@@ -186,22 +222,27 @@ fn fx_panel(ctx: &egui::Context, f: &Frame<'_>, part: KeyboardPart) -> bool {
                         }
                     } else {
                         let mut v = value;
-                        if slider(ui, &mut v, 1.0, &label).changed() {
-                            let mut s = current;
+                        let r = slider(ui, &mut v, 1.0, &label);
+                        let changed = r.changed().then(|| {
+                            let mut s = drag.unwrap_or(current);
                             if let Some(p) = s.params.get_mut(i) {
                                 *p = v;
                             }
-                            send(s);
-                        }
+                            s
+                        });
+                        fx_gesture(f, part, &r, changed, drag);
                     }
                     ui.end_row();
                 }
                 let label = t.tr("fx-mix");
                 ui.label(RichText::new(&label).font(fonts::regular(12.0)));
                 let mut mix = current.mix;
-                if slider(ui, &mut mix, 1.0, &label).changed() {
-                    send(InsertSettings { mix, ..current });
-                }
+                let r = slider(ui, &mut mix, 1.0, &label);
+                let changed = r.changed().then(|| InsertSettings {
+                    mix,
+                    ..drag.unwrap_or(current)
+                });
+                fx_gesture(f, part, &r, changed, drag);
                 ui.end_row();
             });
             if current.kind == InsertKind::Rotary {
@@ -405,7 +446,7 @@ pub fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState) {
     });
     // After the parts: a click opens the panel in the same frame.
     if let Some(part) = state.fx
-        && !fx_panel(ui.ctx(), f, part)
+        && !fx_panel(ui.ctx(), f, part, &mut state.fx_drag)
     {
         state.fx = None;
     }

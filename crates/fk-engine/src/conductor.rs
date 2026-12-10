@@ -149,6 +149,12 @@ pub enum Command {
         part: KeyboardPart,
         settings: InsertSettings,
     },
+    /// A keyboard part's insert effect while a control is being dragged:
+    /// heard and shown, saved by the `SetInsert` that ends the gesture.
+    PreviewInsert {
+        part: KeyboardPart,
+        settings: InsertSettings,
+    },
     /// CC7 of a keyboard part, 0–127.
     SetPartVolume {
         part: KeyboardPart,
@@ -160,7 +166,8 @@ pub enum Command {
     },
     /// A new configuration; what the render can change live is applied.
     /// The fields the conductor owns (the sound sources, the keyboard
-    /// sounds, the bindings and the split point) are kept: they change
+    /// sounds and their insert effects, the bindings and the split point)
+    /// are kept: they change
     /// through their own commands, and the settings screen's copy may be
     /// older than the conductor's.
     SetConfig(Box<Config>),
@@ -325,6 +332,8 @@ pub struct Conductor {
     song_solos: u16,
     front: Front,
     rotary_fast: bool,
+    /// An insert previewed during a drag and not saved yet.
+    insert_unsaved: bool,
 }
 
 impl Conductor {
@@ -424,6 +433,7 @@ impl Conductor {
             song_solos: 0,
             front: Front::Style,
             rotary_fast: false,
+            insert_unsaved: false,
         };
         let sources: Vec<PathBuf> = c.config.sound.sources.iter().map(PathBuf::from).collect();
         for path in sources {
@@ -712,6 +722,7 @@ impl Conductor {
             Command::SetOctave { part, octave } => self.set_octave(part, octave),
             Command::SetPartVolume { part, value } => self.set_part_volume(part, value),
             Command::SetInsert { part, settings } => self.set_insert(part, settings),
+            Command::PreviewInsert { part, settings } => self.preview_insert(part, settings),
             Command::SetGroupVolume { group, gain } => {
                 if let Some(g) = self.group_volumes.get_mut(usize::from(group)) {
                     *g = gain;
@@ -1087,6 +1098,7 @@ impl Conductor {
         let old = &self.config;
         cfg.sound.sources.clone_from(&old.sound.sources);
         cfg.sound.keyboard.clone_from(&old.sound.keyboard);
+        cfg.sound.inserts = old.sound.inserts;
         cfg.controls.bindings.clone_from(&old.controls.bindings);
         cfg.controls.shortcuts.clone_from(&old.controls.shortcuts);
         cfg.setlists.active.clone_from(&old.setlists.active);
@@ -1103,18 +1115,6 @@ impl Conductor {
         }
         if cfg.sound != self.config.sound {
             self.send(RenderCommand::SetEffects(EffectSettings::from_config(&cfg)));
-        }
-        for ((part, new), old) in KeyboardPart::ALL
-            .into_iter()
-            .zip(cfg.sound.inserts)
-            .zip(self.config.sound.inserts)
-        {
-            if new != old {
-                self.send(RenderCommand::SetInsert {
-                    part,
-                    settings: new,
-                });
-            }
         }
         self.config = cfg;
         self.revision += 1;
@@ -1159,14 +1159,32 @@ impl Conductor {
         self.send(RenderCommand::SetOctave { part, octave });
     }
 
-    fn set_insert(&mut self, part: KeyboardPart, mut settings: InsertSettings) {
-        settings.sanitize();
-        if let Some(i) = self.config.sound.inserts.get_mut(part_index(part))
-            && *i != settings
-        {
-            *i = settings;
+    fn set_insert(&mut self, part: KeyboardPart, settings: InsertSettings) {
+        let changed = self.apply_insert(part, settings);
+        // A gesture's previews already changed it: save now.
+        if changed || std::mem::take(&mut self.insert_unsaved) {
             self.revision += 1;
-            self.send(RenderCommand::SetInsert { part, settings });
+        }
+    }
+
+    /// Sets the insert without saving the configuration (a drag).
+    fn preview_insert(&mut self, part: KeyboardPart, settings: InsertSettings) {
+        if self.apply_insert(part, settings) {
+            self.insert_unsaved = true;
+            self.changed = true;
+        }
+    }
+
+    /// Stores and sends a part's insert; whether it changed.
+    fn apply_insert(&mut self, part: KeyboardPart, mut settings: InsertSettings) -> bool {
+        settings.sanitize();
+        match self.config.sound.inserts.get_mut(part_index(part)) {
+            Some(i) if *i != settings => {
+                *i = settings;
+                self.send(RenderCommand::SetInsert { part, settings });
+                true
+            }
+            _ => false,
         }
     }
 

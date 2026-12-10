@@ -25,6 +25,13 @@ const HORN_TAU_S: f32 = 1.0;
 const DRUM_TAU_S: f32 = 3.0;
 /// The Doppler delay's room (both rotors).
 const DOPPLER_MAX_S: f32 = 0.004;
+/// How long a change of kind crossfades, and all sound off fades out.
+const FADE_S: f32 = 0.01;
+/// The delay time glides toward a new value at most this many samples
+/// per sample (a pitch change of at most ±50 %).
+const DELAY_GLIDE_MAX: f32 = 0.5;
+/// The delay time's glide time constant.
+const DELAY_GLIDE_S: f32 = 0.05;
 /// The phaser's sweep.
 const PHASER_LOW_HZ: f32 = 200.0;
 const PHASER_HIGH_HZ: f32 = 4000.0;
@@ -61,6 +68,12 @@ fn flush(x: f32) -> f32 {
 pub struct Insert {
     rate: f32,
     s: InsertSettings,
+    /// The settings a change of kind fades from, and the samples left.
+    prev: InsertSettings,
+    xfade: u32,
+    /// Samples left of an all-sound-off fade.
+    kill: u32,
+    fade_len: u32,
 
     // Rotary.
     horn_phase: f32,
@@ -82,6 +95,9 @@ pub struct Insert {
     lines: [DelayLine; 2],
     delay_lp: [f32; 2],
     delay_k: f32,
+    /// The read delay in samples, gliding toward the set time (0: snap).
+    delay_d: f32,
+    glide_k: f32,
 
     // Distortion.
     dist_lp: [f32; 2],
@@ -102,6 +118,10 @@ impl Insert {
         let mut fx = Insert {
             rate: r,
             s: InsertSettings::default(),
+            prev: InsertSettings::default(),
+            xfade: 0,
+            kill: 0,
+            fade_len: ((FADE_S * r) as u32).max(1),
             horn_phase: 0.0,
             drum_phase: 0.0,
             horn_speed: HORN_HZ.0,
@@ -117,6 +137,8 @@ impl Insert {
             lines: [DelayLine::new(delay), DelayLine::new(delay)],
             delay_lp: [0.0; 2],
             delay_k: 1.0,
+            delay_d: 0.0,
+            glide_k: 1.0 - (-1.0 / (DELAY_GLIDE_S * r)).exp(),
             dist_lp: [0.0; 2],
             dist_k: 1.0,
             ap: [[0.0; 8]; 2],
@@ -127,17 +149,28 @@ impl Insert {
         fx
     }
 
-    /// Whether the insert changes the signal at all.
-    pub fn is_active(&self) -> bool {
-        self.s.kind != InsertKind::None
+    /// Fades the output out over 10 ms, then forgets the tail (all
+    /// sound off).
+    pub fn silence(&mut self) {
+        if self.is_active() {
+            self.kill = self.fade_len;
+        }
     }
 
-    /// New settings. A change of kind starts the new kind from silence.
+    /// Whether the insert changes the signal at all (a fade counts).
+    pub fn is_active(&self) -> bool {
+        self.s.kind != InsertKind::None || self.xfade > 0 || self.kill > 0
+    }
+
+    /// New settings. A change of kind starts the new kind from silence
+    /// and crossfades to it over 10 ms.
     pub fn set(&mut self, s: &InsertSettings) {
         let mut s = *s;
         s.sanitize();
         if s.kind != self.s.kind {
             self.clear(s.kind);
+            self.prev = self.s;
+            self.xfade = self.fade_len;
         }
         self.s = s;
         let [_, p1, p2, p3] = s.params;
@@ -170,6 +203,7 @@ impl Insert {
                     l.clear();
                 }
                 self.delay_lp = [0.0; 2];
+                self.delay_d = 0.0;
             }
             InsertKind::Distortion => self.dist_lp = [0.0; 2],
             InsertKind::Phaser => {
@@ -183,24 +217,55 @@ impl Insert {
     /// Runs the effect over one block in place. `fast` is the rotary's
     /// speed (it eases toward it).
     pub fn process(&mut self, l: &mut [f32], r: &mut [f32], fast: bool) {
-        let mix = self.s.mix;
-        let dry = 1.0 - mix;
+        if !self.is_active() {
+            return;
+        }
+        let len = self.fade_len as f32;
         for (xl, xr) in l.iter_mut().zip(r.iter_mut()) {
-            let (wl, wr) = match self.s.kind {
-                InsertKind::None => return,
-                InsertKind::Rotary => self.rotary(*xl, *xr, fast),
-                InsertKind::Amp => (self.amp(0, *xl), self.amp(1, *xr)),
-                InsertKind::Delay => self.delay(*xl, *xr),
-                InsertKind::Distortion => (self.distortion(0, *xl), self.distortion(1, *xr)),
-                InsertKind::Phaser => self.phaser(*xl, *xr),
-            };
-            *xl = flush(*xl * dry + flush(wl) * mix);
-            *xr = flush(*xr * dry + flush(wr) * mix);
+            let (x0, x1) = (*xl, *xr);
+            let s = self.s;
+            let (mut yl, mut yr) = self.run(&s, x0, x1, fast);
+            if self.xfade > 0 {
+                let p = self.prev;
+                let (ol, or) = self.run(&p, x0, x1, fast);
+                // From the old output to the new; equal outputs stay exact.
+                let g = 1.0 - self.xfade as f32 / len;
+                yl = ol + (yl - ol) * g;
+                yr = or + (yr - or) * g;
+                self.xfade -= 1;
+            }
+            if self.kill > 0 {
+                self.kill -= 1;
+                let g = self.kill as f32 / len;
+                yl *= g;
+                yr *= g;
+                if self.kill == 0 {
+                    self.xfade = 0;
+                    self.clear(self.s.kind);
+                }
+            }
+            *xl = flush(yl);
+            *xr = flush(yr);
         }
     }
 
-    fn rotary(&mut self, l: f32, r: f32, fast: bool) -> (f32, f32) {
-        let [drive, balance, depth, _] = self.s.params;
+    /// One sample of `s`'s kind: `dry·(1−mix) + wet·mix`.
+    fn run(&mut self, s: &InsertSettings, l: f32, r: f32, fast: bool) -> (f32, f32) {
+        let p = s.params;
+        let (wl, wr) = match s.kind {
+            InsertKind::None => return (l, r),
+            InsertKind::Rotary => self.rotary(p, l, r, fast),
+            InsertKind::Amp => (self.amp(p, 0, l), self.amp(p, 1, r)),
+            InsertKind::Delay => self.delay(p, l, r),
+            InsertKind::Distortion => (self.distortion(p, 0, l), self.distortion(p, 1, r)),
+            InsertKind::Phaser => self.phaser(p, l, r),
+        };
+        let dry = 1.0 - s.mix;
+        (l * dry + flush(wl) * s.mix, r * dry + flush(wr) * s.mix)
+    }
+
+    fn rotary(&mut self, p: [f32; 4], l: f32, r: f32, fast: bool) -> (f32, f32) {
+        let [drive, balance, depth, _] = p;
         let (horn_t, drum_t) = if fast {
             (HORN_HZ.1, DRUM_HZ.1)
         } else {
@@ -233,8 +298,8 @@ impl Insert {
         (out(0.0, self), out(FRAC_PI_2, self))
     }
 
-    fn amp(&mut self, side: usize, x: f32) -> f32 {
-        let [drive, _, _, level] = self.s.params;
+    fn amp(&mut self, p: [f32; 4], side: usize, x: f32) -> f32 {
+        let [drive, _, _, level] = p;
         let Some(st) = self.amp.get_mut(side) else {
             return 0.0;
         };
@@ -246,10 +311,18 @@ impl Insert {
         sc.run(cab, y) * 1.5 * level
     }
 
-    fn delay(&mut self, l: f32, r: f32) -> (f32, f32) {
-        let [time, feedback, ping_pong, _] = self.s.params;
+    fn delay(&mut self, p: [f32; 4], l: f32, r: f32) -> (f32, f32) {
+        let [time, feedback, ping_pong, _] = p;
         let ms = DELAY_MIN_MS + (DELAY_MAX_S * 1000.0 - DELAY_MIN_MS) * time;
-        let d = (ms * self.rate / 1000.0).round();
+        let target = ms * self.rate / 1000.0;
+        // A new time glides (like tape) instead of jumping the read head.
+        if self.delay_d <= 0.0 {
+            self.delay_d = target;
+        } else {
+            self.delay_d +=
+                ((target - self.delay_d) * self.glide_k).clamp(-DELAY_GLIDE_MAX, DELAY_GLIDE_MAX);
+        }
+        let d = self.delay_d;
         let fb = 0.95 * feedback;
         let k = self.delay_k;
         let [ll, lr] = &mut self.lines;
@@ -267,8 +340,8 @@ impl Insert {
         (yl, yr)
     }
 
-    fn distortion(&mut self, side: usize, x: f32) -> f32 {
-        let [drive, _, level, hard] = self.s.params;
+    fn distortion(&mut self, p: [f32; 4], side: usize, x: f32) -> f32 {
+        let [drive, _, level, hard] = p;
         let v = x * (1.0 + 99.0 * drive);
         let clipped = if hard >= 0.5 {
             v.clamp(-1.0, 1.0)
@@ -283,8 +356,8 @@ impl Insert {
         *lp * level
     }
 
-    fn phaser(&mut self, l: f32, r: f32) -> (f32, f32) {
-        let [rate, depth, feedback, stages] = self.s.params;
+    fn phaser(&mut self, p: [f32; 4], l: f32, r: f32) -> (f32, f32) {
+        let [rate, depth, feedback, stages] = p;
         let hz = 0.05 * 100f32.powf(rate);
         self.ph_phase = (self.ph_phase + TAU * hz / self.rate) % TAU;
         let n = if stages >= 0.5 { 8 } else { 4 };

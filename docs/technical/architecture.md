@@ -551,9 +551,13 @@ The dynamics constants are engine tuning, not user settings.
 `InsertKind`, `InsertSettings { kind, params: [f32; 4], mix }`). `new`
 allocates every kind's state (2 s delay lines, 4 ms Doppler lines, 8
 all-pass stages per side); `set` clears the new kind's state when the
-kind changes and never allocates; `process(l, r, fast)` writes
-`dry·(1−mix) + wet·mix` in place, flushing denormals and non-finite
-values.
+kind changes (in constant time: a `DelayLine` reads silence past the
+values written since its clear) and crossfades from the old kind to the
+new over 10 ms, running both; it never allocates. `process(l, r, fast)`
+writes `dry·(1−mix) + wet·mix` in place, flushing denormals and
+non-finite values. `silence` (all sound off, CC 120 on the part's
+channel, so Panic too) fades the output out over 10 ms and then forgets
+the tail.
 
 - **Rotary.** A drive stage (`tanh`), an 800 Hz one-pole crossover, then
   the horn (highs) and the drum (lows) each modulate amplitude and a
@@ -563,7 +567,8 @@ values.
 - **Amp.** Bass shelf (200 Hz) and treble shelf (3 kHz), ±12 dB, then a
   1–40× gain into `tanh`, a 5 kHz cabinet low-pass and an output level up
   to 1.5×.
-- **Delay.** 10–2000 ms (linear), feedback up to 0.95 through a soft
+- **Delay.** 10–2000 ms (linear; a new time glides there like tape, at
+  most ±50 % in pitch), feedback up to 0.95 through a soft
   clipper, a one-pole tone low-pass (1–12 kHz) in the loop, optional
   ping-pong.
 - **Distortion.** 1–100× drive into `tanh`, or a hard clip at ±1, a
@@ -1049,7 +1054,10 @@ and publishes an `AppSnapshot` through `ArcSwap` when something changed.
   and sends `RenderCommand::SetInsert`; a `SetConfig` sends one for each
   insert it changes. `RotarySpeed` toggles `AppSnapshot::rotary_fast`
   and sends `RenderCommand::SetRotaryFast`. Capture keeps each part's
-  insert and recall sets it with the Sounds group.
+  insert and recall sets it with the Sounds group. While an FX slider
+  is dragged the panel sends `PreviewInsert` (heard and shown, not
+  saved), and one `SetInsert` when the drag ends saves it; `SetConfig`
+  keeps the inserts like the keyboard sounds.
 - **Song actions**: `SongPlayPause`, `SongStop`, `SongBarBack`,
   `SongBarForward`, `SongTempoUp` and `SongTempoDown` become the
   `SongRequest`s (the ratio ±1 %), doing nothing with no song;

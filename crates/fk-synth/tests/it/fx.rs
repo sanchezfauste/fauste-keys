@@ -601,8 +601,10 @@ mod insert {
             s.params[1] = 0.0;
             s.params[3] = 1.0;
         });
+        // The impulse comes after the 10 ms fade-in of the new effect.
+        let at = 1024;
         let mut x = vec![0.0; 48_000];
-        x[0] = 1.0;
+        x[at] = 1.0;
         let (l, _) = run(&mut fx, &x, |_| false);
         let peak = l
             .iter()
@@ -610,7 +612,7 @@ mod insert {
             .max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
             .unwrap()
             .0;
-        let ms = peak as f32 * 1000.0 / RATE as f32;
+        let ms = (peak - at) as f32 * 1000.0 / RATE as f32;
         assert!((ms - 310.0).abs() <= 2.0, "{ms} ms");
     }
 
@@ -718,5 +720,96 @@ mod insert {
         fx.set(&InsertSettings::for_kind(InsertKind::Delay));
         let (l, _) = run(&mut fx, &vec![0.0; 48_000], |_| false);
         assert!(l.iter().all(|x| x.abs() < 1e-9));
+    }
+
+    const SWITCH: usize = 188 * BLOCK;
+
+    /// The largest step between neighbouring samples in `y[from..to]`.
+    fn max_step(y: &[f32], from: usize, to: usize) -> f32 {
+        y[from..to]
+            .windows(2)
+            .fold(0f32, |m, w| m.max((w[1] - w[0]).abs()))
+    }
+
+    /// A 440 Hz sine (amplitude 0.5) through `a`, switched to `b` at
+    /// frame 48 128 (block 188, away from a zero crossing).
+    fn switch(a: InsertSettings, b: InsertSettings) -> Vec<f32> {
+        let x = sine(440.0, 96_000, 0.5);
+        let mut fx = Insert::new(RATE, BLOCK);
+        fx.set(&a);
+        let mut out = Vec::new();
+        for (n, c) in x.chunks(BLOCK).enumerate() {
+            if n * BLOCK == SWITCH {
+                fx.set(&b);
+            }
+            let (mut l, mut r) = (c.to_vec(), c.to_vec());
+            fx.process(&mut l, &mut r, false);
+            out.extend_from_slice(&l);
+        }
+        out
+    }
+
+    #[test]
+    fn a_kind_change_while_playing_does_not_click() {
+        let slope = max_step(&sine(440.0, 4800, 0.5), 0, 4800);
+        let mut delay = InsertSettings::for_kind(InsertKind::Delay);
+        delay.params[1] = 0.8;
+        for (a, b) in [
+            (
+                InsertSettings::default(),
+                InsertSettings::for_kind(InsertKind::Rotary),
+            ),
+            (delay, InsertSettings::default()),
+            (
+                InsertSettings::for_kind(InsertKind::Rotary),
+                InsertSettings::for_kind(InsertKind::Phaser),
+            ),
+        ] {
+            let y = switch(a, b);
+            let around = max_step(&y, SWITCH - 100, SWITCH + 1000);
+            assert!(
+                around < slope * 3.0,
+                "{:?}→{:?}: {around} vs {slope}",
+                a.kind,
+                b.kind
+            );
+        }
+    }
+
+    #[test]
+    fn moving_the_delay_time_glides() {
+        let slope = max_step(&sine(440.0, 4800, 0.5), 0, 4800);
+        let mut a = InsertSettings::for_kind(InsertKind::Delay);
+        a.mix = 1.0;
+        a.params[1] = 0.0;
+        a.params[3] = 1.0;
+        let mut b = a;
+        b.params[0] = 0.5;
+        let y = switch(a, b);
+        let after = max_step(&y, SWITCH - 100, 96_000);
+        assert!(after < slope * 2.5, "{after} vs {slope}");
+    }
+
+    #[test]
+    fn silence_fades_the_tail_out() {
+        let mut fx = with(InsertKind::Delay, |s| s.params[1] = 1.0);
+        run(&mut fx, &sine(440.0, 48_000, 1.0), |_| false);
+        fx.silence();
+        let (l, r) = run(&mut fx, &vec![0.0; 48_000], |_| false);
+        // About 10 ms of fade, then nothing.
+        assert!(l[960..].iter().chain(&r[960..]).all(|x| *x == 0.0));
+        assert!(max_step(&l, 0, 960) < 0.1);
+    }
+
+    #[test]
+    fn a_kind_change_costs_little() {
+        let mut fx = Insert::new(192_000, BLOCK);
+        let start = std::time::Instant::now();
+        for _ in 0..500 {
+            fx.set(&InsertSettings::for_kind(InsertKind::Delay));
+            fx.set(&InsertSettings::default());
+        }
+        let ms = start.elapsed().as_millis();
+        assert!(ms < 100, "{ms} ms");
     }
 }

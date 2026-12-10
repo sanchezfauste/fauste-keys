@@ -674,3 +674,67 @@ fn fx_sliders_send_the_settings() {
             .any(|c| matches!(c, Command::Control(ControlAction::RotarySpeed)))
     );
 }
+
+#[test]
+fn dragging_an_fx_slider_saves_once() {
+    use egui::accesskit::Role;
+    use fk_model::insert::{InsertKind, InsertSettings};
+    let (mut h, fake) = harness();
+    fake.set(|s| {
+        let mut cfg = (*s.config).clone();
+        cfg.sound.inserts[0] = InsertSettings::for_kind(InsertKind::Delay);
+        s.config = std::sync::Arc::new(cfg);
+    });
+    h.run_steps(2);
+    h.get_by_label("Right 1 effect: Delay").click();
+    h.run_steps(2);
+    let r = h
+        .get_by_role_and_label(Role::Slider, "Mix")
+        .accesskit_node()
+        .bounding_box()
+        .unwrap();
+    let at = |x: f64| egui::pos2(x as f32, ((r.y0 + r.y1) / 2.0) as f32);
+    let button = |pressed| egui::Event::PointerButton {
+        pos: at(r.x0 + 10.0),
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let before = fake.commands().len();
+    h.event(egui::Event::PointerMoved(at(r.x0 + 10.0)));
+    h.event(button(true));
+    h.run_steps(1);
+    for x in [20.0, 40.0, 60.0] {
+        h.event(egui::Event::PointerMoved(at(r.x0 + x)));
+        h.run_steps(1);
+    }
+    let during: Vec<_> = fake.commands().into_iter().skip(before).collect();
+    assert!(
+        during
+            .iter()
+            .any(|c| matches!(c, Command::PreviewInsert { .. }))
+    );
+    assert!(
+        !during
+            .iter()
+            .any(|c| matches!(c, Command::SetInsert { .. }))
+    );
+    h.event(egui::Event::PointerButton {
+        pos: at(r.x0 + 60.0),
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    h.run_steps(2);
+    let sets: Vec<_> = inserts_sent(&fake);
+    let last = sets.last().expect("one SetInsert at the end");
+    assert!(last.1.mix > 0.3, "{}", last.1.mix);
+    assert_eq!(
+        fake.commands()
+            .into_iter()
+            .skip(before)
+            .filter(|c| matches!(c, Command::SetInsert { .. }))
+            .count(),
+        1
+    );
+}

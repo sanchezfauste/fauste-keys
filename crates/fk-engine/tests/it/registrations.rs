@@ -582,4 +582,42 @@ mod inserts {
         act(&mut rig, ControlAction::Registration(0));
         assert_eq!(rig.snap().config.sound.inserts[0].kind, InsertKind::Amp);
     }
+
+    #[test]
+    fn previews_do_not_save_until_the_gesture_ends() {
+        let (mut rig, _) = rig_with(Config::default());
+        set_insert(&mut rig, KeyboardPart::Right1, InsertKind::Delay);
+        let before = rig.snap().config_revision;
+        let mut s = InsertSettings::for_kind(InsertKind::Delay);
+        for mix in [0.4, 0.5, 0.6] {
+            s.mix = mix;
+            rig.send(Command::PreviewInsert {
+                part: KeyboardPart::Right1,
+                settings: s,
+            });
+            rig.tick(10);
+        }
+        let snap = rig.snap();
+        assert_eq!(
+            snap.config.sound.inserts[0].mix, 0.6,
+            "the preview is shown"
+        );
+        assert_eq!(snap.config_revision, before, "and not saved");
+        rig.send(Command::SetInsert {
+            part: KeyboardPart::Right1,
+            settings: s,
+        });
+        rig.tick(10);
+        assert_eq!(rig.snap().config_revision, before + 1);
+    }
+
+    #[test]
+    fn a_stale_set_config_keeps_the_inserts() {
+        let (mut rig, _) = rig_with(Config::default());
+        let stale = (*rig.snap().config).clone();
+        set_insert(&mut rig, KeyboardPart::Right1, InsertKind::Delay);
+        rig.send(Command::SetConfig(Box::new(stale)));
+        rig.tick(10);
+        assert_eq!(rig.snap().config.sound.inserts[0].kind, InsertKind::Delay);
+    }
 }

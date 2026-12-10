@@ -492,6 +492,11 @@ impl Synth {
                     }
                     ChannelChange::NotesOff => self.note_off(group, ch, i, None),
                     ChannelChange::SoundOff => {
+                        if group == 0
+                            && let Some(slot) = self.inserts.get_mut(usize::from(ch))
+                        {
+                            slot.fx.silence();
+                        }
                         if let Some(k) = self.keys.get_mut(i) {
                             k.vel = [0; 128];
                             k.pending = [0; 128];

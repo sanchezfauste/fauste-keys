@@ -1431,4 +1431,29 @@ mod inserts {
         let toggled = render_both(&mut s, 48_000).0;
         assert_ne!(toggled, out[0]);
     }
+
+    #[test]
+    fn sound_off_silences_the_insert_tail() {
+        let inst = instrument(0.05, |_| {});
+        let mut s = with_inserts(4, &inst);
+        let mut delay = InsertSettings::for_kind(InsertKind::Delay);
+        delay.params[1] = 1.0;
+        s.set_insert(0, &delay);
+        note(&mut s, 0, 60);
+        render_both(&mut s, 24_000);
+        s.handle(
+            0,
+            &MidiMessage::ControlChange {
+                ch: 0,
+                cc: 120,
+                value: 0,
+            },
+        );
+        let (dry, _, _) = render_both(&mut s, 24_000);
+        assert!(
+            dry[4800..].iter().all(|x| *x == 0.0),
+            "{}",
+            peak(&dry[4800..])
+        );
+    }
 }
