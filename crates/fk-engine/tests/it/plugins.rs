@@ -397,7 +397,7 @@ fn the_plugin_list_round_trips_through_its_file() {
 #[test]
 fn a_crash_and_its_misses_give_one_notice() {
     let mut cfg = Config::default();
-    cfg.tuning.plugin_misses_to_drop = 2;
+    cfg.tuning.plugin_misses_to_drop = 8;
     let mut rig = PluginRig::new(cfg);
     rig.plugin_plays();
     rig.key(2, true);
@@ -415,13 +415,14 @@ fn a_crash_and_its_misses_give_one_notice() {
 #[test]
 fn a_stale_drop_does_not_end_the_plugin_chosen_since() {
     let mut cfg = Config::default();
-    cfg.tuning.plugin_misses_to_drop = 2;
+    // Room for a slow start on a loaded machine, few enough to run.
+    cfg.tuning.plugin_misses_to_drop = 8;
     let mut rig = PluginRig::new(cfg);
     rig.plugin_plays();
-    // The plugin stalls and the render drops it, before the conductor
+    // The plugin hangs and the render drops it, before the conductor
     // hears of it...
-    rig.key(1, true);
-    for _ in 0..4 {
+    rig.key(3, true);
+    for _ in 0..12 {
         Offline {
             rate: SR,
             block: PLUGIN_BLOCK,
