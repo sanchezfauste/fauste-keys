@@ -59,6 +59,32 @@ fn section_button(
     }
 }
 
+/// The style's keyboard presets: one button each, applied when pressed
+/// (never on a style load).
+fn presets(ui: &mut Ui, f: &Frame<'_>) {
+    let t = f.t;
+    let count = f.snap.style.as_ref().map_or(0, |s| s.presets);
+    ui.add_space(16.0);
+    caption(ui, t.tr("section-group-preset"));
+    for n in 0..4u8 {
+        let name = t.tr_args("action-style-preset", &[("n", u32::from(n + 1).into())]);
+        if button(
+            ui,
+            &(n + 1).to_string(),
+            &name,
+            n < count,
+            Look::Plain,
+            SECTION,
+        )
+        .clicked()
+        {
+            f.send(Command::Control(
+                fk_model::control::ControlAction::StylePreset(n),
+            ));
+        }
+    }
+}
+
 pub fn show(ui: &mut Ui, f: &Frame<'_>) {
     let t = f.t;
     let tel = f.c.telemetry();
@@ -149,6 +175,7 @@ pub fn show(ui: &mut Ui, f: &Frame<'_>) {
                 Request::Ending(v),
             );
         }
+        presets(ui, f);
     });
     let tr = &f.snap.transport;
     ui.horizontal(|ui| {

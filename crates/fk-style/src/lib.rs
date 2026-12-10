@@ -6,9 +6,11 @@
 mod casm;
 mod error;
 mod mdb;
+mod presets;
 mod style;
 
 pub use casm::{ChordTableGroup, RawChordTable, TableKind, default_channels};
 pub use error::{StyleError, StyleWarning};
 pub use mdb::{SongEntry, parse_mdb};
+pub use presets::{MAX_PRESETS, PresetPart, StylePreset, parse_presets};
 pub use style::{Generation, SectionData, Style, StyleEvent, StyleEventKind, parse_style};

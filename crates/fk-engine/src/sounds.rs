@@ -91,6 +91,17 @@ impl Sources {
         self.find(Some(&c.source), c.bank, c.program)
     }
 
+    /// The choice that names `r`: its source's file name, bank and program.
+    pub fn choice(&self, r: SoundRef) -> Option<fk_model::control::SoundChoice> {
+        let s = self.list.get(r.source)?;
+        let p = s.bank.presets.get(r.preset)?;
+        Some(fk_model::control::SoundChoice {
+            source: s.name.clone(),
+            bank: p.bank,
+            program: p.program,
+        })
+    }
+
     /// The source name and preset name of `r`, for the snapshot.
     pub fn describe(&self, r: SoundRef) -> Option<(String, String)> {
         let s = self.list.get(r.source)?;

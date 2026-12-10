@@ -101,6 +101,20 @@ Right3`, channel 2); the roadmap item needs no more work.
 - A control action `StylePreset(n)` (0–3) for pedals and controllers.
 - No preset is applied when a style loads (anti-goal).
 
+### As built (plan 5.2)
+
+- `fk_style::parse_presets` runs inside `parse_style`; the reference
+  collection's corpus run reads presets from about three quarters of its
+  styles with no panic.
+- The pan, reverb and chorus a preset carries are read but not applied
+  yet: the keyboard parts have no per-part pan or sends to set. *(call:
+  sound, volume and on/off are what players notice; the rest waits for
+  per-part mix controls.)*
+- Applying a preset replaces a part's CLAP plugin with the preset's
+  library sound.
+- The buttons sit after the ending buttons (PRESET 1–4), enabled for the
+  presets the style has.
+
 ## 5.3 Harmony and echo (`fk-model`, `fk-engine`, `fk-app`)
 
 - Harmony applies to Right 1's notes, played on Right 1's channel, at

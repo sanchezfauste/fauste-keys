@@ -66,6 +66,11 @@ no sound library either:
 - **INTRO 1–3**, **MAIN A–D**, **FILL**, **BREAK** and **ENDING 1–3**
   choose sections. The playing section is lit, the next one blinks; a
   section the style does not have is greyed out.
+- **PRESET 1–4** set up the keyboard parts as the style suggests: each
+  part's sound, volume and on/off, with the accompaniment on. Only the
+  presets the loaded style has are enabled, and nothing changes until
+  you press one. They can also be bound to a pedal or key in
+  [Settings › Controls](settings.md#controls).
 - **ACMP** turns chord following on and off. The **style parts**
   (rhythm, bass, chords, pad, phrases) can be muted one by one.
 - **Tempo** `−`/`+` change it by one BPM; **Tap** sets it from your taps.

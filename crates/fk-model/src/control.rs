@@ -57,6 +57,8 @@ pub enum ControlAction {
     OpenSongs,
     /// The rotary-speaker inserts slow or fast (Phase 4).
     RotarySpeed,
+    /// Applies the loaded style's keyboard preset 0–3 (Phase 5).
+    StylePreset(u8),
 }
 
 /// The state the toggles and steps start from.
@@ -104,7 +106,8 @@ impl ControlAction {
             | Self::SongTempoUp
             | Self::SongTempoDown
             | Self::OpenSongs
-            | Self::RotarySpeed => return None,
+            | Self::RotarySpeed
+            | Self::StylePreset(_) => return None,
             Self::TempoUp => Request::SetTempo(
                 s.tempo
                     .saturating_add(TEMPO_STEP)

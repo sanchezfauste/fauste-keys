@@ -12,6 +12,7 @@ mod keyboard;
 mod loader;
 mod parts;
 mod plugins;
+mod presets;
 mod registrations;
 mod render;
 mod sequencer;

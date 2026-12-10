@@ -57,6 +57,7 @@ fn corpus_parses_without_panic() {
     let mut lengths: BTreeMap<(String, usize), usize> = BTreeMap::new();
     let (mut decoded, mut clean) = (0usize, 0usize);
     let mut songs = 0usize;
+    let (mut with_presets, mut presets) = (0usize, 0usize);
     let mut panics = Vec::new();
     let mut errors = Vec::new();
     for path in &files {
@@ -75,6 +76,8 @@ fn corpus_parses_without_panic() {
                 format!("error: {e}")
             }
             Ok(Ok(style)) => {
+                with_presets += usize::from(!style.presets.is_empty());
+                presets += style.presets.len();
                 for w in &style.warnings {
                     *warnings.entry(kind(w)).or_default() += 1;
                 }
@@ -111,6 +114,7 @@ fn corpus_parses_without_panic() {
     }
     println!("chord tables decoded: {decoded}, without a fallback: {clean}");
     println!("song titles: {songs}");
+    println!("styles with keyboard presets: {with_presets} ({presets} presets)");
     for e in errors.iter().take(15) {
         println!("ERROR {e}");
     }

@@ -59,6 +59,8 @@ pub struct Style {
     pub sections: Vec<SectionData>,
     pub available: SectionSet,
     pub chord_tables: Vec<ChordTableGroup>,
+    /// The keyboard presets of the `OTSc` chunk, at most four.
+    pub presets: Vec<crate::presets::StylePreset>,
     pub warnings: Vec<StyleWarning>,
 }
 
@@ -192,6 +194,7 @@ pub fn parse_style(bytes: &[u8], max_bytes: usize) -> Result<Style, StyleError> 
         sections,
         available,
         chord_tables,
+        presets: crate::presets::parse_presets(bytes),
         warnings,
     })
 }

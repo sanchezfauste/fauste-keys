@@ -38,6 +38,7 @@ fn waltz() -> StyleInfo {
             Section::Ending(B),
         ],
         tempo: 12_000,
+        presets: 0,
     }
 }
 
@@ -875,4 +876,27 @@ fn a_plugin_part_has_a_window_toggle() {
             open: true
         }
     )));
+}
+
+#[test]
+fn style_presets_offer_what_the_style_has() {
+    let (mut h, fake) = harness();
+    fake.set(|s| {
+        s.style = Some(StyleInfo {
+            presets: 2,
+            ..waltz()
+        })
+    });
+    h.run_steps(2);
+    h.get_by_label("Style preset 2").click();
+    h.run_steps(2);
+    assert!(fake.commands().iter().any(|c| matches!(
+        c,
+        Command::Control(fk_model::control::ControlAction::StylePreset(1))
+    )));
+    // Preset 3 is not in this style.
+    let before = fake.commands().len();
+    h.get_by_label("Style preset 3").click();
+    h.run_steps(2);
+    assert_eq!(fake.commands().len(), before);
 }

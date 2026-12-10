@@ -136,6 +136,7 @@ pub fn style_with_setup(
         sections,
         available,
         chord_tables: Vec::new(),
+        presets: Vec::new(),
         warnings: Vec::new(),
     })
 }

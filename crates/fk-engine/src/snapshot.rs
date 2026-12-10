@@ -210,6 +210,8 @@ pub struct StyleInfo {
     pub sections: Vec<Section>,
     /// BPM × 100, as written in the file.
     pub tempo: u32,
+    /// How many keyboard presets the style offers (0–4).
+    pub presets: u8,
 }
 
 #[derive(Clone, Debug, PartialEq)]
