@@ -34,7 +34,7 @@
   `CASM`, `CSEG`, `Sdec`, chord-table records, wrong track lengths);
   `fk_synth::testing::Sf2Writer` builds SoundFonts (samples, instruments
   and presets with any generators, SF3 samples), which tests then corrupt
-  byte by byte; `WavWriter` builds WAV files (16/24-bit PCM, float, a
+  byte by byte; `WavWriter` builds WAV files (16/24/32-bit PCM, float, a
   `smpl` loop) and `MemFiles` serves SFZ instruments from memory. The one
   exception is `crates/fk-synth/tests/fixtures/`: three short FLAC and Ogg
   Vorbis sines, committed because no encoder for those formats is part of

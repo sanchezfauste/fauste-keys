@@ -147,8 +147,9 @@ unknown value is reported once per file, as today.
   - Fills per-voice ring buffers allocated when the synth is built:
     `max_voices` rings of `sound.stream_buffer_frames` frames each,
     default 16 384 (as built), range 4 096–262 144.
-  - Talks to the render through a lock-free queue of requests (voice
-    slot, sample, start frame, generation) and atomic fill counters.
+  - Talks to the render through atomics on each ring: a request (sample,
+    start frame, end) published with a generation number, and fill and
+    read counters (as built; no queue).
 - **On the audio thread:**
   - A streamed voice plays from the preload, then from its ring.
   - It never waits. If the ring is empty, the voice outputs silence for

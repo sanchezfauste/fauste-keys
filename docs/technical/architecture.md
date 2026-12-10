@@ -220,9 +220,10 @@ The guide's worked examples are tests (`r30_…`), and
 ## Synth
 
 `Synth::new` allocates everything the render uses: `max_voices` voices,
-`max_voices` fade slots, `groups × 16` channels, and a retire list
+`max_voices` fade slots, `groups × 16` channels, a retire list
 with room for every voice, every fade slot and every channel's
-instrument. After that, `handle`, `shift_note`, `set_instrument` and
+instrument, and, when `SynthSettings::stream_buffer_frames` > 0, one
+streaming ring per voice (`Synth::rings`, see Disk streaming). After that, `handle`, `shift_note`, `set_instrument` and
 `render` never allocate (checked with `assert_no_alloc`).
 
 - **Voices.** A `Voice` plays one region of one instrument: 4-point
@@ -625,7 +626,9 @@ the synth up to the message's frame, so style events are sample-accurate.
   `u64` bit sets), and counters: commands deferred past
   a block, events dropped, garbage waiting, retire overflows, style SysEx
   ignored, style events on foreign channels; and the song's state
-  (`SongState`), tick, bar, beat and tempo (BPM × 100, ratio applied).
+  (`SongState`), tick, bar, beat and tempo (BPM × 100, ratio applied);
+  and, from the streaming reader, `stream_frames` and
+  `stream_underruns`.
   Queue drops are counted by
   the producers (a full queue refuses the push). A new `Telemetry` reads
   as stopped (section and pending at `u32::MAX`) until the first block.

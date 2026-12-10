@@ -34,7 +34,7 @@ audio thread never waits.
 - **Indexing:** `fk-synth` and `fk-engine` deny
   `clippy::indexing_slicing`.
 - **New config fields:** each has a default, a range in
-  `Config::validate` and lenient loading. The config schema becomes 4.
+  `Config::validate` and lenient loading. The config schema stays 3 (as built: no migration needed).
   - `sound.stream_threshold_bytes`: 2 MiB; 0 means never, else 64 KiB–1 GiB.
   - `sound.stream_preload_frames`: 65 536; range 4 096–1 048 576.
   - `sound.stream_buffer_frames`: 16 384 (ruling below); range
@@ -113,7 +113,7 @@ audio thread never waits.
 - [ ] Step 2: Run `cargo test -p fk-model --test it config::`.
   Expected: FAIL.
 - [ ] Step 3: Implement the fields. Also update
-  `docs/technical/persistence.md` (schema 4).
+  `docs/technical/persistence.md` (the new rows).
 - [ ] Step 4: Run `cargo test --workspace`. Expected: PASS.
 - [ ] Step 5: Commit `feat(model): disk streaming settings`.
 
