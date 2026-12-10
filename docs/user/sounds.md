@@ -133,7 +133,7 @@ To change a plugin's sound, press **View** beside its part's sound
 button: the plugin's own window opens (on Linux it runs through X11,
 which Wayland desktops provide). Change what you like and close the
 window, with its close button or with **View** again: the part keeps the
-change, also after a restart. A plugin without a window of its own, or a
+change, also after a restart. Quitting Fauste Keys keeps it too. A plugin without a window of its own, or a
 system without a display, gives a notice instead.
 
 ## A suggested set-up

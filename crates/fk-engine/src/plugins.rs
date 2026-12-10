@@ -211,6 +211,14 @@ impl Plugins {
         })
     }
 
+    /// Part `i`'s plugin id and its state as it answers now (base64);
+    /// `None` when it has no state or does not answer in time.
+    pub fn fresh_state(&mut self, i: usize) -> Option<(String, String)> {
+        let p = self.parts.get_mut(i)?.as_mut()?;
+        let state = p.host.request_state(STATE_TIMEOUT)?;
+        Some((p.sound.id.clone(), B64.encode(state)))
+    }
+
     /// Starts a scan of `folders` and the system's plugin folders.
     /// `per_file`: how long each file has; `max_files`: the most looked at.
     pub fn start_scan(&mut self, folders: &[String], per_file: Duration, max_files: usize) -> bool {

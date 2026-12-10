@@ -2,9 +2,10 @@
 //! load. One sine voice per key at `velocity · 0.5`, a stereo output,
 //! and a state of one byte (a gain step). Three keys misbehave on
 //! purpose: key 1 makes the next `process` sleep 50 ms (a missed
-//! deadline), key 2 aborts the process (a crash), key 3 hangs it for good.
+//! deadline), key 2 aborts the process (a crash), key 3 hangs it for good;
+//! key 4 makes its next state answer take a second.
 //! It aborts when `process` runs on the host's main thread. Its window is
-//! floating only and imaginary: three timer ticks after it is shown, it
+//! floating only and imaginary: twenty timer ticks after it is shown, it
 //! sets the gain step to 42 (as a player would) and tells the host it
 //! closed.
 //!
@@ -18,7 +19,7 @@
 use std::cell::UnsafeCell;
 use std::f64::consts::TAU;
 use std::ffi::{CStr, c_char, c_void};
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use clap_sys::entry::clap_plugin_entry;
 use clap_sys::events::{
@@ -87,6 +88,7 @@ struct Sine {
     host: *const clap_host,
     kind: Kind,
     gain_step: AtomicU8,
+    slow_save: AtomicBool,
     audio: UnsafeCell<Audio>,
     gui: UnsafeCell<Gui>,
 }
@@ -187,13 +189,14 @@ mod abi {
         true
     }
 
-    fn note(s: &mut Audio, key: i16, velocity: Option<f64>) {
+    fn note(sine: &Sine, s: &mut Audio, key: i16, velocity: Option<f64>) {
         let Ok(k) = usize::try_from(key) else {
             return;
         };
         match velocity {
             Some(_) if k == 2 => std::process::abort(),
             Some(_) if k == 1 => s.sleep = true,
+            Some(_) if k == 4 => sine.slow_save.store(true, Ordering::Relaxed),
             Some(_) if k == 3 => loop {
                 std::thread::sleep(std::time::Duration::from_secs(1));
             },
@@ -235,18 +238,20 @@ mod abi {
             match unsafe { (*h).type_ } {
                 CLAP_EVENT_NOTE_ON => {
                     let e = unsafe { &*h.cast::<clap_event_note>() };
-                    note(s, e.key, Some(e.velocity));
+                    note(sine, s, e.key, Some(e.velocity));
                 }
                 CLAP_EVENT_NOTE_OFF => {
                     let e = unsafe { &*h.cast::<clap_event_note>() };
-                    note(s, e.key, None);
+                    note(sine, s, e.key, None);
                 }
                 CLAP_EVENT_MIDI => {
                     let e = unsafe { &*h.cast::<clap_event_midi>() };
                     let [status, key, vel] = e.data;
                     match status & 0xF0 {
-                        0x90 if vel > 0 => note(s, i16::from(key), Some(f64::from(vel) / 127.0)),
-                        0x80 | 0x90 => note(s, i16::from(key), None),
+                        0x90 if vel > 0 => {
+                            note(sine, s, i16::from(key), Some(f64::from(vel) / 127.0))
+                        }
+                        0x80 | 0x90 => note(sine, s, i16::from(key), None),
                         _ => {}
                     }
                 }
@@ -286,6 +291,9 @@ mod abi {
     unsafe extern "C" fn save(p: *const clap_plugin, stream: *const clap_ostream) -> bool {
         // SAFETY: see `sine`; the stream is valid for the call.
         let (s, stream) = unsafe { (sine(p), &*stream) };
+        if s.slow_save.swap(false, Ordering::Relaxed) {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
         let byte = [s.gain_step.load(Ordering::Relaxed)];
         stream
             .write
@@ -437,7 +445,7 @@ mod abi {
             return;
         }
         g.ticks += 1;
-        if g.ticks < 3 {
+        if g.ticks < 20 {
             return;
         }
         g.shown = false;
@@ -520,6 +528,7 @@ mod abi {
             host,
             kind,
             gain_step: AtomicU8::new(0),
+            slow_save: AtomicBool::new(false),
             audio: UnsafeCell::new(Audio {
                 rate: 48_000.0,
                 voices: [None; 128],

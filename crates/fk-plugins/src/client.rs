@@ -210,8 +210,6 @@ pub enum HostStatus {
     Exited,
 }
 
-/// One plugin instance in its own helper process. Dropping it asks the
-/// helper to quit and kills it if it does not.
 /// What happened to a plugin's window (`window …` lines, which the
 /// helper says at any time).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -222,6 +220,8 @@ pub enum WindowNews {
     Failed(String),
 }
 
+/// One plugin instance in its own helper process. Dropping it asks the
+/// helper to quit and kills it if it does not.
 pub struct HostProcess {
     child: Child,
     stdin: Option<ChildStdin>,

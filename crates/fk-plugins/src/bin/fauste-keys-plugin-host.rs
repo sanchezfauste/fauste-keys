@@ -161,7 +161,9 @@ fn run(args: &[String]) -> Result<(), String> {
 /// The audio thread: each request of the link, until it is stopped or
 /// `stop` is set.
 fn serve(inst: &Instance, link: &Link, stop: &AtomicBool) {
-    let mut p = inst.processor();
+    let Some(mut p) = inst.processor() else {
+        return;
+    };
     let frames = link.max_block();
     let (mut l, mut r) = (vec![0.0f32; frames], vec![0.0f32; frames]);
     let mut events = Vec::with_capacity(1024);
@@ -207,6 +209,8 @@ mod window {
         /// An embedded view to open at the next pump.
         pending: bool,
         window: Option<Window>,
+        /// The open view takes the user's sizes (CLAP `can_resize`).
+        resizable: bool,
     }
 
     /// Sizes in the units the plugin's view uses: logical on macOS,
@@ -233,6 +237,7 @@ mod window {
                     inst,
                     pending: false,
                     window: None,
+                    resizable: false,
                 },
                 event_loop: None,
             }
@@ -252,6 +257,19 @@ mod window {
                 return;
             }
             if !h.inst.can_embed() {
+                // A floating window's messages are dispatched by the
+                // event loop's pump on Windows and macOS; on Linux the
+                // plugin drives it through timers and descriptors.
+                if cfg!(any(windows, target_os = "macos")) && self.event_loop.is_none() {
+                    match make_event_loop() {
+                        Ok(e) => self.event_loop = Some(e),
+                        Err(e) => {
+                            say(&format!("window error {e}"));
+                            return;
+                        }
+                    }
+                }
+                let h = &mut self.handler;
                 match h.inst.create_window(1.0) {
                     Ok(WindowKind::Floating) => say("window shown"),
                     Ok(WindowKind::Embedded { .. }) => {
@@ -347,6 +365,7 @@ mod window {
             match opened {
                 Ok(w) => {
                     self.window = Some(w);
+                    self.resizable = resizable;
                     say("window shown");
                 }
                 Err(e) => {
@@ -384,6 +403,11 @@ mod window {
             match event {
                 WindowEvent::CloseRequested => self.close(),
                 WindowEvent::Resized(s) => {
+                    // A fixed view keeps its size; a minimised window
+                    // reports zero.
+                    if !self.resizable || s.width == 0 || s.height == 0 {
+                        return;
+                    }
                     let Some(w) = &self.window else { return };
                     let (pw, ph) = if cfg!(target_os = "macos") {
                         let l: LogicalSize<f64> = s.to_logical(w.scale_factor());

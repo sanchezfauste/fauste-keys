@@ -325,6 +325,8 @@ pub struct Instance {
     active: bool,
     /// A window created and not yet destroyed.
     window: std::sync::atomic::AtomicBool,
+    /// A [`Processor`] exists (one at a time).
+    processing: std::sync::atomic::AtomicBool,
     // The host and its data outlive the plugin, and the entry outlives
     // them all (fields drop in order, after `drop`).
     host: Box<clap_host>,
@@ -333,10 +335,11 @@ pub struct Instance {
 }
 
 // SAFETY: CLAP lets a plugin be called from its main thread and its audio
-// thread at once. `Instance`'s `&self` methods are main-thread calls (the
-// helper and the tests make them on the loading thread) and `Processor`'s
-// are audio-thread calls; the host data they share is behind mutexes and
-// atomics.
+// thread at once, and from nowhere else. `Instance`'s `&self` methods that
+// call the plugin are main-thread calls and do nothing on any other thread
+// than the loading one (`on_main`); `Processor`'s are audio-thread calls,
+// and `processor` hands out one at a time. The host data they share is
+// behind mutexes and atomics.
 #[allow(unsafe_code)]
 unsafe impl Sync for Instance {}
 
@@ -369,6 +372,7 @@ impl Instance {
             ports: Vec::new(),
             active: false,
             window: std::sync::atomic::AtomicBool::new(false),
+            processing: std::sync::atomic::AtomicBool::new(false),
             host,
             data,
             entry,
@@ -388,6 +392,12 @@ impl Instance {
         }
         inst.active = true;
         Ok(inst)
+    }
+
+    /// Whether the caller is on the plugin's main thread (the loading
+    /// one): main-thread calls from elsewhere do nothing.
+    fn on_main(&self) -> bool {
+        self.data.is_main()
     }
 
     /// The plugin's name, from its descriptor.
@@ -434,10 +444,15 @@ impl Instance {
             .collect()
     }
 
-    /// The audio side, for the audio thread; one at a time.
-    pub fn processor(&self) -> Processor<'_> {
+    /// The audio side, for the audio thread; `None` while another one
+    /// exists.
+    pub fn processor(&self) -> Option<Processor<'_>> {
+        use std::sync::atomic::Ordering;
+        if self.processing.swap(true, Ordering::AcqRel) {
+            return None;
+        }
         let block = self.max_block as usize;
-        Processor {
+        Some(Processor {
             inst: self,
             events: Box::new(Events {
                 list: Vec::with_capacity(1024),
@@ -449,13 +464,17 @@ impl Instance {
                 .collect(),
             steady: 0,
             started: false,
-        }
+        })
     }
 
     /// Main-thread housekeeping: a requested callback, due timers and
     /// ready file descriptors, waiting up to `wait` for them.
     #[allow(unsafe_code)]
     pub fn tick(&self, wait: Duration) {
+        if !self.on_main() {
+            std::thread::sleep(wait);
+            return;
+        }
         let p = self.vtable();
         if self.data.take_callback()
             && let Some(f) = p.on_main_thread
@@ -543,6 +562,9 @@ impl Instance {
     /// Whether the plugin has a view the helper can put in its window.
     #[allow(unsafe_code)]
     pub fn can_embed(&self) -> bool {
+        if !self.on_main() {
+            return false;
+        }
         let api = platform_api();
         // SAFETY: a main-thread call on our plugin with a static C string.
         self.gui()
@@ -556,6 +578,9 @@ impl Instance {
     #[allow(unsafe_code)]
     pub fn create_window(&self, scale: f64) -> Result<WindowKind, PluginError> {
         use std::sync::atomic::Ordering;
+        if !self.on_main() {
+            return Err(err("not on the plugin's main thread"));
+        }
         self.close_window();
         let gui = self.gui().ok_or_else(|| err("the plugin has no window"))?;
         let api = platform_api();
@@ -608,6 +633,9 @@ impl Instance {
     /// window `parent` and shows it.
     #[allow(unsafe_code)]
     pub fn attach_window(&self, parent: WindowParent) -> Result<(), PluginError> {
+        if !self.on_main() {
+            return Err(err("not on the plugin's main thread"));
+        }
         let gui = self.gui().ok_or_else(|| err("the plugin has no window"))?;
         let (api, specific) = match parent {
             WindowParent::X11(w) => (CLAP_WINDOW_API_X11, clap_window_handle { x11: w }),
@@ -642,6 +670,9 @@ impl Instance {
     /// its own.
     #[allow(unsafe_code)]
     pub fn window_resized(&self, width: u32, height: u32) -> Option<(u32, u32)> {
+        if !self.on_main() || width == 0 || height == 0 {
+            return None;
+        }
         let gui = self.gui()?;
         let (mut w, mut h) = (width, height);
         // SAFETY: main-thread calls on our plugin with out pointers of ours.
@@ -659,7 +690,7 @@ impl Instance {
     #[allow(unsafe_code)]
     pub fn close_window(&self) {
         use std::sync::atomic::Ordering;
-        if !self.window.swap(false, Ordering::AcqRel) {
+        if !self.on_main() || !self.window.swap(false, Ordering::AcqRel) {
             return;
         }
         let Some(gui) = self.gui() else { return };
@@ -688,6 +719,9 @@ impl Instance {
     /// refuses.
     #[allow(unsafe_code)]
     pub fn save_state(&self) -> Option<Vec<u8>> {
+        if !self.on_main() {
+            return None;
+        }
         let state = self.extension::<clap_plugin_state>(CLAP_EXT_STATE)?;
         let save = state.save?;
         let mut out: Vec<u8> = Vec::new();
@@ -702,6 +736,9 @@ impl Instance {
     /// Restores a state `save_state` gave; false when refused.
     #[allow(unsafe_code)]
     pub fn load_state(&self, bytes: &[u8]) -> bool {
+        if !self.on_main() {
+            return false;
+        }
         let Some(load) = self
             .extension::<clap_plugin_state>(CLAP_EXT_STATE)
             .and_then(|s| s.load)
@@ -888,5 +925,8 @@ impl Drop for Processor<'_> {
             unsafe { stop(self.inst.plugin) };
         }
         self.inst.data.set_audio_thread(None);
+        self.inst
+            .processing
+            .store(false, std::sync::atomic::Ordering::Release);
     }
 }

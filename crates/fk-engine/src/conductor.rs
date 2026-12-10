@@ -821,7 +821,15 @@ impl Conductor {
             }
             Command::SetPorts(p) => self.ports = p,
             // `spawn` ends after this round; a stepped conductor goes on.
-            Command::Shutdown => self.shutdown = true,
+            Command::Shutdown => {
+                // What the player changed in a plugin survives the quit.
+                for i in 0..KeyboardPart::ALL.len() {
+                    if self.plugins.live(i) {
+                        self.keep_plugin_state(i);
+                    }
+                }
+                self.shutdown = true;
+            }
             Command::SetMapEntry(entry) => self.set_map_entry(entry),
             Command::RestartAudio => {
                 if let Some(audio) = &mut self.audio {
@@ -1848,14 +1856,16 @@ impl Conductor {
     /// Part `i`'s plugin state now goes into its choice, so what the
     /// player changed in its window survives a restart.
     fn keep_plugin_state(&mut self, i: usize) {
-        let Some(now) = self.plugins.capture(i) else {
+        // Only a fresh answer: a plugin too slow to answer keeps what
+        // was kept before.
+        let Some((id, state)) = self.plugins.fresh_state(i) else {
             return;
         };
         if let Some(Some(chosen)) = self.config.sound.keyboard_plugins.get_mut(i)
-            && chosen.id == now.id
-            && chosen.state != now.state
+            && chosen.id == id
+            && chosen.state.as_ref() != Some(&state)
         {
-            chosen.state = now.state;
+            chosen.state = Some(state);
             self.revision += 1;
         }
     }

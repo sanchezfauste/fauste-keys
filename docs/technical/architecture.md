@@ -933,7 +933,10 @@ part.
   embedded window (X11 forced on Linux, so a Wayland desktop uses
   XWayland) and pumped by the main loop. A plugin with only a floating
   window opens that. Resizes go both ways (`adjust_size`, `set_size`;
-  the plugin's `request_resize`). The close button, `hide` and the
+  the plugin's `request_resize`; a fixed-size view and a minimised
+  window's zero size are left alone). On Windows and macOS a floating
+  window gets the event loop too, whose pump dispatches its messages.
+  The close button, `hide` and the
   plugin's own `closed` all end in `window closed` (view destroyed
   before its window); `window shown` and `window error <text>` answer
   `show`. The client keeps `window …` lines apart from the state and
@@ -969,9 +972,10 @@ part.
   (`LoadError::PluginFailed` or `PluginStopped`) shown.
   `SetPluginWindow { part, open }` asks the part's helper for its window
   (only while the plugin plays); `keyboard_plugin_windows` in the
-  snapshot follows the helper's news; when the window closes, the part's
-  state is read back into `sound.keyboard_plugins` (a config change,
-  saved), and a window that cannot open gives `LoadError::PluginWindow`.
+  snapshot follows the helper's news; when the window closes, and for
+  every playing plugin at `Shutdown`, the part's state is read back into
+  `sound.keyboard_plugins` (a config change, saved; a plugin that does
+  not answer in time keeps what was kept before), and a window that cannot open gives `LoadError::PluginWindow`.
   When the helper
   itself cannot start (missing, no link file) the notice shows but the
   choice is kept; a scan without the helper keeps the old list. Processes end on a short-lived thread

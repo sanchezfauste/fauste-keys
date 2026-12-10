@@ -33,7 +33,7 @@ fn process_runs_off_the_main_thread() {
     };
     std::thread::scope(|s| {
         s.spawn(|| {
-            let mut p = inst.processor();
+            let mut p = inst.processor().unwrap();
             for block in 0..94 {
                 let (mut bl, mut br) = (vec![0.0; 512], vec![0.0; 512]);
                 let events: &[RawEvent] = if block == 0 { &[on] } else { &[] };
@@ -121,4 +121,29 @@ fn a_plugin_that_does_not_activate_is_an_error_and_never_deactivated() {
     // stopped without having started.
     let r = Instance::load(&a.plugin, "fauste-keys.test-sine-strict", RATE, 64);
     assert!(r.is_err());
+}
+
+#[test]
+fn one_processor_at_a_time() {
+    let a = build_test_artifacts();
+    let inst = Instance::load(&a.plugin, "fauste-keys.test-sine", RATE, 64).unwrap();
+    let first = inst.processor();
+    assert!(first.is_some());
+    assert!(inst.processor().is_none());
+    drop(first);
+    assert!(inst.processor().is_some());
+}
+
+#[test]
+fn main_thread_calls_from_another_thread_do_nothing() {
+    let a = build_test_artifacts();
+    let inst = Instance::load(&a.plugin, "fauste-keys.test-sine", RATE, 64).unwrap();
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            assert_eq!(inst.save_state(), None);
+            assert!(!inst.load_state(&[3]));
+            assert!(inst.create_window(1.0).is_err());
+        });
+    });
+    assert_eq!(inst.save_state(), Some(vec![0]));
 }

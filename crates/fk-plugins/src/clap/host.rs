@@ -60,6 +60,11 @@ impl HostData {
         }
     }
 
+    /// Whether the caller runs on the plugin's main thread.
+    pub(super) fn is_main(&self) -> bool {
+        self.main == std::thread::current().id()
+    }
+
     /// The thread calling `process` from now on (`None`: none).
     pub(super) fn set_audio_thread(&self, t: Option<ThreadId>) {
         if let Ok(mut a) = self.audio.lock() {

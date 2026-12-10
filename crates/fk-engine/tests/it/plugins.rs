@@ -489,10 +489,12 @@ fn closing_the_window_keeps_the_change() {
         part: KeyboardPart::Right1,
         open: true,
     });
-    rig.until("the window opens", |rig| {
-        rig.snap().keyboard_plugin_windows[0]
-    });
     // Test Sine's window sets its state to 42 and closes by itself.
+    rig.until("the change is kept", |rig| {
+        rig.snap().config.sound.keyboard_plugins[0]
+            .as_ref()
+            .is_some_and(|p| p.state.as_deref() == Some("Kg=="))
+    });
     rig.until("the window closes", |rig| {
         !rig.snap().keyboard_plugin_windows[0]
     });
@@ -528,4 +530,53 @@ fn a_plugin_without_a_window_gives_a_notice() {
     assert!(!rig.snap().keyboard_plugin_windows[0]);
     // The plugin keeps playing.
     assert!(rig.snap().config.sound.keyboard_plugins[0].is_some());
+}
+
+#[test]
+fn quitting_keeps_the_plugin_state() {
+    let mut rig = PluginRig::new(Config::default());
+    rig.plugin_plays();
+    assert_eq!(
+        rig.snap().config.sound.keyboard_plugins[0]
+            .clone()
+            .unwrap()
+            .state,
+        None
+    );
+    rig.send(Command::Shutdown);
+    rig.tick();
+    let kept = rig.snap().config.sound.keyboard_plugins[0].clone().unwrap();
+    assert_eq!(kept.state.as_deref(), Some("AA=="));
+}
+
+#[test]
+fn a_slow_read_back_keeps_the_last_change() {
+    let mut rig = PluginRig::new(Config::default());
+    rig.plugin_plays();
+    let open = Command::SetPluginWindow {
+        part: KeyboardPart::Right1,
+        open: true,
+    };
+    let state = |rig: &PluginRig| {
+        rig.snap().config.sound.keyboard_plugins[0]
+            .clone()
+            .and_then(|p| p.state)
+    };
+    rig.send(open.clone());
+    rig.until("the change is kept", |rig| {
+        state(rig).as_deref() == Some("Kg==")
+    });
+    rig.until("the window closed", |rig| {
+        !rig.snap().keyboard_plugin_windows[0]
+    });
+    // Key 4: Test Sine's next state answer comes too late.
+    rig.key(4, true);
+    rig.send(open);
+    rig.until("the window opens", |rig| {
+        rig.snap().keyboard_plugin_windows[0]
+    });
+    rig.until("the window closes", |rig| {
+        !rig.snap().keyboard_plugin_windows[0]
+    });
+    assert_eq!(state(&rig).as_deref(), Some("Kg=="));
 }
