@@ -100,6 +100,11 @@ pub enum Command {
         part: KeyboardPart,
         plugin: Option<PluginSound>,
     },
+    /// Opens or closes a keyboard part's plugin window.
+    SetPluginWindow {
+        part: KeyboardPart,
+        open: bool,
+    },
     /// Looks for CLAP instruments in the plugin folders and the system's.
     ScanPlugins,
     /// The plugin list as kept from the last scan (at start; not a change
@@ -636,6 +641,9 @@ impl Conductor {
                 self.install_keyboard(part);
             }
             Command::SetKeyboardPlugin { part, plugin } => self.set_keyboard_plugin(part, plugin),
+            Command::SetPluginWindow { part, open } => {
+                self.plugins.set_window(part_index(part), open);
+            }
             Command::ScanPlugins => {
                 let c = &self.config;
                 self.plugins.start_scan(
@@ -813,7 +821,15 @@ impl Conductor {
             }
             Command::SetPorts(p) => self.ports = p,
             // `spawn` ends after this round; a stepped conductor goes on.
-            Command::Shutdown => self.shutdown = true,
+            Command::Shutdown => {
+                // What the player changed in a plugin survives the quit.
+                for i in 0..KeyboardPart::ALL.len() {
+                    if self.plugins.live(i) {
+                        self.keep_plugin_state(i);
+                    }
+                }
+                self.shutdown = true;
+            }
             Command::SetMapEntry(entry) => self.set_map_entry(entry),
             Command::RestartAudio => {
                 if let Some(audio) = &mut self.audio {
@@ -1827,16 +1843,36 @@ impl Conductor {
         }
     }
 
-    fn plugin_notice(&mut self, part: KeyboardPart, why: Option<String>) {
-        let i = part_index(part);
-        let name = self
-            .config
+    fn plugin_name(&self, i: usize) -> String {
+        self.config
             .sound
             .keyboard_plugins
             .get(i)
             .cloned()
             .flatten()
-            .map_or_else(String::new, |p| p.name);
+            .map_or_else(String::new, |p| p.name)
+    }
+
+    /// Part `i`'s plugin state now goes into its choice, so what the
+    /// player changed in its window survives a restart.
+    fn keep_plugin_state(&mut self, i: usize) {
+        // Only a fresh answer: a plugin too slow to answer keeps what
+        // was kept before.
+        let Some((id, state)) = self.plugins.fresh_state(i) else {
+            return;
+        };
+        if let Some(Some(chosen)) = self.config.sound.keyboard_plugins.get_mut(i)
+            && chosen.id == id
+            && chosen.state.as_ref() != Some(&state)
+        {
+            chosen.state = Some(state);
+            self.revision += 1;
+        }
+    }
+
+    fn plugin_notice(&mut self, part: KeyboardPart, why: Option<String>) {
+        let i = part_index(part);
+        let name = self.plugin_name(i);
         tracing::warn!(
             "plugin {name} on part {i}: {}",
             why.as_deref().unwrap_or("stopped or too slow")
@@ -1873,6 +1909,16 @@ impl Conductor {
                     link: Some(link),
                 }),
                 PartNews::Failed(why) => self.plugin_failed(part, why),
+                PartNews::WindowShown => {}
+                PartNews::WindowClosed => self.keep_plugin_state(i),
+                PartNews::WindowFailed(why) => {
+                    let name = self.plugin_name(i);
+                    tracing::warn!("plugin {name} on part {i}: no window: {why}");
+                    self.push_notice(Notice {
+                        file: name,
+                        error: LoadError::PluginWindow(why),
+                    });
+                }
             }
         }
         if let Some(found) = self.plugins.scan_result() {
@@ -2105,6 +2151,7 @@ impl Conductor {
             plugins_revision: self.plugins_revision,
             plugin_scan_running: self.plugins.scanning(),
             keyboard_plugins_live: std::array::from_fn(|i| self.plugins.live(i)),
+            keyboard_plugin_windows: std::array::from_fn(|i| self.plugins.window_open(i)),
             messages: self.messages.iter().cloned().collect(),
             zones: self.zones,
             part_volumes: self.part_volumes,

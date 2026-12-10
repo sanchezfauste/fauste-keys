@@ -332,31 +332,58 @@ fn keyboard_parts(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState) {
             {
                 state.picker = Some(part);
             }
-            let insert = insert_of(f, part);
-            let kind = t.tr(kind_key(insert.kind));
-            let fx_name = t.tr_args(
-                "fx-of",
-                &[
-                    ("part", name.as_str().into()),
-                    ("kind", kind.as_str().into()),
-                ],
-            );
-            let look = if insert.kind == InsertKind::None {
-                Look::Plain
+            let has_plugin = f
+                .snap
+                .config
+                .sound
+                .keyboard_plugins
+                .get(index)
+                .is_some_and(Option::is_some);
+            if has_plugin {
+                // A plugin part has no insert effect: its window instead.
+                let live = f.snap.keyboard_plugins_live.get(index) == Some(&true);
+                let open = f.snap.keyboard_plugin_windows.get(index) == Some(&true);
+                let label = t.tr_args("plugin-window-of", &[("part", name.as_str().into())]);
+                let look = if open { Look::On } else { Look::Plain };
+                if button(
+                    ui,
+                    &t.tr("plugin-window-button"),
+                    &label,
+                    live,
+                    look,
+                    vec2(36.0, 24.0),
+                )
+                .clicked()
+                {
+                    f.send(Command::SetPluginWindow { part, open: !open });
+                }
             } else {
-                Look::On
-            };
-            if button(
-                ui,
-                &t.tr("fx-button"),
-                &fx_name,
-                true,
-                look,
-                vec2(36.0, 24.0),
-            )
-            .clicked()
-            {
-                state.fx = Some(part);
+                let insert = insert_of(f, part);
+                let kind = t.tr(kind_key(insert.kind));
+                let fx_name = t.tr_args(
+                    "fx-of",
+                    &[
+                        ("part", name.as_str().into()),
+                        ("kind", kind.as_str().into()),
+                    ],
+                );
+                let look = if insert.kind == InsertKind::None {
+                    Look::Plain
+                } else {
+                    Look::On
+                };
+                if button(
+                    ui,
+                    &t.tr("fx-button"),
+                    &fx_name,
+                    true,
+                    look,
+                    vec2(36.0, 24.0),
+                )
+                .clicked()
+                {
+                    state.fx = Some(part);
+                }
             }
             if part == KeyboardPart::Right1 {
                 ui.add_space(52.0);

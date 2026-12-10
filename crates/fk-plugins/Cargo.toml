@@ -14,6 +14,17 @@ serde_json.workspace = true
 clap-sys.workspace = true
 libloading.workspace = true
 memmap2.workspace = true
+# The helper's audio thread asks for real-time priority (no D-Bus: on
+# Linux without it, the request fails and the thread keeps its priority).
+audio_thread_priority = { version = "0.35", default-features = false }
+# The helper's window for a plugin's view (X11 on Linux, through XWayland).
+winit = { workspace = true, features = ["rwh_06", "x11"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading"] }
 
 [features]
 # Builds the test plugin and the helper for tests (`testing::build_test_artifacts`).

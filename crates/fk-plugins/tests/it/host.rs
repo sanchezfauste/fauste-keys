@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use fk_plugins::client::{self, HostProcess, HostStatus, PluginEntry};
+use fk_plugins::client::{self, HostProcess, HostStatus, PluginEntry, WindowNews};
 use fk_plugins::link::{Link, RawEvent};
 use fk_plugins::testing::build_test_artifacts;
 
@@ -14,11 +14,15 @@ struct Running {
 }
 
 fn start() -> Running {
+    start_id(ID)
+}
+
+fn start_id(id: &str) -> Running {
     let a = build_test_artifacts();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("link");
     let link = Link::create(&path, 256, 64).unwrap();
-    let mut host = HostProcess::spawn(&a.host, &path, &a.plugin, ID, 48_000.0, 256).unwrap();
+    let mut host = HostProcess::spawn(&a.host, &path, &a.plugin, id, 48_000.0, 256).unwrap();
     let until = Instant::now() + Duration::from_secs(20);
     while host.poll() == HostStatus::Starting {
         assert!(Instant::now() < until, "the helper never got ready");
@@ -195,4 +199,149 @@ fn a_scan_stops_at_its_file_limit() {
     }
     let found = client::find_plugin_files(&[dir.path().to_path_buf()], 3);
     assert_eq!(found.len(), 3);
+}
+
+fn window_news(host: &mut HostProcess, until: WindowNews) -> Vec<WindowNews> {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut news = Vec::new();
+    while !news.contains(&until) {
+        assert!(Instant::now() < deadline, "{news:?}");
+        host.poll();
+        news.extend(host.take_window_news());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    news
+}
+
+#[test]
+fn a_window_shows_closes_and_keeps_its_change() {
+    let mut r = start();
+    assert!(r.host.show_window());
+    // Test Sine's window changes its state and closes by itself.
+    let news = window_news(&mut r.host, WindowNews::Closed);
+    assert_eq!(news, vec![WindowNews::Shown, WindowNews::Closed]);
+    assert_eq!(r.host.request_state(Duration::from_secs(2)), Some(vec![42]));
+}
+
+#[test]
+fn hide_closes_the_window() {
+    let mut r = start();
+    assert!(r.host.show_window());
+    window_news(&mut r.host, WindowNews::Shown);
+    assert!(r.host.hide_window());
+    window_news(&mut r.host, WindowNews::Closed);
+    // Closed before its timer changed anything.
+    assert_eq!(r.host.request_state(Duration::from_secs(2)), Some(vec![0]));
+}
+
+#[test]
+fn no_window_is_a_failure() {
+    let mut r = start_id("fauste-keys.test-sine-plain");
+    assert!(r.host.show_window());
+    let news = window_news(
+        &mut r.host,
+        WindowNews::Failed("the plugin has no window".into()),
+    );
+    assert_eq!(news.len(), 1);
+}
+
+#[test]
+fn a_state_answer_while_blocks_run() {
+    let r = start();
+    let Running { link, mut host, .. } = r;
+    std::thread::scope(|s| {
+        let blocks = s.spawn(|| {
+            (0..200)
+                .filter(|_| block(&link, &[], Duration::from_millis(100)).is_some())
+                .count()
+        });
+        for _ in 0..20 {
+            assert_eq!(host.request_state(Duration::from_secs(2)), Some(vec![0]));
+        }
+        assert_eq!(blocks.join().unwrap(), 200);
+    });
+}
+
+/// A block at a time, paced as a sound card would (one every 5 ms): the
+/// helper answers well within a block even after idling between them.
+#[test]
+fn the_helper_answers_paced_blocks_quickly() {
+    let r = start();
+    let mut times = Vec::new();
+    for _ in 0..200 {
+        std::thread::sleep(Duration::from_millis(5));
+        r.link.begin();
+        let at = Instant::now();
+        let seq = r.link.request(256);
+        let done = r.link.wait(seq, at + Duration::from_millis(100));
+        times.push(at.elapsed());
+        assert!(done, "a block took over 100 ms");
+    }
+    times.sort();
+    let p50 = times[100];
+    let p90 = times[180];
+    let max = times[199];
+    assert!(
+        p90 < Duration::from_millis(2),
+        "round trips: p50 {p50:?}, p90 {p90:?}, max {max:?}"
+    );
+}
+
+/// As a sound card drives a plugin: 1024-frame blocks one block's time
+/// apart, each waited for up to half its duration, a held note.
+#[test]
+fn paced_blocks_keep_up_and_sound() {
+    let a = build_test_artifacts();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("link");
+    let link = Link::create(&path, 1024, 64).unwrap();
+    let mut host = HostProcess::spawn(&a.host, &path, &a.plugin, ID, 48_000.0, 1024).unwrap();
+    wait_status(&mut host, HostStatus::Ready);
+    let deadline = Duration::from_micros(10_667);
+    let (mut misses, mut run, mut worst_run, mut skipped) = (0, 0, 0, 0);
+    let mut peak = 0f32;
+    let mut times = Vec::new();
+    let mut note = Some(on(69));
+    let period = Duration::from_micros(21_333);
+    let mut next = Instant::now();
+    for _ in 0..100 {
+        let now = Instant::now();
+        if next > now {
+            std::thread::sleep(next - now);
+        }
+        next = Instant::now() + period;
+        if !link.is_idle() {
+            skipped += 1;
+            run += 1;
+            worst_run = worst_run.max(run);
+            continue;
+        }
+        link.begin();
+        if let Some(e) = note.take() {
+            assert!(link.push_event(e));
+        }
+        let at = Instant::now();
+        let seq = link.request(1024);
+        let done = link.wait(seq, at + deadline);
+        times.push(at.elapsed());
+        if done {
+            run = 0;
+            let (mut l, mut r) = (vec![0.0; 1024], vec![0.0; 1024]);
+            link.read_audio(&mut l, &mut r);
+            peak = l.iter().fold(peak, |m, x| m.max(x.abs()));
+        } else {
+            misses += 1;
+            run += 1;
+            worst_run = worst_run.max(run);
+        }
+    }
+    times.sort();
+    let stats = format!(
+        "misses {misses}, skipped {skipped}, worst run {worst_run}, peak {peak}, \
+         p50 {:?}, p90 {:?}, max {:?}",
+        times[times.len() / 2],
+        times[times.len() * 9 / 10],
+        times[times.len() - 1]
+    );
+    assert!(worst_run < 8 && peak > 0.3, "{stats}");
 }

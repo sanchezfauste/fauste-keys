@@ -59,6 +59,7 @@ anything.
 | 4.3 Insert effects | Rotary, amp, delay, distortion, phaser on the keyboard parts |
 | 4.4 Sound guide | A user page and an in-app pointer |
 | 4.5 CLAP instruments | An out-of-process plugin host for the keyboard parts |
+| 4.6 Plugin window | The plugin's own window, opened from the part's strip |
 
 ## 4.1 SFZ articulations (`fk-synth`)
 
@@ -307,9 +308,12 @@ unknown value is reported once per file, as today.
 
 ### As built (plan 4.5)
 
-- **Signalling** uses atomics in the shared memory, not semaphores: the
-  render spins on the `done` word until its deadline, and the helper
-  waits with a spin, yield and sleep backoff.
+- **Signalling** uses atomics in the shared memory: the render spins on
+  the `done` word until its deadline. "Block ready" also wakes the
+  helper through the kernel (plan 4.6: a futex on Linux, a named
+  semaphore on Windows, a named pipe on macOS; one non-blocking call per
+  request, the one system call the render makes), as a helper
+  polling with short sleeps woke milliseconds late on a busy system.
 - **The choice** is stored beside the sampler sound
   (`sound.keyboard_plugins`, `PartSettings::plugin` with `id`, `path`,
   `name` and a base64 `state`), not as a `SoundChoice` variant: the
@@ -328,6 +332,54 @@ unknown value is reported once per file, as today.
 - The test plugin is Rust (`crates/fk-plugins/test-sine`, through
   `clap-sys`); the tests build it and the helper with a nested
   `cargo build` into `target/fk-plugins-test`.
+
+## 4.6 Plugin window (`fk-plugins`, `fk-engine`, `fk-app`)
+
+Plan 4.5 left the plugin's own window for later; this is it. The player
+opens a plugin part's window from the part's strip, changes the sound in
+it, and closes it; the change stays with the part.
+
+- **Threads in the helper** *(call: CLAP's thread rules, which plugin
+  windows rely on)*: the helper's main thread runs the plugin's
+  main-thread calls (state, window, timers, callbacks) and its own
+  commands; a second thread, the audio thread, serves the link and
+  calls `process`. A state request no longer waits for a block.
+- **Host services** the plugin can ask for: thread check, timers, file
+  descriptors to watch (Linux and macOS), main-thread callbacks, and the
+  window requests (resize, show, hide, closed).
+- **The window** *(call: host-side, as the spec asked)*: the helper
+  opens a top-level window titled with the plugin's name and puts the
+  plugin's view inside it (X11 on Linux, through XWayland on a Wayland
+  desktop; Win32; Cocoa). A plugin that only has a window of its own
+  (floating) opens that instead. A plugin with no window, or a system
+  with no display, gives a notice.
+- **Use:** a plugin part's strip has a window toggle; the window closes
+  from the toggle or from its own close button. When it closes, the
+  part's plugin state is read back and stored in the part's choice
+  (`sound.keyboard_plugins`), so the change survives a restart; a
+  registration stored later keeps it too.
+- **Parameters by id** *(call: not in this plan)*: nothing in the app
+  sets a plugin parameter yet; the window and the saved state carry
+  every change. Mapping controls to parameters comes with the phase that
+  needs it.
+- **Testing:** the test plugin gains a floating window that, after a few
+  timer ticks, changes its state and closes itself, and it aborts when
+  `process` runs on the main thread. End-to-end tests drive the window
+  through the helper and the conductor; an embedded window needs a
+  display and is not tested in CI.
+
+### As built (plan 4.6)
+
+- The window toggle is **View**, in the place of the FX button (a plugin
+  part has no insert effect); it is enabled once the plugin plays.
+- The helper's main loop runs every 5 ms or sooner; on Unix it waits on
+  the plugin's file descriptors with `poll`.
+- The wrapper splits window opening into `create_window` (the view and
+  its size) and `attach_window` (the helper's window as parent), the
+  order CLAP gives.
+- A third test variant, `fauste-keys.test-sine-plain`, has no window.
+- The embedded path (a view in the helper's window) has no automated
+  test: it needs a display and a plugin with an embeddable view.
 
 ## Configuration
 

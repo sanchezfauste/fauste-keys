@@ -12,6 +12,7 @@ notice-over-memory = { $file }: the sample memory limit of { $limit } MiB is rea
 notice-not-found = { $file }: does not exist
 notice-plugin-failed = { $file }: the plugin did not start ({ $detail }); the part plays its sampler sound
 notice-plugin-stopped = { $file }: the plugin stopped or was too slow; the part plays its sampler sound
+notice-plugin-window = { $file }: the plugin's window did not open ({ $detail })
 notice-permission-denied = { $file }: no permission to read it
 notice-damaged = { $file }: was damaged; a copy was kept and the defaults are used
 
@@ -389,6 +390,8 @@ setlist-add-song = Add the current song
 ## Insert effects of the keyboard parts
 fx-button = FX
 fx-of = { $part } effect: { $kind }
+plugin-window-button = View
+plugin-window-of = { $part }: plugin window
 fx-title = { $part } effect
 fx-kind-none = none
 fx-kind-rotary = Rotary speaker

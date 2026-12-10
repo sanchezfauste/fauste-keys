@@ -141,3 +141,14 @@ fn link_folders_are_new_and_private() {
         assert_eq!(mode & 0o777, 0o700);
     }
 }
+
+#[test]
+fn the_wake_up_goes_with_the_link() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("link");
+    let link = Link::create(&path, 64, 4).unwrap();
+    drop(link);
+    let left: Vec<_> = std::fs::read_dir(dir.path()).unwrap().collect();
+    // The link file stays (the engine removes it); nothing else does.
+    assert_eq!(left.len(), 1, "{left:?}");
+}

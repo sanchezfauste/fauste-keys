@@ -198,5 +198,9 @@ pub fn notice_text(t: &I18n, n: &Notice) -> String {
             &[file, ("detail", Arg::from(d.as_str()))],
         ),
         LoadError::PluginStopped => t.tr_args("notice-plugin-stopped", &[file]),
+        LoadError::PluginWindow(d) => t.tr_args(
+            "notice-plugin-window",
+            &[file, ("detail", Arg::from(d.as_str()))],
+        ),
     }
 }

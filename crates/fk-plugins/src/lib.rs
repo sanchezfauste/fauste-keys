@@ -10,3 +10,4 @@ pub mod client;
 pub mod link;
 #[cfg(feature = "testing")]
 pub mod testing;
+mod wake;

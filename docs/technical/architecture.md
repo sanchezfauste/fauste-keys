@@ -10,8 +10,8 @@ Fauste Keys is a Cargo workspace (spec §2.1). Implemented so far:
 | `fk-store` | partial | `AppPaths` (`FAUSTE_KEYS_HOME`), `write_atomic` with backups, `load_config`/`save_config` (lenient, quarantine, newer-version protection), `load_sound_map`/`save_sound_map`, `load_favourites`/`save_favourites`, `load_banks`/`save_bank`/`bank_file_name`, `load_setlists`/`save_setlist` (both on `named_files`: listing, backups, set-aside, names kept apart), `AppPaths::favourites_file`, `library_file`, `plugins_file`, `registrations_dir` and `setlists_dir` |
 | `fk-style` | done for Phase 1; Phase 2: song titles | `parse_mdb` (total): the song records of the `FNRc` chunk (`SongEntry`: title, genre, keywords, tempo, meter, Latin-1 text). `parse_style` (total): the track split into sections, the setup events, tempo, time signature, generation, the `CASM` chord-table records (`RawChordTable`, `decode` into `ChannelRules`) and each section's routing per source channel (`SectionData::channels`, `default_channels`) |
 | `fk-synth` | partial | the instrument model (`Instrument`, `Region`, `Sample` in `f32` or `i16`), DSP units (`dsp`: envelope, low-pass filter, LFO), `Crossfade`, `OffMode`, `stream` (`WavLayout`, `decode_pcm`, `StreamSource`, `Rings`, `serve`), `Voice`, `ChannelState` (with `controller`), `Synth` (voice pool, channel groups, pedals, stealing, retire list), `sf2` (`read_sf2` raw records, total; `load_sf2` into a `SoundBank`, SF3 included), `decode` (WAV, FLAC, Ogg Vorbis), `sfz` (`parse_sfz`, `load_sfz` through a `FileSource`), `fx` (reverb, chorus, master EQ, compressor, limiter, the `Effects` rack, the keyboard parts' `Insert`; `Synth::set_insert`, `set_rotary_fast`), `LoadOptions`; `testing::{Sf2Writer, WavWriter, MemFiles}` behind the `testing` feature |
-| `fk-engine` | done for Phases 1 and 2: preview, registrations (banks, capture and recall, `SetBanks`, `StoreRegistration`, `AddBank`), setlists (`SetSetlists`, `AddSetlist`, `SelectSetlist`, the edits by file, navigation), stage mode, the bindings editor's `SetShortcuts`, `ConfirmLearn` and `learn_offer` | the render (`Render`, `RenderSettings`, `RenderHandle`, `RenderLink`): the command, input, event and garbage queues (`RenderCommand`, `InputEvent`, `RenderEvent`, `Garbage`), sound-map adjustments per channel (`SoundAdjust`), the keyboard path, the style sequencer with the parts' sounding-note tables and the chord tables' routing, transposition and retrigger rules, Panic, `Telemetry`, the event log; `audio` (`AudioOut` with `restart`, `Device` with `configure`, `DeviceCallback`, `CpalDevice`, the virtual clock); `loader` (`Loader`, `LoadError`, `SongFile`); `song` (`SongSequencer`, `SongSounds`, `SongRequest`, `SongState`); `sounds` (`Sources`, `resolve_sound`); `conductor` (`Conductor`, `ConductorHandle`, `Command`, with `SetInsert` and the `RotarySpeed` toggle); `stream` (`StreamReader`); `snapshot` (`AppSnapshot` with `rotary_fast`, `Notice`, `AudioHost`, `SongInfo`, `Front`); the `testing` feature re-exports the telemetry setters (`telemetry_set`) for interface tests |
-| `fk-plugins` | Phase 4 | the one crate allowed `unsafe`: `link` (`Link`, `RawEvent`: the shared-memory block protocol), `clap` (`scan_file`, `Instance`, `PluginInfo`, `PluginError`: the CLAP host side, used only by the helper), `client` (`HostProcess`, `HostStatus`, `PluginEntry`, `scan`, `find_plugin_files`, `system_folders`, `read_list`/`write_list`), the `fauste-keys-plugin-host` binary; `testing::build_test_artifacts` behind the `testing` feature; `test-sine/` is the Test Sine plugin |
+| `fk-engine` | done for Phases 1 and 2: preview, registrations (banks, capture and recall, `SetBanks`, `StoreRegistration`, `AddBank`), setlists (`SetSetlists`, `AddSetlist`, `SelectSetlist`, the edits by file, navigation), stage mode, the bindings editor's `SetShortcuts`, `ConfirmLearn` and `learn_offer` | the render (`Render`, `RenderSettings`, `RenderHandle`, `RenderLink`): the command, input, event and garbage queues (`RenderCommand`, `InputEvent`, `RenderEvent`, `Garbage`), sound-map adjustments per channel (`SoundAdjust`), the keyboard path, the style sequencer with the parts' sounding-note tables and the chord tables' routing, transposition and retrigger rules, Panic, `Telemetry`, the event log; `audio` (`AudioOut` with `restart`, `Device` with `configure`, `DeviceCallback`, `CpalDevice`, the virtual clock); `loader` (`Loader`, `LoadError` with the plugin notices, `SongFile`); `song` (`SongSequencer`, `SongSounds`, `SongRequest`, `SongState`); `sounds` (`Sources`, `resolve_sound`); `conductor` (`Conductor`, `ConductorHandle`, `Command`, with `SetInsert`, the `RotarySpeed` toggle and `SetPluginWindow`); `stream` (`StreamReader`); `snapshot` (`AppSnapshot` with `rotary_fast` and `keyboard_plugin_windows`, `Notice`, `AudioHost`, `SongInfo`, `Front`); the `testing` feature re-exports the telemetry setters (`telemetry_set`) for interface tests |
+| `fk-plugins` | Phase 4 | the one crate allowed `unsafe`: `link` (`Link`, `RawEvent`: the shared-memory block protocol), `clap` (`scan_file`, `Instance` for main-thread calls and its `Processor` for the audio thread, `WindowParent`, `WindowKind`, `WindowNews`, `PluginInfo`, `PluginError`; `clap/host.rs` holds the host services: the CLAP host side, used only by the helper), `client` (`HostProcess`, `HostStatus`, `WindowNews`, `PluginEntry`, `scan`, `find_plugin_files`, `system_folders`, `read_list`/`write_list`), the `fauste-keys-plugin-host` binary (with its `window` module); `testing::build_test_artifacts` behind the `testing` feature; `test-sine/` is the Test Sine plugin |
 | `fk-backends` | done for Phase 1 | `AudioCallback`, `Offline` (renders into memory, for tests), `Null` (a thread that keeps time without a device), `CpalBackend` (`hosts`, `output_devices`, `plan`, `start`), `CpalStream` (errors, xruns, loss, real-time refusal), `classify` |
 | `fk-control` | done for Phase 1 | `InputHub` (bindings, switches, learn, held notes, pedals and pitch bend per port, released on port loss; `retry_pending`), `Ports` (open, rescan, reconnect) over a `MidiSystem`, `MidirSystem` |
 | `fk-app` | done for Phases 1 and 2 | `cli`, `session` (`Session`, `Devices`, `Dialogs`, `AudioList`, `ServiceRequest`, the services thread), `first_start`, `start_app`, `logging` (`RotatingFile`), `crash` (`Reports`, the panic hook), `i18n` (Fluent, `notice_text`), `dialogs` (`RfdDialogs`), `ui` (`Controller`, `Shell`, `AppUi`, the header, sections, parts with their FX panel, on-screen keyboard, status bar, sound picker, shortcuts, About, the library browser (`ui/library.rs`), the registration bar (`ui/registrations.rs`), the setlist line and editor (`ui/setlists.rs`), the stage screen (`ui/stage.rs`), the song panel (`ui/song.rs`) and lyrics (`ui/lyrics.rs`), `settings` with its seven tabs); the session loads the registration banks and setlists and the services thread saves them |
@@ -906,20 +906,51 @@ part.
   frames, event count, stop), the block's events (frame; status, data
   and length packed), and two channels of `max_block` `f32` bits. The
   app side (`is_idle`, `begin`, `push_event`, `request`, `wait`,
-  `read_audio`, `stop`) never allocates, locks or makes a system call;
-  `wait` spins until a deadline. The host waits for a request with a
-  backoff: spin 50 µs, yield up to 500 µs, then sleep 100 µs steps.
+  `read_audio`, `stop`) never allocates or takes a user-space lock;
+  `wait` spins until a deadline, and `request` makes one non-blocking
+  system call, the host's wake-up (`wake`): a futex wake on the shared
+  `request` word on Linux (no sleeping lock), a named semaphore on
+  Windows (the link header carries its process id and number), and on
+  macOS a named pipe beside the link file written with `O_NONBLOCK`
+  (the kernel briefly serialises it with the helper's read; the
+  address-based waits that avoid this are recent or private there). The host spins 50 µs, then
+  waits on the wake-up in the kernel (checking for a stop every 20 ms),
+  as sleeping in short steps wakes milliseconds late on a busy system;
+  without a wake-up it falls back to yielding, then 100 µs sleeps. The
+  helper's audio thread asks for real-time priority
+  (`audio_thread_priority`, best effort).
 - **The helper.** `scan <file>…` prints one JSON line per instrument
   (`clap::scan_file`); `run --link --plugin --id --rate --block` loads
-  the plugin (`clap::Instance`: entry, factory, `init`, `activate`,
-  `start_processing`; notes as CLAP note events, other channel messages
-  as MIDI events; the first output port's first two channels), prints
-  `ready` or `error <text>`, then serves the link and answers stdin's
-  `state` and `load <base64>`; it ends on `quit` or when the link is
-  stopped, and 500 ms after stdin closes (the app is gone) even if the
-  plugin hangs; a scanning helper watches its stdin the same way. A
-  failed `init`, `activate` or `start_processing` undoes only the steps
-  that succeeded.
+  the plugin (`clap::Instance`: entry, factory, `init`, `activate`),
+  prints `ready` or `error <text>`, and runs two threads, as CLAP's
+  thread rules ask. The audio thread serves the link through a
+  `clap::Processor` (`start_processing` on its first block,
+  `stop_processing` when it ends; notes as CLAP note events, other
+  channel messages as MIDI events; the first output port's first two
+  channels). The main thread answers stdin's `state`, `load <base64>`,
+  `show` and `hide`, and runs the host services a plugin asks for
+  (`clap/host.rs`: thread check, timers, file descriptors to watch on
+  Unix through `poll`, main-thread callbacks, window requests) every
+  5 ms or sooner. It ends on `quit` or when the link is stopped, and
+  500 ms after stdin closes (the app is gone) even if the plugin hangs;
+  a scanning helper watches its stdin the same way. A failed `init` or
+  `activate` undoes only the steps that succeeded.
+- **The window** (the helper's `window` module). `show` creates the
+  plugin's view for the system's window API (X11, Win32, Cocoa) and
+  puts it in a winit window of the helper's, titled with the plugin's
+  name, sized by the plugin (pixels; logical points on macOS) and
+  resizable when it says so; the event loop is made on the first
+  embedded window (X11 forced on Linux, so a Wayland desktop uses
+  XWayland) and pumped by the main loop. A plugin with only a floating
+  window opens that. Resizes go both ways (`adjust_size`, `set_size`;
+  the plugin's `request_resize`; a fixed-size view and a minimised
+  window's zero size are left alone). On Windows and macOS a floating
+  window gets the event loop too, whose pump dispatches its messages.
+  The close button, `hide` and the
+  plugin's own `closed` all end in `window closed` (view destroyed
+  before its window); `window shown` and `window error <text>` answer
+  `show`. The client keeps `window …` lines apart from the state and
+  load answers (`HostProcess::take_window_news`).
 - **The render** (`plugin_out`). `Output::emit` sends a plugin part's
   notes to its `PluginSlot` instead of the synth; CC 0, 7, 10, 11, 32,
   91, 93 and program changes stay with the synth channel, whose state
@@ -948,7 +979,14 @@ part.
   one is given to the render (`SetPlugin`); one that failed or exited,
   like a `PluginDropped` event for a part that is live, makes the part
   fall back: the link is taken back, the choice cleared and a `Notice`
-  (`LoadError::PluginFailed` or `PluginStopped`) shown. When the helper
+  (`LoadError::PluginFailed` or `PluginStopped`) shown.
+  `SetPluginWindow { part, open }` asks the part's helper for its window
+  (only while the plugin plays); `keyboard_plugin_windows` in the
+  snapshot follows the helper's news; when the window closes, and for
+  every playing plugin at `Shutdown`, the part's state is read back into
+  `sound.keyboard_plugins` (a config change, saved; a plugin that does
+  not answer in time keeps what was kept before), and a window that cannot open gives `LoadError::PluginWindow`.
+  When the helper
   itself cannot start (missing, no link file) the notice shows but the
   choice is kept; a scan without the helper keeps the old list. Processes end on a short-lived thread
   (`HostProcess` drop: `quit`, then kill after 200 ms). Storing a

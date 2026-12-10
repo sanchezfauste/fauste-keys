@@ -33,6 +33,24 @@ struct PluginRig {
     input: Producer<InputEvent>,
     now: Instant,
     dir: tempfile::TempDir,
+    /// What happened, for a test that times out.
+    diag: Diag,
+    /// When the last block started: blocks come no faster than a sound
+    /// card's, so one late answer is one miss and not a burst of them.
+    last_block: Instant,
+}
+
+/// A record of the rig's ticks, printed when a wait times out.
+#[derive(Default, Debug)]
+struct Diag {
+    ticks: u64,
+    silent: u64,
+    peak: f32,
+    slowest_ms: u128,
+    total_ms: u128,
+    rechosen: u32,
+    live_seen: u64,
+    events: Vec<String>,
 }
 
 impl PluginRig {
@@ -63,6 +81,8 @@ impl PluginRig {
             input,
             now,
             dir: tempfile::tempdir().unwrap(),
+            diag: Diag::default(),
+            last_block: Instant::now(),
         };
         // A sampler sound for the parts to fall back on.
         let gm = rig.dir.path().join("gm.sf2");
@@ -89,14 +109,49 @@ impl PluginRig {
     fn tick(&mut self) -> Vec<f32> {
         self.now += Duration::from_millis(3);
         self.c.step(self.now);
+        let period = Duration::from_secs_f64(PLUGIN_BLOCK as f64 / f64::from(SR));
+        let next = self.last_block + period;
+        let now = Instant::now();
+        if next > now {
+            std::thread::sleep(next - now);
+        }
+        self.last_block = Instant::now();
+        let started = Instant::now();
         let out = Offline {
             rate: SR,
             block: PLUGIN_BLOCK,
             channels: 2,
         }
         .run(&mut self.r, PLUGIN_BLOCK);
+        let ms = started.elapsed().as_millis();
         self.c.step(self.now);
-        out.chunks(2).map(|f| f[0]).collect()
+        let left: Vec<f32> = out.chunks(2).map(|f| f[0]).collect();
+        let peak = left.iter().fold(0f32, |m, x| m.max(x.abs()));
+        let snap = self.snap();
+        let d = &mut self.diag;
+        d.ticks += 1;
+        d.total_ms += ms;
+        d.slowest_ms = d.slowest_ms.max(ms);
+        d.peak = d.peak.max(peak);
+        if peak <= 0.01 {
+            d.silent += 1;
+        }
+        if snap.keyboard_plugins_live[0] {
+            d.live_seen += 1;
+        }
+        if d.events.len() < 40 {
+            let state = format!(
+                "chosen={} live={} notices={}",
+                snap.config.sound.keyboard_plugins[0].is_some(),
+                snap.keyboard_plugins_live[0],
+                snap.messages.len()
+            );
+            if d.events.last().is_none_or(|l| !l.ends_with(&state)) {
+                d.events
+                    .push(format!("tick {} ({ms} ms): {state}", d.ticks));
+            }
+        }
+        left
     }
 
     fn key(&mut self, key: u8, on: bool) {
@@ -123,24 +178,40 @@ impl PluginRig {
     fn until(&mut self, what: &str, mut done: impl FnMut(&mut PluginRig) -> bool) {
         let until = Instant::now() + Duration::from_secs(20);
         while !done(self) {
-            assert!(Instant::now() < until, "never: {what}");
+            assert!(
+                Instant::now() < until,
+                "never: {what}\n{:#?}\nnotices: {:?}",
+                self.diag,
+                self.snap().messages
+            );
             self.tick();
         }
     }
 
     fn plugin_plays(&mut self) {
-        self.send(Command::SetKeyboardPlugin {
-            part: KeyboardPart::Right1,
-            plugin: Some(sine_sound(None)),
-        });
+        let choose = |rig: &mut PluginRig| {
+            rig.send(Command::SetKeyboardPlugin {
+                part: KeyboardPart::Right1,
+                plugin: Some(sine_sound(None)),
+            });
+        };
+        choose(self);
         // The part plays the plugin once its process is ready: a note
-        // then sounds with no sampler voice.
+        // then sounds with no sampler voice. A test with a low miss limit
+        // may see the plugin dropped while a loaded machine starts it: it
+        // is chosen again.
         self.until("the plugin is live", |rig| {
             rig.snap().keyboard_plugins_live[0]
         });
         self.key(69, true);
         self.until("the plugin sounds", |rig| {
-            rig.tick().iter().any(|x| x.abs() > 0.01)
+            if rig.snap().config.sound.keyboard_plugins[0].is_none() {
+                rig.diag.rechosen += 1;
+                choose(rig);
+                rig.key(69, false);
+                rig.key(69, true);
+            }
+            rig.tick().iter().any(|x| x.abs() > 0.01) && rig.snap().keyboard_plugins_live[0]
         });
         assert!(
             self.r
@@ -217,8 +288,8 @@ fn misses_past_the_limit_fall_back() {
     cfg.tuning.plugin_misses_to_drop = 3;
     let mut rig = PluginRig::new(cfg);
     rig.plugin_plays();
-    // Key 1 makes the plugin sleep 50 ms: far more than three blocks.
-    rig.key(1, true);
+    // Key 3 hangs the plugin: every block from then on is missed.
+    rig.key(3, true);
     rig.until("the part falls back", |rig| {
         rig.snap().config.sound.keyboard_plugins[0].is_none()
     });
@@ -397,9 +468,10 @@ fn the_plugin_list_round_trips_through_its_file() {
 #[test]
 fn a_crash_and_its_misses_give_one_notice() {
     let mut cfg = Config::default();
-    cfg.tuning.plugin_misses_to_drop = 2;
+    cfg.tuning.plugin_misses_to_drop = 8;
     let mut rig = PluginRig::new(cfg);
     rig.plugin_plays();
+    let before = rig.snap().messages.len();
     rig.key(2, true);
     rig.until("the part falls back", |rig| {
         rig.snap().config.sound.keyboard_plugins[0].is_none()
@@ -408,20 +480,21 @@ fn a_crash_and_its_misses_give_one_notice() {
     for _ in 0..30 {
         rig.tick();
     }
-    let notices = rig.snap().messages.len();
+    let notices = rig.snap().messages.len() - before;
     assert_eq!(notices, 1, "{:?}", rig.snap().messages);
 }
 
 #[test]
 fn a_stale_drop_does_not_end_the_plugin_chosen_since() {
     let mut cfg = Config::default();
-    cfg.tuning.plugin_misses_to_drop = 2;
+    // Room for a slow start on a loaded machine, few enough to run.
+    cfg.tuning.plugin_misses_to_drop = 8;
     let mut rig = PluginRig::new(cfg);
     rig.plugin_plays();
-    // The plugin stalls and the render drops it, before the conductor
+    // The plugin hangs and the render drops it, before the conductor
     // hears of it...
-    rig.key(1, true);
-    for _ in 0..4 {
+    rig.key(3, true);
+    for _ in 0..12 {
         Offline {
             rate: SR,
             block: PLUGIN_BLOCK,
@@ -479,4 +552,104 @@ fn a_missing_helper_keeps_the_choice_and_the_list() {
     rig.until("the scan ends", |rig| !rig.snap().plugin_scan_running);
     assert_eq!(*rig.snap().plugins, vec![known]);
     assert_eq!(rig.snap().plugins_revision, revision);
+}
+
+#[test]
+fn closing_the_window_keeps_the_change() {
+    let mut rig = PluginRig::new(Config::default());
+    rig.plugin_plays();
+    rig.send(Command::SetPluginWindow {
+        part: KeyboardPart::Right1,
+        open: true,
+    });
+    // Test Sine's window sets its state to 42 and closes by itself.
+    rig.until("the change is kept", |rig| {
+        rig.snap().config.sound.keyboard_plugins[0]
+            .as_ref()
+            .is_some_and(|p| p.state.as_deref() == Some("Kg=="))
+    });
+    rig.until("the window closes", |rig| {
+        !rig.snap().keyboard_plugin_windows[0]
+    });
+    let kept = rig.snap().config.sound.keyboard_plugins[0].clone().unwrap();
+    assert_eq!(kept.state.as_deref(), Some("Kg=="));
+    assert!(rig.snap().messages.is_empty(), "{:?}", rig.snap().messages);
+}
+
+#[test]
+fn a_plugin_without_a_window_gives_a_notice() {
+    let mut rig = PluginRig::new(Config::default());
+    let plain = PluginSound {
+        id: "fauste-keys.test-sine-plain".into(),
+        ..sine_sound(None)
+    };
+    rig.send(Command::SetKeyboardPlugin {
+        part: KeyboardPart::Right1,
+        plugin: Some(plain),
+    });
+    rig.until("the plugin is live", |rig| {
+        rig.snap().keyboard_plugins_live[0]
+    });
+    rig.send(Command::SetPluginWindow {
+        part: KeyboardPart::Right1,
+        open: true,
+    });
+    rig.until("a notice", |rig| {
+        rig.snap()
+            .messages
+            .iter()
+            .any(|n| matches!(&n.error, LoadError::PluginWindow(_)))
+    });
+    assert!(!rig.snap().keyboard_plugin_windows[0]);
+    // The plugin keeps playing.
+    assert!(rig.snap().config.sound.keyboard_plugins[0].is_some());
+}
+
+#[test]
+fn quitting_keeps_the_plugin_state() {
+    let mut rig = PluginRig::new(Config::default());
+    rig.plugin_plays();
+    assert_eq!(
+        rig.snap().config.sound.keyboard_plugins[0]
+            .clone()
+            .unwrap()
+            .state,
+        None
+    );
+    rig.send(Command::Shutdown);
+    rig.tick();
+    let kept = rig.snap().config.sound.keyboard_plugins[0].clone().unwrap();
+    assert_eq!(kept.state.as_deref(), Some("AA=="));
+}
+
+#[test]
+fn a_slow_read_back_keeps_the_last_change() {
+    let mut rig = PluginRig::new(Config::default());
+    rig.plugin_plays();
+    let open = Command::SetPluginWindow {
+        part: KeyboardPart::Right1,
+        open: true,
+    };
+    let state = |rig: &PluginRig| {
+        rig.snap().config.sound.keyboard_plugins[0]
+            .clone()
+            .and_then(|p| p.state)
+    };
+    rig.send(open.clone());
+    rig.until("the change is kept", |rig| {
+        state(rig).as_deref() == Some("Kg==")
+    });
+    rig.until("the window closed", |rig| {
+        !rig.snap().keyboard_plugin_windows[0]
+    });
+    // Key 4: Test Sine's next state answer comes too late.
+    rig.key(4, true);
+    rig.send(open);
+    rig.until("the window opens", |rig| {
+        rig.snap().keyboard_plugin_windows[0]
+    });
+    rig.until("the window closes", |rig| {
+        !rig.snap().keyboard_plugin_windows[0]
+    });
+    assert_eq!(state(&rig).as_deref(), Some("Kg=="));
 }

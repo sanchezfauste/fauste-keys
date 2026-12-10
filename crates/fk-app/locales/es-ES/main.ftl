@@ -12,6 +12,7 @@ notice-over-memory = { $file }: se ha alcanzado el límite de memoria de muestra
 notice-not-found = { $file }: no existe
 notice-plugin-failed = { $file }: el plugin no se ha iniciado ({ $detail }); la parte suena con su sonido del sampler
 notice-plugin-stopped = { $file }: el plugin se ha detenido o iba demasiado lento; la parte suena con su sonido del sampler
+notice-plugin-window = { $file }: la ventana del plugin no se ha abierto ({ $detail })
 notice-permission-denied = { $file }: no hay permiso para leerlo
 notice-damaged = { $file }: estaba dañado; se ha guardado una copia y se usan los valores por defecto
 
@@ -389,6 +390,8 @@ setlist-add-song = Añadir la canción actual
 ## Insert effects of the keyboard parts
 fx-button = FX
 fx-of = Efecto de { $part }: { $kind }
+plugin-window-button = Ver
+plugin-window-of = { $part }: ventana del plugin
 fx-title = Efecto de { $part }
 fx-kind-none = ninguno
 fx-kind-rotary = Altavoz rotatorio
