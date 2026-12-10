@@ -214,10 +214,9 @@ pub fn sf2_file_long(frames: usize) -> Vec<u8> {
         .build()
 }
 
-/// A format-0 song at 480 ticks per quarter from `(absolute tick, raw
-/// event bytes)`, sorted here.
-#[allow(clippy::unwrap_used)]
-pub fn song(events: &[(u32, Vec<u8>)]) -> Arc<fk_midi::Song> {
+/// The bytes of a format-0 song at 480 ticks per quarter from
+/// `(absolute tick, raw event bytes)`, sorted here.
+pub fn song_bytes(events: &[(u32, Vec<u8>)]) -> Vec<u8> {
     let mut sorted: Vec<(u32, Vec<u8>)> = events.to_vec();
     sorted.sort_by_key(|e| e.0);
     let mut last = 0;
@@ -229,11 +228,16 @@ pub fn song(events: &[(u32, Vec<u8>)]) -> Arc<fk_midi::Song> {
             (d, b)
         })
         .collect();
-    let bytes = fk_midi::testing::SmfWriter::new(0, 480)
+    fk_midi::testing::SmfWriter::new(0, 480)
         .track(&deltas)
-        .build();
+        .build()
+}
+
+/// [`song_bytes`] made ready to play.
+#[allow(clippy::unwrap_used)]
+pub fn song(events: &[(u32, Vec<u8>)]) -> Arc<fk_midi::Song> {
     Arc::new(fk_midi::Song::from_smf(
-        &fk_midi::parse_smf(&bytes, 1 << 24).unwrap(),
+        &fk_midi::parse_smf(&song_bytes(events), 1 << 24).unwrap(),
     ))
 }
 

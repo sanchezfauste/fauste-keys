@@ -367,3 +367,180 @@ fn the_song_render_does_not_allocate() {
         }
     });
 }
+
+mod conductor {
+    use fk_engine::SONG;
+    use fk_engine::conductor::Command;
+    use fk_engine::snapshot::Front;
+    use fk_engine::{SongRequest, SongState};
+    use fk_model::config::Config;
+    use fk_model::control::ControlAction;
+    use fk_model::section::Variation;
+    use fk_model::transport::Request;
+
+    use crate::conductor::Rig;
+    use crate::support::{off, on, sf2_file, song_bytes, song_note_frames, style_file};
+
+    fn long_song() -> Vec<u8> {
+        song_bytes(&[
+            (0, on(0, 60)),
+            (0, on(9, 36)),
+            (100, off(9, 36)),
+            (96_000, off(0, 60)),
+        ])
+    }
+
+    fn state(rig: &Rig) -> SongState {
+        SongState::from_u32(rig.h.telemetry.song_state())
+    }
+
+    fn with_song(cfg: Config) -> Rig {
+        let mut rig = Rig::new(cfg);
+        let p = rig.file("Ballad.mid", &long_song());
+        rig.send(Command::OpenSong(p));
+        rig.tick(10);
+        rig
+    }
+
+    #[test]
+    fn open_song_loads_it_stopped_and_in_front() {
+        let mut rig = with_song(Config::default());
+        for _ in 0..50 {
+            rig.tick(10);
+        }
+        let snap = rig.snap();
+        let song = snap.song.as_ref().unwrap();
+        assert_eq!(song.name, "Ballad");
+        assert_eq!(song.channels.len(), 16);
+        assert!(song.channels[0].has_notes && song.channels[9].has_notes);
+        assert!(!song.channels[1].has_notes);
+        assert_eq!(snap.front, Front::Song);
+        assert_eq!(state(&rig), SongState::Stopped);
+        assert!(song_note_frames(&rig.r, 60).is_empty());
+    }
+
+    #[test]
+    fn a_song_that_fails_to_load_changes_nothing() {
+        let mut rig = Rig::new(Config::default());
+        let bad = fk_midi::testing::SmfWriter::new(2, 480)
+            .track(&[(0, on(0, 60))])
+            .build();
+        let p = rig.file("Bad.mid", &bad);
+        rig.send(Command::OpenSong(p));
+        rig.tick(10);
+        let snap = rig.snap();
+        assert!(snap.song.is_none());
+        assert_eq!(snap.front, Front::Style);
+        assert_eq!(snap.messages.len(), 1);
+        assert!(snap.loading.is_empty());
+    }
+
+    #[test]
+    fn start_stop_acts_on_the_front() {
+        let mut rig = Rig::new(Config::default());
+        let style = rig.file("Pop.sty", &style_file());
+        rig.send(Command::OpenStyle(style));
+        rig.tick(10);
+        rig.send(Command::Transport(Request::StartStop));
+        rig.tick(10);
+        assert!(rig.r.position().is_some());
+        let p = rig.file("Ballad.mid", &long_song());
+        rig.send(Command::OpenSong(p));
+        rig.tick(10);
+        rig.tick(10);
+        assert!(
+            rig.r.position().is_some(),
+            "loading the song leaves the style"
+        );
+        rig.send(Command::Control(ControlAction::StartStop));
+        rig.tick(10);
+        rig.tick(10);
+        assert_eq!(state(&rig), SongState::Playing);
+        assert_eq!(rig.r.position(), None, "R34");
+        rig.send(Command::Control(ControlAction::StartStop));
+        rig.tick(10);
+        rig.tick(10);
+        assert_eq!(state(&rig), SongState::Paused);
+        assert_eq!(rig.r.position(), None);
+    }
+
+    #[test]
+    fn section_actions_bring_the_style_back_unless_the_song_plays() {
+        let mut rig = with_song(Config::default());
+        rig.send(Command::Song(SongRequest::PlayPause));
+        rig.tick(10);
+        rig.tick(10);
+        rig.send(Command::Control(ControlAction::NextVariation));
+        rig.tick(10);
+        assert_eq!(rig.snap().front, Front::Song);
+        rig.send(Command::Song(SongRequest::PlayPause));
+        rig.tick(10);
+        rig.tick(10);
+        assert_eq!(state(&rig), SongState::Paused);
+        rig.send(Command::Control(ControlAction::Variation(Variation::B)));
+        rig.tick(10);
+        assert_eq!(rig.snap().front, Front::Style);
+    }
+
+    #[test]
+    fn tempo_keys_change_the_song_ratio_when_in_front() {
+        let mut rig = with_song(Config::default());
+        let style_tempo = rig.h.telemetry.tempo();
+        for _ in 0..3 {
+            rig.send(Command::Control(ControlAction::TempoUp));
+        }
+        rig.tick(10);
+        rig.tick(10);
+        assert_eq!(rig.snap().song_ratio, 103);
+        assert_eq!(rig.h.telemetry.tempo(), style_tempo);
+        assert_eq!(rig.h.telemetry.song_tempo(), 12_360);
+    }
+
+    #[test]
+    fn adding_a_source_resends_the_song_table() {
+        let mut rig = with_song(Config::default());
+        rig.tick(10);
+        assert!(rig.r.instrument(SONG, 0).is_none());
+        let gm = rig.file("gm.sf2", &sf2_file(&[(0, 0, "Piano")]));
+        rig.send(Command::AddSource(gm));
+        for _ in 0..5 {
+            rig.tick(10);
+        }
+        assert!(rig.r.instrument(SONG, 0).is_some());
+        assert_eq!(
+            rig.snap().song.as_ref().unwrap().channels[0]
+                .sound
+                .as_deref(),
+            Some("Piano")
+        );
+    }
+}
+
+#[test]
+fn a_program_change_waits_for_garbage_room() {
+    let mut s = crate::support::settings();
+    s.queue_capacity = 4;
+    // A short retire list: 1 voice, 1 fade, 48 channels.
+    s.synth.max_voices = 1;
+    let (mut r, mut h) = Render::new(&s);
+    let mut events = vec![(0, on(0, 60)), (60_000, off(0, 60))];
+    for i in 1..=2000u32 {
+        events.push((i * 2, vec![0xC0, (i % 100) as u8]));
+    }
+    let sounds = load(&mut h, &events, 100);
+    play(&mut h);
+    // The garbage is never collected: the queue fills.
+    run(&mut r, 240_000);
+    assert_eq!(
+        h.telemetry.retire_overflows(),
+        0,
+        "nothing dropped on the audio thread"
+    );
+    while h.garbage.pop().is_ok() {}
+    run(&mut r, BLOCK);
+    while h.garbage.pop().is_ok() {}
+    run(&mut r, BLOCK);
+    // The last program change (2000 → program 0) applies once there is room.
+    let want = sounds.sounds[0].instrument.clone().unwrap();
+    assert!(Arc::ptr_eq(r.instrument(SONG, 0).unwrap(), &want));
+}

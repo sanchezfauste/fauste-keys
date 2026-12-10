@@ -18,7 +18,7 @@ use crate::support::{BLOCK, SR, run, settings, sf2_file, sf2_file_long, style_fi
 pub(crate) struct Rig {
     pub(crate) c: Conductor,
     pub(crate) h: ConductorHandle,
-    r: Render,
+    pub(crate) r: Render,
     now: Instant,
     dir: Option<tempfile::TempDir>,
 }
