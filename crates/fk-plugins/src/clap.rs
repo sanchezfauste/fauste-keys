@@ -283,7 +283,7 @@ fn to_clap(e: &RawEvent) -> Option<ClapEvent> {
 /// helper's window.
 #[derive(Clone, Copy, Debug)]
 pub enum WindowParent {
-    X11(u64),
+    X11(std::ffi::c_ulong),
     Win32(isize),
     Cocoa(*mut c_void),
 }
@@ -540,6 +540,16 @@ impl Instance {
         self.extension::<clap_plugin_gui>(clap_sys::ext::gui::CLAP_EXT_GUI)
     }
 
+    /// Whether the plugin has a view the helper can put in its window.
+    #[allow(unsafe_code)]
+    pub fn can_embed(&self) -> bool {
+        let api = platform_api();
+        // SAFETY: a main-thread call on our plugin with a static C string.
+        self.gui()
+            .and_then(|g| g.is_api_supported)
+            .is_some_and(|f| unsafe { f(self.plugin, api.as_ptr(), false) })
+    }
+
     /// Creates the plugin's window: a view to embed when it has one (at
     /// `scale`, the display's scale factor), else its own floating
     /// window, shown. An error when it has neither.
@@ -600,12 +610,7 @@ impl Instance {
     pub fn attach_window(&self, parent: WindowParent) -> Result<(), PluginError> {
         let gui = self.gui().ok_or_else(|| err("the plugin has no window"))?;
         let (api, specific) = match parent {
-            WindowParent::X11(w) => (
-                CLAP_WINDOW_API_X11,
-                clap_window_handle {
-                    x11: w as std::ffi::c_ulong,
-                },
-            ),
+            WindowParent::X11(w) => (CLAP_WINDOW_API_X11, clap_window_handle { x11: w }),
             WindowParent::Win32(h) => (
                 CLAP_WINDOW_API_WIN32,
                 clap_window_handle {

@@ -8,7 +8,9 @@
 //! - `run --link <file> --plugin <file> --id <id> --rate <hz> --block <n>`
 //!   prints `ready` or `error <text>`, then answers stdin's `state` with
 //!   `state <base64>` or `state -`, `load <base64>` with `ok` or `error`,
-//!   and ends on `quit`, on stdin closing, or when the link stops.
+//!   `show` and `hide` with `window shown`, `window closed` or `window
+//!   error <text>` (`window closed` also when the user closes it), and
+//!   ends on `quit`, on stdin closing, or when the link stops.
 
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -210,11 +212,22 @@ pub enum HostStatus {
 
 /// One plugin instance in its own helper process. Dropping it asks the
 /// helper to quit and kills it if it does not.
+/// What happened to a plugin's window (`window …` lines, which the
+/// helper says at any time).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WindowNews {
+    Shown,
+    Closed,
+    /// It could not open, and why.
+    Failed(String),
+}
+
 pub struct HostProcess {
     child: Child,
     stdin: Option<ChildStdin>,
     lines: Receiver<String>,
     status: HostStatus,
+    window: Vec<WindowNews>,
 }
 
 impl HostProcess {
@@ -253,10 +266,19 @@ impl HostProcess {
             child,
             lines: read_lines(stdout),
             status: HostStatus::Starting,
+            window: Vec::new(),
         })
     }
 
     fn note(&mut self, line: &str) -> Option<String> {
+        if let Some(w) = line.strip_prefix("window ") {
+            self.window.push(match w {
+                "shown" => WindowNews::Shown,
+                "closed" => WindowNews::Closed,
+                w => WindowNews::Failed(w.strip_prefix("error ").unwrap_or(w).to_owned()),
+            });
+            return None;
+        }
         match (line, &self.status) {
             ("ready", HostStatus::Starting) => {
                 self.status = HostStatus::Ready;
@@ -353,6 +375,23 @@ impl HostProcess {
     /// plugin takes it before its first block when sent before `ready`).
     pub fn send_load(&mut self, bytes: &[u8]) -> bool {
         self.send(&format!("load {}", B64.encode(bytes)))
+    }
+
+    /// Asks the helper to open the plugin's window (or bring it forward);
+    /// the answer comes as [`WindowNews`].
+    pub fn show_window(&mut self) -> bool {
+        self.send("show")
+    }
+
+    /// Asks the helper to close the plugin's window; `Closed` follows.
+    pub fn hide_window(&mut self) -> bool {
+        self.send("hide")
+    }
+
+    /// The window news read so far (by `poll` or while waiting for an
+    /// answer).
+    pub fn take_window_news(&mut self) -> Vec<WindowNews> {
+        std::mem::take(&mut self.window)
     }
 
     /// Closes the helper's stdin, which ends it.

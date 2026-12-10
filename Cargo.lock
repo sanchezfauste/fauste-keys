@@ -1494,11 +1494,13 @@ dependencies = [
  "base64",
  "clap-sys",
  "fk-plugins",
+ "libc",
  "libloading 0.9.1",
  "memmap2",
  "serde",
  "serde_json",
  "tempfile",
+ "winit",
 ]
 
 [[package]]

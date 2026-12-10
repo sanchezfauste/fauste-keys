@@ -87,6 +87,8 @@ fn flag<'a>(args: &'a [String], name: &str) -> Result<&'a str, String> {
 enum Line {
     State,
     Load(String),
+    Show,
+    Hide,
     Quit,
 }
 
@@ -109,6 +111,8 @@ fn run(args: &[String]) -> Result<(), String> {
             let msg = match line.split_once(' ') {
                 _ if line == "state" => Line::State,
                 _ if line == "quit" => Line::Quit,
+                _ if line == "show" => Line::Show,
+                _ if line == "hide" => Line::Hide,
                 Some(("load", b64)) => Line::Load(b64.to_owned()),
                 _ => continue,
             };
@@ -125,7 +129,9 @@ fn run(args: &[String]) -> Result<(), String> {
     let stop = AtomicBool::new(false);
     std::thread::scope(|scope| {
         let audio = scope.spawn(|| serve(&inst, &link, &stop));
+        let mut win = window::Windows::new(&inst);
         loop {
+            win.pump();
             match rx.try_recv() {
                 Ok(Line::State) => match inst.save_state() {
                     Some(bytes) => say(&format!("state {}", B64.encode(bytes))),
@@ -135,6 +141,8 @@ fn run(args: &[String]) -> Result<(), String> {
                     let ok = B64.decode(b64).is_ok_and(|bytes| inst.load_state(&bytes));
                     say(if ok { "ok" } else { "error load" });
                 }
+                Ok(Line::Show) => win.show(),
+                Ok(Line::Hide) => win.close(),
                 Ok(Line::Quit) | Err(TryRecvError::Disconnected) => break,
                 Err(TryRecvError::Empty) => {
                     if audio.is_finished() {
@@ -144,6 +152,7 @@ fn run(args: &[String]) -> Result<(), String> {
                 }
             }
         }
+        win.quit();
         stop.store(true, Ordering::Release);
     });
     Ok(())
@@ -167,6 +176,229 @@ fn serve(inst: &Instance, link: &Link, stop: &AtomicBool) {
         }
         if link.stopped() || stop.load(Ordering::Acquire) {
             return;
+        }
+    }
+}
+
+/// The plugin's window: the helper's own window with the plugin's view
+/// inside, or the plugin's floating window.
+mod window {
+    use std::time::Duration;
+
+    use fk_plugins::clap::{Instance, WindowKind, WindowNews, WindowParent};
+    use winit::application::ApplicationHandler;
+    use winit::dpi::{LogicalSize, PhysicalSize, Size};
+    use winit::event::WindowEvent;
+    use winit::event_loop::{ActiveEventLoop, EventLoop};
+    use winit::platform::pump_events::EventLoopExtPumpEvents;
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use winit::window::{Window, WindowId};
+
+    use super::say;
+
+    pub struct Windows<'a> {
+        handler: Handler<'a>,
+        /// Made the first time a view is embedded (never without a display).
+        event_loop: Option<EventLoop<()>>,
+    }
+
+    struct Handler<'a> {
+        inst: &'a Instance,
+        /// An embedded view to open at the next pump.
+        pending: bool,
+        window: Option<Window>,
+    }
+
+    /// Sizes in the units the plugin's view uses: logical on macOS,
+    /// pixels elsewhere (CLAP).
+    fn size(w: u32, h: u32) -> Size {
+        if cfg!(target_os = "macos") {
+            Size::Logical(LogicalSize::new(f64::from(w), f64::from(h)))
+        } else {
+            Size::Physical(PhysicalSize::new(w, h))
+        }
+    }
+
+    fn make_event_loop() -> Result<EventLoop<()>, String> {
+        let mut b = EventLoop::builder();
+        #[cfg(all(unix, not(target_os = "macos")))]
+        winit::platform::x11::EventLoopBuilderExtX11::with_x11(&mut b);
+        b.build().map_err(|e| format!("no display: {e}"))
+    }
+
+    impl<'a> Windows<'a> {
+        pub fn new(inst: &'a Instance) -> Windows<'a> {
+            Windows {
+                handler: Handler {
+                    inst,
+                    pending: false,
+                    window: None,
+                },
+                event_loop: None,
+            }
+        }
+
+        /// Opens the window, or brings an open one forward.
+        pub fn show(&mut self) {
+            let h = &mut self.handler;
+            if h.inst.window_open() {
+                if let Some(w) = &h.window {
+                    w.focus_window();
+                }
+                say("window shown");
+                return;
+            }
+            if h.pending {
+                return;
+            }
+            if !h.inst.can_embed() {
+                match h.inst.create_window(1.0) {
+                    Ok(WindowKind::Floating) => say("window shown"),
+                    Ok(WindowKind::Embedded { .. }) => {
+                        h.inst.close_window();
+                        say("window error the plugin's view cannot be placed");
+                    }
+                    Err(e) => say(&format!("window error {e}")),
+                }
+                return;
+            }
+            if self.event_loop.is_none() {
+                match make_event_loop() {
+                    Ok(e) => self.event_loop = Some(e),
+                    Err(e) => {
+                        say(&format!("window error {e}"));
+                        return;
+                    }
+                }
+            }
+            h.pending = true;
+        }
+
+        /// Closes the window (an answer even when none is open).
+        pub fn close(&mut self) {
+            self.handler.close();
+        }
+
+        /// Closes the window before the plugin goes, without a word.
+        pub fn quit(&mut self) {
+            self.handler.inst.close_window();
+            self.handler.window = None;
+        }
+
+        /// The window's events and the plugin's window requests.
+        pub fn pump(&mut self) {
+            if let Some(el) = &mut self.event_loop {
+                let _ = el.pump_app_events(Some(Duration::ZERO), &mut self.handler);
+            }
+            for news in self.handler.inst.take_window_news() {
+                match news {
+                    WindowNews::Closed => self.handler.close(),
+                    WindowNews::Resize(w, h) => {
+                        if let Some(win) = &self.handler.window {
+                            let _ = win.request_inner_size(size(w, h));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    impl Handler<'_> {
+        fn close(&mut self) {
+            // The plugin's view goes before the window it lives in.
+            self.inst.close_window();
+            self.window = None;
+            self.pending = false;
+            say("window closed");
+        }
+
+        fn open(&mut self, el: &ActiveEventLoop) {
+            if !std::mem::take(&mut self.pending) {
+                return;
+            }
+            let scale = el.primary_monitor().map_or(1.0, |m| m.scale_factor());
+            let (width, height, resizable) = match self.inst.create_window(scale) {
+                Ok(WindowKind::Embedded {
+                    width,
+                    height,
+                    resizable,
+                }) => (width, height, resizable),
+                Ok(WindowKind::Floating) => {
+                    say("window shown");
+                    return;
+                }
+                Err(e) => {
+                    say(&format!("window error {e}"));
+                    return;
+                }
+            };
+            let attrs = Window::default_attributes()
+                .with_title(self.inst.name())
+                .with_inner_size(size(width, height))
+                .with_resizable(resizable);
+            let opened = el
+                .create_window(attrs)
+                .map_err(|e| e.to_string())
+                .and_then(|w| {
+                    let parent = parent(&w)?;
+                    self.inst.attach_window(parent).map_err(|e| e.to_string())?;
+                    Ok(w)
+                });
+            match opened {
+                Ok(w) => {
+                    self.window = Some(w);
+                    say("window shown");
+                }
+                Err(e) => {
+                    self.inst.close_window();
+                    say(&format!("window error {e}"));
+                }
+            }
+        }
+    }
+
+    /// The native handle a plugin's view is put into.
+    fn parent(w: &Window) -> Result<WindowParent, String> {
+        let raw = w.window_handle().map_err(|e| e.to_string())?.as_raw();
+        match raw {
+            RawWindowHandle::Xlib(h) => Ok(WindowParent::X11(h.window)),
+            RawWindowHandle::Xcb(h) => {
+                Ok(WindowParent::X11(std::ffi::c_ulong::from(h.window.get())))
+            }
+            RawWindowHandle::Win32(h) => Ok(WindowParent::Win32(h.hwnd.get())),
+            RawWindowHandle::AppKit(h) => Ok(WindowParent::Cocoa(h.ns_view.as_ptr())),
+            _ => Err("this kind of window cannot hold a plugin's view".into()),
+        }
+    }
+
+    impl ApplicationHandler for Handler<'_> {
+        fn resumed(&mut self, el: &ActiveEventLoop) {
+            self.open(el);
+        }
+
+        fn new_events(&mut self, el: &ActiveEventLoop, _cause: winit::event::StartCause) {
+            self.open(el);
+        }
+
+        fn window_event(&mut self, _el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+            match event {
+                WindowEvent::CloseRequested => self.close(),
+                WindowEvent::Resized(s) => {
+                    let Some(w) = &self.window else { return };
+                    let (pw, ph) = if cfg!(target_os = "macos") {
+                        let l: LogicalSize<f64> = s.to_logical(w.scale_factor());
+                        (l.width as u32, l.height as u32)
+                    } else {
+                        (s.width, s.height)
+                    };
+                    if let Some((aw, ah)) = self.inst.window_resized(pw, ph)
+                        && (aw, ah) != (pw, ph)
+                    {
+                        let _ = w.request_inner_size(size(aw, ah));
+                    }
+                }
+                _ => {}
+            }
         }
     }
 }

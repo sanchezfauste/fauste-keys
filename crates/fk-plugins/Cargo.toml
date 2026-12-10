@@ -14,6 +14,8 @@ serde_json.workspace = true
 clap-sys.workspace = true
 libloading.workspace = true
 memmap2.workspace = true
+# The helper's window for a plugin's view (X11 on Linux, through XWayland).
+winit = { workspace = true, features = ["rwh_06", "x11"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

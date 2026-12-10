@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use fk_plugins::client::{self, HostProcess, HostStatus, PluginEntry};
+use fk_plugins::client::{self, HostProcess, HostStatus, PluginEntry, WindowNews};
 use fk_plugins::link::{Link, RawEvent};
 use fk_plugins::testing::build_test_artifacts;
 
@@ -14,11 +14,15 @@ struct Running {
 }
 
 fn start() -> Running {
+    start_id(ID)
+}
+
+fn start_id(id: &str) -> Running {
     let a = build_test_artifacts();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("link");
     let link = Link::create(&path, 256, 64).unwrap();
-    let mut host = HostProcess::spawn(&a.host, &path, &a.plugin, ID, 48_000.0, 256).unwrap();
+    let mut host = HostProcess::spawn(&a.host, &path, &a.plugin, id, 48_000.0, 256).unwrap();
     let until = Instant::now() + Duration::from_secs(20);
     while host.poll() == HostStatus::Starting {
         assert!(Instant::now() < until, "the helper never got ready");
@@ -195,4 +199,65 @@ fn a_scan_stops_at_its_file_limit() {
     }
     let found = client::find_plugin_files(&[dir.path().to_path_buf()], 3);
     assert_eq!(found.len(), 3);
+}
+
+fn window_news(host: &mut HostProcess, until: WindowNews) -> Vec<WindowNews> {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut news = Vec::new();
+    while !news.contains(&until) {
+        assert!(Instant::now() < deadline, "{news:?}");
+        host.poll();
+        news.extend(host.take_window_news());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    news
+}
+
+#[test]
+fn a_window_shows_closes_and_keeps_its_change() {
+    let mut r = start();
+    assert!(r.host.show_window());
+    // Test Sine's window changes its state and closes by itself.
+    let news = window_news(&mut r.host, WindowNews::Closed);
+    assert_eq!(news, vec![WindowNews::Shown, WindowNews::Closed]);
+    assert_eq!(r.host.request_state(Duration::from_secs(2)), Some(vec![42]));
+}
+
+#[test]
+fn hide_closes_the_window() {
+    let mut r = start();
+    assert!(r.host.show_window());
+    window_news(&mut r.host, WindowNews::Shown);
+    assert!(r.host.hide_window());
+    window_news(&mut r.host, WindowNews::Closed);
+    // Closed before its timer changed anything.
+    assert_eq!(r.host.request_state(Duration::from_secs(2)), Some(vec![0]));
+}
+
+#[test]
+fn no_window_is_a_failure() {
+    let mut r = start_id("fauste-keys.test-sine-plain");
+    assert!(r.host.show_window());
+    let news = window_news(
+        &mut r.host,
+        WindowNews::Failed("the plugin has no window".into()),
+    );
+    assert_eq!(news.len(), 1);
+}
+
+#[test]
+fn a_state_answer_while_blocks_run() {
+    let r = start();
+    let Running { link, mut host, .. } = r;
+    std::thread::scope(|s| {
+        let blocks = s.spawn(|| {
+            (0..200)
+                .filter(|_| block(&link, &[], Duration::from_millis(100)).is_some())
+                .count()
+        });
+        for _ in 0..20 {
+            assert_eq!(host.request_state(Duration::from_secs(2)), Some(vec![0]));
+        }
+        assert_eq!(blocks.join().unwrap(), 200);
+    });
 }
