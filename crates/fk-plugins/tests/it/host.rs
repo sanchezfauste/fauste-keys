@@ -75,6 +75,7 @@ fn scan_through_the_helper() {
         &a.host,
         &[dir.path().to_path_buf()],
         Duration::from_secs(20),
+        10_000,
     );
     assert_eq!(
         found,
@@ -89,6 +90,7 @@ fn scan_through_the_helper() {
         &a.host,
         &[PathBuf::from("/no/such/folder")],
         Duration::from_secs(5),
+        10_000,
     );
     assert!(none.is_empty());
 }
@@ -174,4 +176,23 @@ fn a_missing_plugin_fails_to_start() {
         assert!(Instant::now() < until);
         std::thread::sleep(Duration::from_millis(5));
     }
+}
+
+#[test]
+fn a_hung_plugin_still_ends_when_stdin_closes() {
+    let mut r = start();
+    // Key 3 hangs the plugin inside its process call.
+    assert!(block(&r.link, &[on(3)], Duration::from_millis(100)).is_none());
+    r.host.close_input();
+    wait_status(&mut r.host, HostStatus::Exited);
+}
+
+#[test]
+fn a_scan_stops_at_its_file_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    for i in 0..5 {
+        std::fs::write(dir.path().join(format!("p{i}.clap")), b"x").unwrap();
+    }
+    let found = client::find_plugin_files(&[dir.path().to_path_buf()], 3);
+    assert_eq!(found.len(), 3);
 }

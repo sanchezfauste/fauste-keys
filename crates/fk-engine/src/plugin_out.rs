@@ -14,9 +14,6 @@ use fk_plugins::link::{Link, RawEvent};
 use fk_synth::Buses;
 use fk_synth::voice::VoiceMods;
 
-/// Events kept for a plugin that is still busy with a missed block.
-const BACKLOG: usize = 512;
-
 /// Where a message to a plugin part goes.
 pub(crate) struct Route {
     pub plugin: bool,
@@ -56,6 +53,8 @@ pub(crate) struct PluginSlot {
     link: Option<Arc<Link>>,
     /// The link takes this block's events (it was idle at its start).
     open: bool,
+    /// This block made no request: the plugin was still busy at its start.
+    skipped: bool,
     /// The request made this block, and when.
     pending: Option<(u32, Instant)>,
     misses: u32,
@@ -67,14 +66,16 @@ pub(crate) struct PluginSlot {
 }
 
 impl PluginSlot {
-    pub fn new(max_block: usize) -> PluginSlot {
+    /// `backlog`: events kept while the plugin is busy with a missed block.
+    pub fn new(max_block: usize, backlog: usize) -> PluginSlot {
         PluginSlot {
             link: None,
             open: false,
+            skipped: false,
             pending: None,
             misses: 0,
             dropped: false,
-            backlog: Vec::with_capacity(BACKLOG),
+            backlog: Vec::with_capacity(backlog),
             l: vec![0.0; max_block],
             r: vec![0.0; max_block],
         }
@@ -87,6 +88,7 @@ impl PluginSlot {
     /// Replaces the link; returns the old one for the garbage queue.
     pub fn set(&mut self, link: Option<Arc<Link>>) -> Option<Arc<Link>> {
         self.open = false;
+        self.skipped = false;
         self.pending = None;
         self.misses = 0;
         self.dropped = false;
@@ -98,10 +100,15 @@ impl PluginSlot {
     /// with what waited first.
     pub fn begin(&mut self) {
         self.open = false;
+        self.skipped = false;
         let Some(link) = &self.link else {
             return;
         };
-        if self.dropped || !link.is_idle() {
+        if self.dropped {
+            return;
+        }
+        if !link.is_idle() {
+            self.skipped = true;
             return;
         }
         link.begin();
@@ -154,7 +161,7 @@ impl PluginSlot {
         // holds is an older block, already mixed or missed.
         let missed = match self.pending.take() {
             Some((seq, at)) => !link.wait(seq, at + block.mul_f32(ratio)),
-            None if self.dropped || link.is_idle() => return false,
+            None if self.dropped || !self.skipped => return false,
             None => true,
         };
         if missed {
@@ -209,7 +216,7 @@ mod tests {
         let Ok(host) = Link::open(&path) else {
             return;
         };
-        let mut slot = PluginSlot::new(64);
+        let mut slot = PluginSlot::new(64, 16);
         slot.set(Some(Arc::new(app)));
         let mut buses = Buses::new(64);
         let mods = VoiceMods {
@@ -240,5 +247,45 @@ mod tests {
                 "a late block was mixed"
             );
         }
+    }
+
+    /// A block skipped because the plugin was still busy at its start is
+    /// a miss even when the plugin is done by the end of it: a plugin
+    /// a bit slower than a block every time falls back.
+    #[test]
+    fn a_block_skipped_while_busy_is_a_miss() {
+        let Ok(dir) = tempfile::tempdir() else {
+            return;
+        };
+        let path = dir.path().join("link");
+        let Ok(app) = Link::create(&path, 64, 8) else {
+            return;
+        };
+        let Ok(host) = Link::open(&path) else {
+            return;
+        };
+        let mut slot = PluginSlot::new(64, 16);
+        slot.set(Some(Arc::new(app)));
+        let mut buses = Buses::new(64);
+        let mods = VoiceMods::default();
+        let block = Duration::from_millis(1);
+        slot.begin();
+        slot.signal(64);
+        assert!(
+            !slot.mix(&mut buses, 64, block, 0.1, 2, &mods),
+            "first miss"
+        );
+        // The next block starts while the plugin is busy...
+        slot.begin();
+        slot.signal(64);
+        // ...which ends before the block is mixed.
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        if let Some((s, _)) = host.next_request(&stop) {
+            host.complete(s);
+        }
+        assert!(
+            slot.mix(&mut buses, 64, block, 0.1, 2, &mods),
+            "second miss drops"
+        );
     }
 }

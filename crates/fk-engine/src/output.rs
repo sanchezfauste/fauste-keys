@@ -54,6 +54,7 @@ impl Output {
         synth: Synth,
         buses: Buses,
         max_block: usize,
+        plugin_events: usize,
         log: usize,
         events: Producer<RenderEvent>,
         garbage: Producer<Garbage>,
@@ -71,7 +72,7 @@ impl Output {
             adjusts: vec![SoundAdjust::NEUTRAL; crate::GROUPS * fk_synth::CHANNELS],
             played: vec![[0; 128]; crate::GROUPS * fk_synth::CHANNELS],
             plugins: (0..KeyboardPart::ALL.len())
-                .map(|_| PluginSlot::new(max_block))
+                .map(|_| PluginSlot::new(max_block, plugin_events))
                 .collect(),
         }
     }

@@ -343,6 +343,9 @@ New fields, each with its default and range in `Config::validate`:
 | `plugins.folders` | none | at most 64 |
 | `tuning.plugin_deadline_ratio` | 0.5 | 0.1–0.9 |
 | `tuning.plugin_misses_to_drop` | 50 | 1–10 000 |
+| `tuning.plugin_events_per_block` | 1024 | 64–65 536 |
+| `tuning.plugin_scan_timeout_ms` | 10 000 | 1000–120 000 |
+| `limits.plugin_scan_files` | 10 000 | 100–100 000 |
 
 The configuration schema is 4 (plan 4.3 added the rotary-speed key);
 the new fields need no migration.

@@ -271,3 +271,25 @@ fn plugin_fields_have_defaults_and_ranges() {
     c.validate();
     assert_eq!(c.tuning.plugin_deadline_ratio, 0.5);
 }
+
+#[test]
+fn plugin_capacities_have_defaults_and_ranges() {
+    let mut c = Config::default();
+    assert_eq!(c.tuning.plugin_events_per_block, 1024);
+    assert_eq!(c.tuning.plugin_scan_timeout_ms, 10_000);
+    assert_eq!(c.limits.plugin_scan_files, 10_000);
+    c.tuning.plugin_events_per_block = 1;
+    c.tuning.plugin_scan_timeout_ms = 1;
+    c.limits.plugin_scan_files = u32::MAX;
+    let w = c.validate();
+    for f in [
+        "tuning.plugin_events_per_block",
+        "tuning.plugin_scan_timeout_ms",
+        "limits.plugin_scan_files",
+    ] {
+        assert!(w.iter().any(|x| x.field == f), "{f}");
+    }
+    assert_eq!(c.tuning.plugin_events_per_block, 64);
+    assert_eq!(c.tuning.plugin_scan_timeout_ms, 1000);
+    assert_eq!(c.limits.plugin_scan_files, 100_000);
+}

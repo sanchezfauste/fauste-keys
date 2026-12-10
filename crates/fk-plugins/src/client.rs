@@ -20,9 +20,6 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
 use serde::{Deserialize, Serialize};
 
-/// The most files a scan looks at.
-pub const MAX_SCAN_FILES: usize = 10_000;
-
 /// One instrument found by a scan.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PluginEntry {
@@ -83,14 +80,14 @@ pub fn system_folders() -> Vec<PathBuf> {
     out
 }
 
-/// The `.clap` files under `paths` (searched recursively), at most
-/// [`MAX_SCAN_FILES`]. A `.clap` folder is a bundle: its library is the
+/// The `.clap` files under `paths` (searched recursively, 16 folders
+/// deep), at most `max_files`. A `.clap` folder is a bundle: its library is the
 /// file in `Contents/MacOS`.
-pub fn find_plugin_files(paths: &[PathBuf]) -> Vec<PathBuf> {
+pub fn find_plugin_files(paths: &[PathBuf], max_files: usize) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut stack: Vec<(PathBuf, u32)> = paths.iter().rev().map(|p| (p.clone(), 0)).collect();
     while let Some((p, depth)) = stack.pop() {
-        if out.len() >= MAX_SCAN_FILES {
+        if out.len() >= max_files {
             break;
         }
         let is_clap = p
@@ -133,8 +130,13 @@ fn bundle_library(bundle: &Path) -> Option<PathBuf> {
 /// The instruments in the plugin files under `paths`, each file scanned
 /// by its own helper process given `per_file` to answer. Files that fail,
 /// crash or time out are left out.
-pub fn scan(host: &Path, paths: &[PathBuf], per_file: Duration) -> Vec<PluginEntry> {
-    find_plugin_files(paths)
+pub fn scan(
+    host: &Path,
+    paths: &[PathBuf],
+    per_file: Duration,
+    max_files: usize,
+) -> Vec<PluginEntry> {
+    find_plugin_files(paths, max_files)
         .iter()
         .flat_map(|f| scan_one(host, f, per_file))
         .collect()
@@ -144,7 +146,8 @@ fn scan_one(host: &Path, file: &Path, timeout: Duration) -> Vec<PluginEntry> {
     let Ok(mut child) = Command::new(host)
         .arg("scan")
         .arg(file)
-        .stdin(Stdio::null())
+        // Held until the scan ends: if the app dies, the helper sees it.
+        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()

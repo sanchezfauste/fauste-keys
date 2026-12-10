@@ -288,6 +288,9 @@ pub struct Instance {
     /// Channels per output port.
     ports: Vec<u32>,
     steady: i64,
+    /// How far the plugin's life cycle got: only what succeeded is undone.
+    active: bool,
+    processing: bool,
     // After `plugin`: the entry outlives the plugin.
     entry: Entry,
 }
@@ -330,6 +333,8 @@ impl Instance {
             buffers: Vec::new(),
             ports: Vec::new(),
             steady: 0,
+            active: false,
+            processing: false,
             entry,
         };
         let p = inst.vtable();
@@ -351,12 +356,11 @@ impl Instance {
         {
             return Err(err("the plugin failed to activate"));
         }
+        inst.active = true;
         if !p.start_processing.is_some_and(|s| unsafe { s(plugin) }) {
-            if let Some(d) = p.deactivate {
-                unsafe { d(plugin) };
-            }
             return Err(err("the plugin failed to start processing"));
         }
+        inst.processing = true;
         Ok(inst)
     }
 
@@ -546,12 +550,13 @@ impl Drop for Instance {
     #[allow(unsafe_code)]
     fn drop(&mut self) {
         let p = self.vtable();
-        // SAFETY: CLAP's order, on a plugin that was started.
+        // SAFETY: CLAP's order, undoing only the steps that succeeded;
+        // destroy is allowed on any plugin the factory created.
         unsafe {
-            if let Some(stop) = p.stop_processing {
+            if let (true, Some(stop)) = (self.processing, p.stop_processing) {
                 stop(self.plugin);
             }
-            if let Some(d) = p.deactivate {
+            if let (true, Some(d)) = (self.active, p.deactivate) {
                 d(self.plugin);
             }
             if let Some(destroy) = p.destroy {

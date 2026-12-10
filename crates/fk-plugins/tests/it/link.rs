@@ -116,3 +116,28 @@ fn stop_ends_the_host_wait() {
     app.stop();
     assert!(host.next_request(&stop).is_none());
 }
+
+#[test]
+fn create_refuses_an_existing_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("link");
+    std::fs::write(&path, b"someone else's").unwrap();
+    assert!(Link::create(&path, 64, 4).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), b"someone else's");
+}
+
+#[test]
+fn link_folders_are_new_and_private() {
+    use fk_plugins::link::private_dir;
+    let parent = tempfile::tempdir().unwrap();
+    let a = private_dir(parent.path()).unwrap();
+    let b = private_dir(parent.path()).unwrap();
+    assert_ne!(a, b);
+    assert!(a.starts_with(parent.path()) && a.is_dir());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&a).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+    }
+}

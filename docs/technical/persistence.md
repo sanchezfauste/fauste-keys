@@ -102,6 +102,7 @@ fields, unknown fields are ignored with a warning, and then
 | `limits.log_file_mb` | 10 | 1..=100 |
 | `limits.log_files` | 5 | 1..=50 |
 | `limits.max_crash_reports` | 20 | 1..=200 |
+| `limits.plugin_scan_files` | 10 000 | 100..=100 000; files a plugin scan looks at |
 | `tuning.max_commands_per_block` | 64 | 1..=1024 |
 | `tuning.midi_queue_capacity` | 1024 | 64..=65536 |
 | `tuning.voice_steal_fade_ms` | 2.0 | 0.5..=50.0 |
@@ -115,6 +116,8 @@ fields, unknown fields are ignored with a warning, and then
 | `tuning.loader_threads` | 1 | 1..=8 |
 | `tuning.conductor_queue_capacity` | 256 | 16..=8192 |
 | `tuning.plugin_deadline_ratio` | 0.5 | 0.1..=0.9; the share of a block the render waits for a plugin |
+| `tuning.plugin_events_per_block` | 1024 | 64..=65 536; events one block of a plugin part holds, and those kept while the plugin is busy |
+| `tuning.plugin_scan_timeout_ms` | 10 000 | 1000..=120 000; how long one plugin file has to answer a scan |
 | `tuning.plugin_misses_to_drop` | 50 | 1..=10 000; blocks a plugin may miss in a row before its part falls back to the sampler |
 
 ## The sound map file

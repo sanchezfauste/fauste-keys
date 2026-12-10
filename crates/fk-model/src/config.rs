@@ -418,6 +418,8 @@ pub struct Limits {
     pub log_files: u32,
     /// Crash reports kept. Default 20; 1..=200.
     pub max_crash_reports: u32,
+    /// Files a plugin scan looks at. Default 10 000; 100..=100 000.
+    pub plugin_scan_files: u32,
 }
 
 impl Default for Limits {
@@ -432,6 +434,7 @@ impl Default for Limits {
             log_file_mb: 10,
             log_files: 5,
             max_crash_reports: 20,
+            plugin_scan_files: 10_000,
         }
     }
 }
@@ -474,6 +477,12 @@ pub struct Tuning {
     /// Blocks a plugin may miss in a row before its part falls back to
     /// the sampler. Default 50; 1..=10 000.
     pub plugin_misses_to_drop: u32,
+    /// Events one block of a plugin part holds, and the events kept while
+    /// a plugin is busy. Default 1024; 64..=65 536.
+    pub plugin_events_per_block: u32,
+    /// How long one plugin file has to answer a scan. Default 10 000;
+    /// 1000..=120 000 ms.
+    pub plugin_scan_timeout_ms: u32,
 }
 
 impl Default for Tuning {
@@ -493,6 +502,8 @@ impl Default for Tuning {
             conductor_queue_capacity: 256,
             plugin_deadline_ratio: 0.5,
             plugin_misses_to_drop: 50,
+            plugin_events_per_block: 1024,
+            plugin_scan_timeout_ms: 10_000,
         }
     }
 }
@@ -680,6 +691,13 @@ impl Config {
 
         let l = &mut self.limits;
         clamp_to(
+            &mut l.plugin_scan_files,
+            100,
+            100_000,
+            "limits.plugin_scan_files",
+            &mut w,
+        );
+        clamp_to(
             &mut l.max_style_file_bytes,
             64 * KIB,
             64 * MIB,
@@ -751,6 +769,20 @@ impl Config {
             &mut t.plugin_deadline_ratio,
             (0.1, 0.9, d.tuning.plugin_deadline_ratio),
             "tuning.plugin_deadline_ratio",
+            &mut w,
+        );
+        clamp_to(
+            &mut t.plugin_events_per_block,
+            64,
+            65_536,
+            "tuning.plugin_events_per_block",
+            &mut w,
+        );
+        clamp_to(
+            &mut t.plugin_scan_timeout_ms,
+            1000,
+            120_000,
+            "tuning.plugin_scan_timeout_ms",
             &mut w,
         );
         clamp_to(

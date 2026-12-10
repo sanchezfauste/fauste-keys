@@ -393,3 +393,90 @@ fn the_plugin_list_round_trips_through_its_file() {
     std::fs::write(&path, b"{ damaged").unwrap();
     assert!(read_list(&path).is_empty());
 }
+
+#[test]
+fn a_crash_and_its_misses_give_one_notice() {
+    let mut cfg = Config::default();
+    cfg.tuning.plugin_misses_to_drop = 2;
+    let mut rig = PluginRig::new(cfg);
+    rig.plugin_plays();
+    rig.key(2, true);
+    rig.until("the part falls back", |rig| {
+        rig.snap().config.sound.keyboard_plugins[0].is_none()
+    });
+    // Both the process ending and the render's misses report it.
+    for _ in 0..30 {
+        rig.tick();
+    }
+    let notices = rig.snap().messages.len();
+    assert_eq!(notices, 1, "{:?}", rig.snap().messages);
+}
+
+#[test]
+fn a_stale_drop_does_not_end_the_plugin_chosen_since() {
+    let mut cfg = Config::default();
+    cfg.tuning.plugin_misses_to_drop = 2;
+    let mut rig = PluginRig::new(cfg);
+    rig.plugin_plays();
+    // The plugin stalls and the render drops it, before the conductor
+    // hears of it...
+    rig.key(1, true);
+    for _ in 0..4 {
+        Offline {
+            rate: SR,
+            block: PLUGIN_BLOCK,
+            channels: 2,
+        }
+        .run(&mut rig.r, PLUGIN_BLOCK);
+    }
+    // ...and another plugin is chosen in the same round.
+    let b = sine_sound(Some("AQ=="));
+    rig.send(Command::SetKeyboardPlugin {
+        part: KeyboardPart::Right1,
+        plugin: Some(b.clone()),
+    });
+    rig.tick();
+    assert_eq!(rig.snap().config.sound.keyboard_plugins[0], Some(b));
+    rig.until("the new plugin is live", |rig| {
+        rig.snap().keyboard_plugins_live[0]
+    });
+}
+
+#[test]
+fn a_missing_helper_keeps_the_choice_and_the_list() {
+    use fk_engine::plugins::PluginEntry;
+    let mut rig = PluginRig::new(Config::default());
+    rig.c
+        .set_plugin_host("/no/such/fauste-keys-plugin-host".into());
+    let known = PluginEntry {
+        id: ID.into(),
+        name: "Test Sine".into(),
+        vendor: "v".into(),
+        path: "/p/sine.clap".into(),
+    };
+    rig.send(Command::SetPluginList(vec![known.clone()]));
+    rig.send(Command::SetKeyboardPlugin {
+        part: KeyboardPart::Right1,
+        plugin: Some(sine_sound(None)),
+    });
+    rig.tick();
+    let snap = rig.snap();
+    assert!(
+        snap.messages
+            .iter()
+            .any(|n| matches!(&n.error, LoadError::PluginFailed(_))),
+        "{:?}",
+        snap.messages
+    );
+    // Not the plugin's fault: it is kept for when the helper is back.
+    assert_eq!(
+        snap.config.sound.keyboard_plugins[0],
+        Some(sine_sound(None))
+    );
+    let revision = snap.plugins_revision;
+    rig.send(Command::ScanPlugins);
+    rig.tick();
+    rig.until("the scan ends", |rig| !rig.snap().plugin_scan_running);
+    assert_eq!(*rig.snap().plugins, vec![known]);
+    assert_eq!(rig.snap().plugins_revision, revision);
+}

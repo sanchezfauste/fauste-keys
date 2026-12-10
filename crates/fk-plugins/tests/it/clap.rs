@@ -78,3 +78,12 @@ fn an_unknown_id_is_an_error() {
     let a = build_test_artifacts();
     assert!(Instance::load(&a.plugin, "no.such.plugin", RATE, 64).is_err());
 }
+
+#[test]
+fn a_plugin_that_does_not_activate_is_an_error_and_never_deactivated() {
+    let a = build_test_artifacts();
+    // The strict variant aborts this process if it is deactivated or
+    // stopped without having started.
+    let r = Instance::load(&a.plugin, "fauste-keys.test-sine-strict", RATE, 64);
+    assert!(r.is_err());
+}

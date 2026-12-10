@@ -30,7 +30,9 @@
   `favourites.json` and sets a damaged one aside.
 - **Plugins.** `fk-plugins`' tests build Test Sine
   (`crates/fk-plugins/test-sine`, a sine per key; key 1 makes its next
-  block sleep 50 ms, key 2 aborts the process; a one-byte state) and the
+  block sleep 50 ms, key 2 aborts the process, key 3 hangs it; a one-byte
+  state; an unlisted strict variant, `fauste-keys.test-sine-strict`, that
+  refuses to activate and aborts on a call out of life-cycle order) and the
   `fauste-keys-plugin-host` helper with a nested `cargo build` into
   `target/fk-plugins-test` (`testing::build_test_artifacts`, behind the
   `testing` feature; the outer `cargo test` holds the main target's

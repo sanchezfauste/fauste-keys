@@ -637,7 +637,12 @@ impl Conductor {
             }
             Command::SetKeyboardPlugin { part, plugin } => self.set_keyboard_plugin(part, plugin),
             Command::ScanPlugins => {
-                self.plugins.start_scan(&self.config.plugins.folders);
+                let c = &self.config;
+                self.plugins.start_scan(
+                    &c.plugins.folders,
+                    Duration::from_millis(u64::from(c.tuning.plugin_scan_timeout_ms)),
+                    c.limits.plugin_scan_files as usize,
+                );
             }
             Command::SetPluginList(list) => self.plugin_list = Arc::new(list),
             Command::SetZones(z) => self.set_zones(z),
@@ -1814,14 +1819,15 @@ impl Conductor {
         let Some(sound) = self.config.sound.keyboard_plugins.get(i).cloned().flatten() else {
             return;
         };
-        if let Err(why) = self.plugins.start(i, sound) {
-            self.plugin_failed(part, Some(why));
+        let events = self.config.tuning.plugin_events_per_block;
+        if let Err(why) = self.plugins.start(i, sound, events) {
+            // The helper or its link, not the plugin: the choice is kept
+            // for the next start.
+            self.plugin_notice(part, Some(why));
         }
     }
 
-    /// The part's plugin did not start (`why`) or ended: it plays its
-    /// sampler sound again.
-    fn plugin_failed(&mut self, part: KeyboardPart, why: Option<String>) {
+    fn plugin_notice(&mut self, part: KeyboardPart, why: Option<String>) {
         let i = part_index(part);
         let name = self
             .config
@@ -1839,6 +1845,13 @@ impl Conductor {
             file: name,
             error: why.map_or(LoadError::PluginStopped, LoadError::PluginFailed),
         });
+    }
+
+    /// The part's plugin did not start (`why`) or ended: it plays its
+    /// sampler sound again.
+    fn plugin_failed(&mut self, part: KeyboardPart, why: Option<String>) {
+        let i = part_index(part);
+        self.plugin_notice(part, why);
         if self.plugins.stop(i) {
             self.send(RenderCommand::SetPlugin { part, link: None });
         }
@@ -1873,8 +1886,12 @@ impl Conductor {
 
     fn render_event(&mut self, e: RenderEvent) {
         if let RenderEvent::PluginDropped(part) = e {
-            self.changed = true;
-            self.plugin_failed(part, None);
+            // Only the plugin the render plays now: one chosen since the
+            // render dropped the old one is not live yet.
+            if self.plugins.live(part_index(part)) {
+                self.changed = true;
+                self.plugin_failed(part, None);
+            }
             return;
         }
         if let RenderEvent::ProgramChange {

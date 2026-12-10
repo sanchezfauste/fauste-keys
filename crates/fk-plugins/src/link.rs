@@ -78,19 +78,21 @@ impl std::fmt::Debug for Link {
 }
 
 impl Link {
-    /// Creates the file at `path` (replacing it) for blocks of up to
+    /// Creates the file at `path` (which must not exist) for blocks of up to
     /// `max_block` frames and `max_events` events: the app's side.
     pub fn create(path: &Path, max_block: u32, max_events: u32) -> io::Result<Link> {
         let max_block = max_block.clamp(1, MAX_BLOCK) as usize;
         let max_events = max_events.clamp(1, MAX_EVENTS) as usize;
         let words = HEADER + 2 * max_events + 2 * max_block;
-        let file = OpenOptions::new()
+        // A new file only (never one already there, nor a link to one),
+        // written whole so a full disk fails here and not on the audio
+        // thread's first touch of a page.
+        let mut file = OpenOptions::new()
             .read(true)
             .write(true)
-            .create(true)
-            .truncate(true)
+            .create_new(true)
             .open(path)?;
-        file.set_len((words * 4) as u64)?;
+        std::io::Write::write_all(&mut file, &vec![0u8; words * 4])?;
         let map = map(&file)?;
         let link = Link {
             map,
@@ -322,6 +324,31 @@ impl Link {
             w.store(seq, Ordering::Release);
         }
     }
+}
+
+/// A new folder under `parent` that only this user may enter, for link
+/// files; never one that already exists.
+pub fn private_dir(parent: &Path) -> io::Result<PathBuf> {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos());
+    for _ in 0..64 {
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = parent.join(format!("fauste-keys-{}-{nanos:x}-{n}", std::process::id()));
+        let mut b = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
+        match b.create(&dir) {
+            Ok(()) => return Ok(dir),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "no free name for a link folder",
+    ))
 }
 
 fn map(file: &std::fs::File) -> io::Result<MmapMut> {

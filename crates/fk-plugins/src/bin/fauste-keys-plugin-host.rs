@@ -25,6 +25,12 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("scan") => {
+            // A plugin hung while scanned ends with the app.
+            std::thread::spawn(|| {
+                let mut sink = Vec::new();
+                let _ = std::io::Read::read_to_end(&mut std::io::stdin().lock(), &mut sink);
+                exit_soon();
+            });
             for file in args.iter().skip(1) {
                 scan(&PathBuf::from(file));
             }
@@ -44,6 +50,13 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// The app is gone (stdin closed): the main loop gets a moment to end
+/// cleanly, then the process ends even if the plugin hangs.
+fn exit_soon() {
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    std::process::exit(0);
 }
 
 fn scan(file: &std::path::Path) {
@@ -109,6 +122,7 @@ fn run(args: &[String]) -> Result<(), String> {
             }
             let _ = tx.send(Line::Quit);
             wake.store(true, Ordering::Release);
+            exit_soon();
         });
     }
 

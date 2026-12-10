@@ -915,38 +915,48 @@ part.
   `start_processing`; notes as CLAP note events, other channel messages
   as MIDI events; the first output port's first two channels), prints
   `ready` or `error <text>`, then serves the link and answers stdin's
-  `state` and `load <base64>`; it ends on `quit`, when stdin closes (the
-  app is gone) or when the link is stopped.
+  `state` and `load <base64>`; it ends on `quit` or when the link is
+  stopped, and 500 ms after stdin closes (the app is gone) even if the
+  plugin hangs; a scanning helper watches its stdin the same way. A
+  failed `init`, `activate` or `start_processing` undoes only the steps
+  that succeeded.
 - **The render** (`plugin_out`). `Output::emit` sends a plugin part's
   notes to its `PluginSlot` instead of the synth; CC 0, 7, 10, 11, 32,
   91, 93 and program changes stay with the synth channel, whose state
   gives the mix its level, pan and sends; other controllers, pitch bend
   and pressure go to both. A chunk: `begin` opens each link that is
   idle (events of a block the plugin is still busy with wait in a
-  512-event backlog); after `drain_input`, `signal_plugins` requests the
+  backlog of `tuning.plugin_events_per_block` events, the link's own
+  capacity too); after `drain_input`, `signal_plugins` requests the
   chunk; the synth renders the rest; after `finish`, `mix_plugins` waits
   up to `tuning.plugin_deadline_ratio` of the chunk's duration and adds
   the plugin's audio to the dry, reverb and chorus buses at the
   channel's `mods()` and the keyboard group's gain (no insert effect on
-  a plugin part). A block not ready in time, or not asked because the
-  plugin is still busy, is silent and counts as a miss;
+  a plugin part). Only the block asked for in this chunk is ever mixed.
+  A block not ready in time, or not asked because the plugin was still
+  busy at the chunk's start, is silent and counts as a miss;
   `tuning.plugin_misses_to_drop` in a row sends
   `RenderEvent::PluginDropped`. `RenderCommand::SetPlugin` swaps a
   part's link (the old one leaves as `Garbage::PluginLink`) and ends the
   sampler's notes on the channel when a plugin takes over.
 - **The conductor** (`plugins::Plugins`). `SetKeyboardPlugin` stores
-  the choice and starts a helper (`HostProcess`) on a new link file in a
-  temporary folder of its own; a saved state is sent before the plugin's
-  first block. Each round polls the processes: a ready one is given to
-  the render (`SetPlugin`); one that failed or exited, like a
-  `PluginDropped` event, makes the part fall back: the link is taken
-  back, the choice cleared and a `Notice` (`LoadError::PluginFailed` or
-  `PluginStopped`) shown. Processes end on a short-lived thread
+  the choice and starts a helper (`HostProcess`) on a new link file
+  (`create_new`, written whole) in a folder only this user may enter
+  (`link::private_dir`, a new name under the temporary directory); a
+  saved state is sent right after the start, so the first blocks may
+  play before it is restored. Each round polls the processes: a ready
+  one is given to the render (`SetPlugin`); one that failed or exited,
+  like a `PluginDropped` event for a part that is live, makes the part
+  fall back: the link is taken back, the choice cleared and a `Notice`
+  (`LoadError::PluginFailed` or `PluginStopped`) shown. When the helper
+  itself cannot start (missing, no link file) the notice shows but the
+  choice is kept; a scan without the helper keeps the old list. Processes end on a short-lived thread
   (`HostProcess` drop: `quit`, then kill after 200 ms). Storing a
   registration asks each plugin for its state (up to 500 ms); recalling
   one restarts the part's plugin when it differs. `ScanPlugins` runs
-  `client::scan` on a thread (one helper process per `.clap` file, 10 s
-  each) over `plugins.folders`, the system's CLAP folders and
+  `client::scan` on a thread (one helper process per `.clap` file,
+  `tuning.plugin_scan_timeout_ms` each, at most `limits.plugin_scan_files`
+  files) over `plugins.folders`, the system's CLAP folders and
   `CLAP_PATH`; the snapshot carries `plugins`, `plugins_revision`,
   `plugin_scan_running` and `keyboard_plugins_live`. `AddPluginFolder` and
   `RemovePluginFolder` edit `plugins.folders` (kept across `SetConfig`,

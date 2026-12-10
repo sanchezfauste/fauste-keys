@@ -61,6 +61,8 @@ pub struct RenderSettings {
     pub plugin_deadline_ratio: f32,
     /// Chunks a plugin may miss in a row before its part falls back.
     pub plugin_misses_to_drop: u32,
+    /// Events kept per plugin part while its plugin is busy.
+    pub plugin_events: usize,
 }
 
 impl RenderSettings {
@@ -82,6 +84,7 @@ impl RenderSettings {
             event_log: 0,
             plugin_deadline_ratio: cfg.tuning.plugin_deadline_ratio,
             plugin_misses_to_drop: cfg.tuning.plugin_misses_to_drop,
+            plugin_events: cfg.tuning.plugin_events_per_block as usize,
         }
     }
 }
@@ -203,6 +206,7 @@ impl Render {
             synth,
             Buses::new(max_block),
             max_block,
+            s.plugin_events.max(1),
             s.event_log,
             ev_tx,
             gb_tx,

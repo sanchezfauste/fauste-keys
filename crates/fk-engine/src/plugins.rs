@@ -5,7 +5,6 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -13,16 +12,9 @@ use base64::engine::general_purpose::STANDARD as B64;
 use crossbeam_channel::Receiver;
 use fk_model::control::PluginSound;
 use fk_plugins::client::{self, HostProcess, HostStatus};
-use fk_plugins::link::Link;
+use fk_plugins::link::{Link, private_dir};
 
 pub use fk_plugins::client::{PluginEntry, read_list, write_list};
-
-/// Events one block of a plugin part holds.
-const LINK_EVENTS: u32 = 1024;
-/// How long one plugin file has to answer a scan.
-const SCAN_PER_FILE: Duration = Duration::from_secs(10);
-/// Tells each conductor's link folder apart (tests run several).
-static NEXT_DIR: AtomicU64 = AtomicU64::new(0);
 
 /// How long a registration waits for a plugin's state.
 pub(crate) const STATE_TIMEOUT: Duration = Duration::from_millis(500);
@@ -55,8 +47,8 @@ pub(crate) enum PartNews {
 
 pub(crate) struct Plugins {
     host: PathBuf,
-    /// Where link files go (made on first use).
-    dir: PathBuf,
+    /// Where link files go: a private folder made on first use.
+    dir: Option<PathBuf>,
     rate: u32,
     max_block: usize,
     parts: [Option<PluginPart>; 4],
@@ -68,11 +60,7 @@ impl Plugins {
     pub fn new(rate: u32, max_block: usize) -> Plugins {
         Plugins {
             host: default_host(),
-            dir: std::env::temp_dir().join(format!(
-                "fauste-keys-{}-{}",
-                std::process::id(),
-                NEXT_DIR.fetch_add(1, Ordering::Relaxed)
-            )),
+            dir: None,
             rate,
             max_block: max_block.max(1),
             parts: [None, None, None, None],
@@ -111,11 +99,19 @@ impl Plugins {
     }
 
     /// Starts `sound` for part `i` in a new process.
-    pub fn start(&mut self, i: usize, sound: PluginSound) -> Result<(), String> {
-        std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
+    /// `events`: the events one block holds.
+    pub fn start(&mut self, i: usize, sound: PluginSound, events: u32) -> Result<(), String> {
+        let dir = match &self.dir {
+            Some(d) => d.clone(),
+            None => {
+                let d = private_dir(&std::env::temp_dir()).map_err(|e| e.to_string())?;
+                self.dir = Some(d.clone());
+                d
+            }
+        };
         self.next += 1;
-        let path = self.dir.join(format!("part{i}-{}.link", self.next));
-        let link = Link::create(&path, self.max_block as u32, LINK_EVENTS)
+        let path = dir.join(format!("part{i}-{}.link", self.next));
+        let link = Link::create(&path, self.max_block as u32, events)
             .map(Arc::new)
             .map_err(|e| e.to_string())?;
         let mut host = HostProcess::spawn(
@@ -173,8 +169,15 @@ impl Plugins {
     }
 
     /// Starts a scan of `folders` and the system's plugin folders.
-    pub fn start_scan(&mut self, folders: &[String]) -> bool {
+    /// `per_file`: how long each file has; `max_files`: the most looked at.
+    pub fn start_scan(&mut self, folders: &[String], per_file: Duration, max_files: usize) -> bool {
         if self.scan.is_some() {
+            return false;
+        }
+        if !self.host.is_file() {
+            // Without the helper every file would look empty: the list
+            // kept from the last scan stays.
+            tracing::warn!("no plugin scan: {} is missing", self.host.display());
             return false;
         }
         let mut paths: Vec<PathBuf> = folders.iter().map(PathBuf::from).collect();
@@ -184,7 +187,7 @@ impl Plugins {
         let spawned = std::thread::Builder::new()
             .name("fk-plugin-scan".to_owned())
             .spawn(move || {
-                let _ = tx.send(client::scan(&host, &paths, SCAN_PER_FILE));
+                let _ = tx.send(client::scan(&host, &paths, per_file, max_files));
             });
         if let Err(e) = spawned {
             tracing::error!("cannot start the plugin scan: {e}");
@@ -215,7 +218,9 @@ impl Drop for Plugins {
         for p in &mut self.parts {
             *p = None;
         }
-        let _ = std::fs::remove_dir_all(&self.dir);
+        if let Some(dir) = &self.dir {
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
 }
 

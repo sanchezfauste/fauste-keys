@@ -2,7 +2,7 @@
 //! load. One sine voice per key at `velocity · 0.5`, a stereo output,
 //! and a state of one byte (a gain step). Two keys misbehave on purpose:
 //! key 1 makes the next `process` sleep 50 ms (a missed deadline), key 2
-//! aborts the process (a crash).
+//! aborts the process (a crash), key 3 hangs it for good.
 //!
 //! Part of `fk-plugins`' `unsafe` exception (CLAUDE.md rule 6): a CLAP
 //! plugin is a C ABI.
@@ -24,6 +24,8 @@ use clap_sys::stream::{clap_istream, clap_ostream};
 use clap_sys::version::CLAP_VERSION;
 
 const ID: &CStr = c"fauste-keys.test-sine";
+/// Not listed by the factory; see `Sine::strict`.
+const STRICT_ID: &CStr = c"fauste-keys.test-sine-strict";
 
 struct Descriptor(clap_plugin_descriptor);
 // SAFETY-free marker: the descriptor only points at static strings.
@@ -60,6 +62,10 @@ struct Sine {
     voices: [Option<(f64, f64)>; 128],
     gain_step: u8,
     sleep: bool,
+    /// The unlisted strict variant: it refuses to activate and aborts on a
+    /// call CLAP's life cycle does not allow (deactivating or stopping a
+    /// plugin that never started).
+    strict: bool,
 }
 
 #[allow(unsafe_code)]
@@ -87,11 +93,20 @@ mod abi {
 
     unsafe extern "C" fn activate(p: *const clap_plugin, rate: f64, _min: u32, _max: u32) -> bool {
         // SAFETY: see `sine`.
-        unsafe { sine(p) }.rate = rate;
-        true
+        let s = unsafe { sine(p) };
+        s.rate = rate;
+        !s.strict
     }
 
     unsafe extern "C" fn nothing(_p: *const clap_plugin) {}
+
+    unsafe extern "C" fn undo(p: *const clap_plugin) {
+        // SAFETY: see `sine`. The strict variant never activates, so a
+        // deactivate or stop_processing is out of order.
+        if unsafe { sine(p) }.strict {
+            std::process::abort();
+        }
+    }
 
     unsafe extern "C" fn start(_p: *const clap_plugin) -> bool {
         true
@@ -104,6 +119,9 @@ mod abi {
         match velocity {
             Some(_) if k == 2 => std::process::abort(),
             Some(_) if k == 1 => s.sleep = true,
+            Some(_) if k == 3 => loop {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+            },
             Some(v) => {
                 if let Some(slot) = s.voices.get_mut(k) {
                     *slot = Some((0.0, v));
@@ -242,7 +260,13 @@ mod abi {
         id: *const c_char,
     ) -> *const clap_plugin {
         // SAFETY: the host passes a C string.
-        if id.is_null() || unsafe { CStr::from_ptr(id) } != ID {
+        if id.is_null() {
+            return std::ptr::null();
+        }
+        // SAFETY: a non-null C string from the host.
+        let id = unsafe { CStr::from_ptr(id) };
+        let strict = id == STRICT_ID;
+        if id != ID && !strict {
             return std::ptr::null();
         }
         let sine = Box::into_raw(Box::new(Sine {
@@ -252,9 +276,9 @@ mod abi {
                 init: Some(init),
                 destroy: Some(destroy),
                 activate: Some(activate),
-                deactivate: Some(nothing),
+                deactivate: Some(undo),
                 start_processing: Some(start),
-                stop_processing: Some(nothing),
+                stop_processing: Some(undo),
                 reset: Some(nothing),
                 process: Some(process),
                 get_extension: Some(get_extension),
@@ -264,6 +288,7 @@ mod abi {
             voices: [None; 128],
             gain_step: 0,
             sleep: false,
+            strict,
         }));
         // SAFETY: `sine` was just allocated; the plugin struct lives inside
         // it, so its address is stable until `destroy`.
