@@ -129,6 +129,13 @@ to its library sound and a notice says so. Plugins play only on the
 keyboard parts; the style parts and MIDI songs always play your sound
 libraries. Registrations keep the plugin a part plays and its settings.
 
+To change a plugin's sound, press **View** beside its part's sound
+button: the plugin's own window opens (on Linux it runs through X11,
+which Wayland desktops provide). Change what you like and close the
+window, with its close button or with **View** again: the part keeps the
+change, also after a restart. A plugin without a window of its own, or a
+system without a display, gives a notice instead.
+
 ## A suggested set-up
 
 - One good **General MIDI SoundFont** for the styles, added first: a

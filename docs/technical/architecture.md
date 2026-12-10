@@ -911,15 +911,33 @@ part.
   backoff: spin 50 µs, yield up to 500 µs, then sleep 100 µs steps.
 - **The helper.** `scan <file>…` prints one JSON line per instrument
   (`clap::scan_file`); `run --link --plugin --id --rate --block` loads
-  the plugin (`clap::Instance`: entry, factory, `init`, `activate`,
-  `start_processing`; notes as CLAP note events, other channel messages
-  as MIDI events; the first output port's first two channels), prints
-  `ready` or `error <text>`, then serves the link and answers stdin's
-  `state` and `load <base64>`; it ends on `quit` or when the link is
-  stopped, and 500 ms after stdin closes (the app is gone) even if the
-  plugin hangs; a scanning helper watches its stdin the same way. A
-  failed `init`, `activate` or `start_processing` undoes only the steps
-  that succeeded.
+  the plugin (`clap::Instance`: entry, factory, `init`, `activate`),
+  prints `ready` or `error <text>`, and runs two threads, as CLAP's
+  thread rules ask. The audio thread serves the link through a
+  `clap::Processor` (`start_processing` on its first block,
+  `stop_processing` when it ends; notes as CLAP note events, other
+  channel messages as MIDI events; the first output port's first two
+  channels). The main thread answers stdin's `state`, `load <base64>`,
+  `show` and `hide`, and runs the host services a plugin asks for
+  (`clap/host.rs`: thread check, timers, file descriptors to watch on
+  Unix through `poll`, main-thread callbacks, window requests) every
+  5 ms or sooner. It ends on `quit` or when the link is stopped, and
+  500 ms after stdin closes (the app is gone) even if the plugin hangs;
+  a scanning helper watches its stdin the same way. A failed `init` or
+  `activate` undoes only the steps that succeeded.
+- **The window** (the helper's `window` module). `show` creates the
+  plugin's view for the system's window API (X11, Win32, Cocoa) and
+  puts it in a winit window of the helper's, titled with the plugin's
+  name, sized by the plugin (pixels; logical points on macOS) and
+  resizable when it says so; the event loop is made on the first
+  embedded window (X11 forced on Linux, so a Wayland desktop uses
+  XWayland) and pumped by the main loop. A plugin with only a floating
+  window opens that. Resizes go both ways (`adjust_size`, `set_size`;
+  the plugin's `request_resize`). The close button, `hide` and the
+  plugin's own `closed` all end in `window closed` (view destroyed
+  before its window); `window shown` and `window error <text>` answer
+  `show`. The client keeps `window …` lines apart from the state and
+  load answers (`HostProcess::take_window_news`).
 - **The render** (`plugin_out`). `Output::emit` sends a plugin part's
   notes to its `PluginSlot` instead of the synth; CC 0, 7, 10, 11, 32,
   91, 93 and program changes stay with the synth channel, whose state
@@ -948,7 +966,13 @@ part.
   one is given to the render (`SetPlugin`); one that failed or exited,
   like a `PluginDropped` event for a part that is live, makes the part
   fall back: the link is taken back, the choice cleared and a `Notice`
-  (`LoadError::PluginFailed` or `PluginStopped`) shown. When the helper
+  (`LoadError::PluginFailed` or `PluginStopped`) shown.
+  `SetPluginWindow { part, open }` asks the part's helper for its window
+  (only while the plugin plays); `keyboard_plugin_windows` in the
+  snapshot follows the helper's news; when the window closes, the part's
+  state is read back into `sound.keyboard_plugins` (a config change,
+  saved), and a window that cannot open gives `LoadError::PluginWindow`.
+  When the helper
   itself cannot start (missing, no link file) the notice shows but the
   choice is kept; a scan without the helper keeps the old list. Processes end on a short-lived thread
   (`HostProcess` drop: `quit`, then kill after 200 ms). Storing a

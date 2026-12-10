@@ -84,7 +84,8 @@ no sound library either:
   is too slow for the audio, the part goes back to its library sound and
   a notice says so. Choosing a library sound for the part plays it
   instead of the plugin. A part playing a plugin has no FX: the plugin
-  brings its own effects. The plugin's own window is not available yet.
+  brings its own effects, and **View** in that place opens the plugin's
+  own window (see [CLAP instruments](sounds.md#clap-instruments)).
 - **PANIC** silences everything at once.
 
 The status bar shows the voices playing, the processing load, the

@@ -846,3 +846,33 @@ fn the_part_shows_its_plugin() {
     h.run_steps(2);
     assert!(h.query_by_label("Left sound: Warm Pad").is_some());
 }
+
+#[test]
+fn a_plugin_part_has_a_window_toggle() {
+    use fk_model::control::PluginSound;
+    use fk_model::zones::KeyboardPart;
+    let (mut h, fake) = harness();
+    fake.set(|s| {
+        let mut c = (*s.config).clone();
+        c.sound.keyboard_plugins[0] = Some(PluginSound {
+            id: "x.pad".into(),
+            path: "/clap/pad.clap".into(),
+            name: "Warm Pad".into(),
+            state: None,
+        });
+        s.config = std::sync::Arc::new(c);
+        s.keyboard_plugins_live[0] = true;
+    });
+    h.run_steps(2);
+    // A plugin part has no insert effect: the window toggle takes its place.
+    assert!(h.query_by_label("Right 1 effect: none").is_none());
+    h.get_by_label("Right 1: plugin window").click();
+    h.run_steps(2);
+    assert!(fake.commands().iter().any(|c| matches!(
+        c,
+        Command::SetPluginWindow {
+            part: KeyboardPart::Right1,
+            open: true
+        }
+    )));
+}

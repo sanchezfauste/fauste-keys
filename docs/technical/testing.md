@@ -31,19 +31,25 @@
 - **Plugins.** `fk-plugins`' tests build Test Sine
   (`crates/fk-plugins/test-sine`, a sine per key; key 1 makes its next
   block sleep 50 ms, key 2 aborts the process, key 3 hangs it; a one-byte
-  state; an unlisted strict variant, `fauste-keys.test-sine-strict`, that
-  refuses to activate and aborts on a call out of life-cycle order) and the
+  state; it aborts when `process` runs on the host's main thread; a
+  floating-only window that, three timer ticks after it shows, sets the
+  state to 42 and reports itself closed; unlisted variants
+  `fauste-keys.test-sine-strict`, which refuses to activate and aborts on
+  a call out of life-cycle order, and `fauste-keys.test-sine-plain`,
+  which has no window) and the
   `fauste-keys-plugin-host` helper with a nested `cargo build` into
   `target/fk-plugins-test` (`testing::build_test_artifacts`, behind the
   `testing` feature; the outer `cargo test` holds the main target's
   lock). `link` runs both sides of the shared memory in two threads;
-  `clap` loads the plugin in the test process (pitch, state, bad files,
-  unknown ids); `host` drives the real helper (scan, render, a missed
-  deadline, a crash, stdin closing, state). `fk-engine`'s
+  `clap` loads the plugin in the test process (pitch on an audio thread,
+  state, the floating window and timers, bad files, unknown ids); `host`
+  drives the real helper (scan, render, a missed deadline, a crash, stdin
+  closing, state while blocks run, the window and its news). `fk-engine`'s
   `tests/it/plugins.rs` plays Test Sine on a keyboard part end to end
   with 1024-frame blocks (many helpers run at once in a test run):
   fallback on a crash and on misses, registrations with state, the plugin
-  folders and list, and the render under `assert_no_alloc`.
+  folders and list, the window keeping its change, and the render under
+  `assert_no_alloc`.
 - **Fixtures are written, not committed.** `fk_midi::testing::SmfWriter`
   (feature `testing`) builds MIDI files, including lying chunk lengths;
   `fk-style`'s `tests/it/support.rs` builds style files (sections,

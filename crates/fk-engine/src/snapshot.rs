@@ -106,6 +106,8 @@ pub struct AppSnapshot {
     /// Per keyboard part: its plugin plays (its process is ready); false
     /// while it starts and for a sampler sound.
     pub keyboard_plugins_live: [bool; 4],
+    /// Per keyboard part: its plugin's window is open.
+    pub keyboard_plugin_windows: [bool; 4],
 }
 
 /// The last of the style and the song loaded or started (Phase 3 design
@@ -184,6 +186,7 @@ impl Default for AppSnapshot {
             plugins_revision: 0,
             plugin_scan_running: false,
             keyboard_plugins_live: [false; 4],
+            keyboard_plugin_windows: [false; 4],
         }
     }
 }

@@ -11,7 +11,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
 use crossbeam_channel::Receiver;
 use fk_model::control::PluginSound;
-use fk_plugins::client::{self, HostProcess, HostStatus};
+use fk_plugins::client::{self, HostProcess, HostStatus, WindowNews};
 use fk_plugins::link::{Link, private_dir};
 
 pub use fk_plugins::client::{PluginEntry, read_list, write_list};
@@ -35,6 +35,8 @@ pub(crate) struct PluginPart {
     pub link: Arc<Link>,
     /// The render plays it (its process said it is ready).
     pub live: bool,
+    /// Its window is open (the helper said so).
+    window: bool,
 }
 
 /// What a round found about a part's plugin.
@@ -43,6 +45,12 @@ pub(crate) enum PartNews {
     Ready(Arc<Link>),
     /// It did not start, or it ended: fall back.
     Failed(Option<String>),
+    /// Its window opened.
+    WindowShown,
+    /// Its window closed: what the player changed in it is in its state.
+    WindowClosed,
+    /// Its window could not open, and why.
+    WindowFailed(String),
 }
 
 pub(crate) struct Plugins {
@@ -135,6 +143,7 @@ impl Plugins {
                 host,
                 link,
                 live: false,
+                window: false,
             });
         }
         Ok(())
@@ -154,8 +163,42 @@ impl Plugins {
                 HostStatus::Exited => news.push((i, PartNews::Failed(None))),
                 _ => {}
             }
+            for w in p.host.take_window_news() {
+                let n = match w {
+                    WindowNews::Shown if !p.window => PartNews::WindowShown,
+                    WindowNews::Closed if p.window => PartNews::WindowClosed,
+                    WindowNews::Failed(why) => PartNews::WindowFailed(why),
+                    _ => continue,
+                };
+                p.window = matches!(n, PartNews::WindowShown);
+                news.push((i, n));
+            }
         }
         news
+    }
+
+    /// Opens or closes part `i`'s plugin window; false when the part has
+    /// no plugin playing.
+    pub fn set_window(&mut self, i: usize, open: bool) -> bool {
+        let Some(p) = self.parts.get_mut(i).and_then(Option::as_mut) else {
+            return false;
+        };
+        if !p.live {
+            return false;
+        }
+        if open {
+            p.host.show_window()
+        } else {
+            p.host.hide_window()
+        }
+    }
+
+    /// Whether part `i`'s plugin window is open.
+    pub fn window_open(&self, i: usize) -> bool {
+        self.parts
+            .get(i)
+            .and_then(Option::as_ref)
+            .is_some_and(|p| p.window)
     }
 
     /// Part `i`'s plugin as a registration keeps it, with its state now.

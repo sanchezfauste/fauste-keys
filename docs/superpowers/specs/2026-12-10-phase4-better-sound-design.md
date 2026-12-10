@@ -365,6 +365,19 @@ it, and closes it; the change stays with the part.
   through the helper and the conductor; an embedded window needs a
   display and is not tested in CI.
 
+### As built (plan 4.6)
+
+- The window toggle is **View**, in the place of the FX button (a plugin
+  part has no insert effect); it is enabled once the plugin plays.
+- The helper's main loop runs every 5 ms or sooner; on Unix it waits on
+  the plugin's file descriptors with `poll`.
+- The wrapper splits window opening into `create_window` (the view and
+  its size) and `attach_window` (the helper's window as parent), the
+  order CLAP gives.
+- A third test variant, `fauste-keys.test-sine-plain`, has no window.
+- The embedded path (a view in the helper's window) has no automated
+  test: it needs a display and a plugin with an embeddable view.
+
 ## Configuration
 
 New fields, each with its default and range in `Config::validate`:

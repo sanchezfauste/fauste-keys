@@ -480,3 +480,52 @@ fn a_missing_helper_keeps_the_choice_and_the_list() {
     assert_eq!(*rig.snap().plugins, vec![known]);
     assert_eq!(rig.snap().plugins_revision, revision);
 }
+
+#[test]
+fn closing_the_window_keeps_the_change() {
+    let mut rig = PluginRig::new(Config::default());
+    rig.plugin_plays();
+    rig.send(Command::SetPluginWindow {
+        part: KeyboardPart::Right1,
+        open: true,
+    });
+    rig.until("the window opens", |rig| {
+        rig.snap().keyboard_plugin_windows[0]
+    });
+    // Test Sine's window sets its state to 42 and closes by itself.
+    rig.until("the window closes", |rig| {
+        !rig.snap().keyboard_plugin_windows[0]
+    });
+    let kept = rig.snap().config.sound.keyboard_plugins[0].clone().unwrap();
+    assert_eq!(kept.state.as_deref(), Some("Kg=="));
+    assert!(rig.snap().messages.is_empty(), "{:?}", rig.snap().messages);
+}
+
+#[test]
+fn a_plugin_without_a_window_gives_a_notice() {
+    let mut rig = PluginRig::new(Config::default());
+    let plain = PluginSound {
+        id: "fauste-keys.test-sine-plain".into(),
+        ..sine_sound(None)
+    };
+    rig.send(Command::SetKeyboardPlugin {
+        part: KeyboardPart::Right1,
+        plugin: Some(plain),
+    });
+    rig.until("the plugin is live", |rig| {
+        rig.snap().keyboard_plugins_live[0]
+    });
+    rig.send(Command::SetPluginWindow {
+        part: KeyboardPart::Right1,
+        open: true,
+    });
+    rig.until("a notice", |rig| {
+        rig.snap()
+            .messages
+            .iter()
+            .any(|n| matches!(&n.error, LoadError::PluginWindow(_)))
+    });
+    assert!(!rig.snap().keyboard_plugin_windows[0]);
+    // The plugin keeps playing.
+    assert!(rig.snap().config.sound.keyboard_plugins[0].is_some());
+}
