@@ -40,15 +40,29 @@ the maximum number of voices.
   for a light touch, *Hard* needs a firmer one, *Fixed* plays every note
   at one velocity. The small graph shows the curve: the played velocity
   across, the sounding one up.
-- **Pedals and controls**: each line is a control (a pedal, a key, a
-  controller) and what it does. The trash button removes a binding.
-  To add one, choose an action under **Action to learn**, press
-  **Learn**, then press the pedal, key or controller: it is bound at once,
-  an action has one control and a control one action (learning again
-  replaces the old binding). **Cancel** stops waiting; leaving the tab or the settings
-  cancels too. **Restore the default pedals** brings back the shipped
-  bindings: the soft pedal for the next variation and the sostenuto pedal
-  for Start/Stop.
+Pedals, controls and computer keys are set in **Controls**.
+
+## Controls
+
+- **Switch threshold**, **Switch hysteresis**, **Debounce (ms)**: how a
+  pedal or controller used as a switch counts a press. It turns on at the
+  threshold, off below the threshold minus the hysteresis, and a press
+  that comes sooner than the debounce time after a release is a bounce
+  and is ignored.
+- **Restore all defaults** brings back the shipped controls and keys:
+  the soft pedal for the next variation, the sostenuto pedal for
+  Start/Stop, and the keys listed in
+  [getting started](getting-started.md#computer-keyboard-shortcuts).
+- Then one line per action: its MIDI control and its computer key, or
+  "–". For each, the crosshair or keyboard button **learns** it (press
+  the pedal, controller, MIDI key or computer key next; Escape or
+  **Cancel** stops waiting; keys with Ctrl, Alt or Command are not
+  learned), the trash button removes it, and the last button **resets**
+  the action to its default control and key. An action has one control
+  and one key, and a control or key one action: if what you learn or
+  reset belongs to another action, a window asks whether to **Move** it
+  or **Keep** things as they are. Leaving the tab or the settings stops
+  any learning.
 
 ## Arranger
 

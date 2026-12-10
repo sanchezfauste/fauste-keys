@@ -194,47 +194,6 @@ fn audio_shows_priority_and_latency() {
 }
 
 #[test]
-fn bindings_list_names_source_and_action() {
-    let (mut h, _) = harness();
-    open(&mut h, "MIDI");
-    for text in [
-        "CC 67, any channel",
-        "Next variation",
-        "CC 66, any channel",
-        "Start / stop",
-    ] {
-        assert!(h.query_by_label(text).is_some(), "{text}");
-    }
-}
-
-#[test]
-fn learn_and_cancel() {
-    let (mut h, fake) = harness();
-    open(&mut h, "MIDI");
-    h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Action to learn")
-        .click();
-    h.run_steps(2);
-    h.get_by_label("Fill").click();
-    h.run_steps(2);
-    h.get_by_label("Learn").click();
-    h.run_steps(2);
-    assert!(
-        matches!(
-            fake.commands().last(),
-            Some(Command::Learn(Some(ControlAction::Fill)))
-        ),
-        "{:?}",
-        fake.commands()
-    );
-    fake.set(|s| s.learn = Some(ControlAction::Fill));
-    h.run_steps(2);
-    assert!(h.query_by_label_contains("Press a pedal").is_some());
-    h.get_by_label("Cancel").click();
-    h.run_steps(2);
-    assert!(matches!(fake.commands().last(), Some(Command::Learn(None))));
-}
-
-#[test]
 fn leaving_settings_cancels_learn() {
     let (mut h, fake) = harness();
     open(&mut h, "MIDI");
@@ -243,21 +202,6 @@ fn leaving_settings_cancels_learn() {
     h.get_by_label("Back").click();
     h.run_steps(2);
     assert!(matches!(fake.commands().last(), Some(Command::Learn(None))));
-}
-
-#[test]
-fn removing_a_binding() {
-    let (mut h, fake) = harness();
-    open(&mut h, "MIDI");
-    h.get_by_label("Remove CC 67, any channel").click();
-    h.run_steps(2);
-    match fake.commands().last() {
-        Some(Command::SetBindings(b)) => {
-            assert_eq!(b.len(), 1);
-            assert_eq!(b[0].action, ControlAction::StartStop);
-        }
-        other => panic!("{other:?}"),
-    }
 }
 
 #[test]

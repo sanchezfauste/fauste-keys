@@ -193,6 +193,14 @@ the index so a rebuild never loses it)*
 - Computer shortcuts become remappable (`controls.shortcuts`); Phase 1's
   defaults are the defaults.
 - Pedals keep their switch semantics (threshold, hysteresis, debounce).
+- *As built:* a tab of its own, **Controls**, after MIDI, with the pedal
+  switch fields (threshold, hysteresis, debounce) at the top and **Restore
+  all defaults** (both lists); one control and one key per action, one
+  action per control and per key (the Phase 1 learn rule); a key is
+  learned from the next press without Ctrl, Alt or Command, Escape
+  cancelling; a learned MIDI control another action has waits in the
+  snapshot (`learn_offer`) for Move (`ConfirmLearn`). Configuration
+  schema 2 gives files written before it the new default keys.
 
 ## What is left to the builder
 

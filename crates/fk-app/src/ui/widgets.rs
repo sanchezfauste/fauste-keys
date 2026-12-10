@@ -107,13 +107,13 @@ pub(crate) fn gesture_slider(
 
 /// A number field that reports its value once per gesture, as
 /// [`gesture_slider`] does.
-pub(crate) fn gesture_number(
+pub(crate) fn gesture_number<T: egui::emath::Numeric>(
     ui: &mut Ui,
-    held: &mut Option<u8>,
-    saved: u8,
-    range: std::ops::RangeInclusive<u8>,
+    held: &mut Option<T>,
+    saved: T,
+    range: std::ops::RangeInclusive<T>,
     name: &str,
-) -> Option<u8> {
+) -> Option<T> {
     if *held == Some(saved) {
         *held = None;
     }

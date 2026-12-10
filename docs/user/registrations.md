@@ -44,7 +44,7 @@ Sync start and stop and accompaniment on/off are always recalled.
 | S | Store mode |
 
 Every slot up to 16, the bank arrows and store mode can also be bound to a
-MIDI control or pedal in **Settings › MIDI**. A slot pressed from a MIDI
+MIDI control or pedal in **Settings › Controls**. A slot pressed from a MIDI
 control in store mode stores at once, named after the style.
 
 ## Where banks are kept

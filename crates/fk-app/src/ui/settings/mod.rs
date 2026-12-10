@@ -3,6 +3,7 @@
 
 mod arranger;
 mod audio;
+mod controls;
 mod interface;
 mod library;
 mod midi;
@@ -19,6 +20,7 @@ pub(crate) enum Tab {
     #[default]
     Audio,
     Midi,
+    Controls,
     Arranger,
     Sound,
     Library,
@@ -26,9 +28,10 @@ pub(crate) enum Tab {
 }
 
 impl Tab {
-    const ALL: [Tab; 6] = [
+    const ALL: [Tab; 7] = [
         Tab::Audio,
         Tab::Midi,
+        Tab::Controls,
         Tab::Arranger,
         Tab::Sound,
         Tab::Library,
@@ -39,6 +42,7 @@ impl Tab {
         match self {
             Tab::Audio => "settings-audio",
             Tab::Midi => "settings-midi",
+            Tab::Controls => "settings-controls",
             Tab::Arranger => "settings-arranger",
             Tab::Sound => "settings-sound",
             Tab::Library => "settings-library",
@@ -47,13 +51,13 @@ impl Tab {
     }
 }
 
+#[derive(Default)]
 pub(crate) struct SettingsState {
     pub tab: Tab,
     /// The interface scale while its slider is held.
     pub scale: Option<f32>,
     pub audio: audio::AudioDraft,
-    /// The action Learn binds next.
-    pub learn: fk_model::control::ControlAction,
+    pub controls: controls::ControlsState,
     /// The late-fill point, split point and voice count while dragged.
     pub late_fill: Option<f32>,
     pub split: Option<u8>,
@@ -66,25 +70,6 @@ pub(crate) struct SettingsState {
     pub popup_open: bool,
     /// The sound picker, choosing for a sound-map entry.
     pub picker: Option<crate::ui::picker::Picker>,
-}
-
-impl Default for SettingsState {
-    fn default() -> Self {
-        SettingsState {
-            tab: Tab::default(),
-            scale: None,
-            audio: audio::AudioDraft::default(),
-            learn: fk_model::control::ControlAction::StartStop,
-            late_fill: None,
-            split: None,
-            voices: None,
-            taps: None,
-            slots: None,
-            fixed: None,
-            popup_open: false,
-            picker: None,
-        }
-    }
 }
 
 /// What the settings ask of the app after a frame.
@@ -114,17 +99,20 @@ pub(crate) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) -> Out
             {
                 state.tab = tab;
                 state.audio = audio::AudioDraft::default();
-                cancel_learn(f);
+                cancel_learn(f, state);
             }
         }
     });
     ui.separator();
+    // Escape answers a learning or question of the Controls tab first.
+    let capturing = state.controls.capturing(f);
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .show(ui, |ui| match state.tab {
             Tab::Interface => interface::show(ui, f, state),
             Tab::Audio => audio::show(ui, f, state),
             Tab::Midi => midi::show(ui, f, state),
+            Tab::Controls => controls::show(ui, f, &mut state.controls),
             Tab::Arranger => arranger::show(ui, f, state),
             Tab::Sound => sound::show(ui, f, state),
             Tab::Library => library::show(ui, f),
@@ -140,7 +128,7 @@ pub(crate) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) -> Out
     // A popup open in the last frame took this Escape to close itself.
     let popup_was_open = std::mem::replace(&mut state.popup_open, egui::Popup::is_any_open(&ctx));
     let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
-    if escape && !popup_was_open && !ui.ctx().text_edit_focused() {
+    if escape && !popup_was_open && !capturing && !ui.ctx().text_edit_focused() {
         outcome = Outcome::Leave;
     }
     if outcome == Outcome::Leave {
@@ -182,13 +170,14 @@ pub(crate) fn combo(
 pub(crate) fn leave(f: &Frame<'_>, state: &mut SettingsState) {
     state.audio = audio::AudioDraft::default();
     state.picker = None;
-    cancel_learn(f);
+    cancel_learn(f, state);
 }
 
 /// A Learn waiting for a control ends when its tab or the settings close,
 /// so the next pedal press acts as usual.
-fn cancel_learn(f: &Frame<'_>) {
-    if f.snap.learn.is_some() {
+fn cancel_learn(f: &Frame<'_>, state: &mut SettingsState) {
+    state.controls.cancel();
+    if f.snap.learn.is_some() || f.snap.learn_offer.is_some() {
         f.send(fk_engine::conductor::Command::Learn(None));
     }
 }
