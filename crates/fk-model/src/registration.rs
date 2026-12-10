@@ -1,6 +1,7 @@
 //! Registrations (spec §3.6, Phase 2 design §2.2): the panel set-up kept
 //! in a numbered slot of a bank and recalled at once.
 
+use crate::insert::InsertSettings;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{ChordMode, ChorusType, ReverbType};
@@ -33,7 +34,7 @@ impl FreezeGroup {
 }
 
 /// One keyboard part as a registration keeps it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PartSettings {
     /// `None` = the General MIDI default for the part.
@@ -43,6 +44,8 @@ pub struct PartSettings {
     /// Octaves, −2..=2.
     pub octave: i8,
     pub on: bool,
+    /// The part's insert effect (kept with the Sounds group).
+    pub insert: InsertSettings,
 }
 
 impl Default for PartSettings {
@@ -52,6 +55,7 @@ impl Default for PartSettings {
             volume: 100,
             octave: 0,
             on: true,
+            insert: InsertSettings::default(),
         }
     }
 }
@@ -133,6 +137,7 @@ impl Registration {
         for p in &mut self.parts {
             p.octave = p.octave.clamp(-2, 2);
             p.volume = p.volume.min(127);
+            p.insert.sanitize();
         }
         for db in [
             &mut self.eq_low_db,

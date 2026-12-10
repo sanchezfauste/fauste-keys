@@ -4,6 +4,7 @@
 //! publishes snapshots. `step` does one round of work at the time it is
 //! given, so tests drive it; `spawn` runs it on its own thread.
 
+use fk_model::insert::InsertSettings;
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -1199,6 +1200,7 @@ impl Conductor {
             on: KeyboardPart::ALL
                 .get(i)
                 .is_some_and(|p| self.zones.enabled.contains(*p)),
+            insert: InsertSettings::default(),
         });
         let s = &self.config.sound;
         Registration {

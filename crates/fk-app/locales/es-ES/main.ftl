@@ -235,6 +235,7 @@ action-song-play-pause = Canción: reproducir / pausa
 action-song-stop = Canción: parar
 action-song-bar-back = Canción: compás anterior
 action-song-bar-forward = Canción: compás siguiente
+action-rotary-speed = Altavoz rotatorio: lento/rápido
 action-song-tempo-up = Subir el tempo de la canción
 action-song-tempo-down = Bajar el tempo de la canción
 action-open-songs = Abrir las canciones

@@ -235,6 +235,7 @@ action-song-play-pause = Song play / pause
 action-song-stop = Song stop
 action-song-bar-back = Song: previous bar
 action-song-bar-forward = Song: next bar
+action-rotary-speed = Rotary speaker: slow/fast
 action-song-tempo-up = Song tempo up
 action-song-tempo-down = Song tempo down
 action-open-songs = Open the songs
