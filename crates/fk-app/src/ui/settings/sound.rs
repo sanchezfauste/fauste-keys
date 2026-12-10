@@ -26,7 +26,13 @@ pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
 }
 
 fn sources(ui: &mut Ui, f: &Frame<'_>) {
-    ui.label(f.t.tr("settings-sources"));
+    ui.horizontal(|ui| {
+        ui.label(f.t.tr("settings-sources"));
+        ui.hyperlink_to(
+            f.t.tr("settings-sounds-guide"),
+            crate::ui::about::sounds_guide_url(),
+        );
+    });
     let mut remove = None;
     for (i, s) in f.snap.sources.iter().enumerate() {
         ui.horizontal(|ui| {

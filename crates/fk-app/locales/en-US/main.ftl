@@ -254,6 +254,7 @@ settings-bass-inversion = Bass inversion
 settings-tap-starts = Tapping while stopped starts the style
 settings-stop-with-ending = Stop plays the ending
 settings-sources = Sound libraries
+settings-sounds-guide = Where to find sounds
 settings-source-detail = { $sounds } sounds · { $memory } · { $warnings } warnings
 settings-remove-source = Remove { $name }
 settings-loading = Loading { $file }…

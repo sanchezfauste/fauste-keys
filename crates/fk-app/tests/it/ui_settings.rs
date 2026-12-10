@@ -536,3 +536,19 @@ fn stage_mode_is_a_setting() {
     let sent = configs(&fake);
     assert!(sent.last().is_some_and(|c| c.ui.stage_mode), "{sent:?}");
 }
+
+#[test]
+fn sound_tab_links_the_sounds_guide() {
+    let (mut h, _fake) = harness();
+    open(&mut h, "Sound");
+    assert!(h.query_by_label("Where to find sounds").is_some());
+    let url = fk_app::ui::about::sounds_guide_url();
+    assert!(url.starts_with(fk_app::ui::about::REPO_URL));
+    assert!(
+        url.ends_with(&format!(
+            "/blob/v{}/docs/user/sounds.md",
+            env!("CARGO_PKG_VERSION")
+        )),
+        "{url}"
+    );
+}

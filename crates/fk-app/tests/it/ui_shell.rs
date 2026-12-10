@@ -89,3 +89,15 @@ fn escape_closes_about_without_a_panic() {
         fake.commands()
     );
 }
+
+/// Hyperlinks (About, the sound guide) only open a browser when eframe
+/// is built with its `links` feature.
+#[test]
+fn eframe_is_built_to_open_links() {
+    let manifest = include_str!("../../../../Cargo.toml");
+    let eframe = manifest
+        .lines()
+        .find(|l| l.starts_with("eframe"))
+        .expect("eframe in the workspace dependencies");
+    assert!(eframe.contains("\"links\""), "{eframe}");
+}
