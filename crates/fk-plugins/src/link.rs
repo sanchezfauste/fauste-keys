@@ -336,9 +336,14 @@ pub fn private_dir(parent: &Path) -> io::Result<PathBuf> {
     for _ in 0..64 {
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
         let dir = parent.join(format!("fauste-keys-{}-{nanos:x}-{n}", std::process::id()));
-        let mut b = std::fs::DirBuilder::new();
         #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
+        let b = {
+            let mut b = std::fs::DirBuilder::new();
+            std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
+            b
+        };
+        #[cfg(not(unix))]
+        let b = std::fs::DirBuilder::new();
         match b.create(&dir) {
             Ok(()) => return Ok(dir),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
