@@ -254,6 +254,7 @@ settings-bass-inversion = Inversión del bajo
 settings-tap-starts = Marcar el tempo con el estilo parado lo inicia
 settings-stop-with-ending = Parar toca el final
 settings-sources = Bibliotecas de sonidos
+settings-sounds-guide = Dónde encontrar sonidos
 settings-source-detail = { $sounds } sonidos · { $memory } · { $warnings } avisos
 settings-remove-source = Quitar { $name }
 settings-loading = Cargando { $file }…
