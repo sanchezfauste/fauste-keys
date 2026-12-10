@@ -129,18 +129,28 @@ impl PluginRig {
     }
 
     fn plugin_plays(&mut self) {
-        self.send(Command::SetKeyboardPlugin {
-            part: KeyboardPart::Right1,
-            plugin: Some(sine_sound(None)),
-        });
+        let choose = |rig: &mut PluginRig| {
+            rig.send(Command::SetKeyboardPlugin {
+                part: KeyboardPart::Right1,
+                plugin: Some(sine_sound(None)),
+            });
+        };
+        choose(self);
         // The part plays the plugin once its process is ready: a note
-        // then sounds with no sampler voice.
+        // then sounds with no sampler voice. A test with a low miss limit
+        // may see the plugin dropped while a loaded machine starts it: it
+        // is chosen again.
         self.until("the plugin is live", |rig| {
             rig.snap().keyboard_plugins_live[0]
         });
         self.key(69, true);
         self.until("the plugin sounds", |rig| {
-            rig.tick().iter().any(|x| x.abs() > 0.01)
+            if rig.snap().config.sound.keyboard_plugins[0].is_none() {
+                choose(rig);
+                rig.key(69, false);
+                rig.key(69, true);
+            }
+            rig.tick().iter().any(|x| x.abs() > 0.01) && rig.snap().keyboard_plugins_live[0]
         });
         assert!(
             self.r
@@ -400,6 +410,7 @@ fn a_crash_and_its_misses_give_one_notice() {
     cfg.tuning.plugin_misses_to_drop = 8;
     let mut rig = PluginRig::new(cfg);
     rig.plugin_plays();
+    let before = rig.snap().messages.len();
     rig.key(2, true);
     rig.until("the part falls back", |rig| {
         rig.snap().config.sound.keyboard_plugins[0].is_none()
@@ -408,7 +419,7 @@ fn a_crash_and_its_misses_give_one_notice() {
     for _ in 0..30 {
         rig.tick();
     }
-    let notices = rig.snap().messages.len();
+    let notices = rig.snap().messages.len() - before;
     assert_eq!(notices, 1, "{:?}", rig.snap().messages);
 }
 
