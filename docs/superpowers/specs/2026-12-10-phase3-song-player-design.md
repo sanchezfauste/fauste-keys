@@ -147,7 +147,10 @@ Three plans, in this order, each merged before the next:
   carries them (3.3).
 - **Style and song are exclusive:** starting the song stops the style at
   once (no ending), and starting the style pauses the song (it keeps its
-  position, so the player can come back to it) *(call)*. The keyboard
+  position, so the player can come back to it) *(call)*.
+  **R34:** the style's stop for a starting song is immediate: no
+  ending, even with `arranger.stop_with_ending`; the variation and sync
+  start stay as they are (`Request::StopNow`). The keyboard
   parts keep playing over either.
 - **In front:** the last of style and song to be loaded or started is "in
   front" *(call)*. `StartStop` (Space and the sostenuto pedal by default)
