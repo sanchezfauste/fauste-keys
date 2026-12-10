@@ -256,3 +256,17 @@ fn schema_3_gains_the_rotary_key() {
     let s = load_config(&path, 0).config.controls.shortcuts;
     assert!(s.iter().any(|x| x.action == A::RotarySpeed && x.key == "R"));
 }
+
+#[test]
+fn old_full_keyboard_window_loads_as_chord_window() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    std::fs::write(
+        &path,
+        r#"{"schema_version": 4, "arranger": {"full_keyboard_window_ms": 120}}"#,
+    )
+    .unwrap();
+    let loaded = load_config(&path, 3);
+    assert_eq!(loaded.config.arranger.chord_window_ms, 120);
+    assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+}

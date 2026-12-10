@@ -47,6 +47,17 @@ fn rescans_only_changed_files() {
     let r = scan(&index, std::slice::from_ref(&root));
     assert_eq!((r.added, r.updated, r.removed), (0, 0, 0));
     std::fs::write(&a, crate::support::style_file(400_000, &[])).unwrap();
+    // Same size: the scan sees the change by its time. Set it later
+    // explicitly, as some file systems keep a coarse clock and a rewrite
+    // within the same tick keeps the old time.
+    let later =
+        std::fs::metadata(&a).unwrap().modified().unwrap() + std::time::Duration::from_secs(5);
+    std::fs::File::options()
+        .write(true)
+        .open(&a)
+        .unwrap()
+        .set_modified(later)
+        .unwrap();
     let r = scan(&index, &[root]);
     assert_eq!(r.updated, 1);
     let hit = all(&index).into_iter().find(|h| h.name == "a").unwrap();

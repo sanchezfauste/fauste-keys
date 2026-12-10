@@ -271,3 +271,50 @@ mod window {
         });
     }
 }
+
+#[test]
+fn r8_single_finger_reads_a_full_triad() {
+    let sf = |list: &[u8]| recognize(keys(list), ChordMode::SingleFinger, false);
+    // Three keys forming a chord are that chord, not a one-finger shape
+    // on the highest key (C-E-G is C, not G7).
+    assert_eq!(sf(&[C, C + 4, C + 7]), chord(0, ChordType::Major));
+    assert_eq!(sf(&[C, C + 3, C + 7]), chord(0, ChordType::Minor));
+    assert_eq!(sf(&[C + 4, C + 7, C + 12]), chord(0, ChordType::Major));
+    // Only full triads: C-E-Bb is the one-finger shape on Bb (Bb7).
+    assert_eq!(sf(&[C, C + 4, C + 10]), chord(10, ChordType::Seventh));
+    // Shapes that form no chord stay one-finger shapes.
+    assert_eq!(sf(&[C - 3, C - 2, C]), chord(0, ChordType::Minor7));
+}
+
+#[test]
+fn single_finger_is_the_default_mode() {
+    assert_eq!(
+        fk_model::config::ArrangerConfig::default().chord_mode,
+        ChordMode::SingleFinger
+    );
+}
+
+#[test]
+fn r8_single_finger_keeps_its_minor_seventh_shapes() {
+    let sf = |list: &[u8]| recognize(keys(list), ChordMode::SingleFinger, false);
+    // Root + nearest white + nearest black below, on every root.
+    for root in 0..12u8 {
+        let k = C + root;
+        let white = (1..12)
+            .map(|d| k - d)
+            .find(|n| !matches!(n % 12, 1 | 3 | 6 | 8 | 10))
+            .unwrap();
+        let black = (1..12)
+            .map(|d| k - d)
+            .find(|n| matches!(n % 12, 1 | 3 | 6 | 8 | 10))
+            .unwrap();
+        assert_eq!(
+            sf(&[white, black, k]),
+            chord(root, ChordType::Minor7),
+            "root {root}"
+        );
+    }
+    // Only full triads take the chord reading: G-A-C is still C7.
+    assert_eq!(sf(&[C - 5, C - 3, C]), chord(0, ChordType::Seventh));
+    assert_eq!(sf(&[C - 10, C - 5, C]), chord(0, ChordType::Seventh)); // D-G-C
+}

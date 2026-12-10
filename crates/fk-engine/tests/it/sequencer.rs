@@ -425,7 +425,7 @@ fn r9_sync_start_waits_for_the_full_keyboard_chord() {
         &mut h,
         RenderCommand::SetArranger(fk_model::config::ArrangerConfig {
             chord_mode: fk_model::config::ChordMode::FullKeyboard,
-            full_keyboard_window_ms: 50,
+            chord_window_ms: 50,
             ..fk_model::config::ArrangerConfig::default()
         }),
     );

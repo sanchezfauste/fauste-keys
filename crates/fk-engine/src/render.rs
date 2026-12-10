@@ -507,7 +507,7 @@ impl Render {
 
     /// The full-keyboard window in frames (R9).
     fn window_frames(&self) -> u32 {
-        (u64::from(self.arranger.full_keyboard_window_ms) * u64::from(self.rate) / 1000) as u32
+        (u64::from(self.arranger.chord_window_ms) * u64::from(self.rate) / 1000) as u32
     }
 
     /// Advances the full-keyboard window by this pass (R9).

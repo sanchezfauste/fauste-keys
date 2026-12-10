@@ -117,7 +117,7 @@ impl Default for Registration {
             parts: Default::default(),
             split_point: 54,
             left_chords: true,
-            chord_mode: ChordMode::Fingered,
+            chord_mode: ChordMode::SingleFinger,
             reverb_type: ReverbType::Hall,
             chorus_type: ChorusType::Chorus,
             eq_low_db: 0.0,

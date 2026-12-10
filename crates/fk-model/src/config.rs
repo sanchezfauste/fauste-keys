@@ -119,8 +119,8 @@ impl Default for MidiConfig {
 /// How chords are read from the keys (spec §3.3).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ChordMode {
-    SingleFinger,
     #[default]
+    SingleFinger,
     Fingered,
     /// Chords from every held key, after a short window (R9).
     FullKeyboard,
@@ -130,7 +130,7 @@ pub enum ChordMode {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ArrangerConfig {
-    /// Default `Fingered`.
+    /// Default `SingleFinger` (which also reads full chords, R8).
     pub chord_mode: ChordMode,
     /// Lowest key of the right-hand zone. Default 54 (F#3); 0..=127.
     pub split_point: u8,
@@ -155,15 +155,16 @@ pub struct ArrangerConfig {
     pub bass_inversion: bool,
     /// Start/Stop while running plays the ending. Default off.
     pub stop_with_ending: bool,
-    /// `FullKeyboard`: how long after the last key-down the held keys are
-    /// read (R9). Default 50 ms; 0..=500.
-    pub full_keyboard_window_ms: u16,
+    /// `SingleFinger` and `FullKeyboard`: how long after the last
+    /// key-down the held keys are read, so a chord struck over a few
+    /// milliseconds is read once (R8, R9). Default 50 ms; 0..=500.
+    pub chord_window_ms: u16,
 }
 
 impl Default for ArrangerConfig {
     fn default() -> Self {
         Self {
-            chord_mode: ChordMode::Fingered,
+            chord_mode: ChordMode::SingleFinger,
             split_point: 54,
             sync_start: true,
             sync_stop: false,
@@ -175,7 +176,7 @@ impl Default for ArrangerConfig {
             left_hold: true,
             bass_inversion: false,
             stop_with_ending: false,
-            full_keyboard_window_ms: 50,
+            chord_window_ms: 50,
         }
     }
 }
@@ -562,10 +563,10 @@ impl Config {
         );
         clamp_to(&mut r.tap_taps, 2, 8, "arranger.tap_taps", &mut w);
         clamp_to(
-            &mut r.full_keyboard_window_ms,
+            &mut r.chord_window_ms,
             0,
             500,
-            "arranger.full_keyboard_window_ms",
+            "arranger.chord_window_ms",
             &mut w,
         );
 

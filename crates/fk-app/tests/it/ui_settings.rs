@@ -280,12 +280,12 @@ fn arranger_toggles_send_config() {
     h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Chord mode")
         .click();
     h.run_steps(2);
-    h.get_by_label("Single finger").click();
+    h.get_by_label("Fingered").click();
     h.run_steps(2);
     let last = configs(&fake).pop().unwrap();
     assert_eq!(
         last.arranger.chord_mode,
-        fk_model::config::ChordMode::SingleFinger
+        fk_model::config::ChordMode::Fingered
     );
 }
 

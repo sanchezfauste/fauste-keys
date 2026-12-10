@@ -216,7 +216,15 @@ impl Keyboard {
             return news;
         }
         if now.is_empty() {
-            self.window.cancel();
+            let fresh = self.window.flush();
+            if ctx.arranger.chord_mode == ChordMode::SingleFinger
+                && let Some(fresh) = fresh
+            {
+                // A tap shorter than the window still plays its chord:
+                // read the keys it struck (R8).
+                news.chord_changed = self.read_chord(fresh, ctx);
+                news.chord_zone_pressed = std::mem::take(&mut self.zone_pending);
+            }
             if std::mem::take(&mut self.zone_pending) {
                 // The press was never reported: neither is the release.
                 return news;
@@ -234,10 +242,11 @@ impl Keyboard {
         if now.len() < before.len() {
             return news;
         }
-        if ctx.arranger.chord_mode == ChordMode::FullKeyboard {
+        if ctx.arranger.chord_mode != ChordMode::Fingered {
             // The hand lands over a few milliseconds: read the keys once
-            // it has (R9). The press waits too, so sync start begins with
-            // the chord.
+            // it has, so a struck chord never passes through one-finger
+            // shapes (R8, R9). The press waits too, so sync start begins
+            // with the chord.
             if let Some(key) = pressed {
                 self.window.key_down(key, ctx.window_frames);
             }
@@ -254,8 +263,12 @@ impl Keyboard {
         let mut news = KeyNews::default();
         if let Some(fresh) = self.window.advance(frames) {
             let keys = self.router.chord_keys();
-            if let Recognition::Chord(c) = recognize_full(keys, fresh, ctx.arranger.bass_inversion)
-            {
+            let (mode, inversion) = (ctx.arranger.chord_mode, ctx.arranger.bass_inversion);
+            let read = match mode {
+                ChordMode::FullKeyboard => recognize_full(keys, fresh, inversion),
+                _ => recognize(keys, mode, inversion),
+            };
+            if let Recognition::Chord(c) = read {
                 news.chord_changed = self.take_chord(c, ctx);
             }
             news.chord_zone_pressed = std::mem::take(&mut self.zone_pending);

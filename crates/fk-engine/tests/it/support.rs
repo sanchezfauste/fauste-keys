@@ -34,6 +34,9 @@ pub fn sine() -> Arc<Instrument> {
 pub fn settings() -> RenderSettings {
     let mut s = RenderSettings::from_config(&Config::default(), SR, BLOCK);
     s.event_log = 8192;
+    // The rule tests read chords at once, as fingered; the chord-mode tests
+    // set their mode.
+    s.arranger.chord_mode = fk_model::config::ChordMode::Fingered;
     s
 }
 

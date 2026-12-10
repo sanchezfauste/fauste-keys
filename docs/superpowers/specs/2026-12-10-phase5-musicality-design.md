@@ -57,7 +57,7 @@ Right3`, channel 2); the roadmap item needs no more work.
   accompaniment on: the split point is ignored. Every key sounds the
   right parts (Right 1 always, Right 2 and 3 when on; Left is silent)
   and feeds chord recognition. A key going down starts a recognition
-  window of `arranger.full_keyboard_window_ms`; each further key-down
+  window of `arranger.chord_window_ms`; each further key-down
   restarts it. When it ends, the keys that went down in it must make
   three or more pitch classes; then every held key is matched as in
   `Fingered` (R7). Fewer give "no change", so a melody note over a held
@@ -74,7 +74,9 @@ Right3`, channel 2); the roadmap item needs no more work.
   key is R11 (left hold, sync stop) and cancels a pending window.
 - The window is counted in frames on the render: `ChordWindow` in
   `fk-model` (pure, allocation-free) arms on key-down and is advanced
-  by each block. *(call: 50 ms default, 0..=500; 0 reads the keys in the
+  by each block. The same window serves `SingleFinger` (R8, changed in
+  Phase 5 to read like common arrangers: it is the default mode and reads
+  a fingered chord of three keys as that chord). *(call: 50 ms default, 0..=500; 0 reads the keys in the
   same block.)*
 - The chord mode selector in Settings → Arranger offers the third mode
   ("Full keyboard"), and the window is a setting beside it.
@@ -155,7 +157,7 @@ Right3`, channel 2); the roadmap item needs no more work.
 
 | Key | Default | Range |
 |---|---|---|
-| `arranger.full_keyboard_window_ms` | 50 | 0..=500 |
+| `arranger.chord_window_ms` | 50 | 0..=500 |
 | `harmony.volume` | 80 | 0..=100 |
 | `harmony.echo_repeats` | 3 | 1..=8 |
 | `limits.pad_file_bytes` | 1 MiB | 1 KiB..=16 MiB |

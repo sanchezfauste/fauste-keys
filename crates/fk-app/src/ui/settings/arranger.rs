@@ -33,17 +33,17 @@ pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
             edit_config(f, |c| c.arranger.chord_mode = mode);
         }
     });
-    if a.chord_mode == ChordMode::FullKeyboard {
-        let window = f.t.tr("settings-full-keyboard-window");
+    if a.chord_mode != ChordMode::Fingered {
+        let window = f.t.tr("settings-chord-window");
         row(ui, &window, |ui| {
             if let Some(ms) = gesture_number(
                 ui,
-                &mut state.full_window,
-                a.full_keyboard_window_ms,
+                &mut state.chord_window,
+                a.chord_window_ms,
                 0..=500,
                 &window,
             ) {
-                edit_config(f, |c| c.arranger.full_keyboard_window_ms = ms);
+                edit_config(f, |c| c.arranger.chord_window_ms = ms);
             }
         });
     }
