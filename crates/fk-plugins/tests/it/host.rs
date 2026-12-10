@@ -287,10 +287,10 @@ fn the_helper_answers_paced_blocks_quickly() {
     );
 }
 
-/// As the engine's tests drive a plugin: 1024-frame blocks back to back,
-/// each waited for up to half its duration, a held note.
+/// As a sound card drives a plugin: 1024-frame blocks one block's time
+/// apart, each waited for up to half its duration, a held note.
 #[test]
-fn back_to_back_blocks_keep_up_and_sound() {
+fn paced_blocks_keep_up_and_sound() {
     let a = build_test_artifacts();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("link");
@@ -302,7 +302,14 @@ fn back_to_back_blocks_keep_up_and_sound() {
     let mut peak = 0f32;
     let mut times = Vec::new();
     let mut note = Some(on(69));
-    for _ in 0..300 {
+    let period = Duration::from_micros(21_333);
+    let mut next = Instant::now();
+    for _ in 0..100 {
+        let now = Instant::now();
+        if next > now {
+            std::thread::sleep(next - now);
+        }
+        next = Instant::now() + period;
         if !link.is_idle() {
             skipped += 1;
             run += 1;

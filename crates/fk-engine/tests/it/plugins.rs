@@ -35,6 +35,9 @@ struct PluginRig {
     dir: tempfile::TempDir,
     /// What happened, for a test that times out.
     diag: Diag,
+    /// When the last block started: blocks come no faster than a sound
+    /// card's, so one late answer is one miss and not a burst of them.
+    last_block: Instant,
 }
 
 /// A record of the rig's ticks, printed when a wait times out.
@@ -79,6 +82,7 @@ impl PluginRig {
             now,
             dir: tempfile::tempdir().unwrap(),
             diag: Diag::default(),
+            last_block: Instant::now(),
         };
         // A sampler sound for the parts to fall back on.
         let gm = rig.dir.path().join("gm.sf2");
@@ -105,6 +109,13 @@ impl PluginRig {
     fn tick(&mut self) -> Vec<f32> {
         self.now += Duration::from_millis(3);
         self.c.step(self.now);
+        let period = Duration::from_secs_f64(PLUGIN_BLOCK as f64 / f64::from(SR));
+        let next = self.last_block + period;
+        let now = Instant::now();
+        if next > now {
+            std::thread::sleep(next - now);
+        }
+        self.last_block = Instant::now();
         let started = Instant::now();
         let out = Offline {
             rate: SR,

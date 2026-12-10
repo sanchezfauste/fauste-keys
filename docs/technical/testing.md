@@ -47,7 +47,10 @@
   drives the real helper (scan, render, a missed deadline, a crash, stdin
   closing, state while blocks run, the window and its news). `fk-engine`'s
   `tests/it/plugins.rs` plays Test Sine on a keyboard part end to end
-  with 1024-frame blocks (many helpers run at once in a test run):
+  with 1024-frame blocks paced at their real duration, as a sound card
+  would (unpaced, one late answer becomes a burst of skipped blocks and a
+  needless fall-back), and a report of the rig's history when a wait
+  times out:
   fallback on a crash and on misses, registrations with state, the plugin
   folders and list, the window keeping its change (also at a quit and
   past a slow answer), and the render under
