@@ -695,3 +695,48 @@ fn r36_echo_stops_when_the_key_is_let_go() {
     run(&mut r, 5 * gap);
     assert_eq!(played(&mut r), vec![on(76, 100), off(76)]);
 }
+
+/// The style's events (not the keyboard's) and the frames they sounded at,
+/// with Right 1's key 76 held and harmony as `kind` says.
+fn style_frames_with(kind: Option<fk_model::harmony::HarmonyType>) -> Vec<(u64, MidiMessage)> {
+    use fk_model::section::{Section, Variation};
+    let (mut r, mut h) = render();
+    // A drum hit on every tick, so some fall inside the blocks echoes do.
+    let events = (0..1900u32)
+        .flat_map(|i| crate::support::note(9, 36, i, 1))
+        .collect();
+    send(
+        &mut h,
+        RenderCommand::LoadStyle(crate::support::style(vec![(
+            Section::Main(Variation::A),
+            1920,
+            events,
+        )])),
+    );
+    if let Some(kind) = kind {
+        harmony(&mut h, kind);
+    }
+    send(&mut h, RenderCommand::Transport(Request::SetTempo(12_000)));
+    send(&mut h, zones(54, &[KeyboardPart::Right1]));
+    send(&mut h, RenderCommand::Transport(Request::StartStop));
+    down(&mut h, 76);
+    run(&mut r, 48_000);
+    let out = r
+        .event_log()
+        .iter()
+        .filter(|e| usize::from(e.group) != KEYBOARD)
+        .map(|e| (e.frame, e.msg))
+        .collect();
+    r.clear_event_log();
+    out
+}
+
+#[test]
+fn r36_echo_never_delays_the_style() {
+    let plain = style_frames_with(None);
+    assert!(plain.len() > 20, "the style played: {}", plain.len());
+    assert_eq!(
+        style_frames_with(Some(fk_model::harmony::HarmonyType::Echo)),
+        plain
+    );
+}

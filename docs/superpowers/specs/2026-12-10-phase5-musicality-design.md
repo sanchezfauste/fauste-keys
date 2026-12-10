@@ -159,6 +159,9 @@ Right3`, channel 2); the roadmap item needs no more work.
 - Echo needs no chord: it adds no chord notes. *(call.)*
 - Each echo repeat strikes the melody's sounding note again (a note-off,
   then a note-on).
+- A repeat sounds at the start of the audio pass in which it falls due
+  (at most one pass, a few milliseconds, early), as live input does, so
+  it never holds back the style's events in that pass.
 - The HARMONY switch sits in the transport row; registrations keep the
   switch and type and recall them with the `Sounds` group.
 

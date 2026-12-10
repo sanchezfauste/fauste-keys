@@ -253,7 +253,8 @@ impl Keyboard {
         }
     }
 
-    /// Plays the echo repeats due in this pass of `frames` (R36).
+    /// Plays the echo repeats due in this pass of `frames` (R36), each at
+    /// the pass's first frame (at most one pass early).
     fn echo_repeats(&mut self, frames: u32, ctx: &mut Context<'_>) {
         let ch = channel(KeyboardPart::Right1);
         let sounding = self.sounding.first();
@@ -264,7 +265,10 @@ impl Keyboard {
                     e.left = 0;
                     break;
                 }
-                let frame = e.wait as usize;
+                // At the start of the pass, as live input: a frame inside
+                // it would render the synth ahead of the style's events,
+                // which the sequencer writes after this.
+                let frame = 0;
                 e.vel = echo_velocity(e.vel);
                 ctx.out.emit(
                     frame,
