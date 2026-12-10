@@ -5,8 +5,8 @@ use fk_model::config::SampleStorage;
 use fk_synth::sfz::{SfzError, load_sfz};
 use fk_synth::testing::{MemFiles, WavWriter};
 use fk_synth::{
-    Envelope, Instrument, KeySwitch, LoadOptions, LoadWarning, LoopMode, SoundBank, Trigger,
-    VelocityGain,
+    Crossfade, Envelope, Instrument, KeySwitch, LoadOptions, LoadWarning, LoopMode, OffMode,
+    SoundBank, Trigger, VelocityGain,
 };
 
 fn opts() -> LoadOptions {
@@ -301,17 +301,10 @@ fn keyless_and_unsupported_trigger_regions_are_dropped() {
         &[("a.wav", wav(10, 1, None))],
     );
     let r = &inst(&b).regions;
-    assert_eq!(r.len(), 2, "{r:?}");
-    assert_eq!((r[0].keys, r[0].trigger), ((0, 60), Trigger::Release));
-    assert_eq!(r[1].trigger, Trigger::Attack);
-    assert!(
-        b.warnings.contains(&LoadWarning::UnsupportedValue {
-            opcode: "trigger".into(),
-            value: "legato".into()
-        }),
-        "{:?}",
-        b.warnings
-    );
+    assert_eq!(r.len(), 3, "{r:?}");
+    assert_eq!(r[0].trigger, Trigger::Legato);
+    assert_eq!((r[1].keys, r[1].trigger), ((0, 60), Trigger::Release));
+    assert_eq!(r[2].trigger, Trigger::First);
     assert!(
         b.warnings.contains(&LoadWarning::UnsupportedValue {
             opcode: "on_locc64".into(),
@@ -322,4 +315,89 @@ fn keyless_and_unsupported_trigger_regions_are_dropped() {
     );
     assert!(!b.warnings.iter().any(|w| matches!(w, LoadWarning::UnsupportedValue { opcode, .. } if opcode == "key" || opcode == "hikey")));
     assert!(inst(&b).has_key_index());
+}
+
+#[test]
+fn articulation_opcodes_map_to_the_region() {
+    let b = load(
+        "<region> sample=a.wav trigger=legato locc64=64 hicc64=127 lohdcc1=0 \
+         xfin_lovel=20 xfin_hivel=60 xf_velcurve=gain xfout_lokey=c5 xfout_hikey=c6 \
+         amp_keytrack=-1.5 amp_keycenter=c4 pitch_veltrack=1200 polyphony=1 \
+         note_polyphony=2 off_mode=normal off_time=0.3",
+        &[("a.wav", wav(10, 1, None))],
+    );
+    let r = &inst(&b).regions[0];
+    assert_eq!(r.trigger, Trigger::Legato);
+    assert_eq!(r.cc_ranges, vec![(64, 64, 127)]);
+    assert_eq!(r.xf.vel_in, (20, 60));
+    assert!(!r.xf.vel_power);
+    assert!(r.xf.key_power);
+    assert_eq!(r.xf.key_out, (72, 84));
+    assert_eq!(r.amp_keytrack_db, -1.5);
+    assert_eq!(r.amp_keycenter, 60);
+    assert_eq!(r.pitch_veltrack_cents, 1200.0);
+    assert_eq!(r.polyphony, Some(1));
+    assert_eq!(r.note_polyphony, Some(2));
+    assert_eq!(r.off_mode, OffMode::Normal);
+    assert_eq!(r.off_time, Some(0.3));
+    assert!(b.warnings.iter().any(
+        |w| matches!(w, LoadWarning::UnknownOpcode { name, .. } if name == "lohdcc1")
+    ));
+}
+
+#[test]
+fn first_trigger_and_cc_bounds() {
+    let b = load(
+        "<region> sample=a.wav trigger=first locc300=1 hicc64=200\n\
+         <region> sample=a.wav hicc64=63",
+        &[("a.wav", wav(10, 1, None))],
+    );
+    let r = &inst(&b).regions;
+    assert_eq!(r[0].trigger, Trigger::First);
+    assert!(r[0].cc_ranges.is_empty(), "{:?}", r[0].cc_ranges);
+    for (opcode, value) in [("locc300", "1"), ("hicc64", "200")] {
+        assert!(
+            b.warnings.contains(&LoadWarning::UnsupportedValue {
+                opcode: opcode.into(),
+                value: value.into()
+            }),
+            "{opcode}: {:?}",
+            b.warnings
+        );
+    }
+    assert_eq!(r[1].cc_ranges, vec![(64, 0, 63)]);
+    assert_eq!(r[1].off_mode, OffMode::Fast);
+    assert_eq!(r[1].xf, Crossfade::default());
+}
+
+#[test]
+fn crossfade_gain_curves() {
+    let d = Crossfade::default();
+    for k in [0, 60, 127] {
+        for v in [0, 1, 64, 127] {
+            assert_eq!(d.gain(k, v), 1.0, "{k} {v}");
+        }
+    }
+    let x = Crossfade {
+        vel_in: (20, 60),
+        ..Crossfade::default()
+    };
+    assert_eq!(x.gain(60, 20), 0.0);
+    assert!((x.gain(60, 40) - 0.5f32.sqrt()).abs() < 1e-6);
+    assert_eq!(x.gain(60, 60), 1.0);
+    let y = Crossfade {
+        key_out: (72, 84),
+        key_power: false,
+        ..Crossfade::default()
+    };
+    assert_eq!(y.gain(72, 100), 1.0);
+    assert!((y.gain(78, 100) - 0.5).abs() < 1e-6);
+    assert_eq!(y.gain(84, 100), 0.0);
+    let rev = Crossfade {
+        vel_in: (60, 20),
+        ..Crossfade::default()
+    };
+    assert_eq!(rev.gain(60, 10), 0.0);
+    assert_eq!(rev.gain(60, 20), 1.0);
+    assert!(rev.gain(60, 40).is_finite());
 }
