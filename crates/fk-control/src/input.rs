@@ -91,6 +91,9 @@ pub struct InputHub {
     hysteresis: AtomicU8,
     debounce_ms: AtomicU16,
     ports: Mutex<Vec<PortState>>,
+    /// What the app's own keyboards hold (the on-screen and computer
+    /// keyboards, [`InputHub::play`]).
+    local: Mutex<PortState>,
     /// Releases the render's queue refused, sent again later.
     pending: Mutex<Vec<MidiMessage>>,
     input_dropped: AtomicU64,
@@ -116,6 +119,7 @@ impl InputHub {
             hysteresis: AtomicU8::new(hysteresis),
             debounce_ms: AtomicU16::new(debounce_ms),
             ports: Mutex::new(Vec::new()),
+            local: Mutex::new(PortState::new()),
             pending: Mutex::new(Vec::new()),
             input_dropped: AtomicU64::new(0),
             control_dropped: AtomicU64::new(0),
@@ -201,31 +205,67 @@ impl InputHub {
         let Some(state) = ports.get_mut(port) else {
             return;
         };
-        let mut release = Vec::new();
-        for (ch, ((held, pedals), bent)) in
-            (0u8..).zip(state.held.iter().zip(&state.pedals).zip(&state.bent))
-        {
-            for key in 0..128u8 {
-                if held & (1u128 << key) != 0 {
-                    release.push(MidiMessage::NoteOff { ch, key, vel: 0 });
-                }
-            }
-            for (&cc, &down) in PEDALS.iter().zip(pedals) {
-                if down {
-                    release.push(MidiMessage::ControlChange { ch, cc, value: 0 });
-                }
-            }
-            if *bent {
-                release.push(MidiMessage::PitchBend { ch, value: 0 });
-            }
-        }
-        *state = PortState::new();
+        let release = releases(state);
         drop(ports);
+        self.send_releases(release);
+    }
+
+    /// A message from the app's own keyboards: it reaches the render
+    /// whatever is bound, as the player meant a note, and is tracked so
+    /// [`InputHub::release_local`] lets it go.
+    pub fn play(&self, msg: MidiMessage, now_us: u64) {
+        self.retry_pending();
+        self.local
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .track(&msg);
+        self.forward(msg, now_us);
+    }
+
+    /// Lets go of everything the app's own keyboards hold (the window lost
+    /// the focus, or the player switched them off).
+    pub fn release_local(&self) {
+        self.retry_pending();
+        let release = releases(&mut self.local.lock().unwrap_or_else(PoisonError::into_inner));
+        self.send_releases(release);
+    }
+
+    fn send_releases(&self, release: Vec<MidiMessage>) {
+        if release.is_empty() {
+            return;
+        }
         let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
         pending.extend(release);
         self.send_pending(&mut pending);
     }
+}
 
+/// A note-off for every key `state` holds, its pedals up and its bends
+/// centred; `state` is cleared.
+fn releases(state: &mut PortState) -> Vec<MidiMessage> {
+    let mut release = Vec::new();
+    for (ch, ((held, pedals), bent)) in
+        (0u8..).zip(state.held.iter().zip(&state.pedals).zip(&state.bent))
+    {
+        for key in 0..128u8 {
+            if held & (1u128 << key) != 0 {
+                release.push(MidiMessage::NoteOff { ch, key, vel: 0 });
+            }
+        }
+        for (&cc, &down) in PEDALS.iter().zip(pedals) {
+            if down {
+                release.push(MidiMessage::ControlChange { ch, cc, value: 0 });
+            }
+        }
+        if *bent {
+            release.push(MidiMessage::PitchBend { ch, value: 0 });
+        }
+    }
+    *state = PortState::new();
+    release
+}
+
+impl InputHub {
     /// Sends the releases the render's queue refused, in order, until it
     /// refuses again. The port service calls it each round.
     pub fn retry_pending(&self) {

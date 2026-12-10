@@ -296,6 +296,9 @@ pub struct UiConfig {
     /// The size of the lyrics on the stage view, times the main screen's.
     /// Default 2.0; 1.0..=4.0.
     pub lyrics_scale: f32,
+    /// The computer keyboard plays notes (letters as piano keys; letter
+    /// shortcuts rest meanwhile). Default off.
+    pub computer_keyboard_notes: bool,
 }
 
 impl Default for UiConfig {
@@ -307,6 +310,7 @@ impl Default for UiConfig {
             max_messages: 20,
             stage_mode: false,
             lyrics_scale: 2.0,
+            computer_keyboard_notes: false,
         }
     }
 }

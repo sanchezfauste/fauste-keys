@@ -299,3 +299,60 @@ fn a_release_refused_by_a_full_queue_is_sent_later() {
         })
     );
 }
+
+#[test]
+fn local_notes_reach_the_render_past_bindings() {
+    let bound = vec![Binding {
+        source: ControlSource::Note {
+            channel: None,
+            key: 60,
+        },
+        action: ControlAction::Fill,
+    }];
+    let r = rig_with(bound, usize::MAX);
+    let on = MidiMessage::NoteOn {
+        ch: 0,
+        key: 60,
+        vel: 90,
+    };
+    r.hub.play(on, 1);
+    assert_eq!(r.got(), vec![on]);
+    assert!(r.events.try_recv().is_err());
+}
+
+#[test]
+fn releasing_local_notes_lets_go_of_what_they_hold() {
+    let r = rig();
+    for key in [60, 64] {
+        r.hub.play(
+            MidiMessage::NoteOn {
+                ch: 0,
+                key,
+                vel: 90,
+            },
+            1,
+        );
+    }
+    r.hub.play(
+        MidiMessage::NoteOff {
+            ch: 0,
+            key: 64,
+            vel: 0,
+        },
+        1,
+    );
+    // A MIDI port's held key is not the hub's own.
+    r.hub.receive(0, &[0x90, 50, 100], 1);
+    let before = r.got().len();
+    r.hub.release_local();
+    assert_eq!(
+        r.got().split_off(before),
+        vec![MidiMessage::NoteOff {
+            ch: 0,
+            key: 60,
+            vel: 0
+        }]
+    );
+    r.hub.release_local();
+    assert_eq!(r.got().len(), before + 1);
+}

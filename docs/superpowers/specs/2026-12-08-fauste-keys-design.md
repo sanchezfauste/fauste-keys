@@ -133,7 +133,7 @@ Examples per group (the full list of fields with defaults and ranges is `docs/te
 | `midi` | input ports (all), velocity curve (`Normal`), fixed velocity, transpose of the input (local echo to a MIDI out: Phase 6) | Settings |
 | `arranger` | chord mode (`SingleFinger`), split point (key 54, F#3), sync start/stop, fill-on-variation-change (on), late-fill threshold (0.75 of a bar), tap-tempo taps (4), tempo hold (off), left hold (on), bass inversion (off) | Settings and the main screen |
 | `sound` | sound sources, sound map file, max voices (256), master volume, reverb/chorus defaults | Settings |
-| `ui` | language, stage mode, scale, status messages kept (20) | Settings |
+| `ui` | language, stage mode, scale, status messages kept (20), the computer keyboard playing notes (off) | Settings, the switch above the on-screen keyboard |
 | `controls` | bindings (soft pedal → next variation, sostenuto → start/stop), computer-keyboard shortcuts, switch threshold (64), hysteresis (8) and debounce (40 ms) | Settings › Controls (bindings and shortcuts through learn, remove and reset; switch threshold, hysteresis, debounce) and the config file |
 | `limits` | max style file bytes (8 MiB), max SMF bytes (16 MiB), max sample memory (4 GiB), max SFZ regions (100 000), backup count | config file only |
 | `tuning` | render command batch, conductor tick, release tail limit, voice-steal fade ms, MIDI queue capacity, audio watchdog (500 ms), audio start grace (3000 ms), reconnect interval (2000 ms), loader threads (1), conductor queue capacity | config file only (advanced) |
@@ -273,7 +273,7 @@ Each group has its own volume (UI faders: Keyboard, Style, Song) and every chann
 - All MIDI input ports are opened at start (configurable list), hot-plug is polled by the services thread every `midi.rescan_ms` (default 2000), and a reconnected port reopens on its own.
 - **Bindings**: any incoming CC, note, or program change from any port can be bound to a `ControlAction` (start/stop, sync start, variation A–D, fill, break, intro 1–3, ending 1–3, tap tempo, tempo ±, transpose ±, accompaniment, part mutes, next/previous registration bank, registration 1–16, store mode, next/previous setlist song, setlist song 1–16, stage mode, panic, …). A CC used as a switch triggers on crossing a threshold (default 64) with hysteresis; this is how the sostenuto and soft pedals of a plain digital piano become switches. **Learn**: select an action, press the control, done (Fauste Player's learn pattern).
 - Default bindings for the reference user (editable): soft pedal (CC67) → `NextVariation` (A→B→C→D→A, with the fill of R16), sostenuto pedal (CC66) → `StartStop`. Phase 1 ships these two bindings, both stored in config and changeable through Learn.
-- **Computer keyboard shortcuts** for every `ControlAction`, with defaults (space = start/stop, F1–F4 = Main A–D, …), remappable (Phase 2; Phase 1 ships the defaults).
+- **Computer keyboard shortcuts** for every `ControlAction`, with defaults (space = start/stop, F1–F4 = Main A–D, …), remappable (Phase 2; Phase 1 ships the defaults). While the computer keyboard plays notes (`ui.computer_keyboard_notes`), the shortcuts on its note and octave keys rest.
 - Local echo (Phase 6, with MIDI output): optionally the keyboard input can be forwarded to a MIDI output port, off by default.
 
 ### 4.7 Device loss and errors
@@ -334,6 +334,7 @@ egui/eframe like Fauste Player, with its dark theme as the starting point (the s
 - Section buttons show availability (greyed when the style lacks it), the current section (lit), the pending one (blinking) and the fill in progress.
 - The style button opened a file dialog in Phase 1 (on the services thread); since Phase 2 it opens the library browser, whose **Open file…** keeps the dialog.
 - A sound button opens a sound picker listing the sound sources' sounds by category (GM program families) with search. With no sound library loaded the picker also adds one (a file dialog on the services thread); otherwise libraries are added in the settings.
+- The on-screen keyboard plays: the mouse presses a key (lower on the key is louder) and drags to glide, and a switch above it makes the computer keyboard a piano (home row white keys from middle C, the row above black keys, Z and X for the octave). These notes are live input like a MIDI keyboard's, through the input hub's `play`, and are let go when the window loses the focus or the board is hidden (stage mode, settings).
 - Chord names and tempo are written in plain characters the interface font has (`Bb`, `F#m7b5`, `120 BPM`).
 - The status bar shows sound substitutions ("3 sounds substituted ▸") with a list.
 

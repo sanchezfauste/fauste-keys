@@ -29,6 +29,8 @@ pub struct FakeController {
     pub library_view: ArcSwap<LibraryView>,
     pub library_requests: Mutex<Vec<LibraryRequest>>,
     pub favourites: ArcSwap<Vec<String>>,
+    pub played: Mutex<Vec<fk_midi::MidiMessage>>,
+    pub local_released: Mutex<u32>,
 }
 
 impl FakeController {
@@ -71,6 +73,12 @@ impl Controller for FakeController {
     }
     fn favourites(&self) -> Arc<Vec<String>> {
         self.favourites.load_full()
+    }
+    fn play(&self, msg: fk_midi::MidiMessage) {
+        self.played.lock().unwrap().push(msg);
+    }
+    fn release_local(&self) {
+        *self.local_released.lock().unwrap() += 1;
     }
 }
 

@@ -102,6 +102,9 @@ volume-style = Estilo
 volume-master = General
 volume-of = Volumen de { $name }
 keyboard-name = Teclado en pantalla
+keyboard-computer = Teclado del ordenador
+keyboard-computer-help = Toca con las letras: A S D F G H J K L ; ' son las teclas blancas, W E T Y U O P las negras; Z y X cambian de octava
+keyboard-computer-octave = Octava { $octave }
 keyboard-split = Punto de división
 
 ## Barra de estado y selector de sonidos.

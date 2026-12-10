@@ -7,6 +7,7 @@ use fk_engine::Telemetry;
 use fk_engine::conductor::{Command, ConductorHandle};
 use fk_engine::snapshot::AppSnapshot;
 use fk_library::{LibraryHandle, LibraryRequest, LibraryView};
+use fk_midi::MidiMessage;
 
 use crate::session::{Request, ServiceRequest};
 
@@ -25,6 +26,11 @@ pub trait Controller: Send + Sync {
     fn library(&self, r: LibraryRequest) -> bool;
     /// The favourite style paths.
     fn favourites(&self) -> Arc<Vec<String>>;
+    /// A note or controller from the app's own keyboards (on-screen and
+    /// computer keyboard), played as live input.
+    fn play(&self, msg: MidiMessage);
+    /// Lets go of every note the app's own keyboards hold.
+    fn release_local(&self);
 }
 
 /// The session's side of the interface.
@@ -33,6 +39,9 @@ pub struct SessionController {
     pub(crate) requests: Sender<Request>,
     pub(crate) library: LibraryHandle,
     pub(crate) favourites: Arc<arc_swap::ArcSwap<Vec<String>>>,
+    pub(crate) hub: Arc<fk_control::InputHub>,
+    /// Arrival times of local notes count from here.
+    pub(crate) started: std::time::Instant,
 }
 
 impl Controller for SessionController {
@@ -56,5 +65,12 @@ impl Controller for SessionController {
     }
     fn favourites(&self) -> Arc<Vec<String>> {
         self.favourites.load_full()
+    }
+    fn play(&self, msg: MidiMessage) {
+        let us = u64::try_from(self.started.elapsed().as_micros()).unwrap_or(u64::MAX);
+        self.hub.play(msg, us);
+    }
+    fn release_local(&self) {
+        self.hub.release_local();
     }
 }

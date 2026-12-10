@@ -102,6 +102,9 @@ volume-style = Style
 volume-master = Master
 volume-of = { $name } volume
 keyboard-name = On-screen keyboard
+keyboard-computer = Computer keyboard
+keyboard-computer-help = Play with the letters: A S D F G H J K L ; ' are the white keys, W E T Y U O P the black ones; Z and X change the octave
+keyboard-computer-octave = Octave { $octave }
 keyboard-split = Split point
 
 ## Status bar and sound picker.
