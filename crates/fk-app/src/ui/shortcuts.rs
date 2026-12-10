@@ -17,8 +17,13 @@ pub fn action_for(shortcuts: &[Shortcut], key: Key, modifiers: Modifiers) -> Opt
 }
 
 /// The actions this frame's key presses trigger, unless a text field has
-/// the keyboard.
-pub fn pressed(ctx: &egui::Context, shortcuts: &[Shortcut]) -> Vec<ControlAction> {
+/// the keyboard; keys `rest` says are taken (the computer keyboard playing
+/// notes) trigger nothing.
+pub fn pressed(
+    ctx: &egui::Context,
+    shortcuts: &[Shortcut],
+    rest: &dyn Fn(Key) -> bool,
+) -> Vec<ControlAction> {
     if ctx.egui_wants_keyboard_input() {
         return Vec::new();
     }
@@ -32,7 +37,7 @@ pub fn pressed(ctx: &egui::Context, shortcuts: &[Shortcut]) -> Vec<ControlAction
                     repeat: false,
                     modifiers,
                     ..
-                } => action_for(shortcuts, *key, *modifiers),
+                } if !rest(*key) => action_for(shortcuts, *key, *modifiers),
                 _ => None,
             })
             .collect()

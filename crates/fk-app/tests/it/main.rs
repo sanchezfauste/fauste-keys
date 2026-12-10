@@ -10,6 +10,7 @@ mod ui_controls;
 mod ui_library;
 mod ui_lyrics;
 mod ui_main;
+mod ui_play;
 mod ui_registrations;
 mod ui_setlists;
 mod ui_settings;

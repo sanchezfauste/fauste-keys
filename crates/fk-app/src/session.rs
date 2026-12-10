@@ -251,6 +251,8 @@ impl Session {
             requests: self.requests.clone(),
             library: self.library.clone(),
             favourites: Arc::clone(&self.favourites),
+            hub: Arc::clone(&self.hub),
+            started: std::time::Instant::now(),
         }
     }
 

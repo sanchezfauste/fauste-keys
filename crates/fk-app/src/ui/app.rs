@@ -15,7 +15,7 @@ use super::picker::Picker;
 use super::settings::{self, Outcome, SettingsState};
 use super::status::StatusList;
 use super::{about, fonts, header, parts, sections, shortcuts, status, theme};
-use crate::i18n::I18n;
+use crate::i18n::{Arg, I18n};
 use crate::session::ServiceRequest;
 
 /// What one frame draws from: the strings, the controller and the
@@ -62,6 +62,7 @@ pub struct AppUi {
     leave_settings: bool,
     parts: PartsState,
     keyboard: KeyboardView,
+    computer: super::computer_keys::ComputerKeys,
     picker: Option<Picker>,
     library: LibraryBrowser,
     registrations: super::registrations::RegistrationBar,
@@ -86,6 +87,7 @@ impl AppUi {
             leave_settings: false,
             parts: PartsState::default(),
             keyboard: KeyboardView::default(),
+            computer: Default::default(),
             picker: None,
             library: LibraryBrowser::default(),
             registrations: super::registrations::RegistrationBar::default(),
@@ -99,6 +101,80 @@ impl AppUi {
 
     pub fn i18n(&self) -> &I18n {
         &self.i18n
+    }
+
+    /// The computer keyboard as a piano: this frame's letter presses and
+    /// releases while it is switched on. Presses wait while a text field
+    /// has the keyboard; releases always end their notes. Losing the
+    /// window's focus lets every local note go.
+    fn computer_keys(
+        computer: &mut super::computer_keys::ComputerKeys,
+        keyboard: &mut KeyboardView,
+        ctx: &egui::Context,
+        f: &Frame<'_>,
+        typing: bool,
+    ) {
+        let on = f.snap.config.ui.computer_keyboard_notes;
+        let mut out = Vec::new();
+        let mut lost = false;
+        ctx.input(|i| {
+            for e in &i.events {
+                match e {
+                    egui::Event::WindowFocused(false) => lost = true,
+                    egui::Event::Key {
+                        key,
+                        pressed,
+                        repeat,
+                        modifiers,
+                        ..
+                    } if on
+                        && !(modifiers.ctrl || modifiers.alt || modifiers.command)
+                        && !(typing && *pressed) =>
+                    {
+                        computer.key(*key, *pressed, *repeat, &mut out);
+                    }
+                    _ => {}
+                }
+            }
+        });
+        for m in out {
+            f.c.play(m);
+        }
+        if lost {
+            computer.clear();
+            keyboard.release();
+            f.c.release_local();
+        }
+    }
+
+    /// The switch that makes the computer keyboard play, and its octave.
+    fn computer_switch(
+        computer: &mut super::computer_keys::ComputerKeys,
+        ui: &mut egui::Ui,
+        f: &Frame<'_>,
+    ) {
+        let on = f.snap.config.ui.computer_keyboard_notes;
+        ui.horizontal(|ui| {
+            let name = f.t.tr("keyboard-computer");
+            let look = if on {
+                super::widgets::Look::On
+            } else {
+                super::widgets::Look::Plain
+            };
+            let r = super::widgets::button(ui, &name, &name, true, look, egui::Vec2::ZERO)
+                .on_hover_text(f.t.tr("keyboard-computer-help"));
+            if r.clicked() {
+                if on {
+                    computer.clear();
+                    f.c.release_local();
+                }
+                super::widgets::edit_config(f, |c| c.ui.computer_keyboard_notes = !on);
+            }
+            if on {
+                let octave = i64::from(computer.octave());
+                ui.label(f.t.tr_args("keyboard-computer-octave", &[("octave", Arg::from(octave))]));
+            }
+        });
     }
 
     pub fn controller(&self) -> &Arc<dyn Controller> {
@@ -123,6 +199,8 @@ impl AppUi {
         self.settings = SettingsState::default();
         self.parts = PartsState::default();
         self.keyboard = KeyboardView::default();
+        self.computer.clear();
+        self.controller.release_local();
         self.picker = None;
         if self.library.open {
             self.library.open = false;
@@ -181,6 +259,8 @@ impl AppUi {
             }
         }
         self.library.follow_action(&f);
+        let typing = ctx.egui_wants_keyboard_input();
+        Self::computer_keys(&mut self.computer, &mut self.keyboard, &ctx, &f, typing);
         // Shortcuts first: this frame's key presses, unless a field is
         // being typed in or a window is open (Escape closes the window).
         if !self.about_open
@@ -189,7 +269,9 @@ impl AppUi {
             && !self.setlists.open
             && self.view == View::Main
         {
-            for action in shortcuts::pressed(&ctx, &f.snap.config.controls.shortcuts) {
+            let notes = f.snap.config.ui.computer_keyboard_notes;
+            let rest = |k: egui::Key| notes && super::computer_keys::is_taken(k);
+            for action in shortcuts::pressed(&ctx, &f.snap.config.controls.shortcuts, &rest) {
                 match action {
                     // In store mode a slot key asks for a name first, as
                     // the slot button does.
@@ -254,12 +336,16 @@ impl AppUi {
         );
         let zones = f.snap.zones;
         let chord_zone = zones.accompaniment && f.snap.transport.accompaniment;
+        Self::computer_switch(&mut self.computer, ui, &f);
+        let c = Arc::clone(&self.controller);
+        let mut play = |m| c.play(m);
         if let Some(split) = self.keyboard.show(
             ui,
             f.c.telemetry().keys(),
             zones.split_point,
             chord_zone,
             (&names.0, &names.1),
+            &mut play,
         ) {
             f.send(Command::SetZones(fk_model::zones::ZoneSettings {
                 split_point: split,
