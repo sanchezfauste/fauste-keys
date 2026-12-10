@@ -295,14 +295,11 @@ fn plugin_capacities_have_defaults_and_ranges() {
 }
 
 #[test]
-fn full_keyboard_window_has_default_and_range() {
+fn chord_window_has_default_and_range() {
     let mut c = Config::default();
-    assert_eq!(c.arranger.full_keyboard_window_ms, 50);
-    c.arranger.full_keyboard_window_ms = 9000;
+    assert_eq!(c.arranger.chord_window_ms, 50);
+    c.arranger.chord_window_ms = 9000;
     let w = c.validate();
-    assert_eq!(c.arranger.full_keyboard_window_ms, 500);
-    assert!(
-        w.iter()
-            .any(|w| w.field == "arranger.full_keyboard_window_ms")
-    );
+    assert_eq!(c.arranger.chord_window_ms, 500);
+    assert!(w.iter().any(|w| w.field == "arranger.chord_window_ms"));
 }

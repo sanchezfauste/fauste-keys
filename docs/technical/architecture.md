@@ -94,16 +94,19 @@ that needs the optional perfect fifth left out, so F-A-D reads as D minor
 (not F6 without its fifth) and 7aug is not read as 7(b13) without its
 fifth. Within each kind of match the lowest key's pitch class is preferred
 as root, then the earliest type in dictionary order, then the lowest root.
-Single finger takes the highest key as root; with more than three keys it reads the chord as fingered.
+Single finger (the default) takes the highest key as root, unless three
+keys form a fingered chord (C-E-G is C, not G7); with more than three keys
+it reads the chord as fingered. It reads the keys when the window below
+ends, so a chord struck key by key never passes through one-finger shapes.
 Full keyboard (R9) reads every held key, the split ignored while the
 accompaniment is on, as fingered, when a window
-(`arranger.full_keyboard_window_ms`) has passed since the last key-down
+(`arranger.chord_window_ms`) has passed since the last key-down
 and the keys that went down in it make three or more pitch classes
 (`recognize_full`), so melody notes over a held chord keep it.
 `ChordWindow`, counted in frames, gathers those keys; the keyboard feeds
 it and the render advances it after the input of each pass. The chord
 zone's press is held back until the window ends, so sync start begins
-with the chord.
+with the chord. Fingered reads at once: its partial sets give no change.
 
 ## Section transport
 

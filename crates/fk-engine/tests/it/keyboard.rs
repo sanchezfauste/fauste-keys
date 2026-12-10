@@ -321,6 +321,7 @@ fn r11_left_hold_keeps_or_clears() {
 
     let arranger = ArrangerConfig {
         left_hold: false,
+        chord_mode: fk_model::config::ChordMode::Fingered,
         ..ArrangerConfig::default()
     };
     send(&mut h, RenderCommand::SetArranger(arranger));
@@ -421,7 +422,7 @@ fn panic_forgets_the_held_keys() {
 fn full_keyboard(h: &mut RenderHandle, window_ms: u16) {
     let arranger = ArrangerConfig {
         chord_mode: fk_model::config::ChordMode::FullKeyboard,
-        full_keyboard_window_ms: window_ms,
+        chord_window_ms: window_ms,
         ..ArrangerConfig::default()
     };
     send(h, RenderCommand::SetArranger(arranger));
@@ -532,4 +533,28 @@ fn r9_full_keyboard_added_note_keeps_the_triad() {
         up(&mut h, k);
         run(&mut r, BLOCK);
     }
+}
+
+#[test]
+fn r8_single_finger_reads_a_struck_chord_once() {
+    let (mut r, mut h) = render();
+    let arranger = ArrangerConfig {
+        chord_mode: fk_model::config::ChordMode::SingleFinger,
+        chord_window_ms: 50,
+        ..ArrangerConfig::default()
+    };
+    send(&mut h, RenderCommand::SetArranger(arranger));
+    // F-A-C struck a few milliseconds apart: never A7 on the way.
+    for k in [41, 45, 48] {
+        down(&mut h, k);
+        run(&mut r, BLOCK);
+    }
+    run(&mut r, ms(60));
+    let mut chords = Vec::new();
+    while let Ok(e) = h.events.pop() {
+        if let RenderEvent::ChordChanged(c) = e {
+            chords.push(c);
+        }
+    }
+    assert_eq!(chords, vec![Some(chord(5, ChordType::Major))]);
 }

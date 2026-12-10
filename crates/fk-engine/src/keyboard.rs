@@ -234,10 +234,11 @@ impl Keyboard {
         if now.len() < before.len() {
             return news;
         }
-        if ctx.arranger.chord_mode == ChordMode::FullKeyboard {
+        if ctx.arranger.chord_mode != ChordMode::Fingered {
             // The hand lands over a few milliseconds: read the keys once
-            // it has (R9). The press waits too, so sync start begins with
-            // the chord.
+            // it has, so a struck chord never passes through one-finger
+            // shapes (R8, R9). The press waits too, so sync start begins
+            // with the chord.
             if let Some(key) = pressed {
                 self.window.key_down(key, ctx.window_frames);
             }
@@ -254,8 +255,12 @@ impl Keyboard {
         let mut news = KeyNews::default();
         if let Some(fresh) = self.window.advance(frames) {
             let keys = self.router.chord_keys();
-            if let Recognition::Chord(c) = recognize_full(keys, fresh, ctx.arranger.bass_inversion)
-            {
+            let (mode, inversion) = (ctx.arranger.chord_mode, ctx.arranger.bass_inversion);
+            let read = match mode {
+                ChordMode::FullKeyboard => recognize_full(keys, fresh, inversion),
+                _ => recognize(keys, mode, inversion),
+            };
+            if let Recognition::Chord(c) = read {
                 news.chord_changed = self.take_chord(c, ctx);
             }
             news.chord_zone_pressed = std::mem::take(&mut self.zone_pending);

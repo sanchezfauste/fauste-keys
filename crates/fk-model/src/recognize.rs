@@ -24,7 +24,15 @@ pub enum Recognition {
 /// gives `NoChange`; left hold and sync stop are the caller's (R11).
 pub fn recognize(keys: KeySet, mode: ChordMode, bass_inversion: bool) -> Recognition {
     let chord = match mode {
-        ChordMode::SingleFinger if keys.len() <= 3 => single_finger(keys),
+        // Three or more keys that form a chord are that chord (R8), as
+        // on common arrangers; other shapes are one-finger shapes.
+        ChordMode::SingleFinger if keys.len() <= 3 => keys
+            .pitch_classes()
+            .count_ones()
+            .ge(&3)
+            .then(|| fingered(keys))
+            .flatten()
+            .or_else(|| single_finger(keys)),
         ChordMode::FullKeyboard if keys.pitch_classes().count_ones() < 3 => None,
         _ => fingered(keys),
     };

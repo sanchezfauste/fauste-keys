@@ -271,3 +271,25 @@ mod window {
         });
     }
 }
+
+#[test]
+fn r8_single_finger_reads_a_full_chord_as_fingered() {
+    let sf = |list: &[u8]| recognize(keys(list), ChordMode::SingleFinger, false);
+    // Three keys forming a chord are that chord, not a one-finger shape
+    // on the highest key (C-E-G is C, not G7).
+    assert_eq!(sf(&[C, C + 4, C + 7]), chord(0, ChordType::Major));
+    assert_eq!(sf(&[C, C + 3, C + 7]), chord(0, ChordType::Minor));
+    assert_eq!(sf(&[C + 4, C + 7, C + 12]), chord(0, ChordType::Major));
+    // Seventh without its fifth: C-E-Bb is C7.
+    assert_eq!(sf(&[C, C + 4, C + 10]), chord(0, ChordType::Seventh));
+    // Shapes that form no chord stay one-finger shapes.
+    assert_eq!(sf(&[C - 3, C - 2, C]), chord(0, ChordType::Minor7));
+}
+
+#[test]
+fn single_finger_is_the_default_mode() {
+    assert_eq!(
+        fk_model::config::ArrangerConfig::default().chord_mode,
+        ChordMode::SingleFinger
+    );
+}

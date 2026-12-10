@@ -68,16 +68,18 @@ Pedals, controls and computer keys are set in **Controls**.
 
 ## Arranger
 
-- **Chord mode**: *Single finger* (one key plays a major chord; a black
-  key to its left makes it minor, and so on), *Fingered* (play the
-  chord) or *Full keyboard* (play the chord anywhere, both hands
+- **Chord mode**: *Single finger*, the default (one key plays a major
+  chord; a white key to its left makes it a seventh, a black key minor,
+  both a minor seventh; a chord played in full is also read, so C-E-G is
+  C), *Fingered* (play the chord) or *Full keyboard* (play the chord anywhere, both hands
   together: the split is ignored while the accompaniment is on, and every
   key sounds the right-hand parts; a new chord is read when you strike
   at least three different notes together, so a melody note over a held
   chord never changes it).
-- **Full-keyboard window (ms)**: in full-keyboard mode, how long after
-  the last key goes down the chord is read, so a hand landing over a few
-  milliseconds is read as one chord (0–500, default 50).
+- **Chord window (ms)**: in single-finger and full-keyboard modes, how
+  long after the last key goes down the chord is read, so a chord struck
+  over a few milliseconds is read once and the accompaniment does not
+  stutter through other chords on the way (0–500, default 50).
 - **Split point**: the lowest key of the right-hand zone (also dragged on
   the on-screen keyboard).
 - **Late fill point**: how far into the bar a fill may still start; a

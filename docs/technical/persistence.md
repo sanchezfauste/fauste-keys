@@ -56,7 +56,7 @@ fields, unknown fields are ignored with a warning, and then
 | `arranger.fill_on_change` | true | — |
 | `arranger.late_fill_threshold` | 0.75 | 0.0..=1.0 |
 | `arranger.tap_taps` | 4 | 2..=8 |
-| `arranger.full_keyboard_window_ms` | 50 | 0..=500 |
+| `arranger.chord_window_ms` | 50 | 0..=500 |
 | `arranger.tap_starts` | true | — |
 | `arranger.tempo_hold` | false | — |
 | `arranger.left_hold` | true | — |
