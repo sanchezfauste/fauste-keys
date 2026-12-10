@@ -24,15 +24,11 @@ pub enum Recognition {
 /// gives `NoChange`; left hold and sync stop are the caller's (R11).
 pub fn recognize(keys: KeySet, mode: ChordMode, bass_inversion: bool) -> Recognition {
     let chord = match mode {
-        // Three or more keys that form a chord are that chord (R8), as
-        // on common arrangers; other shapes are one-finger shapes.
-        ChordMode::SingleFinger if keys.len() <= 3 => keys
-            .pitch_classes()
-            .count_ones()
-            .ge(&3)
-            .then(|| fingered(keys))
-            .flatten()
-            .or_else(|| single_finger(keys)),
+        // Three keys that form a full triad are that chord (R8), as on
+        // common arrangers; other shapes are one-finger shapes.
+        ChordMode::SingleFinger if keys.len() <= 3 => {
+            full_triad(keys).or_else(|| single_finger(keys))
+        }
         ChordMode::FullKeyboard if keys.pitch_classes().count_ones() < 3 => None,
         _ => fingered(keys),
     };
@@ -78,6 +74,33 @@ fn single_finger(keys: KeySet) -> Option<Chord> {
         (true, true) => ChordType::Minor7,
     };
     Some(major(root, kind))
+}
+
+/// R8: three pitch classes forming a major, minor, augmented or
+/// diminished triad exactly (no fifth left out, no added note), so the
+/// one-finger shapes for seventh and minor seventh keep their meaning.
+fn full_triad(keys: KeySet) -> Option<Chord> {
+    let pcs = keys.pitch_classes();
+    if pcs.count_ones() != 3 {
+        return None;
+    }
+    let lowest = PitchClass::of_key(keys.lowest()?).get();
+    let triads = [
+        ChordType::Major,
+        ChordType::Minor,
+        ChordType::Aug,
+        ChordType::Dim,
+    ];
+    let fits = |root: u8| {
+        triads
+            .into_iter()
+            .find(|t| t.intervals() == relative(pcs, root) && pcs & (1 << root) != 0)
+    };
+    // The lowest key's pitch class first (an augmented triad fits three
+    // roots), then the lowest root.
+    std::iter::once(lowest)
+        .chain(0..12)
+        .find_map(|root| fits(root).map(|t| major(PitchClass::new(root), t)))
 }
 
 /// `pcs` (bit n = pitch class n) seen from `root`: bit 0 is the root.
@@ -174,6 +197,14 @@ impl ChordWindow {
     pub fn key_down(&mut self, key: u8, frames: u32) {
         self.remaining = Some(frames);
         self.fresh.insert(key);
+    }
+
+    /// Ends a pending window now: the keys that went down in it, if one
+    /// was pending.
+    pub fn flush(&mut self) -> Option<KeySet> {
+        let fresh = self.pending().then_some(self.fresh);
+        self.cancel();
+        fresh
     }
 
     /// Forgets a pending window (every key released, R11).

@@ -95,7 +95,9 @@ that needs the optional perfect fifth left out, so F-A-D reads as D minor
 fifth. Within each kind of match the lowest key's pitch class is preferred
 as root, then the earliest type in dictionary order, then the lowest root.
 Single finger (the default) takes the highest key as root, unless three
-keys form a fingered chord (C-E-G is C, not G7); with more than three keys
+keys form a full triad (C-E-G is C, not G7; only exact major, minor,
+augmented or diminished triads, so the one-finger seventh shapes keep
+their meaning); with more than three keys
 it reads the chord as fingered. It reads the keys when the window below
 ends, so a chord struck key by key never passes through one-finger shapes.
 Full keyboard (R9) reads every held key, the split ignored while the
@@ -106,7 +108,8 @@ and the keys that went down in it make three or more pitch classes
 `ChordWindow`, counted in frames, gathers those keys; the keyboard feeds
 it and the render advances it after the input of each pass. The chord
 zone's press is held back until the window ends, so sync start begins
-with the chord. Fingered reads at once: its partial sets give no change.
+with the chord. Fingered reads at once. In single finger, releasing every
+key before the window ends reads the keys the tap struck.
 
 ## Section transport
 

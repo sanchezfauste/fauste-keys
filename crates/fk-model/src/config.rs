@@ -158,7 +158,6 @@ pub struct ArrangerConfig {
     /// `SingleFinger` and `FullKeyboard`: how long after the last
     /// key-down the held keys are read, so a chord struck over a few
     /// milliseconds is read once (R8, R9). Default 50 ms; 0..=500.
-    #[serde(alias = "full_keyboard_window_ms")]
     pub chord_window_ms: u16,
 }
 

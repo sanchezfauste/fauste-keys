@@ -61,9 +61,16 @@ fn read(path: &Path) -> Candidate {
     }
 }
 
-/// Renames what earlier schemas called otherwise: `library.style_folders`
-/// (schema 2) is `library.folders`.
+/// Renames what earlier versions called otherwise: `library.style_folders`
+/// (schema 2) is `library.folders`; `arranger.full_keyboard_window_ms` is
+/// `arranger.chord_window_ms`.
 fn migrate(value: &mut Value) {
+    if let Some(Value::Object(arranger)) = value.get_mut("arranger")
+        && !arranger.contains_key("chord_window_ms")
+        && let Some(old) = arranger.remove("full_keyboard_window_ms")
+    {
+        arranger.insert("chord_window_ms".to_owned(), old);
+    }
     if let Some(Value::Object(library)) = value.get_mut("library")
         && !library.contains_key("folders")
         && let Some(old) = library.remove("style_folders")

@@ -216,7 +216,15 @@ impl Keyboard {
             return news;
         }
         if now.is_empty() {
-            self.window.cancel();
+            let fresh = self.window.flush();
+            if ctx.arranger.chord_mode == ChordMode::SingleFinger
+                && let Some(fresh) = fresh
+            {
+                // A tap shorter than the window still plays its chord:
+                // read the keys it struck (R8).
+                news.chord_changed = self.read_chord(fresh, ctx);
+                news.chord_zone_pressed = std::mem::take(&mut self.zone_pending);
+            }
             if std::mem::take(&mut self.zone_pending) {
                 // The press was never reported: neither is the release.
                 return news;

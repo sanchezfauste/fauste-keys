@@ -49,7 +49,7 @@ fields, unknown fields are ignored with a warning, and then
 | `midi.touch` | `Normal` | `Soft`, `Normal`, `Hard`, `Fixed(1..=127)`, `Table` of 128 values 0..=127 |
 | `midi.input_transpose` | 0 | −24..=24 |
 | `midi.rescan_ms` | 2000 | 250..=60000 |
-| `arranger.chord_mode` | `Fingered` | `SingleFinger`, `Fingered`, `FullKeyboard` |
+| `arranger.chord_mode` | `SingleFinger` | `SingleFinger`, `Fingered`, `FullKeyboard` |
 | `arranger.split_point` | 54 | 0..=127 |
 | `arranger.sync_start` | true | — |
 | `arranger.sync_stop` | false | — |

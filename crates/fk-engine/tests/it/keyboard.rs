@@ -558,3 +558,20 @@ fn r8_single_finger_reads_a_struck_chord_once() {
     }
     assert_eq!(chords, vec![Some(chord(5, ChordType::Major))]);
 }
+
+#[test]
+fn r8_single_finger_short_tap_still_changes_the_chord() {
+    let (mut r, mut h) = render();
+    let arranger = ArrangerConfig {
+        chord_mode: fk_model::config::ChordMode::SingleFinger,
+        chord_window_ms: 50,
+        ..ArrangerConfig::default()
+    };
+    send(&mut h, RenderCommand::SetArranger(arranger));
+    down(&mut h, 43);
+    run(&mut r, BLOCK);
+    up(&mut h, 43);
+    run(&mut r, ms(60));
+    // Left hold keeps the tapped G.
+    assert_eq!(r.chord(), Some(chord(7, ChordType::Major)));
+}
