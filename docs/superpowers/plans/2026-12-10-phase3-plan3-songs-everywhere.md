@@ -10,6 +10,11 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-10-phase3-song-player-design.md` (§3.3).
 
+> **As built:** see the spec's "As built (plan 3.3)" notes and the
+> ledger rulings: the rename is a load-time migration in `fk-store` (not
+> a serde alias), bar back/forward default to `J`/`K` (brackets need AltGr on some layouts), and
+> a song entry whose file is gone is skipped but not greyed.
+
 ## Global Constraints
 
 - English in code and docs; every new UI string in `en-US` and `es-ES` `main.ftl`.

@@ -300,7 +300,7 @@ SMF formats 0 and 1, `.mid`/`.midi`/`.kar`, running status, all meta events (tem
 
 ### 5.3 App data (`fk-store`)
 
-In the platform data dir (`directories`), overridable with `FAUSTE_KEYS_HOME`: `config.json`, `soundmap.json`, `registrations/*.json` (Phase 2), `setlists/*.json` (Phase 2), `library.sqlite` (Phase 2, the style library's index in `fk-library`, a rebuildable cache), `favourites.json` (Phase 2), `logs/`. Atomic writes (temp + rename), rotating backups, lenient loading, `schema_version` migrations — the Fauste Player store patterns.
+In the platform data dir (`directories`), overridable with `FAUSTE_KEYS_HOME`: `config.json`, `soundmap.json`, `registrations/*.json` (Phase 2), `setlists/*.json` (Phase 2), `library.sqlite` (Phase 2, the library's index (styles, and MIDI songs from Phase 3) in `fk-library`, a rebuildable cache), `favourites.json` (Phase 2), `logs/`. Atomic writes (temp + rename), rotating backups, lenient loading, `schema_version` migrations — the Fauste Player store patterns.
 
 ---
 

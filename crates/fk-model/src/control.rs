@@ -401,8 +401,8 @@ pub fn default_shortcuts() -> Vec<Shortcut> {
         ("Comma", A::SetlistPrevious),
         ("F11", A::StageMode),
         ("Home", A::SongStop),
-        ("OpenBracket", A::SongBarBack),
-        ("CloseBracket", A::SongBarForward),
+        ("J", A::SongBarBack),
+        ("K", A::SongBarForward),
         ("M", A::OpenSongs),
     ];
     list.into_iter()

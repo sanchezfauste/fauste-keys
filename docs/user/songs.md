@@ -76,7 +76,7 @@ you can add notes in the chord zone.
 
 Every song step is an action that a key, a pedal or a controller can be
 bound to (**Settings › Controls**): *Song play / pause*, *Song stop*
-(**Home**), *Song: previous bar* (**[**), *Song: next bar* (**]**),
+(**Home**), *Song: previous bar* (**J**), *Song: next bar* (**K**),
 *Song tempo up* and *down*, and *Open the songs* (**M**). Space, the
 tempo keys and the start/stop pedal also act on the song while it is in
 front.

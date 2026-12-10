@@ -47,7 +47,7 @@ their folder, then the styles found by a song: the
 | ↑ / ↓ | Move the selection (and leave the search field) |
 | Enter | Load the selected style or song; a style found by a song loads at the song's tempo; a MIDI song loads stopped and in front |
 | Space | Preview the selected style, or stop the preview (outside the search field); songs are not previewed |
-| Ctrl+D (Cmd+D on macOS) | Mark or unmark the selected style as a favourite |
+| Ctrl+D (Cmd+D on macOS) | Mark or unmark the selected style or song as a favourite |
 | Escape | Close the library (and stop a preview) |
 
 A double click also loads a style, and the star in front of a row marks

@@ -490,4 +490,38 @@ mod songs {
         rig.tick(10);
         assert_eq!(song_name(&rig).as_deref(), Some("B"));
     }
+
+    #[test]
+    fn a_later_recall_without_a_song_cancels_the_pending_song() {
+        let (mut rig, _) = rig_with(Config::default());
+        store_song_a(&mut rig);
+        rig.send(Command::ShowStyle);
+        rig.tick(10);
+        store(&mut rig, 1, "Style only");
+        let b = song_file(&rig, "B.mid");
+        open(&mut rig, &b);
+        rig.send(Command::Control(ControlAction::Registration(0)));
+        rig.send(Command::Control(ControlAction::Registration(1)));
+        for _ in 0..4 {
+            rig.tick(10);
+        }
+        assert_eq!(song_name(&rig).as_deref(), Some("B"));
+        assert_eq!(rig.snap().front, Front::Style);
+    }
+
+    #[test]
+    fn recalling_the_same_song_twice_keeps_its_settings() {
+        let (mut rig, _) = rig_with(Config::default());
+        store_song_a(&mut rig);
+        let b = song_file(&rig, "B.mid");
+        open(&mut rig, &b);
+        rig.send(Command::Control(ControlAction::Registration(0)));
+        rig.send(Command::Control(ControlAction::Registration(0)));
+        for _ in 0..4 {
+            rig.tick(10);
+        }
+        assert_eq!(song_name(&rig).as_deref(), Some("A"));
+        assert_eq!(rig.snap().song_ratio, 120);
+        assert_eq!(rig.snap().song_mutes, 1 << 9);
+    }
 }

@@ -336,13 +336,17 @@ Three plans, in this order, each merged before the next:
 - Song preview from the browser is deferred: Space does nothing on a
   song row; Enter loads it cued. The `L` key opens the browser on
   styles, `M` on songs.
-- The bracket keys are stored as `OpenBracket` / `CloseBracket` (the
-  names the bindings editor stores).
+- Bar back and forward default to `J` and `K`, not `[` and `]`: on
+  layouts such as the Spanish one the brackets need AltGr, and shortcuts
+  ignore keys pressed with Alt or Ctrl.
+- A recall without a song cancels a song still loading for an earlier
+  recall; a song already loading is not asked for twice.
 - Recalling a registration whose song is already loaded keeps that
   song's play state and applies its ratio, mutes and solos.
 - A setlist song entry whose file is gone is skipped by navigation but
   not greyed: the UI may not touch the file system and the snapshot does
-  not carry file existence.
+  not carry file existence. A song entry shows the song's file name
+  (not its title, which only the library index knows).
 
 ## Configuration
 

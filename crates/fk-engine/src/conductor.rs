@@ -1435,6 +1435,10 @@ impl Conductor {
     fn open_song(&mut self, path: PathBuf) {
         // A song and a style preview never play together.
         self.end_preview(true);
+        if self.wanted_song.as_ref() == Some(&path) && self.loading.contains(&path) {
+            // Already on its way: that load takes the newest settings.
+            return;
+        }
         self.wanted_song = Some(path.clone());
         self.loading.push(path.clone());
         self.loader.submit(Job::Song {
@@ -1474,6 +1478,10 @@ impl Conductor {
                 self.open_song(p);
             }
             None => {
+                // A song still loading for an earlier recall is not wanted
+                // any more: the loaded one stays.
+                self.on_song_load = None;
+                self.wanted_song = self.song.as_ref().map(|s| s.path.clone());
                 if !self.song_playing() {
                     self.front = Front::Style;
                 }

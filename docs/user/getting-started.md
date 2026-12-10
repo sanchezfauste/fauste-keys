@@ -42,8 +42,9 @@ no sound library either:
    grouped by family (Piano, Organ, Strings…), drum kits apart, and the
    search field filters them.
 4. **Open a style** with the **Style** button (or the **L** key), which
-   opens the [style library](library.md): add the folders that hold your
-   styles once, then search and load. **Open file…** there opens a single
+   opens the [library](library.md) on styles (the **Song** button or **M**
+   opens it on [MIDI songs](songs.md)): add the folders that hold your
+   styles and songs once, then search and load. **Open file…** there opens a single
    style file (`.sty`, `.prs`, `.sst`, `.bcs`, `.pst`, `.pcs`). The
    sections the style has light up.
 
@@ -95,7 +96,7 @@ these and binds any other pedal, key or controller.
 | L | Open the library on styles |
 | M | Open the library on songs |
 | Home | Stop the MIDI song |
-| [ / ] | Previous / next bar of the MIDI song |
+| J / K | Previous / next bar of the MIDI song |
 | 1–8 | Registration 1–8 of the selected bank |
 | Page Up / Page Down | Previous / next registration bank |
 | S | Store mode (the next slot stores) |
@@ -118,7 +119,7 @@ The folder holds `config.json` (every setting), `soundmap.json` (the
 sound substitutions), `favourites.json` (the favourite styles) and
 `registrations/` (one file per registration bank) and `setlists/` (one
 file per setlist), each with a few
-backups, `library.sqlite` (the style library's index, rebuilt
+backups, `library.sqlite` (the library's index, rebuilt
 if deleted), `window.ron` (the window's size and place) and `logs/`
 (the log, and a crash report if the interface ever fails). Setting the
 environment variable `FAUSTE_KEYS_HOME` to another folder starts the app
