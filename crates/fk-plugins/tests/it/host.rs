@@ -1,0 +1,177 @@
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use fk_plugins::client::{self, HostProcess, HostStatus, PluginEntry};
+use fk_plugins::link::{Link, RawEvent};
+use fk_plugins::testing::build_test_artifacts;
+
+const ID: &str = "fauste-keys.test-sine";
+
+struct Running {
+    _dir: tempfile::TempDir,
+    link: Link,
+    host: HostProcess,
+}
+
+fn start() -> Running {
+    let a = build_test_artifacts();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("link");
+    let link = Link::create(&path, 256, 64).unwrap();
+    let mut host = HostProcess::spawn(&a.host, &path, &a.plugin, ID, 48_000.0, 256).unwrap();
+    let until = Instant::now() + Duration::from_secs(20);
+    while host.poll() == HostStatus::Starting {
+        assert!(Instant::now() < until, "the helper never got ready");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(host.poll(), HostStatus::Ready);
+    Running {
+        _dir: dir,
+        link,
+        host,
+    }
+}
+
+fn block(link: &Link, events: &[RawEvent], within: Duration) -> Option<Vec<f32>> {
+    link.begin();
+    for e in events {
+        assert!(link.push_event(*e));
+    }
+    let seq = link.request(256);
+    if !link.wait(seq, Instant::now() + within) {
+        return None;
+    }
+    let (mut l, mut r) = (vec![0.0; 256], vec![0.0; 256]);
+    link.read_audio(&mut l, &mut r);
+    Some(l)
+}
+
+fn on(key: u8) -> RawEvent {
+    RawEvent {
+        frame: 0,
+        bytes: [0x90, key, 100],
+        len: 3,
+    }
+}
+
+fn wait_status(host: &mut HostProcess, want: HostStatus) {
+    let until = Instant::now() + Duration::from_secs(5);
+    while host.poll() != want {
+        assert!(Instant::now() < until, "status {:?}", host.poll());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn scan_through_the_helper() {
+    let a = build_test_artifacts();
+    let dir = tempfile::tempdir().unwrap();
+    let sub = dir.path().join("deep").join("er");
+    std::fs::create_dir_all(&sub).unwrap();
+    std::fs::copy(&a.plugin, sub.join("sine.clap")).unwrap();
+    std::fs::write(dir.path().join("broken.clap"), b"not a library").unwrap();
+    std::fs::write(dir.path().join("notes.txt"), b"ignored").unwrap();
+    let found = client::scan(
+        &a.host,
+        &[dir.path().to_path_buf()],
+        Duration::from_secs(20),
+    );
+    assert_eq!(
+        found,
+        vec![PluginEntry {
+            id: ID.into(),
+            name: "Test Sine".into(),
+            vendor: "Fauste Keys tests".into(),
+            path: sub.join("sine.clap").to_string_lossy().into_owned(),
+        }]
+    );
+    let none = client::scan(
+        &a.host,
+        &[PathBuf::from("/no/such/folder")],
+        Duration::from_secs(5),
+    );
+    assert!(none.is_empty());
+}
+
+#[test]
+fn run_renders_through_the_link() {
+    let mut r = start();
+    let first = block(&r.link, &[on(69)], Duration::from_secs(2)).unwrap();
+    assert!(first.iter().any(|x| x.abs() > 0.1));
+    for _ in 0..50 {
+        let l = block(&r.link, &[], Duration::from_secs(2)).unwrap();
+        assert!(l.iter().any(|x| x.abs() > 0.1));
+    }
+    assert_eq!(r.host.poll(), HostStatus::Ready);
+}
+
+#[test]
+fn a_slow_block_misses_its_deadline_and_the_next_one_plays() {
+    let r = start();
+    // Key 1 makes the plugin sleep 50 ms.
+    assert!(block(&r.link, &[on(1)], Duration::from_millis(5)).is_none());
+    assert!(!r.link.is_idle());
+    let until = Instant::now() + Duration::from_secs(2);
+    while !r.link.is_idle() {
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let l = block(&r.link, &[on(69)], Duration::from_secs(2)).unwrap();
+    assert!(l.iter().any(|x| x.abs() > 0.1));
+}
+
+#[test]
+fn a_crash_is_seen_as_exited() {
+    let mut r = start();
+    // Key 2 aborts the plugin's process.
+    assert!(block(&r.link, &[on(2)], Duration::from_millis(200)).is_none());
+    wait_status(&mut r.host, HostStatus::Exited);
+}
+
+#[test]
+fn the_helper_exits_when_stdin_closes() {
+    let mut r = start();
+    r.host.close_input();
+    wait_status(&mut r.host, HostStatus::Exited);
+}
+
+#[test]
+fn the_helper_exits_when_the_link_stops() {
+    let mut r = start();
+    r.link.stop();
+    wait_status(&mut r.host, HostStatus::Exited);
+}
+
+#[test]
+fn state_through_the_helper() {
+    let mut r = start();
+    assert_eq!(r.host.request_state(Duration::from_secs(2)), Some(vec![0]));
+    assert!(r.host.load_state(&[3], Duration::from_secs(2)));
+    assert_eq!(r.host.request_state(Duration::from_secs(2)), Some(vec![3]));
+    assert!(!r.host.load_state(&[], Duration::from_secs(2)));
+    // It still plays.
+    assert!(block(&r.link, &[on(69)], Duration::from_secs(2)).is_some());
+}
+
+#[test]
+fn a_missing_plugin_fails_to_start() {
+    let a = build_test_artifacts();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("link");
+    let _link = Link::create(&path, 256, 64).unwrap();
+    let mut host =
+        HostProcess::spawn(&a.host, &path, &a.plugin, "no.such.id", 48_000.0, 256).unwrap();
+    let until = Instant::now() + Duration::from_secs(20);
+    loop {
+        match host.poll() {
+            HostStatus::Failed(why) => {
+                assert!(why.contains("no.such.id"), "{why}");
+                break;
+            }
+            HostStatus::Starting => {}
+            other => panic!("{other:?}"),
+        }
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}

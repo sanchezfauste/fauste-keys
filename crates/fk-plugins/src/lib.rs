@@ -6,6 +6,7 @@
 //! file per plugin, the [`link`].
 
 pub mod clap;
+pub mod client;
 pub mod link;
 #[cfg(feature = "testing")]
 pub mod testing;

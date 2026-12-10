@@ -238,6 +238,12 @@ impl Link {
 
     // --- The host's side. ---
 
+    /// Whether the app stopped the link.
+    pub fn stopped(&self) -> bool {
+        self.word(W_STOP)
+            .is_some_and(|w| w.load(Ordering::Acquire) != 0)
+    }
+
     /// Waits for the next request: `(sequence, frames)`, or `None` once
     /// `stop` is set or the app stopped the link.
     pub fn next_request(&self, stop: &AtomicBool) -> Option<(u32, u32)> {
