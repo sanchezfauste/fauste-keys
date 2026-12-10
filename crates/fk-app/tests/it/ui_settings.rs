@@ -585,3 +585,19 @@ fn plugin_folders_and_rescan() {
     h.run_steps(2);
     assert!(h.query_by_label("Looking for plugins…").is_some());
 }
+
+#[test]
+fn full_keyboard_mode_is_offered() {
+    let (mut h, fake) = harness();
+    open(&mut h, "Arranger");
+    h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Chord mode")
+        .click();
+    h.run_steps(2);
+    h.get_by_label("Full keyboard").click();
+    h.run_steps(2);
+    let last = configs(&fake).pop().unwrap();
+    assert_eq!(
+        last.arranger.chord_mode,
+        fk_model::config::ChordMode::FullKeyboard
+    );
+}

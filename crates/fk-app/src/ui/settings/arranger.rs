@@ -15,13 +15,17 @@ pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
     let name = f.t.tr("settings-chord-mode");
     let mode_name = |m: ChordMode| match m {
         ChordMode::SingleFinger => f.t.tr("chord-mode-single"),
-        // Full keyboard is Phase 5 and plays as fingered until then.
-        ChordMode::Fingered | ChordMode::FullKeyboard => f.t.tr("chord-mode-fingered"),
+        ChordMode::Fingered => f.t.tr("chord-mode-fingered"),
+        ChordMode::FullKeyboard => f.t.tr("chord-mode-full"),
     };
     row(ui, &name, |ui| {
         let mut mode = a.chord_mode;
         combo(ui, "chord-mode", &name, mode_name(mode), |ui| {
-            for m in [ChordMode::SingleFinger, ChordMode::Fingered] {
+            for m in [
+                ChordMode::SingleFinger,
+                ChordMode::Fingered,
+                ChordMode::FullKeyboard,
+            ] {
                 ui.selectable_value(&mut mode, m, mode_name(m));
             }
         });
@@ -29,6 +33,20 @@ pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
             edit_config(f, |c| c.arranger.chord_mode = mode);
         }
     });
+    if a.chord_mode == ChordMode::FullKeyboard {
+        let window = f.t.tr("settings-full-keyboard-window");
+        row(ui, &window, |ui| {
+            if let Some(ms) = gesture_number(
+                ui,
+                &mut state.full_window,
+                a.full_keyboard_window_ms,
+                0..=500,
+                &window,
+            ) {
+                edit_config(f, |c| c.arranger.full_keyboard_window_ms = ms);
+            }
+        });
+    }
     split(ui, f, state);
     let late = f.t.tr("settings-late-fill");
     row(ui, &late, |ui| {

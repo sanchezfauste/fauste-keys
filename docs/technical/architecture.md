@@ -4,7 +4,7 @@ Fauste Keys is a Cargo workspace (spec §2.1). Implemented so far:
 
 | Crate | Status | Content |
 |---|---|---|
-| `fk-model` | partial | `config` (every user value with default and range), `control` (`ControlAction`, bindings, `Switch`, default shortcuts, the assignment rules `bind_control`/`bind_key`, `control_owner`/`key_owner`, `default_control`/`default_key`), `note` (`KeySet`, `PitchClass`), `chord` (the 34-type chord dictionary, `Chord`), `recognize` (fingered and single-finger chord recognition, R6–R8, R10), `touch` (`VelocityCurve`, R5), `zones` (`KeyboardRouter`, R1–R3), `section` (`Section`, `SectionSet` with the R20/R22 fallbacks), `transport` (the section state machine, R13–R28), `tap` (`TapTempo`, R24), `transpose` (`transpose_note`, `ChannelRules`, `retrigger`, R29–R31), `soundmap` (`SoundMap`, request resolution, velocity zones), `insert` (`InsertKind`, `InsertSettings`), `registration` (`Registration`, `PartSettings` with its `insert`, `Bank`, `FreezeGroup`), `setlist` (`Setlist`, `SetlistEntry`) |
+| `fk-model` | partial | `config` (every user value with default and range), `control` (`ControlAction`, bindings, `Switch`, default shortcuts, the assignment rules `bind_control`/`bind_key`, `control_owner`/`key_owner`, `default_control`/`default_key`), `note` (`KeySet`, `PitchClass`), `chord` (the 34-type chord dictionary, `Chord`), `recognize` (fingered, single-finger and full-keyboard chord recognition, R6–R10, and the full-keyboard `ChordWindow`), `touch` (`VelocityCurve`, R5), `zones` (`KeyboardRouter`, R1–R3), `section` (`Section`, `SectionSet` with the R20/R22 fallbacks), `transport` (the section state machine, R13–R28), `tap` (`TapTempo`, R24), `transpose` (`transpose_note`, `ChannelRules`, `retrigger`, R29–R31), `soundmap` (`SoundMap`, request resolution, velocity zones), `insert` (`InsertKind`, `InsertSettings`), `registration` (`Registration`, `PartSettings` with its `insert`, `Bank`, `FreezeGroup`), `setlist` (`Setlist`, `SetlistEntry`) |
 | `fk-midi` | done for Phase 1; Phase 3: songs and lyrics | `MidiMessage` (live input parsing, wire bytes), `parse_smf` (format 0 and 1, total, with warnings for damaged tracks), `trailing_chunks` (the chunks after the tracks, used for style files), `Song` (merged events, tempo and meter maps, `Chase` with checkpoints), `Lyrics` (`LyricLine`, `Syllable`, `decode_text`); `testing::SmfWriter` behind the `testing` feature |
 | `fk-library` | Phase 2; Phase 3: songs | `FileKind`, `ScanLimits`, `Index` (SQLite, never fails to open: rebuilt when damaged or of another layout, in memory as the last resort), `scan` (incremental, cancellable, with progress), `search` and `folders`, `fold`; the `fk-library` thread (`spawn_library`, `LibraryRequest`, `LibraryView`) |
 | `fk-store` | partial | `AppPaths` (`FAUSTE_KEYS_HOME`), `write_atomic` with backups, `load_config`/`save_config` (lenient, quarantine, newer-version protection), `load_sound_map`/`save_sound_map`, `load_favourites`/`save_favourites`, `load_banks`/`save_bank`/`bank_file_name`, `load_setlists`/`save_setlist` (both on `named_files`: listing, backups, set-aside, names kept apart), `AppPaths::favourites_file`, `library_file`, `plugins_file`, `registrations_dir` and `setlists_dir` |
@@ -95,6 +95,12 @@ that needs the optional perfect fifth left out, so F-A-D reads as D minor
 fifth. Within each kind of match the lowest key's pitch class is preferred
 as root, then the earliest type in dictionary order, then the lowest root.
 Single finger takes the highest key as root; with more than three keys it reads the chord as fingered.
+Full keyboard (R9) reads every held key, the split ignored while the
+accompaniment is on, as fingered but only with three or more pitch
+classes, so melody notes and intervals keep the chord. It reads them when
+a window (`arranger.full_keyboard_window_ms`) has passed since the last
+key-down: `ChordWindow`, counted in frames, armed by the keyboard and
+advanced by the render after the input of each pass.
 
 ## Section transport
 
@@ -666,7 +672,8 @@ the synth up to the message's frame, so style events are sample-accurate.
   held key sends the note-off to the right part and key whatever changed
   in between. Pedals (CC64/66/67) go to the four keyboard channels; every
   other message goes to Right 1's channel. Chords are recognised when a
-  chord-zone key goes down (never on release); with `left_hold` off,
+  chord-zone key goes down (never on release; in full-keyboard mode when
+  the window after the last key-down ends); with `left_hold` off,
   releasing every chord-zone key clears the chord.
 - **Panic (R27).** Reset-controllers, all-notes-off and all-sound-off on
   every channel of every group; the keyboard and the accompaniment
