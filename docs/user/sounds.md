@@ -17,9 +17,10 @@ such libraries are usually published.
   Each one is a single, deep instrument: a grand piano, an organ, a
   string section, a drum kit. Put one on **Right 1** and keep the
   SoundFont for the style.
-  - An SFZ piano can take several GB. Fauste Keys reads large samples
-    from disk as they play, so it does not need that much memory (see
-    [Settings › Sound](settings.md#sound)).
+  - An SFZ piano can take several GB. Fauste Keys reads large WAV
+    samples from disk as they play, so it does not need that much memory
+    (see [Settings › Sound](settings.md#sound)). FLAC samples and
+    SoundFonts load into memory whole.
 
 ## What to look for
 
@@ -27,8 +28,8 @@ such libraries are usually published.
   strengths. More layers make soft and loud playing sound like
   different notes rather than the same note louder. Pianos benefit most
   (8 or more layers is good).
-- **Release samples.** These are the sound of a piano damper or an
-  organ key letting go. Fauste Keys plays them when you release a key,
+- **Release samples** (SFZ). These are the sound of a piano damper or
+  an organ key letting go. Fauste Keys plays them when you release a key,
   and after the sustain pedal when it is down.
 - **Round robins.** These are several takes of the same note, used in
   turn. A repeated drum hit or a fast run then does not sound like a
@@ -96,7 +97,11 @@ library comes in several formats.
 
 For the style parts:
 
-- A **General MIDI** SoundFont is used automatically.
+- A style part asking for a General MIDI sound plays it from the first
+  library, **in the order they were added**, that has it. An SFZ
+  instrument counts as program 1 (piano), so **add the General MIDI
+  SoundFont first**. Otherwise an SFZ organ added before it would play
+  every style part that asks for a piano.
 - When a style asks for a sound no library has, the closest one plays.
   **Settings › Sound › Substituted style sounds** lists these
   substitutions, and **Choose sound…** fixes one for good. The choice
@@ -104,8 +109,8 @@ For the style parts:
 
 ## A suggested set-up
 
-- One good **General MIDI SoundFont** for the styles: a mid-sized one
-  (100–500 MB) is a fair balance.
+- One good **General MIDI SoundFont** for the styles, added first: a
+  mid-sized one (100–500 MB) is a fair balance.
 - One **SFZ piano** for Right 1.
 - Optionally, an **SFZ organ or strings** for Right 2 or Left. Use an
   insert effect (**FX**: rotary speaker on an organ, for example) to

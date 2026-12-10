@@ -15,10 +15,10 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const ATTRIBUTION: &str = "Fauste Keys by Marc Sánchez Fauste";
 /// The project page, the attribution's link.
 pub const REPO_URL: &str = "https://github.com/sanchezfauste/fauste-keys";
-/// The text of the licence, read online.
 /// The guide to finding sound libraries, as published with this
-/// version (the release tag `v<version>`). The browser opens it; the app
-/// fetches nothing.
+/// version (the release tag `v<version>`; a build made before its tag
+/// exists points at a page not published yet). The browser opens it;
+/// the app fetches nothing.
 pub fn sounds_guide_url() -> String {
     format!(
         "{REPO_URL}/blob/v{}/docs/user/sounds.md",
@@ -26,6 +26,7 @@ pub fn sounds_guide_url() -> String {
     )
 }
 
+/// The text of the licence, read online.
 pub const LICENSE_URL: &str = "https://www.gnu.org/licenses/gpl-3.0.html";
 
 const INTER_OFL: &str = include_str!("../../assets/fonts/OFL.txt");

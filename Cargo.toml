@@ -36,7 +36,7 @@ thread-priority = "3.1.1"
 fk-control = { path = "crates/fk-control" }
 cpal = { version = "0.18.2", features = ["realtime"] }
 fk-app = { path = "crates/fk-app" }
-eframe = { version = "0.37.0", default-features = false, features = ["accesskit", "default_fonts", "glow", "wayland", "x11", "persistence"] }
+eframe = { version = "0.37.0", default-features = false, features = ["accesskit", "default_fonts", "glow", "links", "wayland", "x11", "persistence"] }
 egui = "0.37.0"
 egui_extras = "0.37.0"
 egui-phosphor = { version = "0.14.0", features = ["regular", "fill"] }
