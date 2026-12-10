@@ -4,7 +4,7 @@ Fauste Keys turns a computer and any MIDI keyboard — even a plain digital
 piano with no accompaniment features — into an arranger keyboard: the left
 hand plays chords, an automatic accompaniment built from style files
 follows them, the right hand plays layered sounds from SF2/SFZ libraries
-(and, later, plugins), and MIDI songs can be played along with. It is
+(or CLAP instrument plugins), and MIDI songs can be played along with. It is
 designed for live performance first, and runs on Linux, Windows and macOS.
 
 **Status:** early development: Phases 1 to 3 are done. Phase 2 added
@@ -15,7 +15,10 @@ full-screen stage mode, and a bindings editor (every action on a MIDI
 control and a computer key). Phase 3 added MIDI songs: they play through
 your sound libraries with tempo, transpose, mute and solo, their lyrics
 show on the main and stage screens, and the library, registrations,
-setlists and controls handle them like styles. See the
+setlists and controls handle them like styles. Phase 4 is under way:
+SFZ articulations, disk streaming of large samples, insert effects per
+keyboard part, a guide to finding better sounds, and CLAP instrument
+plugins on the keyboard parts. See the
 [design spec](docs/superpowers/specs/2026-12-08-fauste-keys-design.md).
 
 ## Roadmap

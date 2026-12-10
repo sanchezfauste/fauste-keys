@@ -38,12 +38,13 @@ controls. The binding design is
    path) never allocates, frees, locks, logs, does I/O or panics. Assets
    enter through `RenderCommand` and leave through the garbage queue.
 6. **Safety lints.**
-   - `unsafe_code` is forbidden. The one exception will be `fk-plugins`
-     (Phase 4): each use with `#[allow(unsafe_code)]` and a `// SAFETY:`
-     comment, and only `fk-engine` may depend on it.
+   - `unsafe_code` is forbidden. The one exception is `fk-plugins` (and
+     its test plugin, `crates/fk-plugins/test-sine`): each use with
+     `#[allow(unsafe_code)]` and a `// SAFETY:` comment, and only
+     `fk-engine` may depend on it.
    - `unwrap`, `expect` and `panic` are denied outside tests.
    - `fk-model`, `fk-style`, `fk-synth`, `fk-engine`, `fk-backends`,
-     `fk-control` and `fk-library` deny `clippy::indexing_slicing` (use `get`); prefer `get` everywhere.
+     `fk-control`, `fk-library` and `fk-plugins` deny `clippy::indexing_slicing` (use `get`); prefer `get` everywhere.
 7. **Behaviour lives in `fk-model`.** Arranger rules are pure,
    allocation-free functions, one test per rule in spec §3 (named
    `rN_…`). The engine and the UI only execute and display.
@@ -65,7 +66,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace                          # no audio device, MIDI port or display needed
 cargo test -p <crate> --test it <file>::<name>  # focused run (one integration binary per crate)
 cargo deny check                                # after dependency changes
-cargo run -p fk-app                             # run the app (FAUSTE_KEYS_HOME=<dir> for a scratch state)
+cargo build --workspace && cargo run -p fk-app  # run the app (FAUSTE_KEYS_HOME=<dir> for a scratch state); the build puts the plugin helper next to it
 cargo test --release -p fk-style --test it corpus:: -- --ignored --nocapture   # parse a style collection (FK_TEST_STYLES=<dir>)
 cargo test --release -p fk-library --test it corpus:: -- --ignored --nocapture # index and search a style collection (FK_TEST_STYLES=<dir>)
 cargo test --release -p fk-midi --test it corpus:: -- --ignored --nocapture    # parse a MIDI collection (FK_TEST_MIDI=<dir>)
@@ -184,6 +185,7 @@ locale file.
 | `crates/fk-engine` | The render (sequencers + synth), the audio device and virtual clock, conductor, loader, sound sources, snapshots, telemetry |
 | `crates/fk-backends` | `AudioCallback` trait, cpal, Null, Offline |
 | `crates/fk-control` | MIDI input hub (bindings, pedals as switches, learn), the port service with hot-plug, midir |
+| `crates/fk-plugins` | CLAP instrument hosting, the one crate allowed `unsafe`: the shared-memory link, the CLAP wrapper, the `fauste-keys-plugin-host` helper binary and its client; `test-sine/` is the test plugin the tests build |
 | `crates/fk-library` | The library of styles and MIDI songs: the SQLite index (a rebuildable cache), the incremental scan, the search |
 | `crates/fk-store` | Persistence, migrations, lenient config, the sound map file |
 | `crates/fk-app` | egui UI, services thread, session start-up, logging, crash reports, locales, the `fauste-keys` binary |

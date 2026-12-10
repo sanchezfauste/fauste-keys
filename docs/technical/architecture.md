@@ -11,12 +11,13 @@ Fauste Keys is a Cargo workspace (spec §2.1). Implemented so far:
 | `fk-style` | done for Phase 1; Phase 2: song titles | `parse_mdb` (total): the song records of the `FNRc` chunk (`SongEntry`: title, genre, keywords, tempo, meter, Latin-1 text). `parse_style` (total): the track split into sections, the setup events, tempo, time signature, generation, the `CASM` chord-table records (`RawChordTable`, `decode` into `ChannelRules`) and each section's routing per source channel (`SectionData::channels`, `default_channels`) |
 | `fk-synth` | partial | the instrument model (`Instrument`, `Region`, `Sample` in `f32` or `i16`), DSP units (`dsp`: envelope, low-pass filter, LFO), `Crossfade`, `OffMode`, `stream` (`WavLayout`, `decode_pcm`, `StreamSource`, `Rings`, `serve`), `Voice`, `ChannelState` (with `controller`), `Synth` (voice pool, channel groups, pedals, stealing, retire list), `sf2` (`read_sf2` raw records, total; `load_sf2` into a `SoundBank`, SF3 included), `decode` (WAV, FLAC, Ogg Vorbis), `sfz` (`parse_sfz`, `load_sfz` through a `FileSource`), `fx` (reverb, chorus, master EQ, compressor, limiter, the `Effects` rack, the keyboard parts' `Insert`; `Synth::set_insert`, `set_rotary_fast`), `LoadOptions`; `testing::{Sf2Writer, WavWriter, MemFiles}` behind the `testing` feature |
 | `fk-engine` | done for Phases 1 and 2: preview, registrations (banks, capture and recall, `SetBanks`, `StoreRegistration`, `AddBank`), setlists (`SetSetlists`, `AddSetlist`, `SelectSetlist`, the edits by file, navigation), stage mode, the bindings editor's `SetShortcuts`, `ConfirmLearn` and `learn_offer` | the render (`Render`, `RenderSettings`, `RenderHandle`, `RenderLink`): the command, input, event and garbage queues (`RenderCommand`, `InputEvent`, `RenderEvent`, `Garbage`), sound-map adjustments per channel (`SoundAdjust`), the keyboard path, the style sequencer with the parts' sounding-note tables and the chord tables' routing, transposition and retrigger rules, Panic, `Telemetry`, the event log; `audio` (`AudioOut` with `restart`, `Device` with `configure`, `DeviceCallback`, `CpalDevice`, the virtual clock); `loader` (`Loader`, `LoadError`, `SongFile`); `song` (`SongSequencer`, `SongSounds`, `SongRequest`, `SongState`); `sounds` (`Sources`, `resolve_sound`); `conductor` (`Conductor`, `ConductorHandle`, `Command`, with `SetInsert` and the `RotarySpeed` toggle); `stream` (`StreamReader`); `snapshot` (`AppSnapshot` with `rotary_fast`, `Notice`, `AudioHost`, `SongInfo`, `Front`); the `testing` feature re-exports the telemetry setters (`telemetry_set`) for interface tests |
+| `fk-plugins` | Phase 4 | the one crate allowed `unsafe`: `link` (`Link`, `RawEvent`: the shared-memory block protocol), `clap` (`scan_file`, `Instance`, `PluginInfo`, `PluginError`: the CLAP host side, used only by the helper), `client` (`HostProcess`, `HostStatus`, `PluginEntry`, `scan`, `find_plugin_files`, `system_folders`, `read_list`/`write_list`), the `fauste-keys-plugin-host` binary; `testing::build_test_artifacts` behind the `testing` feature; `test-sine/` is the Test Sine plugin |
 | `fk-backends` | done for Phase 1 | `AudioCallback`, `Offline` (renders into memory, for tests), `Null` (a thread that keeps time without a device), `CpalBackend` (`hosts`, `output_devices`, `plan`, `start`), `CpalStream` (errors, xruns, loss, real-time refusal), `classify` |
 | `fk-control` | done for Phase 1 | `InputHub` (bindings, switches, learn, held notes, pedals and pitch bend per port, released on port loss; `retry_pending`), `Ports` (open, rescan, reconnect) over a `MidiSystem`, `MidirSystem` |
 | `fk-app` | done for Phases 1 and 2 | `cli`, `session` (`Session`, `Devices`, `Dialogs`, `AudioList`, `ServiceRequest`, the services thread), `first_start`, `start_app`, `logging` (`RotatingFile`), `crash` (`Reports`, the panic hook), `i18n` (Fluent, `notice_text`), `dialogs` (`RfdDialogs`), `ui` (`Controller`, `Shell`, `AppUi`, the header, sections, parts with their FX panel, on-screen keyboard, status bar, sound picker, shortcuts, About, the library browser (`ui/library.rs`), the registration bar (`ui/registrations.rs`), the setlist line and editor (`ui/setlists.rs`), the stage screen (`ui/stage.rs`), the song panel (`ui/song.rs`) and lyrics (`ui/lyrics.rs`), `settings` with its seven tabs); the session loads the registration banks and setlists and the services thread saves them |
 
-Dependency direction: `fk-app → every other crate`; `fk-engine → fk-synth, fk-style, fk-midi, fk-model,
-fk-backends`; `fk-backends → fk-model`; `fk-control → fk-midi, fk-model`; `fk-store → fk-model`;
+Dependency direction: `fk-app → every other crate but fk-plugins`; `fk-engine → fk-synth, fk-style, fk-midi, fk-model,
+fk-backends, fk-plugins`; `fk-plugins` depends on nothing internal (only `fk-engine` may depend on it); `fk-backends → fk-model`; `fk-control → fk-midi, fk-model`; `fk-store → fk-model`;
 `fk-library → fk-style, fk-midi, fk-model`;
 `fk-style → fk-midi, fk-model`;
 `fk-synth → fk-midi, fk-model`;
@@ -890,6 +891,67 @@ ignored. The conductor loads sources one at a time, in the configured
 order, each within the memory the ones before it left.
 `resolve_sound` turns a request into an instrument, its
 `SoundAdjust` and the fallback level.
+
+## CLAP instruments
+
+A keyboard part can play a CLAP instrument instead of its sampler
+sound (`sound.keyboard_plugins`, `PartSettings::plugin`; the sampler
+sound stays as the fallback). Each plugin runs in a
+`fauste-keys-plugin-host` process, so a crash or a stall costs only its
+part.
+
+- **The link** (`fk_plugins::link`). One mapped file per plugin of
+  32-bit words, every one accessed atomically: a header (magic, version,
+  `max_block`, `max_events`, the `request` and `done` sequence numbers,
+  frames, event count, stop), the block's events (frame; status, data
+  and length packed), and two channels of `max_block` `f32` bits. The
+  app side (`is_idle`, `begin`, `push_event`, `request`, `wait`,
+  `read_audio`, `stop`) never allocates, locks or makes a system call;
+  `wait` spins until a deadline. The host waits for a request with a
+  backoff: spin 50 µs, yield up to 500 µs, then sleep 100 µs steps.
+- **The helper.** `scan <file>…` prints one JSON line per instrument
+  (`clap::scan_file`); `run --link --plugin --id --rate --block` loads
+  the plugin (`clap::Instance`: entry, factory, `init`, `activate`,
+  `start_processing`; notes as CLAP note events, other channel messages
+  as MIDI events; the first output port's first two channels), prints
+  `ready` or `error <text>`, then serves the link and answers stdin's
+  `state` and `load <base64>`; it ends on `quit`, when stdin closes (the
+  app is gone) or when the link is stopped.
+- **The render** (`plugin_out`). `Output::emit` sends a plugin part's
+  notes to its `PluginSlot` instead of the synth; CC 0, 7, 10, 11, 32,
+  91, 93 and program changes stay with the synth channel, whose state
+  gives the mix its level, pan and sends; other controllers, pitch bend
+  and pressure go to both. A chunk: `begin` opens each link that is
+  idle (events of a block the plugin is still busy with wait in a
+  512-event backlog); after `drain_input`, `signal_plugins` requests the
+  chunk; the synth renders the rest; after `finish`, `mix_plugins` waits
+  up to `tuning.plugin_deadline_ratio` of the chunk's duration and adds
+  the plugin's audio to the dry, reverb and chorus buses at the
+  channel's `mods()` and the keyboard group's gain (no insert effect on
+  a plugin part). A block not ready in time, or not asked because the
+  plugin is still busy, is silent and counts as a miss;
+  `tuning.plugin_misses_to_drop` in a row sends
+  `RenderEvent::PluginDropped`. `RenderCommand::SetPlugin` swaps a
+  part's link (the old one leaves as `Garbage::PluginLink`) and ends the
+  sampler's notes on the channel when a plugin takes over.
+- **The conductor** (`plugins::Plugins`). `SetKeyboardPlugin` stores
+  the choice and starts a helper (`HostProcess`) on a new link file in a
+  temporary folder of its own; a saved state is sent before the plugin's
+  first block. Each round polls the processes: a ready one is given to
+  the render (`SetPlugin`); one that failed or exited, like a
+  `PluginDropped` event, makes the part fall back: the link is taken
+  back, the choice cleared and a `Notice` (`LoadError::PluginFailed` or
+  `PluginStopped`) shown. Processes end on a short-lived thread
+  (`HostProcess` drop: `quit`, then kill after 200 ms). Storing a
+  registration asks each plugin for its state (up to 500 ms); recalling
+  one restarts the part's plugin when it differs. `ScanPlugins` runs
+  `client::scan` on a thread (one helper process per `.clap` file, 10 s
+  each) over `plugins.folders`, the system's CLAP folders and
+  `CLAP_PATH`; the snapshot carries `plugins`, `plugins_revision`,
+  `plugin_scan_running` and `keyboard_plugins_live`. The app keeps the
+  list in `plugins.json` and hands it back with `SetPluginList` at
+  start. `Conductor::set_plugin_host` chooses the helper (by default the
+  one next to the running program).
 
 ## The conductor
 

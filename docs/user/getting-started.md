@@ -10,8 +10,13 @@ Fauste Keys is in early development and has no packages yet. With a
 Rust toolchain (1.98 or newer):
 
 ```sh
+cargo build --release --workspace
 cargo run --release -p fk-app
 ```
+
+The first command also builds `fauste-keys-plugin-host`, the helper that
+runs CLAP plugins, next to the app; without it, plugin instruments do not
+start (everything else works).
 
 On Linux the build needs the ALSA development package (`libasound2-dev`
 on Debian and Ubuntu, `alsa-lib-devel` on Fedora).
@@ -72,6 +77,14 @@ no sound library either:
   with its own controls and a **mix**. The button is lit when the part
   has an effect. The rotary speaker turns fast while the modulation
   wheel is past halfway, or with **Fast** in the panel or the `R` key.
+- A keyboard part's **sound button** opens the sound picker. Besides the
+  sounds of your libraries it lists, under **Plugins**, the CLAP
+  instruments found in Settings › Sound. A plugin starts in its own
+  process (the button says *starting* until it plays); if it crashes, or
+  is too slow for the audio, the part goes back to its library sound and
+  a notice says so. Choosing a library sound for the part plays it
+  instead of the plugin. A part playing a plugin has no FX: the plugin
+  brings its own effects. The plugin's own window is not available yet.
 - **PANIC** silences everything at once.
 
 The status bar shows the voices playing, the processing load, the
