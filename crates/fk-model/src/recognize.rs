@@ -141,40 +141,56 @@ fn fingered(keys: KeySet) -> Option<Chord> {
     best(pcs, bass_root, Fit::Exact).or_else(|| best(pcs, bass_root, Fit::FifthOmitted))
 }
 
-/// The full-keyboard recognition window (R9), counted in frames: armed by
-/// each key-down, it fires once when no key has gone down for its length.
+/// Full-keyboard recognition (R9) when a window ends: `held` are every
+/// held key, `fresh` the keys that went down in the window. Fewer than
+/// three new pitch classes keep the chord, so a melody note over a held
+/// chord never turns it into an added-note chord.
+pub fn recognize_full(held: KeySet, fresh: KeySet, bass_inversion: bool) -> Recognition {
+    if fresh.pitch_classes().count_ones() < 3 {
+        return Recognition::NoChange;
+    }
+    recognize(held, ChordMode::FullKeyboard, bass_inversion)
+}
+
+/// The full-keyboard recognition window (R9), counted in frames: each
+/// key-down restarts it and adds its key; it fires once, with the keys
+/// that went down, when no key has gone down for its length.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ChordWindow {
     remaining: Option<u32>,
+    fresh: KeySet,
 }
 
 impl ChordWindow {
-    /// (Re)starts the window: `frames` from now.
-    pub fn arm(&mut self, frames: u32) {
+    /// `key` went down: the window ends `frames` from now.
+    pub fn key_down(&mut self, key: u8, frames: u32) {
         self.remaining = Some(frames);
+        self.fresh.insert(key);
     }
 
     /// Forgets a pending window (every key released, R11).
     pub fn cancel(&mut self) {
-        self.remaining = None;
+        *self = Self::default();
     }
 
     pub fn pending(&self) -> bool {
         self.remaining.is_some()
     }
 
-    /// Counts `frames` of time; `true` once, when the window has elapsed.
-    pub fn advance(&mut self, frames: u32) -> bool {
+    /// Counts `frames` of time; the keys that went down, once, when the
+    /// window has elapsed.
+    pub fn advance(&mut self, frames: u32) -> Option<KeySet> {
         match self.remaining {
             Some(left) if left <= frames => {
-                self.remaining = None;
-                true
+                let fresh = self.fresh;
+                self.cancel();
+                Some(fresh)
             }
             Some(left) => {
                 self.remaining = Some(left - frames);
-                false
+                None
             }
-            None => false,
+            None => None,
         }
     }
 }

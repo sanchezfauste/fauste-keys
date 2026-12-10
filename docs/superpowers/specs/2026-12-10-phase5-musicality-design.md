@@ -58,10 +58,16 @@ Right3`, channel 2); the roadmap item needs no more work.
   right parts (Right 1 always, Right 2 and 3 when on; Left is silent)
   and feeds chord recognition. A key going down starts a recognition
   window of `arranger.full_keyboard_window_ms`; each further key-down
-  restarts it. When it ends, the held keys are read: three or more
-  pitch classes are matched as in `Fingered` (R7), fewer give "no
-  change", so melody notes and intervals never change the chord. With
-  the accompaniment off, the zones behave as in the other modes.
+  restarts it. When it ends, the keys that went down in it must make
+  three or more pitch classes; then every held key is matched as in
+  `Fingered` (R7). Fewer give "no change", so a melody note over a held
+  chord never turns it into an added-note chord (C stays C, not Cadd9,
+  C6 or Cmaj7): a new chord is struck as a whole. With the accompaniment
+  off, the zones behave as in the other modes.
+- Sync start (R15) waits for the window: the chord zone counts as
+  pressed when the window ends, so the style starts with its chord. A
+  press released before the window ends is not reported, nor is its
+  release.
 - Bass inversion (R10) also applies to `FullKeyboard`: the lowest held
   key is the bass.
 - R6 and R11 hold: lifting keys never changes the chord; releasing every

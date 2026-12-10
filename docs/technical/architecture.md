@@ -96,11 +96,14 @@ fifth. Within each kind of match the lowest key's pitch class is preferred
 as root, then the earliest type in dictionary order, then the lowest root.
 Single finger takes the highest key as root; with more than three keys it reads the chord as fingered.
 Full keyboard (R9) reads every held key, the split ignored while the
-accompaniment is on, as fingered but only with three or more pitch
-classes, so melody notes and intervals keep the chord. It reads them when
-a window (`arranger.full_keyboard_window_ms`) has passed since the last
-key-down: `ChordWindow`, counted in frames, armed by the keyboard and
-advanced by the render after the input of each pass.
+accompaniment is on, as fingered, when a window
+(`arranger.full_keyboard_window_ms`) has passed since the last key-down
+and the keys that went down in it make three or more pitch classes
+(`recognize_full`), so melody notes over a held chord keep it.
+`ChordWindow`, counted in frames, gathers those keys; the keyboard feeds
+it and the render advances it after the input of each pass. The chord
+zone's press is held back until the window ends, so sync start begins
+with the chord.
 
 ## Section transport
 

@@ -520,8 +520,12 @@ impl Render {
             transpose: self.transport.transpose(),
             window_frames,
         };
-        if self.keyboard.tick(len as u32, &ctx).chord_changed {
+        let n = self.keyboard.tick(len as u32, &ctx);
+        if n.chord_changed {
             self.chord_news(0);
+        }
+        if !self.song.playing() {
+            self.transport_news(n);
         }
     }
 

@@ -5,7 +5,7 @@ use fk_midi::MidiMessage;
 use fk_model::chord::Chord;
 use fk_model::config::{ArrangerConfig, ChordMode};
 use fk_model::note::KeySet;
-use fk_model::recognize::{ChordWindow, Recognition, recognize};
+use fk_model::recognize::{ChordWindow, Recognition, recognize, recognize_full};
 use fk_model::touch::VelocityCurve;
 use fk_model::zones::{KeyboardPart, KeyboardRouter, ZoneSettings};
 
@@ -56,6 +56,9 @@ pub(crate) struct Keyboard {
     chord: Option<Chord>,
     /// Full-keyboard mode: the keys are read when this ends (R9).
     window: ChordWindow,
+    /// The chord zone went from empty to held in a pending window: the
+    /// press is reported when the window ends (R9).
+    zone_pending: bool,
 }
 
 impl Keyboard {
@@ -68,6 +71,7 @@ impl Keyboard {
             sounding: [[NONE; 128]; 4],
             chord: None,
             window: ChordWindow::default(),
+            zone_pending: false,
         }
     }
 
@@ -169,7 +173,7 @@ impl Keyboard {
             ctx.out
                 .emit(frame, KEYBOARD, MidiMessage::NoteOn { ch, key: out, vel });
         }
-        let mut news = self.chord_zone(before, ctx);
+        let mut news = self.chord_zone(before, Some(key), ctx);
         news.key_pressed = true;
         news
     }
@@ -200,11 +204,12 @@ impl Keyboard {
                 );
             }
         }
-        self.chord_zone(before, ctx)
+        self.chord_zone(before, None, ctx)
     }
 
     /// Chord recognition after the chord-zone keys changed (R6–R12).
-    fn chord_zone(&mut self, before: KeySet, ctx: &Context<'_>) -> KeyNews {
+    /// `pressed` is the key that went down, if one did.
+    fn chord_zone(&mut self, before: KeySet, pressed: Option<u8>, ctx: &Context<'_>) -> KeyNews {
         let now = self.router.chord_keys();
         let mut news = KeyNews::default();
         if now == before {
@@ -212,6 +217,10 @@ impl Keyboard {
         }
         if now.is_empty() {
             self.window.cancel();
+            if std::mem::take(&mut self.zone_pending) {
+                // The press was never reported: neither is the release.
+                return news;
+            }
             news.chord_zone_released = true;
             if !ctx.arranger.left_hold && self.chord.take().is_some() {
                 news.chord_changed = true;
@@ -227,8 +236,12 @@ impl Keyboard {
         }
         if ctx.arranger.chord_mode == ChordMode::FullKeyboard {
             // The hand lands over a few milliseconds: read the keys once
-            // it has (R9).
-            self.window.arm(ctx.window_frames);
+            // it has (R9). The press waits too, so sync start begins with
+            // the chord.
+            if let Some(key) = pressed {
+                self.window.key_down(key, ctx.window_frames);
+            }
+            self.zone_pending |= std::mem::take(&mut news.chord_zone_pressed);
             return news;
         }
         news.chord_changed = self.read_chord(now, ctx);
@@ -239,8 +252,13 @@ impl Keyboard {
     /// window ends (R9).
     pub fn tick(&mut self, frames: u32, ctx: &Context<'_>) -> KeyNews {
         let mut news = KeyNews::default();
-        if self.window.advance(frames) {
-            news.chord_changed = self.read_chord(self.router.chord_keys(), ctx);
+        if let Some(fresh) = self.window.advance(frames) {
+            let keys = self.router.chord_keys();
+            if let Recognition::Chord(c) = recognize_full(keys, fresh, ctx.arranger.bass_inversion)
+            {
+                news.chord_changed = self.take_chord(c, ctx);
+            }
+            news.chord_zone_pressed = std::mem::take(&mut self.zone_pending);
         }
         news
     }
@@ -250,13 +268,19 @@ impl Keyboard {
         if let Recognition::Chord(c) =
             recognize(keys, ctx.arranger.chord_mode, ctx.arranger.bass_inversion)
         {
-            let c = c.transposed(ctx.transpose);
-            if self.chord != Some(c) {
-                self.chord = Some(c);
-                return true;
-            }
+            return self.take_chord(c, ctx);
         }
         false
+    }
+
+    /// `c`, read from the keys, becomes the chord; `true` when it changed.
+    fn take_chord(&mut self, c: Chord, ctx: &Context<'_>) -> bool {
+        let c = c.transposed(ctx.transpose);
+        if self.chord == Some(c) {
+            return false;
+        }
+        self.chord = Some(c);
+        true
     }
 }
 
@@ -275,6 +299,7 @@ impl Keyboard {
         }
         self.router.clear();
         self.window.cancel();
+        self.zone_pending = false;
     }
 }
 

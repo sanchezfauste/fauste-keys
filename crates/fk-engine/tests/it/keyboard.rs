@@ -515,3 +515,21 @@ fn r9_full_keyboard_without_accompaniment_splits() {
             .all(|m| matches!(m, MidiMessage::NoteOn { ch: 3, .. }))
     );
 }
+
+#[test]
+fn r9_full_keyboard_added_note_keeps_the_triad() {
+    let (mut r, mut h) = render();
+    full_keyboard(&mut h, 0);
+    for k in [48, 52, 55] {
+        down(&mut h, k);
+    }
+    run(&mut r, BLOCK);
+    // D, A, B over C-E-G would read Cadd9, C6, Cmaj7: one new note keeps C.
+    for k in [74, 81, 83] {
+        down(&mut h, k);
+        run(&mut r, BLOCK);
+        assert_eq!(r.chord(), Some(chord(0, ChordType::Major)));
+        up(&mut h, k);
+        run(&mut r, BLOCK);
+    }
+}
