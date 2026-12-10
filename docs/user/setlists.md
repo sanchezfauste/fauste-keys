@@ -1,7 +1,7 @@
 # Setlists and stage mode
 
-A setlist puts registrations in the order you play them at a gig, each
-with a note (a key, a capo, a reminder). With a pedal bound to "Next
+A setlist puts registrations and MIDI songs in the order you play them
+at a gig, each with a note (a key, a capo, a reminder). With a pedal bound to "Next
 setlist song", you can play the whole gig without touching the computer.
 
 ## The setlist line
@@ -29,7 +29,9 @@ current song between two arrows, and **Setlists…**.
   is not found), a note field, and buttons to move it up or down or
   remove it;
 - **Add the current registration** appends the registration you last
-  recalled.
+  recalled; **Add the current song** appends the loaded MIDI song (going
+  to it loads it stopped and in front, keeping the keyboard sounds; a
+  song whose file is gone is skipped).
 
 The setlist in use is remembered when the app restarts.
 

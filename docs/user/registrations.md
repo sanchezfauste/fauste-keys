@@ -4,7 +4,9 @@ A registration keeps the whole panel set-up in one slot so one press
 brings it back: the style and its tempo, Main variation and part mutes,
 sync start and stop, accompaniment on or off, transpose, each keyboard
 part's sound, volume, octave and on/off, the split point, left-hand
-chords, the chord mode, and the reverb, chorus and EQ.
+chords, the chord mode, and the reverb, chorus and EQ; and, when stored
+with a MIDI song in front, the song with its tempo ratio, mutes and
+solos (see [MIDI songs](songs.md#songs-in-registrations-and-setlists)).
 
 ## The registration bar
 
@@ -30,7 +32,8 @@ default 8).
 ## Freeze
 
 **Freeze** lists the parts of a registration that recall can leave
-alone: *Style, tempo and variation* (with the part mutes), *Keyboard
+alone: *Style, tempo and variation* (with the part mutes and the MIDI
+song), *Keyboard
 sounds*, *Split and chord mode*, *Transpose* and *Effects*. A ticked group
 stays as it is when you recall a slot; storing still keeps everything.
 Sync start and stop and accompaniment on/off are always recalled.

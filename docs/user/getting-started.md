@@ -92,7 +92,10 @@ these and binds any other pedal, key or controller.
 | ↑ / ↓ | Tempo up / down (the song's tempo ratio when it is in front) |
 | → / ← | Transpose up / down |
 | Escape | Panic |
-| L | Open the style library |
+| L | Open the library on styles |
+| M | Open the library on songs |
+| Home | Stop the MIDI song |
+| [ / ] | Previous / next bar of the MIDI song |
 | 1–8 | Registration 1–8 of the selected bank |
 | Page Up / Page Down | Previous / next registration bank |
 | S | Store mode (the next slot stores) |

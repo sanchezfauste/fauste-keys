@@ -6,7 +6,7 @@ Fauste Keys is a Cargo workspace (spec §2.1). Implemented so far:
 |---|---|---|
 | `fk-model` | partial | `config` (every user value with default and range), `control` (`ControlAction`, bindings, `Switch`, default shortcuts, the assignment rules `bind_control`/`bind_key`, `control_owner`/`key_owner`, `default_control`/`default_key`), `note` (`KeySet`, `PitchClass`), `chord` (the 34-type chord dictionary, `Chord`), `recognize` (fingered and single-finger chord recognition, R6–R8, R10), `touch` (`VelocityCurve`, R5), `zones` (`KeyboardRouter`, R1–R3), `section` (`Section`, `SectionSet` with the R20/R22 fallbacks), `transport` (the section state machine, R13–R28), `tap` (`TapTempo`, R24), `transpose` (`transpose_note`, `ChannelRules`, `retrigger`, R29–R31), `soundmap` (`SoundMap`, request resolution, velocity zones), `registration` (`Registration`, `PartSettings`, `Bank`, `FreezeGroup`), `setlist` (`Setlist`, `SetlistEntry`) |
 | `fk-midi` | done for Phase 1; Phase 3: songs and lyrics | `MidiMessage` (live input parsing, wire bytes), `parse_smf` (format 0 and 1, total, with warnings for damaged tracks), `trailing_chunks` (the chunks after the tracks, used for style files), `Song` (merged events, tempo and meter maps, `Chase` with checkpoints), `Lyrics` (`LyricLine`, `Syllable`, `decode_text`); `testing::SmfWriter` behind the `testing` feature |
-| `fk-library` | Phase 2 | `Index` (SQLite, never fails to open: rebuilt when damaged or of another layout, in memory as the last resort), `scan` (incremental, cancellable, with progress), `search` and `folders`, `fold`; the `fk-library` thread (`spawn_library`, `LibraryRequest`, `LibraryView`) |
+| `fk-library` | Phase 2; Phase 3: songs | `FileKind`, `ScanLimits`, `Index` (SQLite, never fails to open: rebuilt when damaged or of another layout, in memory as the last resort), `scan` (incremental, cancellable, with progress), `search` and `folders`, `fold`; the `fk-library` thread (`spawn_library`, `LibraryRequest`, `LibraryView`) |
 | `fk-store` | partial | `AppPaths` (`FAUSTE_KEYS_HOME`), `write_atomic` with backups, `load_config`/`save_config` (lenient, quarantine, newer-version protection), `load_sound_map`/`save_sound_map`, `load_favourites`/`save_favourites`, `load_banks`/`save_bank`/`bank_file_name`, `load_setlists`/`save_setlist` (both on `named_files`: listing, backups, set-aside, names kept apart), `AppPaths::favourites_file`, `library_file`, `registrations_dir` and `setlists_dir` |
 | `fk-style` | done for Phase 1; Phase 2: song titles | `parse_mdb` (total): the song records of the `FNRc` chunk (`SongEntry`: title, genre, keywords, tempo, meter, Latin-1 text). `parse_style` (total): the track split into sections, the setup events, tempo, time signature, generation, the `CASM` chord-table records (`RawChordTable`, `decode` into `ChannelRules`) and each section's routing per source channel (`SectionData::channels`, `default_channels`) |
 | `fk-synth` | partial | the instrument model (`Instrument`, `Region`, `Sample` in `f32` or `i16`), DSP units (`dsp`: envelope, low-pass filter, LFO), `Voice`, `ChannelState`, `Synth` (voice pool, channel groups, pedals, stealing, retire list), `sf2` (`read_sf2` raw records, total; `load_sf2` into a `SoundBank`, SF3 included), `decode` (WAV, FLAC, Ogg Vorbis), `sfz` (`parse_sfz`, `load_sfz` through a `FileSource`), `fx` (reverb, chorus, master EQ, compressor, limiter, the `Effects` rack), `LoadOptions`; `testing::{Sf2Writer, WavWriter, MemFiles}` behind the `testing` feature |
@@ -17,24 +17,32 @@ Fauste Keys is a Cargo workspace (spec §2.1). Implemented so far:
 
 Dependency direction: `fk-app → every other crate`; `fk-engine → fk-synth, fk-style, fk-midi, fk-model,
 fk-backends`; `fk-backends → fk-model`; `fk-control → fk-midi, fk-model`; `fk-store → fk-model`;
-`fk-library → fk-style, fk-model`;
+`fk-library → fk-style, fk-midi, fk-model`;
 `fk-style → fk-midi, fk-model`;
 `fk-synth → fk-midi, fk-model`;
 `fk-midi` depends on nothing internal; `fk-model` depends on nothing internal.
 
 ## Library
 
-`fk-library` keeps a cache of every style file under
-`library.folders` in `library.sqlite` (`PRAGMA user_version` 1).
+`fk-library` keeps a cache of every style file and MIDI song under
+`library.folders` in `library.sqlite` (`PRAGMA user_version` 2; an
+index of layout 1 is rebuilt).
 Losing it loses nothing: it is deleted and rebuilt when it does not open,
 is not a database, or has another layout.
 
-- **Tables.** `styles` (path, root, first-level folder, name, size,
-  modified time, parsed or not with the error, tempo, meter, and the
-  folded name and folder) and `songs` (the `FNRc` records of each style:
-  title, genre, tempo, and the folded title, genre and keywords).
+- **Tables.** `files` (path, root, first-level folder, name, size,
+  modified time, parsed or not with the error, tempo, meter, the folded
+  name and folder, and `kind`: 0 a style, 1 a MIDI song, with a song's
+  title, bars, lyrics flag and folded title) and `songs` (the `FNRc`
+  records of each style: title, genre, tempo, and the folded title,
+  genre and keywords). One table for both kinds keeps the scan, the
+  removal of rows and the favourites the same.
 - **Scan.** Walks the roots (symbolic links not followed) for the style
-  extensions (`STYLE_EXTENSIONS`, case-insensitive) and parses only files
+  and song extensions (`STYLE_EXTENSIONS`, `SONG_EXTENSIONS`: `mid`,
+  `midi`, `kar`; case-insensitive), each read up to its limit
+  (`ScanLimits::from_config`: `limits.max_style_file_bytes`,
+  `limits.max_smf_bytes`; a song is parsed with `parse_smf`,
+  `Song::from_smf` and `Lyrics::from_smf`), and parses only files
   whose size or modified time changed, 500 per transaction, reporting
   progress every 100 entries, while walking too (`done` 0, so a search
   is answered and a cancel is seen during a long walk). Rows under a root
@@ -46,11 +54,12 @@ is not a database, or has another layout.
 - **Search.** The query is folded (`fold`: lowercase, Latin accents to
   ASCII, other characters to one space) and split into words; every word
   must appear (`instr`, so `%`, `_` and quotes are plain text) in the
-  name or the folder, or else in one song. Order: names starting with
+  name, the folder or a MIDI song's title, or else in one of a style's
+  songs. Order: names starting with
   the first word, then names holding every word, then folder matches,
   then song matches (with the song shown), by name within each; at most
-  `library.max_results`. An empty query lists by name. Filters: one
-  first-level folder, or a list of favourite paths; a favourite the index
+  `library.max_results`. An empty query lists by name. Filters: the kind
+  (`Query::kind`: styles, songs, or both), one first-level folder, or a list of favourite paths; a favourite the index
   does not hold (file or folder gone) is listed after the others, failed,
   when its file name matches.
 - **Thread.** `spawn_library` starts `fk-library`, which owns the index
@@ -879,7 +888,13 @@ and publishes an `AppSnapshot` through `ArcSwap` when something changed.
   recall that keeps the loaded style records that one, and a load that
   finishes for any other style is dropped. A recall during a preview ends
   it, restoring the style from before it when the registration loads no
-  style (Style frozen, or none stored). Each `Bank` carries its file (its
+  style (Style frozen, or none stored). The Style group also covers the
+  MIDI song: capture keeps the song path, ratio, mutes and solos when
+  the song is in front (else none); recall (`recall_song`) opens the
+  stored song and applies its settings once it has loaded
+  (`on_song_load`), or at once when it is the loaded song (whose play
+  state is kept), and puts it in front; a registration without a song
+  puts the style in front unless a song plays. Each `Bank` carries its file (its
   identity on disk) and a `revision` the conductor bumps on change; the
   services thread saves only the banks whose revision moved.
 - **Setlists**: the conductor owns the setlists (`SetSetlists` at start,
@@ -893,7 +908,10 @@ and publishes an `AppSnapshot` through `ArcSwap` when something changed.
   `RemoveSetlistEntry` and `AddSetlistEntry`; the current song follows
   its entry when entries move or are removed (none when it is the one
   removed). An entry is usable when a bank of its name exists
-  and its slot, below `slots_per_bank`, holds a registration.
+  and its slot, below `slots_per_bank`, holds a registration; a song
+  entry (`SetlistEntry::song`) when its file exists. Going to a song
+  entry loads that song cued (`open_song`; it comes to the front when it
+  has loaded) and keeps the keyboard sounds.
   `SetlistNext` goes to the next usable entry (the first with no
   position) and stays at the end; `SetlistPrevious` the other way, doing
   nothing with no position; `SetlistSelect(n)` goes to entry n if
@@ -903,6 +921,11 @@ and publishes an `AppSnapshot` through `ArcSwap` when something changed.
   recalled, by any means). Each `Setlist` carries its file and a
   `revision`, like a bank.
 - **Stage mode**: the `StageMode` action toggles `ui.stage_mode`.
+- **Song actions**: `SongPlayPause`, `SongStop`, `SongBarBack`,
+  `SongBarForward`, `SongTempoUp` and `SongTempoDown` become the
+  `SongRequest`s (the ratio ±1 %), doing nothing with no song;
+  `OpenSongs` grows the snapshot's `open_songs`, which opens the browser
+  on songs (as `open_library` does on styles).
 - `config_revision` grows with every change to the config, so the
   services thread knows when to save it.
 
