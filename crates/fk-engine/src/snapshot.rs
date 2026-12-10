@@ -59,6 +59,8 @@ pub struct AppSnapshot {
     pub sound_map_revision: u64,
     /// The style a preview plays, once loaded.
     pub preview: Option<PathBuf>,
+    /// Grows each time `OpenSongs` runs (the UI opens the browser on songs).
+    pub open_songs: u64,
     /// Grows each time `OpenLibrary` runs (the UI opens the browser).
     pub open_library: u64,
     /// The octave of each keyboard part (Right 1, Right 2, Right 3, Left).
@@ -148,6 +150,7 @@ impl Default for AppSnapshot {
             sound_map_revision: 0,
             preview: None,
             open_library: 0,
+            open_songs: 0,
             octaves: [0; 4],
             banks: Arc::new(Vec::new()),
             bank: 0,

@@ -3,8 +3,8 @@
 | Page | Content |
 |---|---|
 | [Getting started](getting-started.md) | Building and running, the first start, adding a sound library, opening a style, playing, pedals, shortcuts, where the app keeps its files |
-| [The style library](library.md) | Adding style folders, searching by name, folder or song title, favourites, preview, the library's keys |
+| [The library](library.md) | Adding folders, styles and MIDI songs, searching by name, folder or title, favourites, preview, the library's keys |
 | [Registrations](registrations.md) | Storing the panel set-up in a slot, recalling it, banks, freezing parts of it, the keys |
-| [Setlists and stage mode](setlists.md) | Ordering registrations for a gig, notes, walking through the songs with a pedal, the full-screen stage view |
+| [Setlists and stage mode](setlists.md) | Ordering registrations and MIDI songs for a gig, notes, walking through the songs with a pedal, the full-screen stage view |
 | [MIDI songs](songs.md) | Opening a song, play, pause, bar seek, tempo ratio, transpose, mute and solo per channel, lyrics, the song and the style |
-| [Settings](settings.md) | Audio device and restart, MIDI inputs, touch response, pedals, MIDI controls and computer keys (learn, remove, reset), arranger options, sound libraries and the sound map, style library folders, language, scale, stage mode and the lyrics size on stage |
+| [Settings](settings.md) | Audio device and restart, MIDI inputs, touch response, pedals, MIDI controls and computer keys (learn, remove, reset), arranger options, sound libraries and the sound map, library folders, language, scale, stage mode and the lyrics size on stage |

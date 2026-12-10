@@ -13,7 +13,12 @@ fn index_of(files: &[(&str, Vec<u8>)]) -> Option<(tempfile::TempDir, Index)> {
         put(&root, rel, bytes);
     }
     let index = Index::open_in_memory();
-    index.scan(&[root], 1 << 20, &AtomicBool::new(false), &mut |_| {});
+    index.scan(
+        &[root],
+        fk_library::ScanLimits::same(1 << 20),
+        &AtomicBool::new(false),
+        &mut |_| {},
+    );
     Some((dir, index))
 }
 
@@ -22,6 +27,7 @@ fn q(text: &str) -> Query {
         text: text.to_owned(),
         folder: None,
         favourites: None,
+        kind: None,
         limit: 100,
     }
 }

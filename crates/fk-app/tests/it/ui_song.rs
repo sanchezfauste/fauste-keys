@@ -8,7 +8,6 @@
 use std::path::PathBuf;
 
 use egui_kittest::kittest::Queryable;
-use fk_app::session::ServiceRequest;
 use fk_engine::conductor::Command;
 use fk_engine::snapshot::{Front, SongChannel, SongInfo};
 use fk_engine::telemetry_set as set;
@@ -144,11 +143,17 @@ fn back_to_the_style_sends_a_section_action() {
 }
 
 #[test]
-fn header_song_button_asks_for_a_file() {
+fn header_song_button_opens_the_library_on_songs() {
     let (mut h, fake) = harness();
     h.get_by_label("Song…").click();
     h.run_steps(2);
-    assert!(fake.requests().contains(&ServiceRequest::OpenSong));
+    assert!(
+        h.query_by_role_and_label(egui::accesskit::Role::TextInput, "Search songs")
+            .is_some()
+    );
+    assert!(fake.requests().is_empty(), "{:?}", fake.requests());
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
     with_song(&fake);
     h.run_steps(2);
     assert!(h.query_by_label("Song: Ballad").is_some());

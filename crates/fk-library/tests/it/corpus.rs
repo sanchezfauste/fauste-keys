@@ -17,7 +17,12 @@ fn index_the_collection() {
     let roots = [std::path::PathBuf::from(dir)];
     for pass in ["first scan", "rescan"] {
         let t = Instant::now();
-        let r = index.scan(&roots, 8 << 20, &AtomicBool::new(false), &mut |_| {});
+        let r = index.scan(
+            &roots,
+            fk_library::ScanLimits::same(8 << 20),
+            &AtomicBool::new(false),
+            &mut |_| {},
+        );
         println!("{pass}: {:?} {r:?}, {} styles", t.elapsed(), index.count());
     }
     for text in ["swing", "blue", "a", "rock ballad"] {
@@ -27,6 +32,7 @@ fn index_the_collection() {
                 text: text.to_owned(),
                 folder: None,
                 favourites: None,
+                kind: None,
                 limit: 500,
             })
             .len();

@@ -99,12 +99,12 @@ Pedals, controls and computer keys are set in **Controls**.
 
 ## Library
 
-- The **style folders** the library indexes, each with a button to
+- The **folders** the library indexes (styles and MIDI songs), each with a button to
   remove it, and **Add a folder…**. Subfolders are included.
 - **Rescan** reads the folders again now (the library also does it when
   the list changes and at every start).
-- The status line: how many styles, the indexing progress, and how many
-  files could not be read. See [the style library](library.md).
+- The status line: how many files, the indexing progress, and how many
+  could not be read. See [the library](library.md).
 
 ## Interface
 

@@ -7,7 +7,9 @@ style.
 
 ## Opening a song
 
-Press **Song…** in the header and choose a file. The song loads stopped,
+Press **Song…** in the header (or **M**): the [library](library.md)
+opens on songs; choose one and press Enter, or use **Open file…** for a
+song outside the library folders. The song loads stopped,
 at its start: nothing plays until you start it. A file that cannot be read
 (not a MIDI file, a format 2 file, larger than `limits.max_smf_bytes`)
 shows a message, and the song you had stays.
@@ -54,6 +56,30 @@ during a song does not take Start/Stop away from it.
 
 While a song plays, the keys never start the style (sync start waits), so
 you can add notes in the chord zone.
+
+## Songs in registrations and setlists
+
+- A [registration](registrations.md) stored while the song is in front
+  keeps the song, its tempo ratio, mutes and solos. Recalling it loads
+  the song stopped and in front, with the registration's sounds: one
+  press sets up a song to play along with. If that song is already
+  loaded it keeps playing, with the stored ratio, mutes and solos. A
+  registration stored with the style in front keeps no song, and puts
+  the style back in front (unless a song is playing).
+- A [setlist](setlists.md) entry can be a song: **Add the current song**
+  in the setlist editor. Going to it loads the song stopped and in front,
+  and leaves the keyboard sounds as they are; to change sounds too, use a
+  registration that holds the song instead. A song entry whose file is
+  gone is skipped.
+
+## Keys and controls
+
+Every song step is an action that a key, a pedal or a controller can be
+bound to (**Settings › Controls**): *Song play / pause*, *Song stop*
+(**Home**), *Song: previous bar* (**J**), *Song: next bar* (**K**),
+*Song tempo up* and *down*, and *Open the songs* (**M**). Space, the
+tempo keys and the start/stop pedal also act on the song while it is in
+front.
 
 ## Lyrics
 

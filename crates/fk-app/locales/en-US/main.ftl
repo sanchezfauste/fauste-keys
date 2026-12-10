@@ -231,6 +231,13 @@ action-store-mode = Store mode
 action-setlist-next = Next setlist song
 action-setlist-previous = Previous setlist song
 action-setlist-select = Setlist song { $n }
+action-song-play-pause = Song play / pause
+action-song-stop = Song stop
+action-song-bar-back = Song: previous bar
+action-song-bar-forward = Song: next bar
+action-song-tempo-up = Song tempo up
+action-song-tempo-down = Song tempo down
+action-open-songs = Open the songs
 action-stage-mode = Stage mode
 settings-chord-mode = Chord mode
 chord-mode-single = Single finger
@@ -267,7 +274,7 @@ chorus-flanger = Flanger
 picker-sources-in-settings = Sound libraries are in Settings, under Sound.
 
 ## Style library
-library-title = Style library
+library-title = Library
 library-search = Search styles
 library-all = All
 library-favourites = Favourites
@@ -278,20 +285,27 @@ library-col-tempo = Tempo
 library-col-meter = Meter
 library-col-song = Song
 library-count = { $count ->
-    [one] 1 style
-   *[other] { $count } styles
+    [one] 1 file
+   *[other] { $count } files
 }
 library-indexing = Indexing { $done }/{ $total }
 library-failed = { $count ->
     [one] 1 could not be read
    *[other] { $count } could not be read
 }
-library-no-folders = No style folders yet. Add the folders that hold your styles.
+library-no-folders = No library folders yet. Add the folders that hold your styles and MIDI songs.
 library-add-folder = Add a folder…
-library-no-match = No style matches
+library-no-match = Nothing matches
 library-open-file = Open file…
 library-toggle-favourite = Favourite { $name }
 library-rescan = Rescan
+library-search-songs = Search songs
+library-search-all = Search styles and songs
+library-kind-styles = Styles
+library-kind-songs = Songs
+library-kind-all = Styles and songs
+library-bars = { $bars } bars
+library-lyrics = lyrics
 library-remove-folder = Remove { $folder }
 
 ## Registrations
@@ -353,3 +367,5 @@ song-style = Back to the style
 dialog-song-filter = MIDI songs
 settings-lyrics-scale = Lyrics size on stage
 lyrics-panel = Lyrics
+setlist-entry-song = { $n }. Song: { $name }
+setlist-add-song = Add the current song

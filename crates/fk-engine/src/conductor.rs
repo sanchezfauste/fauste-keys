@@ -259,6 +259,8 @@ pub struct Conductor {
     /// Transport requests to send once this style has loaded (a song's
     /// tempo; the state a preview put aside).
     on_load: Option<(PathBuf, Vec<Request>)>,
+    /// How many times `OpenSongs` ran.
+    open_songs: u64,
     /// How many times `OpenLibrary` ran.
     open_library: u64,
     /// The style last asked for; a load of another one that finishes
@@ -309,6 +311,9 @@ pub struct Conductor {
     song_data: Option<Arc<Song>>,
     /// The song last asked for (the last choice wins).
     wanted_song: Option<PathBuf>,
+    /// A recalled registration's song settings, applied once that song
+    /// has loaded: path, ratio, mutes, solos.
+    on_song_load: Option<(PathBuf, u16, u16, u16)>,
     song_ratio: u16,
     song_mutes: u16,
     song_solos: u16,
@@ -372,6 +377,7 @@ impl Conductor {
             preview_restore: None,
             on_load: None,
             open_library: 0,
+            open_songs: 0,
             wanted_style: None,
             octaves: [0; 4],
             banks: vec![Bank::new("Bank 1")],
@@ -405,6 +411,7 @@ impl Conductor {
             song: None,
             song_data: None,
             wanted_song: None,
+            on_song_load: None,
             song_ratio: 100,
             song_mutes: 0,
             song_solos: 0,
@@ -512,14 +519,8 @@ impl Conductor {
                 self.open_style(path);
             }
             Command::OpenSong(path) => {
-                // A song and a style preview never play together.
-                self.end_preview(true);
-                self.wanted_song = Some(path.clone());
-                self.loading.push(path.clone());
-                self.loader.submit(Job::Song {
-                    path,
-                    max_bytes: self.config.limits.max_smf_bytes,
-                });
+                self.on_song_load = None;
+                self.open_song(path);
             }
             Command::Song(r) => self.song_request(r),
             Command::ShowStyle => self.front = Front::Style,
@@ -532,14 +533,14 @@ impl Conductor {
             Command::Preview(None) => self.end_preview(true),
             Command::AddLibraryFolder(path) => {
                 let p = path.to_string_lossy().into_owned();
-                if !self.config.library.style_folders.contains(&p) {
-                    self.config.library.style_folders.push(p);
+                if !self.config.library.folders.contains(&p) {
+                    self.config.library.folders.push(p);
                     self.revision += 1;
                 }
             }
             Command::RemoveLibraryFolder(path) => {
                 let p = path.to_string_lossy();
-                let folders = &mut self.config.library.style_folders;
+                let folders = &mut self.config.library.folders;
                 let before = folders.len();
                 folders.retain(|f| *f != p);
                 if folders.len() != before {
@@ -810,9 +811,30 @@ impl Conductor {
         if is_section_action(a) && !self.song_playing() {
             self.front = Front::Style;
         }
+        let song = match a {
+            ControlAction::SongPlayPause => Some(SongRequest::PlayPause),
+            ControlAction::SongStop => Some(SongRequest::Stop),
+            ControlAction::SongBarBack => Some(SongRequest::BarBack),
+            ControlAction::SongBarForward => Some(SongRequest::BarForward),
+            ControlAction::SongTempoUp => Some(SongRequest::SetTempoRatio(self.song_ratio + 1)),
+            ControlAction::SongTempoDown => Some(SongRequest::SetTempoRatio(
+                self.song_ratio.saturating_sub(1),
+            )),
+            _ => None,
+        };
+        if let Some(r) = song {
+            if self.song.is_some() {
+                self.song_request(r);
+            }
+            return;
+        }
         match a {
             ControlAction::OpenLibrary => {
                 self.open_library += 1;
+                return;
+            }
+            ControlAction::OpenSongs => {
+                self.open_songs += 1;
                 return;
             }
             ControlAction::Registration(slot) => {
@@ -1019,6 +1041,11 @@ impl Conductor {
                     sounds,
                 });
                 self.song_data = Some(song);
+                if let Some((p, ratio, mutes, solos)) = self.on_song_load.take()
+                    && self.song.as_ref().is_some_and(|s| s.path == p)
+                {
+                    self.apply_song_settings(ratio, mutes, solos);
+                }
             }
             Err(e) => self.message(&path, &e),
         }
@@ -1049,9 +1076,7 @@ impl Conductor {
         cfg.controls.shortcuts.clone_from(&old.controls.shortcuts);
         cfg.setlists.active.clone_from(&old.setlists.active);
         cfg.arranger.split_point = old.arranger.split_point;
-        cfg.library
-            .style_folders
-            .clone_from(&old.library.style_folders);
+        cfg.library.folders.clone_from(&old.library.folders);
         for w in cfg.validate() {
             tracing::warn!("{}: {}", w.field, w.message);
         }
@@ -1162,6 +1187,7 @@ impl Conductor {
     /// The current set-up as a registration.
     fn capture(&self, name: String) -> Registration {
         let t = self.transport();
+        let song_front = self.front == Front::Song && self.song.is_some();
         let parts = std::array::from_fn(|i| PartSettings {
             sound: self.config.sound.keyboard.get(i).cloned().flatten(),
             volume: self
@@ -1197,6 +1223,16 @@ impl Conductor {
             eq_low_db: s.eq_low_db,
             eq_mid_db: s.eq_mid_db,
             eq_high_db: s.eq_high_db,
+            song: song_front
+                .then(|| {
+                    self.song
+                        .as_ref()
+                        .map(|s| s.path.to_string_lossy().into_owned())
+                })
+                .flatten(),
+            song_tempo_ratio: if song_front { self.song_ratio } else { 100 },
+            song_mutes: if song_front { self.song_mutes } else { 0 },
+            song_solos: if song_front { self.song_solos } else { 0 },
         }
     }
 
@@ -1249,12 +1285,35 @@ impl Conductor {
         (held && slot < self.config.registration.slots_per_bank as usize).then_some((bank, slot))
     }
 
-    fn usable(&self, n: usize) -> bool {
-        self.entry_target(n).is_some()
+    /// The song file entry `n` of the setlist in use loads, if it is a
+    /// song entry.
+    fn entry_song(&self, n: usize) -> Option<PathBuf> {
+        self.active_entries()
+            .get(n)?
+            .song
+            .as_ref()
+            .map(PathBuf::from)
     }
 
-    /// Goes to entry `n`: selects its bank and recalls its slot.
+    fn usable(&self, n: usize) -> bool {
+        match self.entry_song(n) {
+            // A song whose file is gone is skipped like a missing slot.
+            Some(p) => p.is_file(),
+            None => self.entry_target(n).is_some(),
+        }
+    }
+
+    /// Goes to entry `n`: loads its song cued, or selects its bank and
+    /// recalls its slot.
     fn go_to_entry(&mut self, n: usize) {
+        if let Some(p) = self.entry_song(n) {
+            if p.is_file() {
+                self.setlist_entry = Some(n);
+                self.on_song_load = None;
+                self.open_song(p);
+            }
+            return;
+        }
         let Some((bank, slot)) = self.entry_target(n) else {
             return;
         };
@@ -1322,6 +1381,9 @@ impl Conductor {
                 }
             }
         }
+        if style {
+            self.recall_song(&reg);
+        }
         if transpose {
             self.request(Request::SetTranspose(reg.transpose));
         }
@@ -1367,6 +1429,63 @@ impl Conductor {
         }
         if cfg != self.config {
             self.set_config(cfg);
+        }
+    }
+
+    fn open_song(&mut self, path: PathBuf) {
+        // A song and a style preview never play together.
+        self.end_preview(true);
+        if self.wanted_song.as_ref() == Some(&path) && self.loading.contains(&path) {
+            // Already on its way: that load takes the newest settings.
+            return;
+        }
+        self.wanted_song = Some(path.clone());
+        self.loading.push(path.clone());
+        self.loader.submit(Job::Song {
+            path,
+            max_bytes: self.config.limits.max_smf_bytes,
+        });
+    }
+
+    /// A registration's song ratio, mutes and solos on the loaded song.
+    fn apply_song_settings(&mut self, ratio: u16, mutes: u16, solos: u16) {
+        self.song_request(SongRequest::SetTempoRatio(ratio));
+        for ch in 0..16u8 {
+            let bit = 1u16 << ch;
+            if (self.song_mutes & bit != 0) != (mutes & bit != 0) {
+                self.song_request(SongRequest::SetMute(ch, mutes & bit != 0));
+            }
+            if (self.song_solos & bit != 0) != (solos & bit != 0) {
+                self.song_request(SongRequest::SetSolo(ch, solos & bit != 0));
+            }
+        }
+    }
+
+    /// The song part of a recall (the style group not frozen): the
+    /// registration's song loads cued and comes to the front; without
+    /// one, the style comes to the front unless a song is playing.
+    fn recall_song(&mut self, reg: &Registration) {
+        let settings = (reg.song_tempo_ratio, reg.song_mutes, reg.song_solos);
+        match reg.song.as_ref().map(PathBuf::from) {
+            Some(p) if self.song.as_ref().is_some_and(|s| s.path == p) => {
+                self.on_song_load = None;
+                self.wanted_song = Some(p);
+                self.apply_song_settings(settings.0, settings.1, settings.2);
+                self.front = Front::Song;
+            }
+            Some(p) => {
+                self.on_song_load = Some((p.clone(), settings.0, settings.1, settings.2));
+                self.open_song(p);
+            }
+            None => {
+                // A song still loading for an earlier recall is not wanted
+                // any more: the loaded one stays.
+                self.on_song_load = None;
+                self.wanted_song = self.song.as_ref().map(|s| s.path.clone());
+                if !self.song_playing() {
+                    self.front = Front::Style;
+                }
+            }
         }
     }
 
@@ -1732,6 +1851,7 @@ impl Conductor {
             loading: self.loading.clone(),
             preview: self.preview.clone(),
             open_library: self.open_library,
+            open_songs: self.open_songs,
             octaves: self.octaves,
             banks: Arc::clone(&self.shown_banks),
             bank: self.bank,

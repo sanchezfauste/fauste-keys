@@ -184,7 +184,7 @@ locale file.
 | `crates/fk-engine` | The render (sequencers + synth), the audio device and virtual clock, conductor, loader, sound sources, snapshots, telemetry |
 | `crates/fk-backends` | `AudioCallback` trait, cpal, Null, Offline |
 | `crates/fk-control` | MIDI input hub (bindings, pedals as switches, learn), the port service with hot-plug, midir |
-| `crates/fk-library` | The style library: the SQLite index (a rebuildable cache), the incremental scan, the search |
+| `crates/fk-library` | The library of styles and MIDI songs: the SQLite index (a rebuildable cache), the incremental scan, the search |
 | `crates/fk-store` | Persistence, migrations, lenient config, the sound map file |
 | `crates/fk-app` | egui UI, services thread, session start-up, logging, crash reports, locales, the `fauste-keys` binary |
 | `docs/superpowers/specs` | The binding design spec |

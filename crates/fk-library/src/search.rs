@@ -1,5 +1,5 @@
-//! The search: every folded word of the query must appear in the style's
-//! name or folder, or in one of its songs (`instr`, so `%`, `_` and quotes
+//! The search: every folded word of the query must appear in the file's
+//! name, folder or (for a MIDI song) title, or in one of a style's songs (`instr`, so `%`, `_` and quotes
 //! match themselves).
 
 use std::path::PathBuf;
@@ -9,6 +9,7 @@ use rusqlite::{Row, params_from_iter};
 
 use crate::fold::fold;
 use crate::index::Index;
+use crate::scan::FileKind;
 
 /// What to look for.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -18,6 +19,8 @@ pub struct Query {
     pub folder: Option<String>,
     /// Only these paths.
     pub favourites: Option<Vec<String>>,
+    /// Only styles or only songs; `None` for both.
+    pub kind: Option<FileKind>,
     pub limit: usize,
 }
 
@@ -29,9 +32,16 @@ pub struct SongHit {
     pub tempo_bpm: Option<f32>,
 }
 
-/// One style found.
-#[derive(Clone, Debug, PartialEq)]
+/// One file found: a style, or a MIDI song.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct StyleHit {
+    pub kind: FileKind,
+    /// A song's title, as the file gives it.
+    pub title: Option<String>,
+    /// A song's length.
+    pub bars: Option<u32>,
+    /// The song has lyrics.
+    pub lyrics: bool,
     pub path: PathBuf,
     pub name: String,
     pub folder: String,
@@ -58,6 +68,10 @@ impl Index {
             .collect();
         let mut args: Vec<Value> = Vec::new();
         let mut filters = String::new();
+        if let Some(kind) = q.kind {
+            filters.push_str(" AND s.kind = ?");
+            args.push(Value::Integer(kind.code()));
+        }
         if let Some(folder) = &q.folder {
             filters.push_str(" AND s.folder = ?");
             args.push(Value::Text(folder.clone()));
@@ -73,7 +87,7 @@ impl Index {
         }
         let style_match = words
             .iter()
-            .map(|_| "(instr(s.name_f, ?) > 0 OR instr(s.folder_f, ?) > 0)")
+            .map(|_| "(instr(s.name_f, ?) > 0 OR instr(s.folder_f, ?) > 0 OR instr(s.title_f, ?) > 0)")
             .collect::<Vec<_>>()
             .join(" AND ");
         let song_match = words
@@ -86,23 +100,25 @@ impl Index {
         if words.is_empty() {
             sql = format!(
                 "SELECT s.path, s.name, s.folder, s.tempo, s.beats, s.unit, s.ok, s.error,
-                   NULL, NULL, NULL
-                 FROM styles s WHERE 1{filters} ORDER BY s.name_f, s.name LIMIT ?"
+                   NULL, NULL, NULL, s.kind, s.title, s.bars, s.lyrics
+                 FROM files s WHERE 1{filters} ORDER BY s.name_f, s.name LIMIT ?"
             );
             args.push(Value::Integer(limit));
         } else {
             sql = format!(
-                "SELECT path, name, folder, tempo, beats, unit, ok, error, title, genre, stempo FROM (
+                "SELECT path, name, folder, tempo, beats, unit, ok, error, title, genre, stempo,
+                   kind, ftitle, bars, lyrics FROM (
                    SELECT s.path, s.name, s.folder, s.tempo, s.beats, s.unit, s.ok, s.error,
                      NULL AS title, NULL AS genre, NULL AS stempo,
+                     s.kind AS kind, s.title AS ftitle, s.bars AS bars, s.lyrics AS lyrics,
                      CASE WHEN substr(s.name_f, 1, length(?)) = ? THEN 0
                           WHEN {name_match} THEN 1 ELSE 2 END AS rank,
                      s.name_f AS key
-                   FROM styles s WHERE {style_match}{filters}
+                   FROM files s WHERE {style_match}{filters}
                    UNION ALL
                    SELECT s.path, s.name, s.folder, s.tempo, s.beats, s.unit, s.ok, s.error,
-                     g.title, g.genre, g.tempo, 3, s.name_f
-                   FROM styles s JOIN songs g ON g.style_id = s.id
+                     g.title, g.genre, g.tempo, s.kind, s.title, s.bars, s.lyrics, 3, s.name_f
+                   FROM files s JOIN songs g ON g.style_id = s.id
                    WHERE {song_match}{filters}
                      AND NOT ({style_match})
                      AND g.rowid = (SELECT min(g2.rowid) FROM songs g2
@@ -121,6 +137,7 @@ impl Index {
             for w in &words {
                 all.push(Value::Text(w.clone()));
                 all.push(Value::Text(w.clone()));
+                all.push(Value::Text(w.clone()));
             }
             all.extend(args.iter().cloned());
             for w in &words {
@@ -128,6 +145,7 @@ impl Index {
             }
             all.extend(args.iter().cloned());
             for w in &words {
+                all.push(Value::Text(w.clone()));
                 all.push(Value::Text(w.clone()));
                 all.push(Value::Text(w.clone()));
             }
@@ -159,7 +177,7 @@ impl Index {
         let Some(conn) = self.conn.as_ref() else {
             return Vec::new();
         };
-        let Ok(mut st) = conn.prepare("SELECT DISTINCT folder FROM styles ORDER BY folder") else {
+        let Ok(mut st) = conn.prepare("SELECT DISTINCT folder FROM files ORDER BY folder") else {
             return Vec::new();
         };
         st.query_map([], |r| r.get::<_, String>(0))
@@ -182,7 +200,7 @@ fn missing_favourites(
             return;
         }
         let known = conn
-            .query_row("SELECT 1 FROM styles WHERE path = ?1", [path], |_| Ok(()))
+            .query_row("SELECT 1 FROM files WHERE path = ?1", [path], |_| Ok(()))
             .is_ok();
         if known || hits.iter().any(|h| h.path.as_os_str() == path.as_str()) {
             continue;
@@ -195,6 +213,7 @@ fn missing_favourites(
         let folded = fold(&name);
         if words.iter().all(|w| folded.contains(w.as_str())) {
             hits.push(StyleHit {
+                kind: FileKind::of(&path).unwrap_or_default(),
                 path,
                 name,
                 folder: String::new(),
@@ -202,7 +221,7 @@ fn missing_favourites(
                 time_signature: None,
                 ok: false,
                 error: Some("not in the library (the file or its folder is gone)".to_owned()),
-                song: None,
+                ..StyleHit::default()
             });
         }
     }
@@ -213,6 +232,10 @@ fn hit(r: &Row<'_>) -> rusqlite::Result<StyleHit> {
     let unit: Option<u8> = r.get(5)?;
     let title: Option<String> = r.get(8)?;
     Ok(StyleHit {
+        kind: FileKind::from_code(r.get(11)?),
+        title: r.get(12)?,
+        bars: r.get(13)?,
+        lyrics: r.get(14)?,
         path: PathBuf::from(r.get::<_, String>(0)?),
         name: r.get(1)?,
         folder: r.get(2)?,

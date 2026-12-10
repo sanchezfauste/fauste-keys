@@ -12,7 +12,7 @@ use arc_swap::ArcSwap;
 use crossbeam_channel::{Receiver, Sender};
 
 use crate::index::Index;
-use crate::scan::{ScanProgress, ScanReport};
+use crate::scan::{ScanLimits, ScanProgress, ScanReport};
 use crate::search::{Query, StyleHit};
 
 /// What the library thread is asked to do.
@@ -21,7 +21,7 @@ pub enum LibraryRequest {
     /// Scan these folders again (a newer request cancels a running scan).
     Rescan {
         roots: Vec<PathBuf>,
-        max_bytes: usize,
+        limits: ScanLimits,
     },
     /// Answer `query`; only the newest search is answered.
     Search {
@@ -66,7 +66,7 @@ pub fn spawn_library(db: PathBuf) -> io::Result<(LibraryHandle, JoinHandle<()>)>
 /// The requests waiting, merged: the last of each kind, `Shutdown` wins.
 #[derive(Default)]
 struct Pending {
-    rescan: Option<(Vec<PathBuf>, usize)>,
+    rescan: Option<(Vec<PathBuf>, ScanLimits)>,
     search: Option<(u64, Query)>,
     shutdown: bool,
 }
@@ -74,7 +74,7 @@ struct Pending {
 impl Pending {
     fn take(&mut self, r: LibraryRequest) {
         match r {
-            LibraryRequest::Rescan { roots, max_bytes } => self.rescan = Some((roots, max_bytes)),
+            LibraryRequest::Rescan { roots, limits } => self.rescan = Some((roots, limits)),
             LibraryRequest::Search { seq, query } => self.search = Some((seq, query)),
             LibraryRequest::Shutdown => self.shutdown = true,
         }
@@ -105,8 +105,8 @@ fn run(db: &std::path::Path, rx: &Receiver<LibraryRequest>, view: &ArcSwap<Libra
         if let Some((seq, query)) = pending.search.take() {
             answer(view, &index, seq, &query);
         }
-        if let Some((roots, max_bytes)) = pending.rescan.take() {
-            scan(view, &index, rx, &mut pending, &roots, max_bytes);
+        if let Some((roots, limits)) = pending.rescan.take() {
+            scan(view, &index, rx, &mut pending, &roots, limits);
         }
     }
 }
@@ -119,11 +119,11 @@ fn scan(
     rx: &Receiver<LibraryRequest>,
     pending: &mut Pending,
     roots: &[PathBuf],
-    max_bytes: usize,
+    limits: ScanLimits,
 ) {
     let cancel = AtomicBool::new(false);
     publish(view, |v| v.scanning = Some(ScanProgress::default()));
-    let report = index.scan(roots, max_bytes, &cancel, &mut |p| {
+    let report = index.scan(roots, limits, &cancel, &mut |p| {
         pending.drain(rx);
         if pending.rescan.is_some() || pending.shutdown {
             cancel.store(true, Ordering::Relaxed);

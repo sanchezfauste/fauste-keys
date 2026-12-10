@@ -88,3 +88,17 @@ fn registration_actions_make_no_request() {
     assert_eq!(key(ControlAction::NextBank), Some("PageDown"));
     assert_eq!(key(ControlAction::StoreMode), Some("S"));
 }
+
+#[test]
+fn old_registration_has_no_song() {
+    let r: Registration = serde_json::from_str(r#"{"name": "Old"}"#).unwrap();
+    assert_eq!(r.song, None);
+    assert_eq!(r.song_tempo_ratio, 100);
+    assert_eq!((r.song_mutes, r.song_solos), (0, 0));
+    let mut odd = Registration {
+        song_tempo_ratio: 1000,
+        ..Registration::default()
+    };
+    odd.sanitize();
+    assert_eq!(odd.song_tempo_ratio, 400);
+}

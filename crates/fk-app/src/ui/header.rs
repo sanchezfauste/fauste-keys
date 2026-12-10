@@ -37,9 +37,10 @@ fn dot(ui: &mut Ui, name: String, color: egui::Color32) {
     ui.painter().circle_filled(rect.center(), 4.5, color);
 }
 
-/// Draws the header; whether the style button asked for the library.
-pub fn show(ui: &mut Ui, f: &Frame<'_>) -> bool {
-    let mut library = false;
+/// Draws the header; the kind of file the library was asked for (the
+/// style or the song button), if it was.
+pub fn show(ui: &mut Ui, f: &Frame<'_>) -> Option<fk_library::FileKind> {
+    let mut library = None;
     let t = f.t;
     let tel = f.c.telemetry();
     ui.horizontal(|ui| {
@@ -55,7 +56,7 @@ pub fn show(ui: &mut Ui, f: &Frame<'_>) -> bool {
         let r = ui.add(open);
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &style));
         if r.clicked() {
-            library = true;
+            library = Some(fk_library::FileKind::Style);
         }
         let song = match &f.snap.song {
             Some(s) => t.tr_args("header-song", &[("name", s.name.as_str().into())]),
@@ -66,7 +67,7 @@ pub fn show(ui: &mut Ui, f: &Frame<'_>) -> bool {
         let r = ui.add(open);
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &song));
         if r.clicked() {
-            f.request(crate::session::ServiceRequest::OpenSong);
+            library = Some(fk_library::FileKind::Song);
         }
         ui.add_space(16.0);
         value(ui, format::tempo(tel.tempo()));

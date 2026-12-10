@@ -5,20 +5,22 @@ use std::path::Path;
 use rusqlite::Connection;
 
 /// The layout this build writes (`PRAGMA user_version`).
-pub const SCHEMA_VERSION: i32 = 1;
+pub const SCHEMA_VERSION: i32 = 2;
 
 const SCHEMA: &str = "
-CREATE TABLE styles (id INTEGER PRIMARY KEY, path TEXT UNIQUE NOT NULL, root TEXT NOT NULL,
+CREATE TABLE files (id INTEGER PRIMARY KEY, path TEXT UNIQUE NOT NULL, root TEXT NOT NULL,
   folder TEXT NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL, mtime INTEGER NOT NULL,
   ok INTEGER NOT NULL, error TEXT, tempo REAL, beats INTEGER, unit INTEGER,
-  name_f TEXT NOT NULL, folder_f TEXT NOT NULL);
-CREATE TABLE songs (style_id INTEGER NOT NULL REFERENCES styles(id) ON DELETE CASCADE,
+  name_f TEXT NOT NULL, folder_f TEXT NOT NULL,
+  kind INTEGER NOT NULL DEFAULT 0, title TEXT, bars INTEGER, lyrics INTEGER NOT NULL DEFAULT 0,
+  title_f TEXT NOT NULL DEFAULT '');
+CREATE TABLE songs (style_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
   title TEXT NOT NULL, genre TEXT NOT NULL, tempo REAL, text_f TEXT NOT NULL);
 CREATE INDEX songs_style ON songs(style_id);
-PRAGMA user_version = 1;
+PRAGMA user_version = 2;
 ";
 
-/// The style index.
+/// The library index: style files and MIDI songs.
 pub struct Index {
     /// `None` only when not even a database in memory could be made: the
     /// index is then empty and finds nothing.
@@ -62,14 +64,14 @@ impl Index {
         }
     }
 
-    /// Styles indexed.
+    /// Files indexed (styles and songs).
     pub fn count(&self) -> usize {
-        self.scalar("SELECT count(*) FROM styles")
+        self.scalar("SELECT count(*) FROM files")
     }
 
-    /// Styles that could not be read.
+    /// Files that could not be read.
     pub fn failed(&self) -> usize {
-        self.scalar("SELECT count(*) FROM styles WHERE ok = 0")
+        self.scalar("SELECT count(*) FROM files WHERE ok = 0")
     }
 
     fn scalar(&self, sql: &str) -> usize {
@@ -93,7 +95,7 @@ fn prepare(conn: &Connection) -> rusqlite::Result<()> {
     let tables: i64 = conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get(0))?;
     match (version, tables) {
         (0, 0) => conn.execute_batch(SCHEMA),
-        (SCHEMA_VERSION, _) => conn.query_row("SELECT count(*) FROM styles", [], |_| Ok(())),
+        (SCHEMA_VERSION, _) => conn.query_row("SELECT count(*) FROM files", [], |_| Ok(())),
         _ => Err(rusqlite::Error::SqliteFailure(
             rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_MISMATCH),
             Some(format!("another layout (version {version})")),

@@ -155,6 +155,13 @@ pub fn action_name(t: &crate::i18n::I18n, a: fk_model::control::ControlAction) -
         A::SetlistNext => "action-setlist-next",
         A::SetlistPrevious => "action-setlist-previous",
         A::StageMode => "action-stage-mode",
+        A::SongPlayPause => "action-song-play-pause",
+        A::SongStop => "action-song-stop",
+        A::SongBarBack => "action-song-bar-back",
+        A::SongBarForward => "action-song-bar-forward",
+        A::SongTempoUp => "action-song-tempo-up",
+        A::SongTempoDown => "action-song-tempo-down",
+        A::OpenSongs => "action-open-songs",
         A::SetlistSelect(n) => {
             return t.tr_args(
                 "action-setlist-select",
@@ -209,6 +216,15 @@ pub fn bindable_actions() -> Vec<fk_model::control::ControlAction> {
     all.extend([A::SetlistPrevious, A::SetlistNext]);
     all.extend((0..16).map(A::SetlistSelect));
     all.push(A::StageMode);
+    all.extend([
+        A::SongPlayPause,
+        A::SongStop,
+        A::SongBarBack,
+        A::SongBarForward,
+        A::SongTempoUp,
+        A::SongTempoDown,
+        A::OpenSongs,
+    ]);
     all
 }
 

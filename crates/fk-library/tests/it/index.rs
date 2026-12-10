@@ -13,7 +13,12 @@ fn a_damaged_database_is_rebuilt() {
     assert_eq!(index.count(), 0);
     let root = dir.path().join("styles");
     put(&root, "a.sty", &plain());
-    index.scan(&[root], 1 << 20, &AtomicBool::new(false), &mut |_| {});
+    index.scan(
+        &[root],
+        fk_library::ScanLimits::same(1 << 20),
+        &AtomicBool::new(false),
+        &mut |_| {},
+    );
     assert_eq!(index.count(), 1);
     drop(index);
     assert_eq!(
@@ -30,7 +35,12 @@ fn a_newer_schema_is_rebuilt() {
     let root = dir.path().join("styles");
     put(&root, "a.sty", &plain());
     let index = Index::open(&db);
-    index.scan(&[root], 1 << 20, &AtomicBool::new(false), &mut |_| {});
+    index.scan(
+        &[root],
+        fk_library::ScanLimits::same(1 << 20),
+        &AtomicBool::new(false),
+        &mut |_| {},
+    );
     drop(index);
     let c = rusqlite::Connection::open(&db).unwrap();
     c.pragma_update(None, "user_version", 9).unwrap();

@@ -298,7 +298,7 @@ fn a_library_folder_is_added_and_scanned() {
     assert!(wait_for(&s.handle.snapshot, |x| x
         .config
         .library
-        .style_folders
+        .folders
         .contains(&want)));
     let view = std::sync::Arc::clone(&s.library.view);
     assert!(until(|| view.load().count == 2));
@@ -388,6 +388,7 @@ fn setlists_are_loaded_and_saved() {
             bank: "Gig".to_owned(),
             slot: 1,
             note: "Opener".to_owned(),
+            ..SetlistEntry::default()
         },
     }));
     let dir_path = s.paths.setlists_dir();

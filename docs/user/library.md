@@ -1,13 +1,14 @@
-# The style library
+# The library
 
-The library finds a style among thousands without opening file dialogs.
-It indexes every style file in the folders you give it, and searches
-their names, their folders and the titles of the songs each style
-suits.
+The library finds a style or a MIDI song among thousands without opening
+file dialogs. It indexes every style file and MIDI song (`.mid`, `.midi`,
+`.kar`) in the folders you give it, and searches their names, their
+folders, a song's title and the titles of the songs each style suits.
 
 ## Adding folders
 
-Open the library with the **Style** button or the **L** key. The first
+Open the library with the **Style** button or the **L** key (it opens on
+styles), or the **Song** button or the **M** key (it opens on songs). The first
 time, it offers **Add a folder…**. More folders can be added, and
 removed, under **Settings › Library**, which also has **Rescan** and the
 indexing state. Subfolders are included. The first index of a large
@@ -27,22 +28,26 @@ first, then the other names that hold every word, then styles found by
 their folder, then the styles found by a song: the
 **Song** column then shows the song's title and genre.
 
-- **All / Favourites** shows every style or only your favourites. A
+- **Styles / Songs / Styles and songs** chooses which kind of file is
+  listed. A song row shows a note icon, its title (when the file gives
+  one), its length in bars and *lyrics* when it has them.
+- **All / Favourites** shows every file or only your favourites. A
   favourite whose file is gone (or whose folder was removed) stays
   listed, greyed out.
 - The **folder** list limits the search to one folder of the collection.
-- The status line shows how many styles there are, the indexing progress,
+- The status line shows how many files there are, the indexing progress,
   and how many files could not be read (greyed out; hover to see why).
-- **Open file…** opens the file dialog, for a style outside the library.
+- **Open file…** opens the file dialog, for a style (or, on songs, a
+  MIDI song) outside the library.
 
 ## Keys
 
 | Key | What it does |
 |---|---|
 | ↑ / ↓ | Move the selection (and leave the search field) |
-| Enter | Load the selected style; a style found by a song loads at the song's tempo |
-| Space | Preview the selected style, or stop the preview (outside the search field) |
-| Ctrl+D (Cmd+D on macOS) | Mark or unmark the selected style as a favourite |
+| Enter | Load the selected style or song; a style found by a song loads at the song's tempo; a MIDI song loads stopped and in front |
+| Space | Preview the selected style, or stop the preview (outside the search field); songs are not previewed |
+| Ctrl+D (Cmd+D on macOS) | Mark or unmark the selected style or song as a favourite |
 | Escape | Close the library (and stop a preview) |
 
 A double click also loads a style, and the star in front of a row marks

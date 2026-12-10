@@ -159,11 +159,11 @@ fn library_section_loads_leniently() {
     let path = dir.path().join("config.json");
     std::fs::write(
         &path,
-        r#"{"schema_version": 1, "library": {"max_results": "x", "style_folders": ["/a"]}}"#,
+        r#"{"schema_version": 1, "library": {"max_results": "x", "folders": ["/a"]}}"#,
     )
     .unwrap();
     let loaded = load_config(&path, 3);
-    assert_eq!(loaded.config.library.style_folders, vec!["/a".to_owned()]);
+    assert_eq!(loaded.config.library.folders, vec!["/a".to_owned()]);
     assert_eq!(loaded.config.library.max_results, 500);
     assert_eq!(loaded.warnings.len(), 1, "{:?}", loaded.warnings);
 }
@@ -192,7 +192,7 @@ fn old_configs_get_the_new_default_shortcuts() {
     assert_eq!(key(A::Registration(0)), None);
     // Old actions the user unbound stay unbound.
     assert_eq!(key(A::Fill), None);
-    assert_eq!(loaded.config.schema_version, 2);
+    assert_eq!(loaded.config.schema_version, 3);
     // A current file is not changed.
     let mut c = loaded.config.clone();
     c.controls.shortcuts.retain(|x| x.action != A::StageMode);
@@ -205,4 +205,44 @@ fn old_configs_get_the_new_default_shortcuts() {
             .iter()
             .any(|x| x.action == A::StageMode)
     );
+}
+
+#[test]
+fn old_style_folders_load_as_folders() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    std::fs::write(
+        &path,
+        r#"{"schema_version": 2, "library": {"style_folders": ["/a"]}}"#,
+    )
+    .unwrap();
+    let loaded = load_config(&path, 3);
+    assert_eq!(loaded.config.library.folders, vec!["/a".to_owned()]);
+    assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+    save_config(&path, &loaded.config, 3).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("\"folders\"") && !text.contains("style_folders"));
+    assert!(text.contains("\"schema_version\": 3"));
+}
+
+#[test]
+fn schema_2_gains_the_song_keys() {
+    use fk_model::control::ControlAction as A;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    std::fs::write(
+        &path,
+        r#"{"schema_version": 2, "controls": {"shortcuts": [
+            {"key": "M", "action": "Panic"}
+        ]}}"#,
+    )
+    .unwrap();
+    let s = load_config(&path, 0).config.controls.shortcuts;
+    let key = |a: A| s.iter().find(|x| x.action == a).map(|x| x.key.as_str());
+    assert_eq!(key(A::SongStop), Some("Home"));
+    assert_eq!(key(A::SongBarBack), Some("J"));
+    assert_eq!(key(A::SongBarForward), Some("K"));
+    assert_eq!(key(A::OpenSongs), None, "M is taken");
+    assert_eq!(key(A::Panic), Some("M"));
+    assert_eq!(key(A::Fill), None, "older keys are not added again");
 }

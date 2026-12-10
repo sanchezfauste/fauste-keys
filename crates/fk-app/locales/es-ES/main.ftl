@@ -231,6 +231,13 @@ action-store-mode = Modo guardar
 action-setlist-next = Siguiente canción del repertorio
 action-setlist-previous = Canción anterior del repertorio
 action-setlist-select = Canción { $n } del repertorio
+action-song-play-pause = Canción: reproducir / pausa
+action-song-stop = Canción: parar
+action-song-bar-back = Canción: compás anterior
+action-song-bar-forward = Canción: compás siguiente
+action-song-tempo-up = Subir el tempo de la canción
+action-song-tempo-down = Bajar el tempo de la canción
+action-open-songs = Abrir las canciones
 action-stage-mode = Modo escenario
 settings-chord-mode = Modo de acordes
 chord-mode-single = Un dedo
@@ -267,7 +274,7 @@ chorus-flanger = Flanger
 picker-sources-in-settings = Las bibliotecas de sonidos están en Ajustes, en Sonido.
 
 ## Style library
-library-title = Biblioteca de estilos
+library-title = Biblioteca
 library-search = Buscar estilos
 library-all = Todos
 library-favourites = Favoritos
@@ -278,20 +285,27 @@ library-col-tempo = Tempo
 library-col-meter = Compás
 library-col-song = Canción
 library-count = { $count ->
-    [one] 1 estilo
-   *[other] { $count } estilos
+    [one] 1 archivo
+   *[other] { $count } archivos
 }
 library-indexing = Indexando { $done }/{ $total }
 library-failed = { $count ->
     [one] 1 no se pudo leer
    *[other] { $count } no se pudieron leer
 }
-library-no-folders = Aún no hay carpetas de estilos. Añade las carpetas donde guardas tus estilos.
+library-no-folders = Aún no hay carpetas en la biblioteca. Añade las carpetas donde guardas tus estilos y canciones MIDI.
 library-add-folder = Añadir una carpeta…
-library-no-match = Ningún estilo coincide
+library-no-match = Nada coincide
 library-open-file = Abrir archivo…
 library-toggle-favourite = Favorito { $name }
 library-rescan = Volver a explorar
+library-search-songs = Buscar canciones
+library-search-all = Buscar estilos y canciones
+library-kind-styles = Estilos
+library-kind-songs = Canciones
+library-kind-all = Estilos y canciones
+library-bars = { $bars } compases
+library-lyrics = letra
 library-remove-folder = Quitar { $folder }
 
 ## Registrations
@@ -353,3 +367,5 @@ song-style = Volver al estilo
 dialog-song-filter = Canciones MIDI
 settings-lyrics-scale = Tamaño de la letra en el escenario
 lyrics-panel = Letra
+setlist-entry-song = { $n }. Canción: { $name }
+setlist-add-song = Añadir la canción actual

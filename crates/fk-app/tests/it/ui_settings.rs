@@ -494,7 +494,7 @@ fn library_page_removes_a_folder() {
     let (mut h, fake) = harness();
     fake.set(|s| {
         let mut c = (*s.config).clone();
-        c.library.style_folders = vec!["/a".to_owned(), "/b".to_owned()];
+        c.library.folders = vec!["/a".to_owned(), "/b".to_owned()];
         s.config = Arc::new(c);
     });
     open(&mut h, "Library");

@@ -30,6 +30,7 @@ fn query(text: &str) -> Query {
         text: text.to_owned(),
         folder: None,
         favourites: None,
+        kind: None,
         limit: 100,
     }
 }
@@ -45,7 +46,7 @@ fn rescan_publishes_progress_and_count() {
     h.requests
         .send(LibraryRequest::Rescan {
             roots: vec![root],
-            max_bytes: 1 << 20,
+            limits: fk_library::ScanLimits::same(1 << 20),
         })
         .unwrap();
     let mut seen = Vec::new();
@@ -66,7 +67,7 @@ fn only_the_newest_search_is_answered() {
     h.requests
         .send(LibraryRequest::Rescan {
             roots: vec![root],
-            max_bytes: 1 << 20,
+            limits: fk_library::ScanLimits::same(1 << 20),
         })
         .unwrap();
     for seq in 1..=3 {
@@ -99,7 +100,7 @@ fn a_rescan_cancels_the_running_one() {
     let (h, join) = spawn_library(dir.path().join("library.sqlite")).unwrap();
     let rescan = |root: PathBuf| LibraryRequest::Rescan {
         roots: vec![root],
-        max_bytes: 1 << 20,
+        limits: fk_library::ScanLimits::same(1 << 20),
     };
     h.requests.send(rescan(big)).unwrap();
     let mut seen = Vec::new();

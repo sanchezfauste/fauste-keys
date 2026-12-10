@@ -6,6 +6,7 @@ fn entry(bank: &str, slot: u8, note: &str) -> SetlistEntry {
         bank: bank.to_owned(),
         slot,
         note: note.to_owned(),
+        ..SetlistEntry::default()
     }
 }
 
@@ -61,4 +62,21 @@ fn missing_dir_is_none() {
     let dir = tempfile::tempdir().unwrap();
     let (lists, warnings) = load_setlists(&dir.path().join("none"), 3);
     assert!(lists.is_empty() && warnings.is_empty());
+}
+
+#[test]
+fn song_entries_round_trip_and_old_entries_have_none() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = Setlist::new("Friday");
+    s.entries = vec![
+        entry("Gig", 0, ""),
+        SetlistEntry {
+            song: Some("/songs/Ballad.mid".to_owned()),
+            ..SetlistEntry::default()
+        },
+    ];
+    save_setlist(dir.path(), &s, 0).unwrap();
+    let (lists, _) = load_setlists(dir.path(), 0);
+    assert_eq!(lists[0].entries, s.entries);
+    assert_eq!(lists[0].entries[0].song, None);
 }
