@@ -381,3 +381,35 @@ fn open_a_file_asks_for_a_song_on_songs() {
     h.run_steps(2);
     assert_eq!(fake.requests(), vec![ServiceRequest::OpenSong]);
 }
+
+#[test]
+fn the_open_songs_action_opens_the_browser_on_songs() {
+    let (mut h, fake) = harness();
+    with_folders(&fake);
+    h.run_steps(2);
+    fake.set(|s| s.open_songs += 1);
+    h.run_steps(2);
+    assert!(
+        h.query_by_role_and_label(Role::TextInput, "Search songs")
+            .is_some()
+    );
+    assert_eq!(last_kind(&fake), Some(Some(FileKind::Song)));
+}
+
+#[test]
+fn song_actions_are_bindable_and_named() {
+    let t = fk_app::i18n::I18n::new(Some("en-US"));
+    let all = fk_app::ui::format::bindable_actions();
+    for (a, name) in [
+        (ControlAction::SongPlayPause, "Song play / pause"),
+        (ControlAction::SongStop, "Song stop"),
+        (ControlAction::SongBarBack, "Song: previous bar"),
+        (ControlAction::SongBarForward, "Song: next bar"),
+        (ControlAction::SongTempoUp, "Song tempo up"),
+        (ControlAction::SongTempoDown, "Song tempo down"),
+        (ControlAction::OpenSongs, "Open the songs"),
+    ] {
+        assert!(all.contains(&a), "{a:?}");
+        assert_eq!(fk_app::ui::format::action_name(&t, a), name);
+    }
+}

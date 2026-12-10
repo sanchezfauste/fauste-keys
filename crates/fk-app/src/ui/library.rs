@@ -41,6 +41,8 @@ pub(crate) struct LibraryBrowser {
     scroll_to_selected: bool,
     /// The snapshot's `open_library` count last seen.
     seen_open: Option<u64>,
+    /// The snapshot's `open_songs` count last seen.
+    seen_open_songs: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -83,6 +85,11 @@ impl LibraryBrowser {
             self.open_on(Some(FileKind::Style));
         }
         self.seen_open = Some(now);
+        let songs = f.snap.open_songs;
+        if self.seen_open_songs.is_some_and(|seen| songs > seen) {
+            self.open_on(Some(FileKind::Song));
+        }
+        self.seen_open_songs = Some(songs);
     }
 
     fn rows(&self) -> &[StyleHit] {

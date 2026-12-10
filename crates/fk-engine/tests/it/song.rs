@@ -532,6 +532,31 @@ mod conductor {
     }
 
     #[test]
+    fn song_actions_drive_the_song() {
+        let mut rig = with_song(Config::default());
+        let act = |rig: &mut Rig, a: ControlAction| {
+            rig.send(Command::Control(a));
+            rig.tick(10);
+            rig.tick(10);
+        };
+        act(&mut rig, ControlAction::SongBarForward);
+        assert_eq!(rig.h.telemetry.song_bar(), 2);
+        act(&mut rig, ControlAction::SongBarBack);
+        assert_eq!(rig.h.telemetry.song_bar(), 1);
+        act(&mut rig, ControlAction::SongPlayPause);
+        assert_eq!(state(&rig), SongState::Playing);
+        act(&mut rig, ControlAction::SongStop);
+        assert_eq!(state(&rig), SongState::Stopped);
+        act(&mut rig, ControlAction::SongTempoUp);
+        act(&mut rig, ControlAction::SongTempoUp);
+        act(&mut rig, ControlAction::SongTempoDown);
+        assert_eq!(rig.snap().song_ratio, 101);
+        let before = rig.snap().open_songs;
+        act(&mut rig, ControlAction::OpenSongs);
+        assert_eq!(rig.snap().open_songs, before + 1);
+    }
+
+    #[test]
     fn tempo_keys_change_the_song_ratio_when_in_front() {
         let mut rig = with_song(Config::default());
         let style_tempo = rig.h.telemetry.tempo();

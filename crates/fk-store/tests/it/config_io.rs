@@ -224,3 +224,25 @@ fn old_style_folders_load_as_folders() {
     assert!(text.contains("\"folders\"") && !text.contains("style_folders"));
     assert!(text.contains("\"schema_version\": 3"));
 }
+
+#[test]
+fn schema_2_gains_the_song_keys() {
+    use fk_model::control::ControlAction as A;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    std::fs::write(
+        &path,
+        r#"{"schema_version": 2, "controls": {"shortcuts": [
+            {"key": "M", "action": "Panic"}
+        ]}}"#,
+    )
+    .unwrap();
+    let s = load_config(&path, 0).config.controls.shortcuts;
+    let key = |a: A| s.iter().find(|x| x.action == a).map(|x| x.key.as_str());
+    assert_eq!(key(A::SongStop), Some("Home"));
+    assert_eq!(key(A::SongBarBack), Some("OpenBracket"));
+    assert_eq!(key(A::SongBarForward), Some("CloseBracket"));
+    assert_eq!(key(A::OpenSongs), None, "M is taken");
+    assert_eq!(key(A::Panic), Some("M"));
+    assert_eq!(key(A::Fill), None, "older keys are not added again");
+}

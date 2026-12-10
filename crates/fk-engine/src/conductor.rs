@@ -259,6 +259,8 @@ pub struct Conductor {
     /// Transport requests to send once this style has loaded (a song's
     /// tempo; the state a preview put aside).
     on_load: Option<(PathBuf, Vec<Request>)>,
+    /// How many times `OpenSongs` ran.
+    open_songs: u64,
     /// How many times `OpenLibrary` ran.
     open_library: u64,
     /// The style last asked for; a load of another one that finishes
@@ -372,6 +374,7 @@ impl Conductor {
             preview_restore: None,
             on_load: None,
             open_library: 0,
+            open_songs: 0,
             wanted_style: None,
             octaves: [0; 4],
             banks: vec![Bank::new("Bank 1")],
@@ -810,9 +813,30 @@ impl Conductor {
         if is_section_action(a) && !self.song_playing() {
             self.front = Front::Style;
         }
+        let song = match a {
+            ControlAction::SongPlayPause => Some(SongRequest::PlayPause),
+            ControlAction::SongStop => Some(SongRequest::Stop),
+            ControlAction::SongBarBack => Some(SongRequest::BarBack),
+            ControlAction::SongBarForward => Some(SongRequest::BarForward),
+            ControlAction::SongTempoUp => Some(SongRequest::SetTempoRatio(self.song_ratio + 1)),
+            ControlAction::SongTempoDown => Some(SongRequest::SetTempoRatio(
+                self.song_ratio.saturating_sub(1),
+            )),
+            _ => None,
+        };
+        if let Some(r) = song {
+            if self.song.is_some() {
+                self.song_request(r);
+            }
+            return;
+        }
         match a {
             ControlAction::OpenLibrary => {
                 self.open_library += 1;
+                return;
+            }
+            ControlAction::OpenSongs => {
+                self.open_songs += 1;
                 return;
             }
             ControlAction::Registration(slot) => {
@@ -1730,6 +1754,7 @@ impl Conductor {
             loading: self.loading.clone(),
             preview: self.preview.clone(),
             open_library: self.open_library,
+            open_songs: self.open_songs,
             octaves: self.octaves,
             banks: Arc::clone(&self.shown_banks),
             bank: self.bank,
