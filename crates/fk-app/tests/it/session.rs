@@ -388,6 +388,7 @@ fn setlists_are_loaded_and_saved() {
             bank: "Gig".to_owned(),
             slot: 1,
             note: "Opener".to_owned(),
+            ..SetlistEntry::default()
         },
     }));
     let dir_path = s.paths.setlists_dir();

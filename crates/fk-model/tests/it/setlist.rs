@@ -11,6 +11,7 @@ fn round_trip_and_defaults() {
         bank: "Gig".to_owned(),
         slot: 2,
         note: "Capo 2".to_owned(),
+        ..SetlistEntry::default()
     });
     let text = serde_json::to_string(&s).unwrap();
     assert!(!text.contains("Friday.json"), "{text}");

@@ -11,9 +11,16 @@ use super::{fonts, theme};
 
 const SMALL: egui::Vec2 = egui::Vec2::new(26.0, 26.0);
 
-/// What an entry plays: its note, else its registration's name; `None`
-/// when its bank or slot is gone.
+/// What an entry plays: its note, else its registration's name or its
+/// song's file name; `None` when its bank or slot is gone.
 pub(crate) fn entry_text(f: &Frame<'_>, e: &SetlistEntry) -> Option<String> {
+    if let Some(song) = &e.song {
+        return Some(if e.note.trim().is_empty() {
+            song_name(song)
+        } else {
+            e.note.clone()
+        });
+    }
     let bank = f.snap.banks.iter().find(|b| b.name == e.bank)?;
     let slots = f.snap.config.registration.slots_per_bank as usize;
     let reg = bank
@@ -26,6 +33,13 @@ pub(crate) fn entry_text(f: &Frame<'_>, e: &SetlistEntry) -> Option<String> {
     } else {
         e.note.clone()
     })
+}
+
+/// A song file's name without its folder and extension.
+fn song_name(path: &str) -> String {
+    std::path::Path::new(path)
+        .file_stem()
+        .map_or_else(|| path.to_owned(), |s| s.to_string_lossy().into_owned())
 }
 
 /// The setlist in use, if any.
@@ -207,6 +221,20 @@ impl SetlistPanel {
                             };
                             let number = i + 1;
                             let text = match entry_text(f, e) {
+                                Some(_) if e.song.is_some() => RichText::new(
+                                    t.tr_args(
+                                        "setlist-entry-song",
+                                        &[
+                                            ("n", number.into()),
+                                            (
+                                                "name",
+                                                song_name(e.song.as_deref().unwrap_or_default())
+                                                    .as_str()
+                                                    .into(),
+                                            ),
+                                        ],
+                                    ),
+                                ),
                                 Some(_) => {
                                     let reg = f
                                         .snap
@@ -314,7 +342,22 @@ impl SetlistPanel {
                         entry: SetlistEntry {
                             bank,
                             slot,
-                            note: String::new(),
+                            ..SetlistEntry::default()
+                        },
+                    });
+                }
+                let add_song = t.tr("setlist-add-song");
+                let song = f.snap.song.as_ref().map(|s| s.path.clone());
+                if ui
+                    .add_enabled(song.is_some(), egui::Button::new(&add_song))
+                    .clicked()
+                    && let Some(path) = song
+                {
+                    actions.push(Command::AddSetlistEntry {
+                        file: file.clone(),
+                        entry: SetlistEntry {
+                            song: Some(path.to_string_lossy().into_owned()),
+                            ..SetlistEntry::default()
                         },
                     });
                 }

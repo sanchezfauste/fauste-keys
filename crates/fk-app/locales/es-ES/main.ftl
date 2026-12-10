@@ -367,3 +367,5 @@ song-style = Volver al estilo
 dialog-song-filter = Canciones MIDI
 settings-lyrics-scale = Tamaño de la letra en el escenario
 lyrics-panel = Letra
+setlist-entry-song = { $n }. Canción: { $name }
+setlist-add-song = Añadir la canción actual

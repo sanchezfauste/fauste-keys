@@ -1,12 +1,12 @@
-//! Setlists (Phase 2 design §2.3): an ordered list of registrations for
-//! a gig, each with a free-text note.
+//! Setlists (Phase 2 design §2.3, Phase 3 §3.3): an ordered list of
+//! registrations and MIDI songs for a gig, each with a free-text note.
 
 use serde::{Deserialize, Serialize};
 
 use crate::registration::safe_file_name;
 
 /// One song of a setlist: a registration slot of a bank, by the bank's
-/// name, and a note.
+/// name, or a MIDI song file; and a note.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SetlistEntry {
@@ -14,6 +14,9 @@ pub struct SetlistEntry {
     /// Slot index, from 0.
     pub slot: u8,
     pub note: String,
+    /// A MIDI song file: the entry loads it (bank and slot are then
+    /// ignored).
+    pub song: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

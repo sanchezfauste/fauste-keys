@@ -367,3 +367,5 @@ song-style = Back to the style
 dialog-song-filter = MIDI songs
 settings-lyrics-scale = Lyrics size on stage
 lyrics-panel = Lyrics
+setlist-entry-song = { $n }. Song: { $name }
+setlist-add-song = Add the current song

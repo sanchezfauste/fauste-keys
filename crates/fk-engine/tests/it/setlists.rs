@@ -18,7 +18,7 @@ fn entry(bank: &str, slot: u8) -> SetlistEntry {
     SetlistEntry {
         bank: bank.to_owned(),
         slot,
-        note: String::new(),
+        ..SetlistEntry::default()
     }
 }
 
@@ -239,4 +239,70 @@ fn stage_mode_action_toggles_the_setting() {
     assert!(rig.snap().config_revision > before);
     act(&mut rig, ControlAction::StageMode);
     assert!(!rig.snap().config.ui.stage_mode);
+}
+
+mod songs {
+    use fk_engine::SongState;
+    use fk_engine::conductor::Command;
+    use fk_engine::snapshot::Front;
+    use fk_model::control::ControlAction;
+    use fk_model::setlist::{Setlist, SetlistEntry};
+
+    use super::{act, entry, rig};
+    use crate::conductor::Rig;
+    use crate::support::{off, on, song_bytes};
+
+    fn song_entry(path: &std::path::Path) -> SetlistEntry {
+        SetlistEntry {
+            song: Some(path.to_string_lossy().into_owned()),
+            ..SetlistEntry::default()
+        }
+    }
+
+    /// Entries: registration A/0, a song, a song whose file is gone,
+    /// registration B/0.
+    fn with_songs() -> (Rig, std::path::PathBuf) {
+        let mut rig = rig();
+        let song = rig.file(
+            "Ballad.mid",
+            &song_bytes(&[(0, on(0, 60)), (96_000, off(0, 60))]),
+        );
+        let gone = song.with_file_name("Gone.mid");
+        let mut s = Setlist::new("Gig");
+        s.entries = vec![
+            entry("A", 0),
+            song_entry(&song),
+            song_entry(&gone),
+            entry("B", 0),
+        ];
+        rig.send(Command::SetSetlists(vec![s]));
+        rig.tick(10);
+        (rig, song)
+    }
+
+    #[test]
+    fn a_song_entry_loads_the_song() {
+        let (mut rig, _) = with_songs();
+        act(&mut rig, ControlAction::SetlistNext);
+        act(&mut rig, ControlAction::SetlistNext);
+        rig.tick(10);
+        let snap = rig.snap();
+        assert_eq!(snap.setlist_entry, Some(1));
+        assert_eq!(snap.song.as_ref().map(|s| s.name.as_str()), Some("Ballad"));
+        assert_eq!(snap.front, Front::Song);
+        assert_eq!(
+            SongState::from_u32(rig.h.telemetry.song_state()),
+            SongState::Stopped
+        );
+    }
+
+    #[test]
+    fn a_missing_song_entry_is_skipped() {
+        let (mut rig, _) = with_songs();
+        act(&mut rig, ControlAction::SetlistSelect(1));
+        act(&mut rig, ControlAction::SetlistNext);
+        assert_eq!(rig.snap().setlist_entry, Some(3));
+        act(&mut rig, ControlAction::SetlistSelect(2));
+        assert_eq!(rig.snap().setlist_entry, Some(3));
+    }
 }

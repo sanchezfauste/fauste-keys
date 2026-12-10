@@ -1285,12 +1285,35 @@ impl Conductor {
         (held && slot < self.config.registration.slots_per_bank as usize).then_some((bank, slot))
     }
 
-    fn usable(&self, n: usize) -> bool {
-        self.entry_target(n).is_some()
+    /// The song file entry `n` of the setlist in use loads, if it is a
+    /// song entry.
+    fn entry_song(&self, n: usize) -> Option<PathBuf> {
+        self.active_entries()
+            .get(n)?
+            .song
+            .as_ref()
+            .map(PathBuf::from)
     }
 
-    /// Goes to entry `n`: selects its bank and recalls its slot.
+    fn usable(&self, n: usize) -> bool {
+        match self.entry_song(n) {
+            // A song whose file is gone is skipped like a missing slot.
+            Some(p) => p.is_file(),
+            None => self.entry_target(n).is_some(),
+        }
+    }
+
+    /// Goes to entry `n`: loads its song cued, or selects its bank and
+    /// recalls its slot.
     fn go_to_entry(&mut self, n: usize) {
+        if let Some(p) = self.entry_song(n) {
+            if p.is_file() {
+                self.setlist_entry = Some(n);
+                self.on_song_load = None;
+                self.open_song(p);
+            }
+            return;
+        }
         let Some((bank, slot)) = self.entry_target(n) else {
             return;
         };

@@ -20,6 +20,7 @@ fn entry(bank: &str, slot: u8, note: &str) -> SetlistEntry {
         bank: bank.to_owned(),
         slot,
         note: note.to_owned(),
+        ..SetlistEntry::default()
     }
 }
 
@@ -228,5 +229,29 @@ fn leave_stage_mode_button() {
         fake.commands()
             .iter()
             .any(|c| matches!(c, Command::Control(ControlAction::StageMode)))
+    );
+}
+
+#[test]
+fn add_the_current_song_sends_a_song_entry() {
+    let (mut h, fake) = harness();
+    with_setlist(&fake);
+    h.run_steps(2);
+    open_editor(&mut h);
+    fake.set(|s| {
+        s.song = Some(fk_engine::snapshot::SongInfo {
+            path: std::path::PathBuf::from("/songs/Ballad.mid"),
+            name: "Ballad".to_owned(),
+            ..Default::default()
+        });
+    });
+    h.run_steps(2);
+    h.get_by_label("Add the current song").click();
+    h.run_steps(2);
+    let e = edits(&fake);
+    assert!(
+        matches!(&e[..], [Command::AddSetlistEntry { file, entry: x }]
+            if file == "Friday.json" && x.song.as_deref() == Some("/songs/Ballad.mid")),
+        "{e:?}"
     );
 }
