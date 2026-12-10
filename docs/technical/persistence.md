@@ -81,7 +81,7 @@ fields, unknown fields are ignored with a warning, and then
 | `ui.stage_mode` | off | on or off |
 | `ui.lyrics_scale` | 2.0 | 1.0..=4.0 |
 | `controls.bindings` | CC67 → `NextVariation`, CC66 → `StartStop` (any channel) | a list of `{ source, action }` |
-| `controls.shortcuts` | Space, F1–F9, arrows, Escape, L, 1–8, Page Up/Page Down, S, Period, Comma, F11 (see the technical architecture); edited in Settings › Controls, one key per action and one action per key | a list of `{ key, action }` |
+| `controls.shortcuts` | Space, F1–F9, arrows, Escape, L, 1–8, Page Up/Page Down, S, Period, Comma, F11, Home, J, K, M, R (see the technical architecture); edited in Settings › Controls, one key per action and one action per key | a list of `{ key, action }` |
 | `controls.switch_threshold` | 64 | 1..=127 |
 | `controls.switch_hysteresis` | 8 | 0..=32, and below `controls.switch_threshold` |
 | `controls.switch_debounce_ms` | 40 | 0..=500 |
