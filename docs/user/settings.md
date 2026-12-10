@@ -86,6 +86,8 @@ Pedals, controls and computer keys are set in **Controls**.
 
 ## Sound
 
+- **Where to find sounds** opens [the guide to finding better
+  sounds](sounds.md) in your browser.
 - **Sound libraries**: each loaded file with its number of sounds, the
   memory its samples take and its warnings, and a button to remove it.
   **Add sound libraries…** adds `.sf2`, `.sf3` or `.sfz` files. SFZ

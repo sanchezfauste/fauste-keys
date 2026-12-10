@@ -36,7 +36,8 @@ no sound library either:
    [Settings › Sound](settings.md#sound)), and choose one or more
    `.sf2`, `.sf3` or `.sfz` files. A General MIDI SoundFont is the best
    start: styles ask for General MIDI sounds, and the sound map finds the
-   closest sound for anything else. Libraries load in the background;
+   closest sound for anything else ([where to find one](sounds.md)).
+   Libraries load in the background;
    the status bar says when a file could not be loaded, and why.
 3. **Choose a sound** for each part in the same window: sounds are
    grouped by family (Piano, Organ, Strings…), drum kits apart, and the

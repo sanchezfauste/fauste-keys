@@ -39,7 +39,9 @@ cargo run --release -p fk-app     # the app
 ```
 
 The [user guide](docs/user/README.md) starts with
-[getting started](docs/user/getting-started.md).
+[getting started](docs/user/getting-started.md). The app ships no
+sounds: [finding better sounds](docs/user/sounds.md) explains what
+libraries to look for and where they are published.
 
 The [technical documentation](docs/technical/README.md) describes how it
 works.

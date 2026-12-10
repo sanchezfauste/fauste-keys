@@ -249,6 +249,14 @@ unknown value is reported once per file, as today.
   opens the guide's page in the system browser. The page is the one in
   the repository at the app's version. The app does not fetch it.
 
+### As built (plan 4.4)
+
+- The link opens
+  `https://github.com/sanchezfauste/fauste-keys/blob/v<version>/docs/user/sounds.md`
+  (`about::sounds_guide_url`), the release tag of the running build.
+  A build made before its version is tagged points at a page that does
+  not exist yet.
+
 ## 4.5 CLAP instruments (`fk-plugins`, `fk-engine`, `fk-app`)
 
 - **Hosting** *(call: out of process, as the roadmap asks for crash
