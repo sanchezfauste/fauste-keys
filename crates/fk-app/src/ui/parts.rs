@@ -2,6 +2,8 @@
 
 use egui::{RichText, Slider, Ui, vec2};
 use fk_engine::conductor::Command;
+use fk_model::control::ControlAction;
+use fk_model::insert::{InsertKind, InsertSettings};
 use fk_model::transport::Request;
 use fk_model::zones::KeyboardPart;
 
@@ -53,6 +55,177 @@ pub struct PartsState {
     pub picker: Option<KeyboardPart>,
     /// The master volume while its slider is held.
     master: Option<f32>,
+    /// The part whose insert effect panel is open.
+    pub fx: Option<KeyboardPart>,
+}
+
+/// The insert kinds, in the order the panel lists them.
+const KINDS: [InsertKind; 6] = [
+    InsertKind::None,
+    InsertKind::Rotary,
+    InsertKind::Amp,
+    InsertKind::Delay,
+    InsertKind::Distortion,
+    InsertKind::Phaser,
+];
+
+pub fn kind_key(kind: InsertKind) -> &'static str {
+    match kind {
+        InsertKind::None => "fx-kind-none",
+        InsertKind::Rotary => "fx-kind-rotary",
+        InsertKind::Amp => "fx-kind-amp",
+        InsertKind::Delay => "fx-kind-delay",
+        InsertKind::Distortion => "fx-kind-distortion",
+        InsertKind::Phaser => "fx-kind-phaser",
+    }
+}
+
+/// A parameter of a kind: its name, and whether it is an on/off switch
+/// (on at 0.5 and above).
+fn params(kind: InsertKind) -> &'static [(&'static str, bool)] {
+    match kind {
+        InsertKind::None => &[],
+        InsertKind::Rotary => &[
+            ("fx-rotary-drive", false),
+            ("fx-rotary-balance", false),
+            ("fx-rotary-depth", false),
+        ],
+        InsertKind::Amp => &[
+            ("fx-amp-drive", false),
+            ("fx-amp-bass", false),
+            ("fx-amp-treble", false),
+            ("fx-amp-level", false),
+        ],
+        InsertKind::Delay => &[
+            ("fx-delay-time", false),
+            ("fx-delay-feedback", false),
+            ("fx-delay-ping-pong", true),
+            ("fx-delay-tone", false),
+        ],
+        InsertKind::Distortion => &[
+            ("fx-distortion-drive", false),
+            ("fx-distortion-tone", false),
+            ("fx-distortion-level", false),
+            ("fx-distortion-hard", true),
+        ],
+        InsertKind::Phaser => &[
+            ("fx-phaser-rate", false),
+            ("fx-phaser-depth", false),
+            ("fx-phaser-feedback", false),
+            ("fx-phaser-stages", true),
+        ],
+    }
+}
+
+fn insert_of(f: &Frame<'_>, part: KeyboardPart) -> InsertSettings {
+    f.snap
+        .config
+        .sound
+        .inserts
+        .get(part_index(part))
+        .copied()
+        .unwrap_or_default()
+}
+
+/// The insert effect panel of `part`; returns whether it stays open.
+fn fx_panel(ctx: &egui::Context, f: &Frame<'_>, part: KeyboardPart) -> bool {
+    let t = f.t;
+    let name = t.tr(part_key(part));
+    let title = t.tr_args("fx-title", &[("part", name.as_str().into())]);
+    let current = insert_of(f, part);
+    let mut open = true;
+    egui::Window::new(title)
+        .id(egui::Id::unique("fx-panel"))
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(false)
+        .show(ctx, |ui| {
+            let send = |settings: InsertSettings| {
+                if settings != current {
+                    f.send(Command::SetInsert { part, settings });
+                }
+            };
+            ui.horizontal_wrapped(|ui| {
+                for kind in KINDS {
+                    let text = t.tr(kind_key(kind));
+                    let look = if kind == current.kind {
+                        Look::On
+                    } else {
+                        Look::Plain
+                    };
+                    if button(ui, &text, &text, true, look, vec2(96.0, 24.0)).clicked() {
+                        send(InsertSettings::for_kind(kind));
+                    }
+                }
+            });
+            if current.kind == InsertKind::None {
+                return;
+            }
+            ui.add_space(6.0);
+            egui::Grid::new("fx-params").num_columns(2).show(ui, |ui| {
+                for (i, (key, switch)) in params(current.kind).iter().enumerate() {
+                    let label = t.tr(key);
+                    let Some(value) = current.params.get(i).copied() else {
+                        continue;
+                    };
+                    ui.label(RichText::new(&label).font(fonts::regular(12.0)));
+                    if *switch {
+                        let on = value >= 0.5;
+                        let look = if on { Look::On } else { Look::Plain };
+                        let text = if on {
+                            t.tr("part-on")
+                        } else {
+                            t.tr("part-off")
+                        };
+                        if button(ui, &text, &label, true, look, vec2(46.0, 24.0)).clicked() {
+                            let mut s = current;
+                            if let Some(p) = s.params.get_mut(i) {
+                                *p = if on { 0.0 } else { 1.0 };
+                            }
+                            send(s);
+                        }
+                    } else {
+                        let mut v = value;
+                        if slider(ui, &mut v, 1.0, &label).changed() {
+                            let mut s = current;
+                            if let Some(p) = s.params.get_mut(i) {
+                                *p = v;
+                            }
+                            send(s);
+                        }
+                    }
+                    ui.end_row();
+                }
+                let label = t.tr("fx-mix");
+                ui.label(RichText::new(&label).font(fonts::regular(12.0)));
+                let mut mix = current.mix;
+                if slider(ui, &mut mix, 1.0, &label).changed() {
+                    send(InsertSettings { mix, ..current });
+                }
+                ui.end_row();
+            });
+            if current.kind == InsertKind::Rotary {
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    caption(ui, t.tr("fx-rotary-speed"));
+                    let fast = f.snap.rotary_fast;
+                    for (key, is_fast) in [("fx-rotary-slow", false), ("fx-rotary-fast", true)] {
+                        let text = t.tr(key);
+                        let look = if fast == is_fast {
+                            Look::On
+                        } else {
+                            Look::Plain
+                        };
+                        if button(ui, &text, &text, true, look, vec2(64.0, 24.0)).clicked()
+                            && fast != is_fast
+                        {
+                            f.send(Command::Control(ControlAction::RotarySpeed));
+                        }
+                    }
+                });
+            }
+        });
+    open
 }
 
 fn slider(ui: &mut Ui, value: &mut f32, max: f32, name: &str) -> egui::Response {
@@ -95,11 +268,37 @@ fn keyboard_parts(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState) {
                 &sound_name,
                 true,
                 Look::Plain,
-                vec2(180.0, 24.0),
+                vec2(144.0, 24.0),
             )
             .clicked()
             {
                 state.picker = Some(part);
+            }
+            let insert = insert_of(f, part);
+            let kind = t.tr(kind_key(insert.kind));
+            let fx_name = t.tr_args(
+                "fx-of",
+                &[
+                    ("part", name.as_str().into()),
+                    ("kind", kind.as_str().into()),
+                ],
+            );
+            let look = if insert.kind == InsertKind::None {
+                Look::Plain
+            } else {
+                Look::On
+            };
+            if button(
+                ui,
+                &t.tr("fx-button"),
+                &fx_name,
+                true,
+                look,
+                vec2(36.0, 24.0),
+            )
+            .clicked()
+            {
+                state.fx = Some(part);
             }
             if part == KeyboardPart::Right1 {
                 ui.add_space(52.0);
@@ -204,4 +403,10 @@ pub fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState) {
             volumes(right, f, state);
         }
     });
+    // After the parts: a click opens the panel in the same frame.
+    if let Some(part) = state.fx
+        && !fx_panel(ui.ctx(), f, part)
+    {
+        state.fx = None;
+    }
 }
