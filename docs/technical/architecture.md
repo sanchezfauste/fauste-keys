@@ -504,7 +504,7 @@ silence. Each pass:
 3. plays the input events waiting when the pass began, at its start (a
    flooding port cannot hold the pass past its deadline), and hands off
    again;
-4. advances the style sequencer through the pass;
+4. advances the style sequencer and the song sequencer through the pass;
 5. renders the synth to the end of the pass and hands off again;
 6. runs the effects rack into the output.
 
@@ -513,7 +513,7 @@ the synth up to the message's frame, so style events are sample-accurate.
 
 - **Synth groups.** `KEYBOARD` (0): Right 1–3 and Left on channels 1–4.
   `ACCOMPANIMENT` (1): the eight style parts on channels 9–16. `SONG` (2):
-  the song player (Phase 3).
+  the song player, 16 channels.
 - **Garbage.** Nothing the render lets go of is freed on the audio thread.
   A command that replaces something (`SetInstrument`, `SetTouch`, a
   `LoadStyle` that replaces a style) is held back while the garbage queue
@@ -542,7 +542,9 @@ the synth up to the message's frame, so style events are sample-accurate.
   (root · 64 + type + 1, 0 for none), the held input keys (`keys`, two
   `u64` bit sets), and counters: commands deferred past
   a block, events dropped, garbage waiting, retire overflows, style SysEx
-  ignored, style events on foreign channels. Queue drops are counted by
+  ignored, style events on foreign channels; and the song's state
+  (`SongState`), tick, bar, beat and tempo (BPM × 100, ratio applied).
+  Queue drops are counted by
   the producers (a full queue refuses the push). A new `Telemetry` reads
   as stopped (section and pending at `u32::MAX`) until the first block.
 - **Event log.** `RenderSettings::event_log` pre-allocates a log of the
@@ -550,6 +552,59 @@ the synth up to the message's frame, so style events are sample-accurate.
   group, message, and `shifted_to` for a note moved without a new attack,
   R31), kept while it has room. Tests read it with
   `event_log()`.
+
+## Song sequencer
+
+`fk_midi::Song::from_smf` merges every track's channel events into one
+array sorted by tick (track order breaks ties; at one tick a note-off
+comes first), with the tempo map (500 000 µs per quarter when the file
+names none), the meter map (a time signature off a bar line starts at
+the next one; 4/4 when none), the length (the last event of any track)
+and per channel whether it plays notes and its bank and program at its
+first note. SMPTE files count a fixed number of ticks per second. SysEx
+and meta events are left out. A `Chase` records per channel the last
+value of controllers 0–119, the registered parameters 0–2 (bend range,
+fine and coarse tuning), the program, pitch bend and pressure; the song
+keeps one every `CHASE_STRIDE` (1024) events.
+
+`SongSequencer` (in the render, beside the style sequencer) plays the
+song on the `SONG` group:
+
+- **Load** (`RenderCommand::LoadSong { song, sounds }`): the song and the
+  table of sounds the conductor resolved replace the old ones, which
+  leave through the garbage queue; every song channel is reset (CC121,
+  CC123) and given the sound of its first note; ratio 100, no mute or
+  solo, stopped at the start (rule 10). `SetSongSounds` replaces the
+  table (sources or sound map changed) and installs each channel's
+  sound again.
+- **Timing.** Ticks per frame are `tpq · 10⁶ / µs_per_quarter /
+  sample_rate · ratio / 100`, recomputed at each tempo change inside a
+  pass; an event sounds at the first frame whose position reaches it.
+- **Notes.** A sounding table per channel (`tuning.sounding_notes_per_part`
+  notes, the oldest released when full) records the key the song wrote
+  and the key that plays (transposed by the transport's transpose,
+  except on drum sounds), so note-offs, pause, stop, seek, mute and solo
+  end the right keys.
+- **Program changes** install the table's sound for (percussion channel,
+  bank, program) at their tick; they are not forwarded to the synth and
+  the conductor ignores the song group's program-change events. When the
+  garbage queue has no room the swap waits (the channel's bit in
+  `pending`) and is retried at the start of the next pass, so no
+  instrument is ever dropped on the audio thread.
+- **Transport** (`RenderCommand::Song(SongRequest)`): `PlayPause` replays
+  the chase state and plays from the position, or pauses (notes released,
+  CC64/66/67 lifted on every channel); `Stop` releases, resets the
+  channels and goes back to the start; `Seek(bar)`, `BarBack` and
+  `BarForward` release, rebuild the chase state from the checkpoint
+  before the target (at most 1024 events), and play on if playing, else
+  leave the song paused there; `SetTempoRatio` (25–400), `SetMute`,
+  `SetSolo` (releasing what no longer sounds). At its end the song stops
+  at its start.
+- **With the style (R34).** A song starting while the style runs sends
+  the transport `Request::StopNow` (stop at once, no ending); a transport
+  request that starts the style pauses the song; while the song plays,
+  input keys do not reach the transport, so sync start cannot start the
+  style. Panic stops the song at its start.
 
 ## Style sequencer
 
@@ -682,7 +737,23 @@ render's events and its garbage (dropped here), steps the audio output,
 and publishes an `AppSnapshot` through `ArcSwap` when something changed.
 `spawn` runs it on a thread, woken by commands or every tick.
 
-- **Program changes** of the style (and the song group) are resolved
+- **Songs.** `Command::OpenSong` loads a song on the loader's style lane
+  (`Job::Song`, at most `limits.max_smf_bytes`); the last song asked for
+  wins. Every (channel, bank, program) the song names is resolved
+  through the sound map into a `SongSounds` table (channel 10 asks for a
+  kit; a sound is a drum kit on channel 10 or a bank in
+  `sound.drum_bank_msbs`), substitutions are reported as for styles, and
+  the snapshot's `SongInfo` lists each channel with notes and its
+  sound's name. Adding or removing a source, or editing the map,
+  resolves the table again (`SetSongSounds`). `Command::Song` forwards a
+  `SongRequest`, keeping the ratio (clamped to 25–400), mutes and solos
+  for the snapshot.
+- **In front** (`Front`): loading or playing the song puts it in front;
+  opening a style, a style start request and, while no song plays, a
+  section action or request put the style in front. With the song in
+  front, `StartStop` becomes the song's `PlayPause` and `TempoUp`/
+  `TempoDown` change its ratio by 1 %.
+- **Program changes** of the style are resolved
   through the sound map; every request it could not answer exactly is
   reported once per style as a `Substitution`, and the snapshot lists
   the sound of each style part. Adding or removing a source resolves

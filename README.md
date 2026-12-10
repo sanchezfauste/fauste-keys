@@ -12,7 +12,9 @@ the style library (index your style folders, search by name, folder or
 song title, favourites, preview), registrations (store the panel set-up
 in banks of slots and recall it in one press), setlists with a
 full-screen stage mode, and a bindings editor (every action on a MIDI
-control and a computer key). See the
+control and a computer key). Phase 3 (MIDI songs) is in progress: songs
+open from a file and play through your sound libraries with tempo,
+transpose, mute and solo. See the
 [design spec](docs/superpowers/specs/2026-12-08-fauste-keys-design.md).
 
 ## Roadmap
