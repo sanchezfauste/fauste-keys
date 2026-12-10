@@ -107,6 +107,11 @@ struct Keys {
     seq: u32,
     /// The last key switch pressed.
     switch: Option<u8>,
+    /// Note-on velocity of each key released under the damper, whose
+    /// release regions wait for it to lift; 0 when none waits.
+    pending: [u8; 128],
+    /// Frame each waiting key went up.
+    up_at: [u64; 128],
 }
 
 impl Default for Keys {
@@ -116,6 +121,8 @@ impl Default for Keys {
             since: [0; 128],
             seq: 0,
             switch: None,
+            pending: [0; 128],
+            up_at: [0; 128],
         }
     }
 }
@@ -401,6 +408,7 @@ impl Synth {
                     ChannelChange::SoundOff => {
                         if let Some(k) = self.keys.get_mut(i) {
                             k.vel = [0; 128];
+                            k.pending = [0; 128];
                         }
                         let fade = self.steal_fade;
                         for v in self
@@ -435,8 +443,30 @@ impl Synth {
         1.0 + 8.0 * f32::from(damper.min(DAMPER_HOLD)) / 64.0
     }
 
-    /// Lets go the held notes of a channel the pedals no longer hold.
+    /// Lets go the held notes of a channel the pedals no longer hold, and
+    /// starts the release regions that waited for the damper.
     fn release_held(&mut self, group: usize, ch: u8, damper: u8, sostenuto: bool) {
+        if damper < DAMPER_HOLD
+            && let Some(i) = self.index(group, ch)
+        {
+            for key in 0..128u8 {
+                let k = usize::from(key);
+                let Some(keys) = self.keys.get_mut(i) else {
+                    break;
+                };
+                let vel = keys.pending.get(k).copied().unwrap_or(0);
+                if vel == 0 {
+                    continue;
+                }
+                if let Some(p) = keys.pending.get_mut(k) {
+                    *p = 0;
+                }
+                let since = keys.since.get(k).copied().unwrap_or(0);
+                let up = keys.up_at.get(k).copied().unwrap_or(since);
+                let held = up.saturating_sub(since) as f32 / self.rate;
+                self.fire_release(group, ch, i, key, vel, held);
+            }
+        }
         let scale = Self::damper_scale(damper);
         for v in self
             .voices
@@ -453,18 +483,19 @@ impl Synth {
     }
 
     fn note_off(&mut self, group: usize, ch: u8, i: usize, key: Option<u8>) {
-        match key {
-            Some(k) => self.release_trigger(group, ch, i, k),
-            None => {
-                if let Some(keys) = self.keys.get_mut(i) {
-                    keys.vel = [0; 128];
-                }
-            }
-        }
         let Some(state) = self.channels.get(i) else {
             return;
         };
         let (damper, sostenuto) = (state.damper(), state.sostenuto());
+        match key {
+            Some(k) => self.release_trigger(group, ch, i, k, damper >= DAMPER_HOLD),
+            None => {
+                if let Some(keys) = self.keys.get_mut(i) {
+                    keys.vel = [0; 128];
+                    keys.pending = [0; 128];
+                }
+            }
+        }
         for v in self.voices.iter_mut().filter(|v| {
             v.is_active()
                 && v.group == group
@@ -481,8 +512,9 @@ impl Synth {
         }
     }
 
-    /// Starts the release regions of a key that had a note-on.
-    fn release_trigger(&mut self, group: usize, ch: u8, i: usize, key: u8) {
+    /// A key that had a note-on went up: starts its release regions, or,
+    /// under the damper (`wait`), keeps them for when it lifts.
+    fn release_trigger(&mut self, group: usize, ch: u8, i: usize, key: u8, wait: bool) {
         let clock = self.clock;
         let Some(keys) = self.keys.get_mut(i) else {
             return;
@@ -496,7 +528,20 @@ impl Synth {
         if let Some(v) = keys.vel.get_mut(k) {
             *v = 0;
         }
+        if wait {
+            if let (Some(p), Some(u)) = (keys.pending.get_mut(k), keys.up_at.get_mut(k)) {
+                *p = vel;
+                *u = clock;
+            }
+            return;
+        }
         let held = clock.saturating_sub(since) as f32 / self.rate;
+        self.fire_release(group, ch, i, key, vel, held);
+    }
+
+    /// Starts the release regions of `key`, struck at `vel` and held
+    /// `held` seconds.
+    fn fire_release(&mut self, group: usize, ch: u8, i: usize, key: u8, vel: u8, held: f32) {
         let Some(Some(inst)) = self.instruments.get(i).cloned() else {
             return;
         };
@@ -550,6 +595,10 @@ impl Synth {
             keys.switch = Some(key);
         }
         let k = usize::from(key.min(127));
+        // Struck again: the earlier strike's release no longer waits.
+        if let Some(p) = keys.pending.get_mut(k) {
+            *p = 0;
+        }
         // Other keys of the channel down, for first and legato regions.
         let others = keys
             .vel

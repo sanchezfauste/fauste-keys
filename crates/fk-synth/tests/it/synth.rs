@@ -627,12 +627,13 @@ fn release_trigger_needs_a_note_on() {
     on(&mut s, 62, 100);
     off(&mut s, 62);
     off(&mut s, 62);
-    assert_eq!(
-        regions_playing(&s),
-        vec![0, 1],
-        "one release sample per note-on, attack held"
-    );
+    assert_eq!(regions_playing(&s), vec![0], "the damper keeps it waiting");
     cc(&mut s, 64, 0);
+    assert_eq!(
+        s.sounding_regions().filter(|(_, r)| *r == 1).count(),
+        1,
+        "one release sample per note-on"
+    );
     render(&mut s, 48_000);
     assert_eq!(s.active_voices(), 0);
 }
@@ -1053,4 +1054,88 @@ fn pitch_veltrack_raises_pitch_with_velocity() {
     let ratio = crossings(127) / crossings(1);
     let want = 2.0 * 2f32.powf(-1200.0 / 127.0 / 1200.0);
     assert!((ratio / want - 1.0).abs() < 0.02, "{ratio} vs {want}");
+}
+
+/// Region 0 plays the note (key 60 and up), region 1 is its release
+/// sample.
+fn with_release(edit: impl Fn(&mut Region)) -> Arc<Instrument> {
+    let base = instrument(0.05, |_| {});
+    let mut inst = (*base).clone();
+    let mut rel = base.regions[0].clone();
+    rel.trigger = Trigger::Release;
+    rel.loop_mode = LoopMode::NoLoop;
+    edit(&mut rel);
+    inst.regions.push(rel);
+    Arc::new(inst)
+}
+
+fn release_voices(s: &Synth) -> usize {
+    s.sounding_regions().filter(|(_, r)| *r == 1).count()
+}
+
+#[test]
+fn release_regions_wait_for_the_damper() {
+    let mut s = ready(16, &with_release(|_| {}));
+    cc(&mut s, 64, 127);
+    on(&mut s, 60, 100);
+    off(&mut s, 60);
+    assert_eq!(release_voices(&s), 0, "the damper holds the release sample");
+    cc(&mut s, 64, 0);
+    assert_eq!(release_voices(&s), 1);
+}
+
+#[test]
+fn held_keys_start_no_release_when_the_damper_lifts() {
+    let mut s = ready(16, &with_release(|_| {}));
+    cc(&mut s, 64, 127);
+    on(&mut s, 60, 100);
+    on(&mut s, 62, 100);
+    off(&mut s, 60);
+    cc(&mut s, 64, 0);
+    let keys: Vec<u8> = s
+        .sounding()
+        .zip(s.sounding_regions())
+        .filter(|(_, (_, r))| *r == 1)
+        .map(|((_, _, k), _)| k)
+        .collect();
+    assert_eq!(keys, vec![60]);
+}
+
+#[test]
+fn restruck_key_drops_the_earlier_release() {
+    let mut s = ready(16, &with_release(|_| {}));
+    cc(&mut s, 64, 127);
+    on(&mut s, 60, 100);
+    off(&mut s, 60);
+    on(&mut s, 60, 100);
+    cc(&mut s, 64, 0);
+    assert_eq!(release_voices(&s), 0, "the key is down again");
+    off(&mut s, 60);
+    assert_eq!(release_voices(&s), 1, "one release for the last strike");
+}
+
+#[test]
+fn rt_decay_counts_from_the_key_release() {
+    // The attack region sounds on key 0 only: the peak is the release
+    // sample's.
+    let base = with_release(|r| r.rt_decay_db = 6.0);
+    let mut inst = (*base).clone();
+    inst.regions[0].keys = (0, 0);
+    let inst = Arc::new(inst);
+    let level = |pedal: bool| {
+        let mut s = ready(16, &inst);
+        if pedal {
+            cc(&mut s, 64, 127);
+        }
+        on(&mut s, 60, 127);
+        render(&mut s, 480);
+        off(&mut s, 60);
+        if pedal {
+            render(&mut s, SR as usize);
+            cc(&mut s, 64, 0);
+        }
+        peak(&render(&mut s, 480))
+    };
+    let db = 20.0 * (level(true) / level(false)).log10();
+    assert!(db.abs() < 0.3, "{db} dB");
 }
