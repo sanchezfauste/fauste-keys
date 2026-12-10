@@ -4,6 +4,7 @@
 pub mod chord;
 pub mod config;
 pub mod control;
+pub mod harmony;
 pub mod insert;
 pub mod note;
 pub mod recognize;

@@ -212,6 +212,21 @@ pub fn show(ui: &mut Ui, f: &Frame<'_>) {
             tr.sync_stop,
             Request::SetSyncStop(!tr.sync_stop),
         );
+        let harmony = t.tr("transport-harmony");
+        let on = f.snap.config.arranger.harmony.enabled;
+        let look = if on { Look::On } else { Look::Plain };
+        if button(
+            ui,
+            &harmony.to_uppercase(),
+            &harmony,
+            true,
+            look,
+            vec2(0.0, 30.0),
+        )
+        .clicked()
+        {
+            f.send(Command::Control(fk_model::control::ControlAction::Harmony));
+        }
         ui.add_space(16.0);
         let playing = state.current.is_some();
         let label = t.tr("transport-start-stop");

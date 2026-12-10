@@ -4,6 +4,7 @@
 use egui::Ui;
 use fk_engine::conductor::Command;
 use fk_model::config::{ArrangerConfig, ChordMode};
+use fk_model::harmony::{EchoValue, HarmonyType};
 
 use super::{SettingsState, combo, row};
 use crate::ui::app::Frame;
@@ -48,6 +49,7 @@ pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
         });
     }
     split(ui, f, state);
+    harmony(ui, f, state);
     let late = f.t.tr("settings-late-fill");
     row(ui, &late, |ui| {
         if let Some(v) = gesture_slider(
@@ -90,6 +92,72 @@ pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
         if ui.checkbox(&mut on, f.t.tr(key)).changed() {
             edit_config(f, |c| *field(&mut c.arranger) = on);
         }
+    }
+}
+
+/// Harmony on Right 1: its type, volume, and the echo's repeats and
+/// spacing (R35, R36).
+fn harmony(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
+    let h = &f.snap.config.arranger.harmony;
+    let name = f.t.tr("settings-harmony-type");
+    let type_name = |k: HarmonyType| {
+        f.t.tr(match k {
+            HarmonyType::Duet => "harmony-duet",
+            HarmonyType::Trio => "harmony-trio",
+            HarmonyType::Block => "harmony-block",
+            HarmonyType::Octave => "harmony-octave",
+            HarmonyType::Echo => "harmony-echo",
+        })
+    };
+    row(ui, &name, |ui| {
+        let mut kind = h.kind;
+        combo(ui, "harmony-type", &name, type_name(kind), |ui| {
+            for k in HarmonyType::ALL {
+                ui.selectable_value(&mut kind, k, type_name(k));
+            }
+        });
+        if kind != h.kind {
+            edit_config(f, |c| c.arranger.harmony.kind = kind);
+        }
+    });
+    if h.kind == HarmonyType::Echo {
+        let repeats = f.t.tr("settings-echo-repeats");
+        row(ui, &repeats, |ui| {
+            if let Some(n) =
+                gesture_number(ui, &mut state.echo_repeats, h.echo_repeats, 1..=8, &repeats)
+            {
+                edit_config(f, |c| c.arranger.harmony.echo_repeats = n);
+            }
+        });
+        let name = f.t.tr("settings-echo-value");
+        let value_name = |v: EchoValue| {
+            f.t.tr(match v {
+                EchoValue::Quarter => "echo-quarter",
+                EchoValue::Eighth => "echo-eighth",
+                EchoValue::TripletEighth => "echo-triplet-eighth",
+                EchoValue::Sixteenth => "echo-sixteenth",
+            })
+        };
+        row(ui, &name, |ui| {
+            let mut value = h.echo_value;
+            combo(ui, "echo-value", &name, value_name(value), |ui| {
+                for v in EchoValue::ALL {
+                    ui.selectable_value(&mut value, v, value_name(v));
+                }
+            });
+            if value != h.echo_value {
+                edit_config(f, |c| c.arranger.harmony.echo_value = value);
+            }
+        });
+    } else {
+        let volume = f.t.tr("settings-harmony-volume");
+        row(ui, &volume, |ui| {
+            if let Some(v) =
+                gesture_number(ui, &mut state.harmony_volume, h.volume, 0..=100, &volume)
+            {
+                edit_config(f, |c| c.arranger.harmony.volume = v);
+            }
+        });
     }
 }
 

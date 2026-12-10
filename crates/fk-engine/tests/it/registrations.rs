@@ -621,3 +621,26 @@ mod inserts {
         assert_eq!(rig.snap().config.sound.inserts[0].kind, InsertKind::Delay);
     }
 }
+
+#[test]
+fn harmony_toggles_and_is_kept_in_registrations() {
+    use fk_model::harmony::HarmonyType;
+    let (mut rig, _) = rig_with(Config::default());
+    act(&mut rig, ControlAction::Harmony);
+    assert!(rig.snap().config.arranger.harmony.enabled);
+    let mut cfg = (*rig.snap().config).clone();
+    cfg.arranger.harmony.kind = HarmonyType::Block;
+    rig.send(Command::SetConfig(Box::new(cfg)));
+    rig.tick(10);
+    store(&mut rig, 0, "Harmony");
+    act(&mut rig, ControlAction::Harmony);
+    let mut cfg = (*rig.snap().config).clone();
+    cfg.arranger.harmony.kind = HarmonyType::Echo;
+    rig.send(Command::SetConfig(Box::new(cfg)));
+    rig.tick(10);
+    assert!(!rig.snap().config.arranger.harmony.enabled);
+    act(&mut rig, ControlAction::Registration(0));
+    let h = rig.snap().config.arranger.harmony.clone();
+    assert!(h.enabled);
+    assert_eq!(h.kind, HarmonyType::Block);
+}

@@ -87,6 +87,9 @@ pub struct Registration {
     /// The left zone feeds chord recognition.
     pub left_chords: bool,
     pub chord_mode: ChordMode,
+    /// Harmony on Right 1 (Phase 5).
+    pub harmony: bool,
+    pub harmony_type: crate::harmony::HarmonyType,
     pub reverb_type: ReverbType,
     pub chorus_type: ChorusType,
     pub eq_low_db: f32,
@@ -118,6 +121,8 @@ impl Default for Registration {
             split_point: 54,
             left_chords: true,
             chord_mode: ChordMode::SingleFinger,
+            harmony: false,
+            harmony_type: crate::harmony::HarmonyType::Duet,
             reverb_type: ReverbType::Hall,
             chorus_type: ChorusType::Chorus,
             eq_low_db: 0.0,

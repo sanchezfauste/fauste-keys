@@ -510,17 +510,28 @@ impl Render {
         (u64::from(self.arranger.chord_window_ms) * u64::from(self.rate) / 1000) as u32
     }
 
+    /// Frames between echo repeats at the style's tempo (R36).
+    fn echo_frames(&self) -> u32 {
+        fk_model::harmony::echo_frames(
+            self.rate,
+            self.transport.tempo(),
+            self.arranger.harmony.echo_value,
+        )
+    }
+
     /// Advances the full-keyboard window by this pass (R9).
     fn chord_window(&mut self, len: usize) {
         let window_frames = self.window_frames();
-        let ctx = Context {
+        let echo_frames = self.echo_frames();
+        let mut ctx = Context {
             out: &mut self.out,
             touch: &self.touch,
             arranger: &self.arranger,
             transpose: self.transport.transpose(),
             window_frames,
+            echo_frames,
         };
-        let n = self.keyboard.tick(len as u32, &ctx);
+        let n = self.keyboard.tick(len as u32, &mut ctx);
         if n.chord_changed {
             self.chord_news(0);
         }
@@ -543,12 +554,14 @@ impl Render {
                 break;
             };
             let window_frames = self.window_frames();
+            let echo_frames = self.echo_frames();
             let mut ctx = Context {
                 out: &mut self.out,
                 touch: &self.touch,
                 arranger: &self.arranger,
                 transpose: self.transport.transpose(),
                 window_frames,
+                echo_frames,
             };
             self.held_keys.note(e.message);
             let n = self.keyboard.input(e.message, 0, &mut ctx);

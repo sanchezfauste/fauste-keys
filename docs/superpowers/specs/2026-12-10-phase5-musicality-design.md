@@ -150,6 +150,32 @@ Right3`, channel 2); the roadmap item needs no more work.
 - Harmony is a panel switch, its type a setting; both are kept in
   registrations. A control action `Harmony` toggles it.
 
+### As built (plan 5.3)
+
+- The settings live under `arranger.harmony` (`enabled`, `kind`,
+  `volume`, `echo_repeats`, `echo_value`) so they reach the render with
+  the arranger settings. *(call: one command path instead of a new one.)*
+- The default type is Duet.
+- Echo needs no chord: it adds no chord notes. *(call.)*
+- Each echo repeat strikes the melody's sounding note again (a note-off,
+  then a note-on).
+- A repeat sounds at the start of the audio pass in which it falls due
+  (at most one pass, a few milliseconds, early), as live input does, so
+  it never holds back the style's events in that pass.
+- A Right 1 key pressed up to two chord windows before a chord is read
+  takes that chord's harmony when it is read, so melody and chord
+  struck together harmonize at once. *(call: revoicing instead of
+  holding the harmony back, which would be heard as a flam.)*
+- A harmony note already sounding on Right 1 (another key's melody or
+  harmony) is not struck again, and a note two keys share ends with the
+  last of them. A note that would fall off the keyboard is left out.
+  Harmony volume 0 adds no notes.
+- In full-keyboard mode only keys at or above the split point get
+  harmony: the keys below make the chord. *(call.)*
+- At most one echo repeat sounds per audio pass.
+- The HARMONY switch sits in the transport row; registrations keep the
+  switch and type and recall them with the `Sounds` group.
+
 ## 5.4 Phrase pads (`fk-model`, `fk-engine`, `fk-app`)
 
 - Four pads. Each holds a Standard MIDI File the player assigns
