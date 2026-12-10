@@ -9,8 +9,8 @@ Fauste Keys is a Cargo workspace (spec §2.1). Implemented so far:
 | `fk-library` | Phase 2; Phase 3: songs | `FileKind`, `ScanLimits`, `Index` (SQLite, never fails to open: rebuilt when damaged or of another layout, in memory as the last resort), `scan` (incremental, cancellable, with progress), `search` and `folders`, `fold`; the `fk-library` thread (`spawn_library`, `LibraryRequest`, `LibraryView`) |
 | `fk-store` | partial | `AppPaths` (`FAUSTE_KEYS_HOME`), `write_atomic` with backups, `load_config`/`save_config` (lenient, quarantine, newer-version protection), `load_sound_map`/`save_sound_map`, `load_favourites`/`save_favourites`, `load_banks`/`save_bank`/`bank_file_name`, `load_setlists`/`save_setlist` (both on `named_files`: listing, backups, set-aside, names kept apart), `AppPaths::favourites_file`, `library_file`, `registrations_dir` and `setlists_dir` |
 | `fk-style` | done for Phase 1; Phase 2: song titles | `parse_mdb` (total): the song records of the `FNRc` chunk (`SongEntry`: title, genre, keywords, tempo, meter, Latin-1 text). `parse_style` (total): the track split into sections, the setup events, tempo, time signature, generation, the `CASM` chord-table records (`RawChordTable`, `decode` into `ChannelRules`) and each section's routing per source channel (`SectionData::channels`, `default_channels`) |
-| `fk-synth` | partial | the instrument model (`Instrument`, `Region`, `Sample` in `f32` or `i16`), DSP units (`dsp`: envelope, low-pass filter, LFO), `Crossfade`, `OffMode`, `Voice`, `ChannelState` (with `controller`), `Synth` (voice pool, channel groups, pedals, stealing, retire list), `sf2` (`read_sf2` raw records, total; `load_sf2` into a `SoundBank`, SF3 included), `decode` (WAV, FLAC, Ogg Vorbis), `sfz` (`parse_sfz`, `load_sfz` through a `FileSource`), `fx` (reverb, chorus, master EQ, compressor, limiter, the `Effects` rack), `LoadOptions`; `testing::{Sf2Writer, WavWriter, MemFiles}` behind the `testing` feature |
-| `fk-engine` | done for Phases 1 and 2: preview, registrations (banks, capture and recall, `SetBanks`, `StoreRegistration`, `AddBank`), setlists (`SetSetlists`, `AddSetlist`, `SelectSetlist`, the edits by file, navigation), stage mode, the bindings editor's `SetShortcuts`, `ConfirmLearn` and `learn_offer` | the render (`Render`, `RenderSettings`, `RenderHandle`, `RenderLink`): the command, input, event and garbage queues (`RenderCommand`, `InputEvent`, `RenderEvent`, `Garbage`), sound-map adjustments per channel (`SoundAdjust`), the keyboard path, the style sequencer with the parts' sounding-note tables and the chord tables' routing, transposition and retrigger rules, Panic, `Telemetry`, the event log; `audio` (`AudioOut` with `restart`, `Device` with `configure`, `DeviceCallback`, `CpalDevice`, the virtual clock); `loader` (`Loader`, `LoadError`, `SongFile`); `song` (`SongSequencer`, `SongSounds`, `SongRequest`, `SongState`); `sounds` (`Sources`, `resolve_sound`); `conductor` (`Conductor`, `ConductorHandle`, `Command`); `snapshot` (`AppSnapshot`, `Notice`, `AudioHost`, `SongInfo`, `Front`); the `testing` feature re-exports the telemetry setters (`telemetry_set`) for interface tests |
+| `fk-synth` | partial | the instrument model (`Instrument`, `Region`, `Sample` in `f32` or `i16`), DSP units (`dsp`: envelope, low-pass filter, LFO), `Crossfade`, `OffMode`, `stream` (`WavLayout`, `decode_pcm`, `StreamSource`, `Rings`, `serve`), `Voice`, `ChannelState` (with `controller`), `Synth` (voice pool, channel groups, pedals, stealing, retire list), `sf2` (`read_sf2` raw records, total; `load_sf2` into a `SoundBank`, SF3 included), `decode` (WAV, FLAC, Ogg Vorbis), `sfz` (`parse_sfz`, `load_sfz` through a `FileSource`), `fx` (reverb, chorus, master EQ, compressor, limiter, the `Effects` rack), `LoadOptions`; `testing::{Sf2Writer, WavWriter, MemFiles}` behind the `testing` feature |
+| `fk-engine` | done for Phases 1 and 2: preview, registrations (banks, capture and recall, `SetBanks`, `StoreRegistration`, `AddBank`), setlists (`SetSetlists`, `AddSetlist`, `SelectSetlist`, the edits by file, navigation), stage mode, the bindings editor's `SetShortcuts`, `ConfirmLearn` and `learn_offer` | the render (`Render`, `RenderSettings`, `RenderHandle`, `RenderLink`): the command, input, event and garbage queues (`RenderCommand`, `InputEvent`, `RenderEvent`, `Garbage`), sound-map adjustments per channel (`SoundAdjust`), the keyboard path, the style sequencer with the parts' sounding-note tables and the chord tables' routing, transposition and retrigger rules, Panic, `Telemetry`, the event log; `audio` (`AudioOut` with `restart`, `Device` with `configure`, `DeviceCallback`, `CpalDevice`, the virtual clock); `loader` (`Loader`, `LoadError`, `SongFile`); `song` (`SongSequencer`, `SongSounds`, `SongRequest`, `SongState`); `sounds` (`Sources`, `resolve_sound`); `conductor` (`Conductor`, `ConductorHandle`, `Command`); `stream` (`StreamReader`); `snapshot` (`AppSnapshot`, `Notice`, `AudioHost`, `SongInfo`, `Front`); the `testing` feature re-exports the telemetry setters (`telemetry_set`) for interface tests |
 | `fk-backends` | done for Phase 1 | `AudioCallback`, `Offline` (renders into memory, for tests), `Null` (a thread that keeps time without a device), `CpalBackend` (`hosts`, `output_devices`, `plan`, `start`), `CpalStream` (errors, xruns, loss, real-time refusal), `classify` |
 | `fk-control` | done for Phase 1 | `InputHub` (bindings, switches, learn, held notes, pedals and pitch bend per port, released on port loss; `retry_pending`), `Ports` (open, rescan, reconnect) over a `MidiSystem`, `MidirSystem` |
 | `fk-app` | done for Phases 1 and 2 | `cli`, `session` (`Session`, `Devices`, `Dialogs`, `AudioList`, `ServiceRequest`, the services thread), `first_start`, `start_app`, `logging` (`RotatingFile`), `crash` (`Reports`, the panic hook), `i18n` (Fluent, `notice_text`), `dialogs` (`RfdDialogs`), `ui` (`Controller`, `Shell`, `AppUi`, the header, sections, parts, on-screen keyboard, status bar, sound picker, shortcuts, About, the library browser (`ui/library.rs`), the registration bar (`ui/registrations.rs`), the setlist line and editor (`ui/setlists.rs`), the stage screen (`ui/stage.rs`), the song panel (`ui/song.rs`) and lyrics (`ui/lyrics.rs`), `settings` with its seven tabs); the session loads the registration banks and setlists and the services thread saves them |
@@ -397,6 +397,44 @@ channels (more keep the first two) and a WAV `smpl` chunk's first loop as
 `TooLarge` once the decoded values pass `max_bytes`, so a header
 announcing a huge length cannot exhaust memory. Any bytes give samples or
 an error (`Unsupported`, `Corrupt`, `Empty`, `TooLarge`).
+
+## Disk streaming
+
+A PCM WAV sample (16-, 24-, 32-bit integer or 32-bit float, mono or
+stereo) whose decoded size passes `sound.stream_threshold_bytes` (0
+never streams) keeps only its first `sound.stream_preload_frames` frames
+in memory, counted against `limits.max_sample_memory_bytes`; FLAC, Ogg
+and SoundFont samples always load fully.
+
+- **Loading.** `stream::wav_layout` walks the RIFF chunks through
+  `FileSource::read_range` (`DiskFiles` seeks) without reading the data;
+  `decode_pcm` turns the preload's bytes into values. The sample's
+  `stream` (`StreamSource`: path, layout, preload) is registered under a
+  process-wide id (`register`, `lookup`; the entry goes when the last
+  sample holding it drops). `Sample::frames` counts the whole file,
+  `resident_frames` the preload. A region that loops (continuous or
+  until release) past the preload loads its sample fully instead, so a
+  loop never waits on the disk.
+- **Rings.** With `sound.stream_buffer_frames` > 0 the synth builds one
+  ring per voice slot (`Rings`, `max_voices` × buffer × 2 values of 4
+  bytes). A voice starting a streamed sample takes a ring no other
+  active or fading voice holds and asks for frames from
+  `max(preload, start − 2)` to the end, with a new generation (`Ring::ask`,
+  all atomics: the request is published last with Release). Frames
+  before the preload come from memory; later ones from the ring, only
+  when the reader serves that generation and has written them (Acquire);
+  anything else is silence and one underrun per block. After each block
+  the voice releases the frames it no longer needs. With no ring free a
+  voice plays its preload, then silence.
+- **Reader.** `stream::serve(rings, files, failed)` is one pass: each
+  ring with a request gets up to 4 096 frames, never more than the
+  buffer ahead of the voice; a request that changed restarts from
+  nothing; a short or failed read stops that request and reports the path
+  once. `fk-engine`'s `StreamReader` runs it on the `fk-stream` thread
+  (sleeping 1 ms when a pass reads nothing), logs failed paths, and
+  publishes `stream_frames` and `stream_underruns` in the telemetry. The
+  render starts it with the synth (`RenderHandle::stream`, kept in the
+  conductor's link) and it is joined on drop.
 
 ## SFZ loading
 

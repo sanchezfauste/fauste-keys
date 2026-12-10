@@ -146,7 +146,7 @@ unknown value is reported once per file, as today.
     lazily and kept open while the instrument lives.
   - Fills per-voice ring buffers allocated when the synth is built:
     `max_voices` rings of `sound.stream_buffer_frames` frames each,
-    default 32 768, range 4 096–262 144.
+    default 16 384 (as built), range 4 096–262 144.
   - Talks to the render through a lock-free queue of requests (voice
     slot, sample, start frame, generation) and atomic fill counters.
 - **On the audio thread:**
@@ -163,6 +163,20 @@ unknown value is reported once per file, as today.
   threshold and compares it frame-exact with the fully loaded result.
   `assert_no_alloc` covers the render. A slow-reader test checks that an
   underrun gives silence, not a stall.
+
+### As built (plan 4.2)
+
+- A streamed sample that a region loops past its preload loads fully
+  instead (a loop never waits on the disk).
+- One ring per voice slot (`max_voices` rings), and
+  `sound.stream_buffer_frames` defaults to 16 384, not 32 768: the rings
+  take `max_voices · frames · 8` bytes (32 MiB at 256 voices). A voice
+  that finds no free ring plays its preload, then silence.
+- The reader opens the file per chunk (`FileSource::read_range`) rather
+  than keeping handles open; its pass (`stream::serve`) lives in
+  `fk-synth`, the thread (`StreamReader`) in `fk-engine`.
+- The configuration schema stays 3: the new fields load leniently and
+  need no migration.
 
 ## 4.3 Insert effects (`fk-synth`, `fk-model`, `fk-engine`, `fk-app`)
 
@@ -272,13 +286,13 @@ New fields, each with its default and range in `Config::validate`:
 |---|---|---|
 | `sound.stream_threshold_bytes` | 2 MiB | 0, or 64 KiB–1 GiB |
 | `sound.stream_preload_frames` | 65 536 | 4 096–1 048 576 |
-| `sound.stream_buffer_frames` | 32 768 | 4 096–262 144 |
+| `sound.stream_buffer_frames` | 16 384 | 4 096–262 144 |
 | `sound.inserts` | four `None` inserts | — |
 | `plugins.folders` | none | — |
 | `tuning.plugin_deadline_ratio` | 0.5 | 0.1–0.9 |
 | `tuning.plugin_misses_to_drop` | 50 | 1–10 000 |
 
-The configuration schema becomes 4.
+The configuration schema stays 3 (no migration is needed).
 
 ## Testing
 

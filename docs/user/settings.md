@@ -92,7 +92,9 @@ Pedals, controls and computer keys are set in **Controls**.
   instruments play their articulations: velocity and key crossfades,
   release samples (which wait for the sustain pedal, as on a piano),
   pedal-down samples, legato and first-note samples, and voice limits.
-  The sample memory line shows how much of the limit
+  Large WAV samples (such as a sampled grand piano) are read from disk
+  while they play: only their first second or so stays in memory, so a
+  library of several GB loads. The sample memory line shows how much of the limit
   (`limits.max_sample_memory_bytes`) is used.
 - **Substituted style sounds**: the sounds a style asked for that no
   library has, and what plays instead. **Choose sound…** opens the sound
