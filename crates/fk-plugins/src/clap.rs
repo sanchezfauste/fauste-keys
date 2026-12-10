@@ -1,11 +1,18 @@
 //! A CLAP plugin seen from the host process: scanning a file and running
-//! one instrument (its library, entry, factory and plugin), single
-//! threaded. Only the helper binary and the tests use this; the app talks
-//! to plugins through [`crate::client`] and [`crate::link`].
+//! one instrument (its library, entry, factory and plugin) on two threads,
+//! as CLAP expects: the main thread owns the [`Instance`] (state, window,
+//! timers, callbacks) and the audio thread a [`Processor`] borrowed from
+//! it. Only the helper binary and the tests use this; the app talks to
+//! plugins through [`crate::client`] and [`crate::link`].
+
+mod host;
+
+pub use host::WindowNews;
 
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::fmt;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use clap_sys::audio_buffer::clap_audio_buffer;
 use clap_sys::entry::clap_plugin_entry;
@@ -16,13 +23,18 @@ use clap_sys::events::{
 use clap_sys::ext::audio_ports::{
     CLAP_EXT_AUDIO_PORTS, clap_audio_port_info, clap_plugin_audio_ports,
 };
+use clap_sys::ext::gui::{
+    CLAP_WINDOW_API_COCOA, CLAP_WINDOW_API_WIN32, CLAP_WINDOW_API_X11, clap_plugin_gui,
+    clap_window, clap_window_handle,
+};
 use clap_sys::ext::state::{CLAP_EXT_STATE, clap_plugin_state};
+use clap_sys::ext::timer_support::{CLAP_EXT_TIMER_SUPPORT, clap_plugin_timer_support};
 use clap_sys::factory::plugin_factory::{CLAP_PLUGIN_FACTORY_ID, clap_plugin_factory};
 use clap_sys::host::clap_host;
 use clap_sys::plugin::{clap_plugin, clap_plugin_descriptor};
 use clap_sys::process::{CLAP_PROCESS_ERROR, clap_process};
 use clap_sys::stream::{clap_istream, clap_ostream};
-use clap_sys::version::{CLAP_VERSION, clap_version_is_compatible};
+use clap_sys::version::clap_version_is_compatible;
 use libloading::Library;
 
 use crate::link::RawEvent;
@@ -184,17 +196,6 @@ pub fn scan_file(path: &Path) -> Result<Vec<PluginInfo>, PluginError> {
     Ok(out)
 }
 
-/// The host as the plugin sees it: no extensions, requests ignored.
-static HOST_NAME: &CStr = c"Fauste Keys";
-
-#[allow(unsafe_code)]
-unsafe extern "C" fn host_extension(_h: *const clap_host, _id: *const c_char) -> *const c_void {
-    std::ptr::null()
-}
-
-#[allow(unsafe_code)]
-unsafe extern "C" fn host_request(_h: *const clap_host) {}
-
 /// One event as the plugin reads it.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -278,26 +279,71 @@ fn to_clap(e: &RawEvent) -> Option<ClapEvent> {
     }
 }
 
-/// A running plugin instance: created, activated and processing.
+/// Where an embedded plugin view goes: the native handle of the
+/// helper's window.
+#[derive(Clone, Copy, Debug)]
+pub enum WindowParent {
+    X11(u64),
+    Win32(isize),
+    Cocoa(*mut c_void),
+}
+
+/// The window a plugin opened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowKind {
+    /// A view for the helper's window, of this size (pixels), which the
+    /// user may resize when `resizable`.
+    Embedded {
+        width: u32,
+        height: u32,
+        resizable: bool,
+    },
+    /// The plugin's own window, already showing.
+    Floating,
+}
+
+/// The window API this system embeds plugin views with.
+fn platform_api() -> &'static CStr {
+    if cfg!(windows) {
+        CLAP_WINDOW_API_WIN32
+    } else if cfg!(target_os = "macos") {
+        CLAP_WINDOW_API_COCOA
+    } else {
+        CLAP_WINDOW_API_X11
+    }
+}
+
+/// One loaded and activated plugin. Its `&self` methods are CLAP
+/// main-thread calls: call them only on the thread that loaded it.
 pub struct Instance {
     plugin: *const clap_plugin,
-    host: Box<clap_host>,
-    events: Box<Events>,
-    /// One buffer per output channel of every output port.
-    buffers: Vec<Vec<f32>>,
+    name: String,
+    max_block: u32,
     /// Channels per output port.
     ports: Vec<u32>,
-    steady: i64,
     /// How far the plugin's life cycle got: only what succeeded is undone.
     active: bool,
-    processing: bool,
-    // After `plugin`: the entry outlives the plugin.
+    /// A window created and not yet destroyed.
+    window: std::sync::atomic::AtomicBool,
+    // The host and its data outlive the plugin, and the entry outlives
+    // them all (fields drop in order, after `drop`).
+    host: Box<clap_host>,
+    data: Box<host::HostData>,
     entry: Entry,
 }
 
+// SAFETY: CLAP lets a plugin be called from its main thread and its audio
+// thread at once. `Instance`'s `&self` methods are main-thread calls (the
+// helper and the tests make them on the loading thread) and `Processor`'s
+// are audio-thread calls; the host data they share is behind mutexes and
+// atomics.
+#[allow(unsafe_code)]
+unsafe impl Sync for Instance {}
+
 impl Instance {
-    /// Loads plugin `id` from `path` and starts it at `rate` for blocks of
-    /// at most `max_block` frames.
+    /// Loads plugin `id` from `path` and activates it at `rate` for
+    /// blocks of at most `max_block` frames. Processing starts with the
+    /// first block of a [`Processor`].
     #[allow(unsafe_code)]
     pub fn load(path: &Path, id: &str, rate: f64, max_block: u32) -> Result<Instance, PluginError> {
         let entry = Entry::open(path)?;
@@ -305,18 +351,8 @@ impl Instance {
         let create = f
             .create_plugin
             .ok_or_else(|| err("factory cannot create"))?;
-        let host = Box::new(clap_host {
-            clap_version: CLAP_VERSION,
-            host_data: std::ptr::null_mut(),
-            name: HOST_NAME.as_ptr(),
-            vendor: c"".as_ptr(),
-            url: c"".as_ptr(),
-            version: c"1".as_ptr(),
-            get_extension: Some(host_extension),
-            request_restart: Some(host_request),
-            request_process: Some(host_request),
-            request_callback: Some(host_request),
-        });
+        let data = Box::new(host::HostData::new());
+        let host = Box::new(host::new_host(&data));
         let c_id = CString::new(id).map_err(|_| err("bad plugin id"))?;
         // SAFETY: the factory's create with our host (boxed: its address
         // is stable for the plugin's life) and a C string id.
@@ -324,44 +360,39 @@ impl Instance {
         if plugin.is_null() {
             return Err(err(format!("the file has no plugin {id}")));
         }
+        // SAFETY: a plugin's descriptor lives as long as the plugin.
+        let name = unsafe { (*plugin).desc.as_ref() }.map_or_else(String::new, |d| text(d.name));
         let mut inst = Instance {
             plugin,
-            host,
-            events: Box::new(Events {
-                list: Vec::with_capacity(1024),
-            }),
-            buffers: Vec::new(),
+            name,
+            max_block: max_block.max(1),
             ports: Vec::new(),
-            steady: 0,
             active: false,
-            processing: false,
+            window: std::sync::atomic::AtomicBool::new(false),
+            host,
+            data,
             entry,
         };
         let p = inst.vtable();
-        // SAFETY: CLAP's order: init, (ports), activate, start_processing,
-        // each on the plugin it belongs to.
+        // SAFETY: CLAP's order: init, (ports), activate, each on the plugin
+        // it belongs to.
         if !p.init.is_some_and(|init| unsafe { init(plugin) }) {
             return Err(err("the plugin failed to start"));
         }
         inst.ports = inst.output_ports();
-        let block = max_block.max(1) as usize;
-        inst.buffers = inst
-            .ports
-            .iter()
-            .flat_map(|&c| (0..c).map(|_| vec![0.0; block]))
-            .collect();
         if !p
             .activate
-            .is_some_and(|a| unsafe { a(plugin, rate, 1, max_block.max(1)) })
+            .is_some_and(|a| unsafe { a(plugin, rate, 1, inst.max_block) })
         {
             return Err(err("the plugin failed to activate"));
         }
         inst.active = true;
-        if !p.start_processing.is_some_and(|s| unsafe { s(plugin) }) {
-            return Err(err("the plugin failed to start processing"));
-        }
-        inst.processing = true;
         Ok(inst)
+    }
+
+    /// The plugin's name, from its descriptor.
+    pub fn name(&self) -> &str {
+        &self.name
     }
 
     #[allow(unsafe_code)]
@@ -403,86 +434,255 @@ impl Instance {
             .collect()
     }
 
-    /// Renders `frames` frames (at most the `max_block` it was loaded
-    /// with) with `events`; the first output port's first two channels go
-    /// to `l` and `r` (a mono port to both).
-    #[allow(unsafe_code)]
-    pub fn process(&mut self, frames: usize, events: &[RawEvent], l: &mut [f32], r: &mut [f32]) {
-        let block = self.buffers.first().map_or(0, Vec::len);
-        let frames = frames.min(block).min(l.len()).min(r.len());
-        self.events.list.clear();
-        self.events.list.extend(
-            events
+    /// The audio side, for the audio thread; one at a time.
+    pub fn processor(&self) -> Processor<'_> {
+        let block = self.max_block as usize;
+        Processor {
+            inst: self,
+            events: Box::new(Events {
+                list: Vec::with_capacity(1024),
+            }),
+            buffers: self
+                .ports
                 .iter()
-                .filter(|e| (e.frame as usize) < frames.max(1))
-                .filter_map(to_clap),
-        );
-        for b in &mut self.buffers {
-            b.fill(0.0);
+                .flat_map(|&c| (0..c).map(|_| vec![0.0; block]))
+                .collect(),
+            steady: 0,
+            started: false,
         }
-        let mut pointers: Vec<*mut f32> = self.buffers.iter_mut().map(|b| b.as_mut_ptr()).collect();
-        let mut outputs = Vec::with_capacity(self.ports.len());
-        let mut at = 0;
-        for &c in &self.ports {
-            outputs.push(clap_audio_buffer {
-                data32: pointers.as_mut_ptr().wrapping_add(at),
-                data64: std::ptr::null_mut(),
-                channel_count: c,
-                latency: 0,
-                constant_mask: 0,
-            });
-            at += c as usize;
+    }
+
+    /// Main-thread housekeeping: a requested callback, due timers and
+    /// ready file descriptors, waiting up to `wait` for them.
+    #[allow(unsafe_code)]
+    pub fn tick(&self, wait: Duration) {
+        let p = self.vtable();
+        if self.data.take_callback()
+            && let Some(f) = p.on_main_thread
+        {
+            // SAFETY: a main-thread call on our plugin.
+            unsafe { f(self.plugin) };
         }
-        let input = clap_input_events {
-            ctx: (&*self.events as *const Events).cast_mut().cast(),
-            size: Some(events_size),
-            get: Some(events_get),
-        };
-        let output = clap_output_events {
-            ctx: std::ptr::null_mut(),
-            try_push: Some(events_push),
-        };
-        let process = clap_process {
-            steady_time: self.steady,
-            frames_count: frames as u32,
-            transport: std::ptr::null(),
-            audio_inputs: std::ptr::null(),
-            audio_outputs: outputs.as_mut_ptr(),
-            audio_inputs_count: 0,
-            audio_outputs_count: outputs.len() as u32,
-            in_events: &input,
-            out_events: &output,
-        };
-        self.steady += frames as i64;
-        let status = self
-            .vtable()
-            .process
-            // SAFETY: every pointer in `process` (buffers, port list, event
-            // lists and their context) lives until this call returns, and
-            // the buffers hold `frames` floats or more.
-            .map_or(CLAP_PROCESS_ERROR, |f| unsafe { f(self.plugin, &process) });
-        let (first, second) = (self.buffers.first(), self.buffers.get(1));
-        let second = if self.ports.first().copied().unwrap_or(0) >= 2 {
-            second
-        } else {
-            first
-        };
-        for (out, src) in [(l, first), (r, second)] {
-            match (status == CLAP_PROCESS_ERROR, src) {
-                (false, Some(src)) => {
-                    for (o, s) in out.iter_mut().zip(src.iter()).take(frames) {
-                        *o = if s.is_finite() { *s } else { 0.0 };
-                    }
-                }
-                _ => out.iter_mut().take(frames).for_each(|o| *o = 0.0),
+        let (due, next) = self.data.due_timers(Instant::now());
+        if !due.is_empty()
+            && let Some(on_timer) = self
+                .extension::<clap_plugin_timer_support>(CLAP_EXT_TIMER_SUPPORT)
+                .and_then(|t| t.on_timer)
+        {
+            for id in due {
+                // SAFETY: a main-thread call with a timer it registered.
+                unsafe { on_timer(self.plugin, id) };
             }
         }
+        let wait = next.map_or(wait, |n| n.min(wait));
+        self.wait_fds(wait);
+    }
+
+    #[cfg(unix)]
+    #[allow(unsafe_code)]
+    fn wait_fds(&self, wait: Duration) {
+        use clap_sys::ext::posix_fd_support::{
+            CLAP_EXT_POSIX_FD_SUPPORT, CLAP_POSIX_FD_ERROR, CLAP_POSIX_FD_READ,
+            CLAP_POSIX_FD_WRITE, clap_plugin_posix_fd_support,
+        };
+        let fds = self.data.fds();
+        let on_fd = self
+            .extension::<clap_plugin_posix_fd_support>(CLAP_EXT_POSIX_FD_SUPPORT)
+            .and_then(|e| e.on_fd);
+        let Some(on_fd) = on_fd.filter(|_| !fds.is_empty()) else {
+            std::thread::sleep(wait);
+            return;
+        };
+        let mut polls: Vec<libc::pollfd> = fds
+            .iter()
+            .map(|&(fd, flags)| libc::pollfd {
+                fd,
+                events: if flags & CLAP_POSIX_FD_READ != 0 {
+                    libc::POLLIN
+                } else {
+                    0
+                } | if flags & CLAP_POSIX_FD_WRITE != 0 {
+                    libc::POLLOUT
+                } else {
+                    0
+                },
+                revents: 0,
+            })
+            .collect();
+        let ms = wait.as_millis().min(1000) as libc::c_int;
+        // SAFETY: `polls` is a valid array of `len` pollfd structs.
+        let n = unsafe { libc::poll(polls.as_mut_ptr(), polls.len() as libc::nfds_t, ms) };
+        if n <= 0 {
+            return;
+        }
+        for pf in polls.iter().filter(|pf| pf.revents != 0) {
+            let mut flags = 0;
+            if pf.revents & libc::POLLIN != 0 {
+                flags |= CLAP_POSIX_FD_READ;
+            }
+            if pf.revents & libc::POLLOUT != 0 {
+                flags |= CLAP_POSIX_FD_WRITE;
+            }
+            if pf.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
+                flags |= CLAP_POSIX_FD_ERROR;
+            }
+            // SAFETY: a main-thread call with a descriptor it registered.
+            unsafe { on_fd(self.plugin, pf.fd, flags) };
+        }
+    }
+
+    #[cfg(not(unix))]
+    fn wait_fds(&self, wait: Duration) {
+        std::thread::sleep(wait);
+    }
+
+    fn gui(&self) -> Option<&clap_plugin_gui> {
+        self.extension::<clap_plugin_gui>(clap_sys::ext::gui::CLAP_EXT_GUI)
+    }
+
+    /// Creates the plugin's window: a view to embed when it has one (at
+    /// `scale`, the display's scale factor), else its own floating
+    /// window, shown. An error when it has neither.
+    #[allow(unsafe_code)]
+    pub fn create_window(&self, scale: f64) -> Result<WindowKind, PluginError> {
+        use std::sync::atomic::Ordering;
+        self.close_window();
+        let gui = self.gui().ok_or_else(|| err("the plugin has no window"))?;
+        let api = platform_api();
+        let supported = |floating: bool| {
+            // SAFETY: main-thread calls on our plugin with a static C string.
+            gui.is_api_supported
+                .is_some_and(|f| unsafe { f(self.plugin, api.as_ptr(), floating) })
+        };
+        let create = gui.create.ok_or_else(|| err("the plugin has no window"))?;
+        // SAFETY (each call below): main-thread calls on our plugin, with
+        // a static C string and out pointers of ours.
+        if supported(false) && unsafe { create(self.plugin, api.as_ptr(), false) } {
+            self.window.store(true, Ordering::Release);
+            if api != CLAP_WINDOW_API_COCOA
+                && let Some(set_scale) = gui.set_scale
+            {
+                unsafe { set_scale(self.plugin, scale) };
+            }
+            let (mut width, mut height) = (0u32, 0u32);
+            let sized = gui
+                .get_size
+                .is_some_and(|f| unsafe { f(self.plugin, &mut width, &mut height) });
+            let resizable = gui.can_resize.is_some_and(|f| unsafe { f(self.plugin) });
+            let (width, height) = if sized && width > 0 && height > 0 {
+                (width.min(16_384), height.min(16_384))
+            } else {
+                (640, 480)
+            };
+            return Ok(WindowKind::Embedded {
+                width,
+                height,
+                resizable,
+            });
+        }
+        if supported(true) && unsafe { create(self.plugin, api.as_ptr(), true) } {
+            self.window.store(true, Ordering::Release);
+            if let (Some(title), Ok(name)) = (gui.suggest_title, CString::new(self.name.as_str())) {
+                unsafe { title(self.plugin, name.as_ptr()) };
+            }
+            if !gui.show.is_some_and(|f| unsafe { f(self.plugin) }) {
+                self.close_window();
+                return Err(err("the plugin's window did not show"));
+            }
+            return Ok(WindowKind::Floating);
+        }
+        Err(err("the plugin has no window for this system"))
+    }
+
+    /// Puts an embedded view (from `create_window`) into the helper's
+    /// window `parent` and shows it.
+    #[allow(unsafe_code)]
+    pub fn attach_window(&self, parent: WindowParent) -> Result<(), PluginError> {
+        let gui = self.gui().ok_or_else(|| err("the plugin has no window"))?;
+        let (api, specific) = match parent {
+            WindowParent::X11(w) => (
+                CLAP_WINDOW_API_X11,
+                clap_window_handle {
+                    x11: w as std::ffi::c_ulong,
+                },
+            ),
+            WindowParent::Win32(h) => (
+                CLAP_WINDOW_API_WIN32,
+                clap_window_handle {
+                    win32: h as *mut c_void,
+                },
+            ),
+            WindowParent::Cocoa(v) => (CLAP_WINDOW_API_COCOA, clap_window_handle { cocoa: v }),
+        };
+        let window = clap_window {
+            api: api.as_ptr(),
+            specific,
+        };
+        // SAFETY: main-thread calls on our plugin; `window` lives for the
+        // call and names a live native window of the helper's.
+        if !gui
+            .set_parent
+            .is_some_and(|f| unsafe { f(self.plugin, &window) })
+        {
+            return Err(err("the plugin's view did not attach"));
+        }
+        if !gui.show.is_some_and(|f| unsafe { f(self.plugin) }) {
+            return Err(err("the plugin's window did not show"));
+        }
+        Ok(())
+    }
+
+    /// The user resized the helper's window to `width` × `height`: the
+    /// size the plugin takes (it may adjust it), or `None` when it keeps
+    /// its own.
+    #[allow(unsafe_code)]
+    pub fn window_resized(&self, width: u32, height: u32) -> Option<(u32, u32)> {
+        let gui = self.gui()?;
+        let (mut w, mut h) = (width, height);
+        // SAFETY: main-thread calls on our plugin with out pointers of ours.
+        if let Some(adjust) = gui.adjust_size
+            && !unsafe { adjust(self.plugin, &mut w, &mut h) }
+        {
+            (w, h) = (width, height);
+        }
+        gui.set_size
+            .is_some_and(|f| unsafe { f(self.plugin, w, h) })
+            .then_some((w, h))
+    }
+
+    /// Hides and destroys the plugin's window, if it has one open.
+    #[allow(unsafe_code)]
+    pub fn close_window(&self) {
+        use std::sync::atomic::Ordering;
+        if !self.window.swap(false, Ordering::AcqRel) {
+            return;
+        }
+        let Some(gui) = self.gui() else { return };
+        // SAFETY: main-thread calls on our plugin, whose window was created.
+        unsafe {
+            if let Some(hide) = gui.hide {
+                hide(self.plugin);
+            }
+            if let Some(destroy) = gui.destroy {
+                destroy(self.plugin);
+            }
+        }
+    }
+
+    /// Whether a window is open (created and not closed).
+    pub fn window_open(&self) -> bool {
+        self.window.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// What the plugin's window asked for since the last call.
+    pub fn take_window_news(&self) -> Vec<WindowNews> {
+        self.data.take_news()
     }
 
     /// The plugin's saved state; `None` when it has no state extension or
     /// refuses.
     #[allow(unsafe_code)]
-    pub fn save_state(&mut self) -> Option<Vec<u8>> {
+    pub fn save_state(&self) -> Option<Vec<u8>> {
         let state = self.extension::<clap_plugin_state>(CLAP_EXT_STATE)?;
         let save = state.save?;
         let mut out: Vec<u8> = Vec::new();
@@ -496,7 +696,7 @@ impl Instance {
 
     /// Restores a state `save_state` gave; false when refused.
     #[allow(unsafe_code)]
-    pub fn load_state(&mut self, bytes: &[u8]) -> bool {
+    pub fn load_state(&self, bytes: &[u8]) -> bool {
         let Some(load) = self
             .extension::<clap_plugin_state>(CLAP_EXT_STATE)
             .and_then(|s| s.load)
@@ -549,13 +749,12 @@ unsafe extern "C" fn read_stream(s: *const clap_istream, buf: *mut c_void, size:
 impl Drop for Instance {
     #[allow(unsafe_code)]
     fn drop(&mut self) {
+        self.close_window();
         let p = self.vtable();
-        // SAFETY: CLAP's order, undoing only the steps that succeeded;
+        // SAFETY: CLAP's order, undoing only the steps that succeeded (a
+        // processor, which stops processing, cannot outlive its instance);
         // destroy is allowed on any plugin the factory created.
         unsafe {
-            if let (true, Some(stop)) = (self.processing, p.stop_processing) {
-                stop(self.plugin);
-            }
             if let (true, Some(d)) = (self.active, p.deactivate) {
                 d(self.plugin);
             }
@@ -563,6 +762,126 @@ impl Drop for Instance {
                 destroy(self.plugin);
             }
         }
-        let _ = (&self.host, &self.entry);
+        let _ = (&self.host, &self.data, &self.entry);
+    }
+}
+
+/// The audio side of an [`Instance`]: one block at a time, on the audio
+/// thread.
+pub struct Processor<'a> {
+    inst: &'a Instance,
+    events: Box<Events>,
+    /// One buffer per output channel of every output port.
+    buffers: Vec<Vec<f32>>,
+    steady: i64,
+    started: bool,
+}
+
+impl Processor<'_> {
+    /// Renders `frames` frames (at most the `max_block` it was loaded
+    /// with) with `events`; the first output port's first two channels go
+    /// to `l` and `r` (a mono port to both). The first call starts
+    /// processing on the calling thread; silence while it refuses.
+    #[allow(unsafe_code)]
+    pub fn process(&mut self, frames: usize, events: &[RawEvent], l: &mut [f32], r: &mut [f32]) {
+        let inst = self.inst;
+        let plugin = inst.plugin;
+        let block = self.buffers.first().map_or(0, Vec::len);
+        let frames = frames.min(block).min(l.len()).min(r.len());
+        if !self.started {
+            inst.data
+                .set_audio_thread(Some(std::thread::current().id()));
+            // SAFETY: an audio-thread call on our activated plugin.
+            self.started = inst
+                .vtable()
+                .start_processing
+                .is_some_and(|s| unsafe { s(plugin) });
+            if !self.started {
+                l.iter_mut().take(frames).for_each(|o| *o = 0.0);
+                r.iter_mut().take(frames).for_each(|o| *o = 0.0);
+                return;
+            }
+        }
+        self.events.list.clear();
+        self.events.list.extend(
+            events
+                .iter()
+                .filter(|e| (e.frame as usize) < frames.max(1))
+                .filter_map(to_clap),
+        );
+        for b in &mut self.buffers {
+            b.fill(0.0);
+        }
+        let mut pointers: Vec<*mut f32> = self.buffers.iter_mut().map(|b| b.as_mut_ptr()).collect();
+        let mut outputs = Vec::with_capacity(inst.ports.len());
+        let mut at = 0;
+        for &c in &inst.ports {
+            outputs.push(clap_audio_buffer {
+                data32: pointers.as_mut_ptr().wrapping_add(at),
+                data64: std::ptr::null_mut(),
+                channel_count: c,
+                latency: 0,
+                constant_mask: 0,
+            });
+            at += c as usize;
+        }
+        let input = clap_input_events {
+            ctx: (&*self.events as *const Events).cast_mut().cast(),
+            size: Some(events_size),
+            get: Some(events_get),
+        };
+        let output = clap_output_events {
+            ctx: std::ptr::null_mut(),
+            try_push: Some(events_push),
+        };
+        let process = clap_process {
+            steady_time: self.steady,
+            frames_count: frames as u32,
+            transport: std::ptr::null(),
+            audio_inputs: std::ptr::null(),
+            audio_outputs: outputs.as_mut_ptr(),
+            audio_inputs_count: 0,
+            audio_outputs_count: outputs.len() as u32,
+            in_events: &input,
+            out_events: &output,
+        };
+        self.steady += frames as i64;
+        let status = inst
+            .vtable()
+            .process
+            // SAFETY: every pointer in `process` (buffers, port list, event
+            // lists and their context) lives until this call returns, and
+            // the buffers hold `frames` floats or more.
+            .map_or(CLAP_PROCESS_ERROR, |f| unsafe { f(plugin, &process) });
+        let (first, second) = (self.buffers.first(), self.buffers.get(1));
+        let second = if inst.ports.first().copied().unwrap_or(0) >= 2 {
+            second
+        } else {
+            first
+        };
+        for (out, src) in [(l, first), (r, second)] {
+            match (status == CLAP_PROCESS_ERROR, src) {
+                (false, Some(src)) => {
+                    for (o, s) in out.iter_mut().zip(src.iter()).take(frames) {
+                        *o = if s.is_finite() { *s } else { 0.0 };
+                    }
+                }
+                _ => out.iter_mut().take(frames).for_each(|o| *o = 0.0),
+            }
+        }
+    }
+}
+
+impl Drop for Processor<'_> {
+    #[allow(unsafe_code)]
+    fn drop(&mut self) {
+        if self.started
+            && let Some(stop) = self.inst.vtable().stop_processing
+        {
+            // SAFETY: an audio-thread call (the processor's own thread)
+            // on a plugin that started processing.
+            unsafe { stop(self.inst.plugin) };
+        }
+        self.inst.data.set_audio_thread(None);
     }
 }

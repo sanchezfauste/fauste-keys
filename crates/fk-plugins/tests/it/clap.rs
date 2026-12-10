@@ -1,4 +1,6 @@
-use fk_plugins::clap::{Instance, scan_file};
+use std::time::{Duration, Instant};
+
+use fk_plugins::clap::{Instance, WindowKind, WindowNews, scan_file};
 use fk_plugins::link::RawEvent;
 use fk_plugins::testing::build_test_artifacts;
 
@@ -19,43 +21,76 @@ fn scan_finds_the_test_sine() {
 }
 
 #[test]
-fn a_note_renders_its_pitch() {
+fn process_runs_off_the_main_thread() {
+    // Test Sine aborts when `process` runs on the thread that loaded it.
     let a = build_test_artifacts();
-    let mut p = Instance::load(&a.plugin, "fauste-keys.test-sine", RATE, 512).unwrap();
+    let inst = Instance::load(&a.plugin, "fauste-keys.test-sine", RATE, 512).unwrap();
     let (mut l, mut r) = (Vec::new(), Vec::new());
     let on = RawEvent {
         frame: 0,
         bytes: [0x90, 69, 127],
         len: 3,
     };
-    for block in 0..94 {
-        let (mut bl, mut br) = (vec![0.0; 512], vec![0.0; 512]);
-        let events: &[RawEvent] = if block == 0 { &[on] } else { &[] };
-        p.process(512, events, &mut bl, &mut br);
-        l.extend(bl);
-        r.extend(br);
-    }
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            let mut p = inst.processor();
+            for block in 0..94 {
+                let (mut bl, mut br) = (vec![0.0; 512], vec![0.0; 512]);
+                let events: &[RawEvent] = if block == 0 { &[on] } else { &[] };
+                p.process(512, events, &mut bl, &mut br);
+                l.extend(bl);
+                r.extend(br);
+            }
+            // A note-off silences it.
+            let off = RawEvent {
+                frame: 0,
+                bytes: [0x80, 69, 0],
+                len: 3,
+            };
+            let (mut bl, mut br) = (vec![1.0; 512], vec![1.0; 512]);
+            p.process(512, &[off], &mut bl, &mut br);
+            assert!(bl.iter().all(|x| *x == 0.0));
+        });
+    });
     // About one second: 440 rising zero crossings.
     let n = rising_crossings(&l[..48_000]);
     assert!((438..=442).contains(&n), "{n}");
     assert_eq!(l, r);
     let peak = l.iter().fold(0f32, |m, x| m.max(x.abs()));
     assert!((0.45..=0.51).contains(&peak), "{peak}");
-    // A note-off silences it.
-    let off = RawEvent {
-        frame: 0,
-        bytes: [0x80, 69, 0],
-        len: 3,
-    };
-    let (mut bl, mut br) = (vec![1.0; 512], vec![1.0; 512]);
-    p.process(512, &[off], &mut bl, &mut br);
-    assert!(bl.iter().all(|x| *x == 0.0));
+}
+
+#[test]
+fn a_floating_window_ticks_and_closes() {
+    let a = build_test_artifacts();
+    let inst = Instance::load(&a.plugin, "fauste-keys.test-sine", RATE, 64).unwrap();
+    assert_eq!(inst.name(), "Test Sine");
+    assert_eq!(inst.create_window(1.0).unwrap(), WindowKind::Floating);
+    // Its timer changes the state and closes the window by itself.
+    let until = Instant::now() + Duration::from_secs(2);
+    let mut news = Vec::new();
+    while !news.contains(&WindowNews::Closed) && Instant::now() < until {
+        inst.tick(Duration::from_millis(5));
+        news.extend(inst.take_window_news());
+    }
+    assert!(news.contains(&WindowNews::Closed), "{news:?}");
+    assert_eq!(inst.save_state().unwrap(), vec![42]);
+    inst.close_window();
+}
+
+#[test]
+fn a_plugin_without_a_window_is_an_error() {
+    let a = build_test_artifacts();
+    // The strict variant has no window; it is loaded without activating.
+    assert!(Instance::load(&a.plugin, "fauste-keys.test-sine-strict", RATE, 64).is_err());
+    let inst = Instance::load(&a.plugin, "fauste-keys.test-sine-plain", RATE, 64).unwrap();
+    assert!(inst.create_window(1.0).is_err());
 }
 
 #[test]
 fn state_round_trips() {
     let a = build_test_artifacts();
-    let mut p = Instance::load(&a.plugin, "fauste-keys.test-sine", RATE, 64).unwrap();
+    let p = Instance::load(&a.plugin, "fauste-keys.test-sine", RATE, 64).unwrap();
     let saved = p.save_state().unwrap();
     assert_eq!(saved, vec![0]);
     assert!(p.load_state(&[3]));
