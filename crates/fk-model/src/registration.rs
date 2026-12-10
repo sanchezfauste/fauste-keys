@@ -46,6 +46,9 @@ pub struct PartSettings {
     pub on: bool,
     /// The part's insert effect (kept with the Sounds group).
     pub insert: InsertSettings,
+    /// A CLAP instrument played instead of `sound` (kept with the Sounds
+    /// group).
+    pub plugin: Option<crate::control::PluginSound>,
 }
 
 impl Default for PartSettings {
@@ -56,6 +59,7 @@ impl Default for PartSettings {
             octave: 0,
             on: true,
             insert: InsertSettings::default(),
+            plugin: None,
         }
     }
 }

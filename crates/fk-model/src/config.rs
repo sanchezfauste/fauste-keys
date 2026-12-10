@@ -7,7 +7,9 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::control::{Binding, Shortcut, SoundChoice, default_bindings, default_shortcuts};
+use crate::control::{
+    Binding, PluginSound, Shortcut, SoundChoice, default_bindings, default_shortcuts,
+};
 use crate::touch::{TABLE_LEN, VelocityCurve};
 
 const KIB: u64 = 1024;
@@ -35,6 +37,7 @@ pub struct Config {
     pub ui: UiConfig,
     pub controls: ControlsConfig,
     pub library: LibraryConfig,
+    pub plugins: PluginsConfig,
     pub registration: RegistrationConfig,
     pub setlists: SetlistConfig,
     pub limits: Limits,
@@ -52,6 +55,7 @@ impl Default for Config {
             ui: UiConfig::default(),
             controls: ControlsConfig::default(),
             library: LibraryConfig::default(),
+            plugins: PluginsConfig::default(),
             registration: RegistrationConfig::default(),
             setlists: SetlistConfig::default(),
             limits: Limits::default(),
@@ -228,6 +232,9 @@ pub struct SoundConfig {
     /// The sound of each keyboard part (Right 1, Right 2, Right 3, Left);
     /// `None` = the General MIDI default for the part.
     pub keyboard: [Option<SoundChoice>; 4],
+    /// A CLAP instrument per keyboard part, played instead of the sampler
+    /// sound (which stays as the fallback). Default none.
+    pub keyboard_plugins: [Option<PluginSound>; 4],
     /// The insert effect of each keyboard part (Right 1, Right 2, Right 3,
     /// Left). Default none; parameters and mix 0–1.
     pub inserts: [InsertSettings; 4],
@@ -258,6 +265,7 @@ impl Default for SoundConfig {
             limiter_ceiling_db: -0.3,
             keyboard: [None, None, None, None],
             inserts: [InsertSettings::default(); 4],
+            keyboard_plugins: [None, None, None, None],
             stream_threshold_bytes: 2 << 20,
             stream_preload_frames: 65_536,
             stream_buffer_frames: 16_384,
@@ -316,6 +324,15 @@ impl Default for LibraryConfig {
             max_results: 500,
         }
     }
+}
+
+/// CLAP instrument plugins (Phase 4 design §4.5).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PluginsConfig {
+    /// Folders scanned for plugins besides the system's CLAP folders.
+    /// Default none; at most 64.
+    pub folders: Vec<String>,
 }
 
 /// Registration banks (Phase 2 design §2.2).
@@ -451,6 +468,12 @@ pub struct Tuning {
     /// Capacity of the conductor's command channel and its retry list.
     /// Default 256; 16..=8192.
     pub conductor_queue_capacity: u32,
+    /// The share of a block's duration the render waits for a plugin.
+    /// Default 0.5; 0.1..=0.9.
+    pub plugin_deadline_ratio: f32,
+    /// Blocks a plugin may miss in a row before its part falls back to
+    /// the sampler. Default 50; 1..=10 000.
+    pub plugin_misses_to_drop: u32,
 }
 
 impl Default for Tuning {
@@ -468,6 +491,8 @@ impl Default for Tuning {
             reconnect_interval_ms: 2000,
             loader_threads: 1,
             conductor_queue_capacity: 256,
+            plugin_deadline_ratio: 0.5,
+            plugin_misses_to_drop: 50,
         }
     }
 }
@@ -528,6 +553,15 @@ impl Config {
             l.folders.truncate(MAX_LIBRARY_FOLDERS);
             w.push(ConfigWarning {
                 field: "library.folders",
+                message: format!("more than {MAX_LIBRARY_FOLDERS} folders; the rest dropped"),
+            });
+        }
+
+        let p = &mut self.plugins;
+        if p.folders.len() > MAX_LIBRARY_FOLDERS {
+            p.folders.truncate(MAX_LIBRARY_FOLDERS);
+            w.push(ConfigWarning {
+                field: "plugins.folders",
                 message: format!("more than {MAX_LIBRARY_FOLDERS} folders; the rest dropped"),
             });
         }
@@ -711,6 +745,19 @@ impl Config {
             64,
             65_536,
             "tuning.midi_queue_capacity",
+            &mut w,
+        );
+        clamp_finite(
+            &mut t.plugin_deadline_ratio,
+            (0.1, 0.9, d.tuning.plugin_deadline_ratio),
+            "tuning.plugin_deadline_ratio",
+            &mut w,
+        );
+        clamp_to(
+            &mut t.plugin_misses_to_drop,
+            1,
+            10_000,
+            "tuning.plugin_misses_to_drop",
             &mut w,
         );
         clamp_finite(

@@ -1262,6 +1262,8 @@ impl Conductor {
                 .get(i)
                 .copied()
                 .unwrap_or_default(),
+            // Plugins are captured in plan 4.5 task 5.
+            plugin: None,
         });
         let s = &self.config.sound;
         Registration {

@@ -233,6 +233,21 @@ pub struct SoundChoice {
     pub program: u8,
 }
 
+/// A CLAP instrument plugin chosen for a keyboard part (Phase 4). The
+/// part's sampler sound stays as its fallback.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PluginSound {
+    /// The plugin's CLAP id.
+    pub id: String,
+    /// The plugin file.
+    pub path: String,
+    /// The name it showed when chosen.
+    pub name: String,
+    /// The plugin's saved state, base64; `None` starts it fresh.
+    pub state: Option<String>,
+}
+
 /// A continuous controller read as a switch: on at `threshold` or above,
 /// off again only below `threshold − hysteresis`. A press within
 /// `debounce` of the last release is a bouncing contact and is ignored.
