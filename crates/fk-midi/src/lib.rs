@@ -3,6 +3,7 @@
 mod error;
 mod message;
 mod smf;
+mod song;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 
@@ -12,3 +13,4 @@ pub use smf::{
     Division, EventKind, MetaEvent, Smf, Track, TrackEvent, TrailingChunks, parse_smf,
     trailing_chunks,
 };
+pub use song::{ChannelInfo, Chase, MeterChange, Song, SongEvent, TempoChange, Timebase};

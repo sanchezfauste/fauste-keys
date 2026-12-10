@@ -2,3 +2,4 @@
 mod corpus;
 mod message;
 mod smf;
+mod song;

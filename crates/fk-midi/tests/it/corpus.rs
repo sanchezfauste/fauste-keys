@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use fk_midi::parse_smf;
+use fk_midi::{Song, parse_smf};
 
 fn corpus_dir() -> PathBuf {
     std::env::var_os("FK_TEST_MIDI")
@@ -43,11 +43,29 @@ fn corpus_parses_without_panic() {
     let mut outcomes: BTreeMap<String, usize> = BTreeMap::new();
     let mut failures = Vec::new();
     let mut warned = Vec::new();
+    let mut songs = Vec::new();
     for path in &files {
         let Ok(bytes) = std::fs::read(path) else {
             continue;
         };
-        let outcome = match parse_smf(&bytes, 16 << 20) {
+        let parsed = parse_smf(&bytes, 16 << 20);
+        if let Ok(smf) = &parsed {
+            let song = Song::from_smf(smf);
+            let used: Vec<u8> = (1u8..)
+                .zip(song.channels.iter())
+                .filter(|(_, c)| c.has_notes)
+                .map(|(n, _)| n)
+                .collect();
+            songs.push(format!(
+                "{}: {} bars, {} events, {} tempos, channels {used:?}",
+                path.file_name()
+                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
+                song.bars(),
+                song.events.len(),
+                song.tempos.len()
+            ));
+        }
+        let outcome = match parsed {
             Ok(smf) if smf.warnings.is_empty() => "ok".to_owned(),
             Ok(smf) => {
                 warned.push(format!("{}: {:?}", path.display(), smf.warnings));
@@ -63,6 +81,9 @@ fn corpus_parses_without_panic() {
     println!("{} files under {}", files.len(), dir.display());
     for (outcome, n) in &outcomes {
         println!("{n:6}  {outcome}");
+    }
+    for s in &songs {
+        println!("SONG {s}");
     }
     for w in warned.iter().take(20) {
         println!("WARNED {w}");
