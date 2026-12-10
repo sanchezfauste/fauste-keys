@@ -467,6 +467,9 @@ impl Default for Tuning {
     }
 }
 
+/// Most memory the streaming rings may take (all voices together).
+pub const MAX_STREAM_RING_BYTES: u64 = 256 << 20;
+
 impl Config {
     /// The layout version this build writes.
     /// 2: default shortcuts added since 1 are merged into older files.
@@ -571,6 +574,20 @@ impl Config {
             "sound.stream_buffer_frames",
             &mut w,
         );
+        // The rings take max_voices · frames · 8 bytes, allocated at start.
+        let ring_frames = (MAX_STREAM_RING_BYTES / (u64::from(s.max_voices.max(1)) * 8)) as u32;
+        if s.stream_buffer_frames > ring_frames {
+            w.push(ConfigWarning {
+                field: "sound.stream_buffer_frames",
+                message: format!(
+                    "{} frames per voice for {} voices pass {} MiB; set to {ring_frames}",
+                    s.stream_buffer_frames,
+                    s.max_voices,
+                    MAX_STREAM_RING_BYTES >> 20
+                ),
+            });
+            s.stream_buffer_frames = ring_frames;
+        }
         clamp_finite(
             &mut s.master_volume,
             (0.0, 1.0, d.sound.master_volume),

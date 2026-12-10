@@ -473,7 +473,9 @@ impl Voice {
                 {
                     Some(x) => x,
                     None => {
-                        v.starved.set(true);
+                        if !v.ring.is_some_and(|r| r.ended(v.generation)) {
+                            v.starved.set(true);
+                        }
                         0.0
                     }
                 }

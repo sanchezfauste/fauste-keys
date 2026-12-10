@@ -42,10 +42,13 @@ pub fn register(path: PathBuf, layout: WavLayout, preload: usize) -> Arc<StreamS
         layout,
         preload,
     });
-    registry()
+    let mut map = registry()
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .insert(source.id, Arc::downgrade(&source));
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // Sources nobody holds any more go here, never in a drop: the last
+    // holder may be the render.
+    map.retain(|_, w| w.strong_count() > 0);
+    map.insert(source.id, Arc::downgrade(&source));
     source
 }
 
@@ -56,15 +59,6 @@ pub fn lookup(id: u64) -> Option<Arc<StreamSource>> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get(&id)
         .and_then(Weak::upgrade)
-}
-
-impl Drop for StreamSource {
-    fn drop(&mut self) {
-        registry()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(&self.id);
-    }
 }
 
 /// How a WAV file stores its values.
@@ -174,7 +168,11 @@ pub fn wav_layout(files: &(impl FileSource + ?Sized), path: &Path) -> Option<Wav
         at = body + size + (size & 1);
     }
     let (format, channels, rate) = fmt?;
-    let (data_offset, size) = data?;
+    let (data_offset, mut size) = data?;
+    // Recorders that stopped early leave sizes past the end of the file.
+    if let Some(len) = files.size(path) {
+        size = size.min(len.saturating_sub(data_offset));
+    }
     let frame = (usize::from(channels) * format.bytes()) as u64;
     let frames = size / frame;
     Some(WavLayout {
@@ -284,6 +282,13 @@ impl Ring {
         Some(f32::from_bits(self.data.get(slot)?.load(Ordering::Relaxed)))
     }
 
+    /// The reader could not read request `generation`'s file: its frames
+    /// past the preload are silence, not an underrun.
+    #[inline]
+    pub(crate) fn ended(&self, generation: u32) -> bool {
+        self.failed.load(Ordering::Relaxed) == generation
+    }
+
     /// The render no longer needs frames before `start + done`.
     pub(crate) fn release_to(&self, done: u64) {
         self.read.store(done, Ordering::Release);
@@ -298,12 +303,25 @@ pub struct Rings {
 }
 
 impl Rings {
-    pub fn new(count: usize, capacity: usize) -> Rings {
+    /// `count` rings of `capacity` frames; `None` when the memory cannot
+    /// be had (streamed voices then play their preload only).
+    pub fn new(count: usize, capacity: usize) -> Option<Rings> {
         let capacity = capacity.max(CHUNK_FRAMES);
-        Rings {
-            rings: (0..count).map(|_| Ring::new(capacity)).collect(),
-            underruns: AtomicU64::new(0),
+        let mut rings = Vec::new();
+        rings.try_reserve_exact(count).ok()?;
+        for _ in 0..count {
+            let mut data = Vec::new();
+            data.try_reserve_exact(capacity.checked_mul(2)?).ok()?;
+            data.extend((0..capacity * 2).map(|_| AtomicU32::new(0)));
+            let mut ring = Ring::new(0);
+            ring.data = data.into_boxed_slice();
+            ring.capacity = capacity;
+            rings.push(ring);
         }
+        Some(Rings {
+            rings: rings.into_boxed_slice(),
+            underruns: AtomicU64::new(0),
+        })
     }
 
     pub fn len(&self) -> usize {

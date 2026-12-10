@@ -411,8 +411,9 @@ and SoundFont samples always load fully.
   `FileSource::read_range` (`DiskFiles` seeks) without reading the data;
   `decode_pcm` turns the preload's bytes into values. The sample's
   `stream` (`StreamSource`: path, layout, preload) is registered under a
-  process-wide id (`register`, `lookup`; the entry goes when the last
-  sample holding it drops). `Sample::frames` counts the whole file,
+  process-wide id (`register`, `lookup`; the entry stops answering when
+  the last sample holding it drops, and is pruned when the next source
+  registers: never in a drop, which may run on the render). `Sample::frames` counts the whole file,
   `resident_frames` the preload. A region that loops (continuous or
   until release) past the preload loads its sample fully instead, so a
   loop never waits on the disk.
@@ -424,15 +425,20 @@ and SoundFont samples always load fully.
   all atomics: the request is published last with Release). Frames
   before the preload come from memory; later ones from the ring, only
   when the reader serves that generation and has written them (Acquire);
-  anything else is silence and one underrun per block. After each block
+  anything else is silence and one underrun per block, except after the
+  reader failed that request (the file is gone or short): then it is
+  the end of the sample, not an underrun. A WAV whose data size runs
+  past the file is clamped to the file. The rings are reserved with
+  `try_reserve` (none when memory is short) and limited by the config to
+  256 MiB together. After each block
   the voice releases the frames it no longer needs. With no ring free a
   voice plays its preload, then silence.
 - **Reader.** `stream::serve(rings, files, failed)` is one pass: each
   ring with a request gets up to 4 096 frames, never more than the
   buffer ahead of the voice; a request that changed restarts from
   nothing; a short or failed read stops that request and reports the path
-  once. `fk-engine`'s `StreamReader` runs it on the `fk-stream` thread
-  (sleeping 1 ms when a pass reads nothing), logs failed paths, and
+  once per request. `fk-engine`'s `StreamReader` runs it on the `fk-stream` thread
+  (sleeping 1 ms when a pass reads nothing), logs each failed path once, and
   publishes `stream_frames` and `stream_underruns` in the telemetry. The
   render starts it with the synth (`RenderHandle::stream`, kept in the
   conductor's link) and it is joined on drop.

@@ -227,9 +227,21 @@ fn stream_fields_have_defaults_and_ranges() {
     }
     assert_eq!(c.sound.stream_threshold_bytes, 64 << 10);
     assert_eq!(c.sound.stream_preload_frames, 4096);
-    assert_eq!(c.sound.stream_buffer_frames, 262_144);
+    // 262 144 at most, then the ring memory cap for 256 voices.
+    assert_eq!(c.sound.stream_buffer_frames, 131_072);
     c.sound.stream_threshold_bytes = 0;
     let w = c.validate();
     assert_eq!(c.sound.stream_threshold_bytes, 0, "0 turns streaming off");
     assert!(w.is_empty(), "{w:?}");
+}
+
+#[test]
+fn stream_rings_are_bounded_in_memory() {
+    let mut c = Config::default();
+    c.sound.max_voices = 2048;
+    c.sound.stream_buffer_frames = 262_144;
+    let w = c.validate();
+    let bytes = u64::from(c.sound.max_voices) * u64::from(c.sound.stream_buffer_frames) * 8;
+    assert!(bytes <= 256 << 20, "{bytes}");
+    assert!(w.iter().any(|x| x.field == "sound.stream_buffer_frames"));
 }

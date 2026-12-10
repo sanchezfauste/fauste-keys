@@ -30,11 +30,15 @@ impl StreamReader {
             .name("fk-stream".into())
             .spawn(move || {
                 let mut failed = Vec::new();
+                let mut logged = std::collections::HashSet::new();
                 let mut total = 0u64;
                 while !flag.load(Ordering::Relaxed) {
                     let frames = serve(&rings, &DiskFiles, &mut failed);
                     for path in failed.drain(..) {
-                        tracing::warn!("streamed sample could not be read: {}", path.display());
+                        if !logged.contains(&path) {
+                            tracing::warn!("streamed sample could not be read: {}", path.display());
+                            logged.insert(path);
+                        }
                     }
                     total += frames as u64;
                     set::stream_frames(&telemetry, total);

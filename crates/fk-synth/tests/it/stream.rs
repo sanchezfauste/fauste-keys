@@ -381,3 +381,42 @@ fn missing_file_mid_play_is_silent() {
     assert!(out[4200..].iter().all(|v| *v == 0.0));
     assert_eq!(failed, vec![PathBuf::from("/l/big.wav")], "reported once");
 }
+
+#[test]
+fn a_data_size_past_the_file_is_clamped() {
+    let mut bytes = WavWriter::new(48_000, 1).samples(&values(1000, 1)).build();
+    // The data chunk's size field follows "data" (after RIFF, WAVE and a
+    // 16-byte fmt chunk): offset 40.
+    assert_eq!(&bytes[36..40], b"data");
+    bytes[40..44].copy_from_slice(&u32::MAX.to_le_bytes());
+    let f = mem("/a.wav", bytes);
+    let l = wav_layout(&f, Path::new("/a.wav")).unwrap();
+    assert_eq!(l.frames, 1000);
+}
+
+#[test]
+fn a_failed_file_is_reported_once_and_is_not_an_underrun() {
+    let files = library(PLAIN);
+    let b = load(&files, 64 << 10);
+    let mut s = synth(8, &Arc::new(inst(&b).clone()));
+    let rings = s.rings().unwrap();
+    let shared = Shared(Mutex::new(files));
+    shared.0.lock().unwrap().0.remove(Path::new("/l/big.wav"));
+    let mut failed = Vec::new();
+    for _ in 0..3 {
+        note(&mut s, 60, true);
+        run(&mut s, 8192, || {
+            serve(&rings, &shared, &mut failed);
+        });
+        note(&mut s, 60, false);
+        run(&mut s, 256, || {});
+    }
+    assert_eq!(
+        rings.underruns(),
+        0,
+        "a missing file is the end of the sample"
+    );
+    failed.sort();
+    failed.dedup();
+    assert_eq!(failed, vec![PathBuf::from("/l/big.wav")]);
+}

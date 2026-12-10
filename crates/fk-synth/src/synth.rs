@@ -196,7 +196,9 @@ impl Synth {
             steal_fade: ms_to_frames(s.steal_fade_ms),
             tail_limit: u64::from(s.release_tail_limit_ms) * u64::from(s.sample_rate) / 1000,
             rings: (s.stream_buffer_frames > 0)
-                .then(|| Arc::new(Rings::new(voices, s.stream_buffer_frames))),
+                .then(|| Rings::new(voices, s.stream_buffer_frames))
+                .flatten()
+                .map(Arc::new),
             ring_busy: vec![
                 false;
                 if s.stream_buffer_frames > 0 {
