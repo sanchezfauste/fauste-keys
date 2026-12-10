@@ -21,6 +21,7 @@ use crate::output::Output;
 use crate::parts::Feel;
 use crate::sequencer::Sequencer;
 use crate::snapshot::TransportView;
+use crate::song::{SongSequencer, SongState};
 use crate::telemetry::{Telemetry, set};
 
 const ALL_SOUND_OFF: u8 = 120;
@@ -121,6 +122,7 @@ pub struct Render {
     frames: u64,
     blocks: u64,
     sequencer: Sequencer,
+    song: SongSequencer,
     /// A command waiting for room in the garbage queue.
     held: Option<RenderCommand>,
     /// The keys held on the input, for the screen's keyboard.
@@ -187,6 +189,7 @@ impl Render {
             frames: 0,
             blocks: 0,
             sequencer: Sequencer::new(s.sample_rate, s.sounding_notes_per_part),
+            song: SongSequencer::new(s.sample_rate, s.sounding_notes_per_part),
             held: None,
             held_keys: HeldKeys::default(),
             touch: Box::new(s.touch.clone()),
@@ -227,6 +230,21 @@ impl Render {
         self.sequencer.position()
     }
 
+    /// The song's state.
+    pub fn song_state(&self) -> SongState {
+        self.song.state()
+    }
+
+    /// The song's bar and beat (from 1), `None` without a song.
+    pub fn song_position(&self) -> Option<(u32, u32)> {
+        self.song.position().map(|(_, bar, beat)| (bar, beat))
+    }
+
+    /// The instrument a synth channel plays, for tests.
+    pub fn instrument(&self, group: usize, channel: u8) -> Option<&Arc<fk_synth::Instrument>> {
+        self.out.synth.instrument(group, channel)
+    }
+
     /// The chord the accompaniment follows.
     pub fn chord(&self) -> Option<Chord> {
         self.keyboard.chord()
@@ -249,27 +267,32 @@ impl Render {
         self.sequencer
             .advance(len, feel, &mut self.transport, &mut self.out);
         self.sequencer.tidy(&mut self.out);
+        self.song
+            .advance(len, self.transport.transpose(), &mut self.out);
         self.out.finish();
         self.effects
             .process(&self.out.buses, len, &mut self.left, &mut self.right);
         self.frames += len as u64;
     }
 
-    /// Step 1: commands, at most `max_commands` per pass. A command that
-    /// would let go of something waits while the garbage queue is full.
-    /// Whether applying `cmd` would let go of something, and whether it
-    /// must wait anyway.
-    fn needs(&self, cmd: &RenderCommand) -> (bool, bool) {
+    /// How many garbage places applying `cmd` needs (it lets go of that
+    /// many things), and whether it must wait anyway.
+    fn needs(&self, cmd: &RenderCommand) -> (usize, bool) {
         match cmd {
-            RenderCommand::SetInstrument { .. } | RenderCommand::SetTouch(_) => (true, false),
-            RenderCommand::LoadStyle(_) => self.sequencer.load_needs(self.transport.running()),
-            _ => (false, false),
+            RenderCommand::SetInstrument { .. } | RenderCommand::SetTouch(_) => (1, false),
+            RenderCommand::LoadStyle(_) => {
+                let (room, wait) = self.sequencer.load_needs(self.transport.running());
+                (usize::from(room), wait)
+            }
+            RenderCommand::LoadSong { .. } => (self.song.load_room(), false),
+            RenderCommand::SetSongSounds(_) => (self.song.sounds_room(), false),
+            _ => (0, false),
         }
     }
 
     fn ready(&self, cmd: &RenderCommand) -> bool {
-        let (needs_room, wait) = self.needs(cmd);
-        !wait && (!needs_room || self.out.garbage_room() > 0)
+        let (room, wait) = self.needs(cmd);
+        !wait && self.out.garbage_room() >= room
     }
 
     /// Step 1: commands, at most `max_commands` per pass. A command that
@@ -330,6 +353,19 @@ impl Render {
                 self.out.discard(Garbage::Touch(old));
             }
             RenderCommand::SetArranger(a) => self.arranger = a,
+            RenderCommand::LoadSong { song, sounds } => self.song.load(song, sounds, &mut self.out),
+            RenderCommand::SetSongSounds(sounds) => self.song.set_sounds(sounds, &mut self.out),
+            RenderCommand::Song(r) => {
+                if self.song.starts(r) && self.transport.running() {
+                    // R34: the style stops at once for the song.
+                    let fraction = self.sequencer.bar_fraction();
+                    let action = self
+                        .transport
+                        .request(Request::StopNow, fraction, &self.arranger);
+                    self.sequencer.act(action, 0, &mut self.out);
+                }
+                self.song.request(r, &mut self.out);
+            }
             RenderCommand::SetChord(c) => {
                 if self.keyboard.set_chord(c) {
                     self.chord_news(0);
@@ -345,8 +381,13 @@ impl Render {
                     (self.transport.mutes(), self.transport.accompaniment());
                 let transpose = self.transport.transpose();
                 let fraction = self.sequencer.bar_fraction();
+                let was_running = self.transport.running();
                 let action = self.transport.request(r, fraction, &self.arranger);
                 self.sequencer.act(action, 0, &mut self.out);
+                if !was_running && self.transport.running() {
+                    // The style and the song never play together.
+                    self.song.pause(0, &mut self.out);
+                }
                 // A part muted now stops sounding (R26).
                 let muted = self.transport.mutes() & !mutes;
                 self.sequencer.release_parts(muted, 0, &mut self.out);
@@ -365,6 +406,7 @@ impl Render {
                 }
                 if r == Request::Panic {
                     self.panic();
+                    self.song.panic(&mut self.out);
                 }
                 self.sync_zones();
             }
@@ -422,7 +464,10 @@ impl Render {
             if n.chord_changed {
                 self.chord_news(0);
             }
-            self.transport_news(n);
+            // While a song plays, keys never start the style (R34).
+            if !self.song.playing() {
+                self.transport_news(n);
+            }
         }
     }
 
@@ -474,6 +519,12 @@ impl Render {
         set::keys_high(t, self.held_keys.0[1]);
         set::bar(t, bar);
         set::beat(t, beat);
+        set::song_state(t, self.song.state() as u32);
+        let (tick, bar, beat) = self.song.position().unwrap_or((0, 0, 0));
+        set::song_tick(t, tick);
+        set::song_bar(t, bar);
+        set::song_beat(t, beat);
+        set::song_tempo(t, self.song.tempo());
         let budget = frames as f64 / f64::from(self.rate);
         if budget > 0.0 {
             let load = started.elapsed().as_secs_f64() / budget * 1000.0;

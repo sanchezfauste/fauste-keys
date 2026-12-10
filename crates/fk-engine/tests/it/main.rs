@@ -15,6 +15,7 @@ mod registrations;
 mod render;
 mod sequencer;
 mod setlists;
+mod song;
 mod sounds;
 mod stress;
 mod support;

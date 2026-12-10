@@ -213,3 +213,74 @@ pub fn sf2_file_long(frames: usize) -> Vec<u8> {
         .preset("Long", 0, 0, &[&[(41, 0i16.to_le_bytes())]])
         .build()
 }
+
+/// A format-0 song at 480 ticks per quarter from `(absolute tick, raw
+/// event bytes)`, sorted here.
+#[allow(clippy::unwrap_used)]
+pub fn song(events: &[(u32, Vec<u8>)]) -> Arc<fk_midi::Song> {
+    let mut sorted: Vec<(u32, Vec<u8>)> = events.to_vec();
+    sorted.sort_by_key(|e| e.0);
+    let mut last = 0;
+    let deltas: Vec<(u32, Vec<u8>)> = sorted
+        .into_iter()
+        .map(|(t, b)| {
+            let d = t - last;
+            last = t;
+            (d, b)
+        })
+        .collect();
+    let bytes = fk_midi::testing::SmfWriter::new(0, 480)
+        .track(&deltas)
+        .build();
+    Arc::new(fk_midi::Song::from_smf(
+        &fk_midi::parse_smf(&bytes, 1 << 24).unwrap(),
+    ))
+}
+
+/// A sound table: programs 0..`programs` of bank 0 for melodic channels,
+/// each its own sine, and a drum kit (program 0) for channel 10.
+pub fn song_sounds(programs: u8) -> Arc<fk_engine::SongSounds> {
+    let mut sounds: Vec<fk_engine::SongSound> = (0..programs)
+        .map(|program| fk_engine::SongSound {
+            percussion_channel: false,
+            bank: 0,
+            program,
+            drum: false,
+            instrument: Some(sine()),
+            adjust: fk_engine::SoundAdjust::NEUTRAL,
+        })
+        .collect();
+    sounds.push(fk_engine::SongSound {
+        percussion_channel: true,
+        bank: 0,
+        program: 0,
+        drum: true,
+        instrument: Some(sine()),
+        adjust: fk_engine::SoundAdjust::NEUTRAL,
+    });
+    Arc::new(fk_engine::SongSounds { sounds })
+}
+
+/// The frames at which the song group played note `key` (any channel).
+pub fn song_note_frames(r: &Render, key: u8) -> Vec<u64> {
+    r.event_log()
+        .iter()
+        .filter(|e| {
+            usize::from(e.group) == fk_engine::SONG
+                && matches!(e.msg, fk_midi::MidiMessage::NoteOn { key: k, vel, .. } if k == key && vel > 0)
+        })
+        .map(|e| e.frame)
+        .collect()
+}
+
+pub fn on(ch: u8, key: u8) -> Vec<u8> {
+    vec![0x90 | ch, key, 100]
+}
+
+pub fn off(ch: u8, key: u8) -> Vec<u8> {
+    vec![0x80 | ch, key, 0]
+}
+
+pub fn tempo(us: u32) -> Vec<u8> {
+    fk_midi::testing::meta(0x51, &us.to_be_bytes()[1..])
+}

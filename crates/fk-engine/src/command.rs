@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use fk_midi::MidiMessage;
+use fk_midi::{MidiMessage, Song};
 use fk_model::chord::Chord;
 use fk_model::config::ArrangerConfig;
 use fk_model::section::Section;
@@ -15,6 +15,8 @@ use fk_model::zones::{KeyboardPart, ZoneSettings};
 use fk_style::Style;
 use fk_synth::Instrument;
 use fk_synth::fx::EffectSettings;
+
+use crate::song::{SongRequest, SongSounds};
 
 /// A message from a MIDI input port.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -67,6 +69,17 @@ pub enum RenderCommand {
     /// The chord the accompaniment follows, as if the chord zone had
     /// played it (a style preview); `None` forgets it.
     SetChord(Option<Chord>),
+    /// The song to play, stopped at its start, with the sounds its
+    /// programs resolved to; the ones it replaces leave through the
+    /// garbage queue.
+    LoadSong {
+        song: Arc<Song>,
+        sounds: Arc<SongSounds>,
+    },
+    /// The song's sounds resolved again (sources or sound map changed).
+    SetSongSounds(Arc<SongSounds>),
+    /// The song transport.
+    Song(SongRequest),
 }
 
 /// What the render tells the conductor.
@@ -94,6 +107,8 @@ pub enum Garbage {
     Style(Arc<Style>),
     Instrument(Arc<Instrument>),
     Touch(Box<VelocityCurve>),
+    Song(Arc<Song>),
+    SongSounds(Arc<SongSounds>),
 }
 
 /// A message the render sent to the synth, for tests and listening

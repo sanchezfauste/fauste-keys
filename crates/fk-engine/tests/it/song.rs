@@ -1,0 +1,369 @@
+use std::sync::Arc;
+
+use assert_no_alloc::assert_no_alloc;
+use fk_backends::AudioCallback;
+use fk_engine::{Render, RenderCommand, RenderHandle, SONG, SongRequest, SongState};
+use fk_midi::MidiMessage;
+use fk_model::section::{Section, Variation};
+use fk_model::transport::Request;
+
+use crate::support::{
+    BLOCK, marked, near, off, on, render, run, send, song, song_note_frames, song_sounds, style,
+    tempo,
+};
+
+fn load(
+    h: &mut RenderHandle,
+    events: &[(u32, Vec<u8>)],
+    programs: u8,
+) -> Arc<fk_engine::SongSounds> {
+    let sounds = song_sounds(programs);
+    send(
+        h,
+        RenderCommand::LoadSong {
+            song: song(events),
+            sounds: Arc::clone(&sounds),
+        },
+    );
+    sounds
+}
+
+fn play(h: &mut RenderHandle) {
+    send(h, RenderCommand::Song(SongRequest::PlayPause));
+}
+
+fn song_voices(r: &Render) -> usize {
+    r.voices_held().filter(|v| v.0 == SONG).count()
+}
+
+fn logged(r: &Render, want: MidiMessage) -> Vec<u64> {
+    r.event_log()
+        .iter()
+        .filter(|e| usize::from(e.group) == SONG && e.msg == want)
+        .map(|e| e.frame)
+        .collect()
+}
+
+#[test]
+fn a_loaded_song_waits_stopped() {
+    let (mut r, mut h) = render();
+    load(&mut h, &[(0, on(0, 60)), (480, off(0, 60))], 1);
+    run(&mut r, 48_000);
+    assert!(song_note_frames(&r, 60).is_empty());
+    assert_eq!(r.song_state(), SongState::Stopped);
+}
+
+#[test]
+fn song_notes_follow_the_tempo_map() {
+    let (mut r, mut h) = render();
+    load(
+        &mut h,
+        &[
+            (0, tempo(500_000)),
+            (960, tempo(1_000_000)),
+            (0, on(0, 60)),
+            (100, off(0, 60)),
+            (960, on(0, 62)),
+            (1000, off(0, 62)),
+            (1440, on(0, 64)),
+            (1500, off(0, 64)),
+        ],
+        1,
+    );
+    play(&mut h);
+    run(&mut r, 120_000);
+    near(&song_note_frames(&r, 60), &[0]);
+    near(&song_note_frames(&r, 62), &[48_000]);
+    near(&song_note_frames(&r, 64), &[96_000]);
+}
+
+#[test]
+fn tempo_ratio_scales_time() {
+    let (mut r, mut h) = render();
+    load(&mut h, &[(960, on(0, 62)), (1000, off(0, 62))], 1);
+    send(&mut h, RenderCommand::Song(SongRequest::SetTempoRatio(200)));
+    play(&mut h);
+    run(&mut r, 48_000);
+    near(&song_note_frames(&r, 62), &[24_000]);
+}
+
+#[test]
+fn program_change_switches_instrument_at_its_tick() {
+    let (mut r, mut h) = render();
+    let sounds = load(
+        &mut h,
+        &[
+            (0, on(0, 60)),
+            (100, off(0, 60)),
+            (479, vec![0xC0, 1]),
+            (480, on(0, 62)),
+            (600, off(0, 62)),
+        ],
+        2,
+    );
+    let first = sounds.sounds[0].instrument.clone().unwrap();
+    let second = sounds.sounds[1].instrument.clone().unwrap();
+    play(&mut h);
+    run(&mut r, 23_900);
+    assert!(Arc::ptr_eq(r.instrument(SONG, 0).unwrap(), &first));
+    run(&mut r, 256);
+    assert!(Arc::ptr_eq(r.instrument(SONG, 0).unwrap(), &second));
+    assert_eq!(song_note_frames(&r, 62).len(), 1);
+    assert!(
+        !r.event_log()
+            .iter()
+            .any(|e| usize::from(e.group) == SONG
+                && matches!(e.msg, MidiMessage::ProgramChange { .. })),
+        "program changes are not forwarded to the synth"
+    );
+}
+
+#[test]
+fn pause_and_seek_leave_no_voice_held() {
+    let events = [
+        (0, vec![0xB0, 64, 127]),
+        (0, on(0, 60)),
+        (0, on(1, 64)),
+        (7680, off(0, 60)),
+        (7680, off(1, 64)),
+    ];
+    for req in [
+        SongRequest::PlayPause,
+        SongRequest::Seek(2),
+        SongRequest::Stop,
+    ] {
+        let (mut r, mut h) = render();
+        load(&mut h, &events, 1);
+        play(&mut h);
+        run(&mut r, 4_800);
+        assert!(song_voices(&r) > 0, "notes sound before {req:?}");
+        send(&mut h, RenderCommand::Song(req));
+        run(&mut r, BLOCK);
+        if req == SongRequest::Seek(2) {
+            assert_eq!(r.song_state(), SongState::Playing);
+        }
+        assert_eq!(song_voices(&r), 0, "after {req:?}");
+        assert!(
+            !logged(
+                &r,
+                MidiMessage::ControlChange {
+                    ch: 0,
+                    cc: 64,
+                    value: 0
+                }
+            )
+            .is_empty(),
+            "the damper is lifted after {req:?}"
+        );
+    }
+}
+
+#[test]
+fn play_after_seek_restores_controllers() {
+    let (mut r, mut h) = render();
+    load(
+        &mut h,
+        &[
+            (0, vec![0xB0, 7, 40]),
+            (3840, on(0, 60)),
+            (3900, off(0, 60)),
+        ],
+        1,
+    );
+    send(&mut h, RenderCommand::Song(SongRequest::Seek(3)));
+    run(&mut r, BLOCK);
+    assert_eq!(r.song_state(), SongState::Paused);
+    assert_eq!(r.song_position(), Some((3, 1)));
+    r.clear_event_log();
+    play(&mut h);
+    run(&mut r, 4_800);
+    let cc = logged(
+        &r,
+        MidiMessage::ControlChange {
+            ch: 0,
+            cc: 7,
+            value: 40,
+        },
+    );
+    let note = song_note_frames(&r, 60);
+    assert_eq!(cc.len(), 1);
+    assert_eq!(note.len(), 1);
+    assert!(cc[0] <= note[0]);
+}
+
+#[test]
+fn transpose_while_playing_ends_notes_where_they_started() {
+    let (mut r, mut h) = render();
+    load(
+        &mut h,
+        &[
+            (0, on(0, 60)),
+            (960, off(0, 60)),
+            (1000, on(0, 60)),
+            (1000, on(9, 36)),
+            (1100, off(0, 60)),
+            (1100, off(9, 36)),
+        ],
+        1,
+    );
+    play(&mut h);
+    run(&mut r, 24_000);
+    send(&mut h, RenderCommand::Transport(Request::Transpose(2)));
+    run(&mut r, 36_000);
+    assert_eq!(
+        logged(
+            &r,
+            MidiMessage::NoteOff {
+                ch: 0,
+                key: 60,
+                vel: 0
+            }
+        )
+        .len(),
+        1
+    );
+    assert_eq!(song_note_frames(&r, 62).len(), 1);
+    assert_eq!(song_note_frames(&r, 36).len(), 1, "drums never move");
+    assert_eq!(song_note_frames(&r, 38).len(), 0);
+}
+
+#[test]
+fn mute_and_solo_silence_channels() {
+    let (mut r, mut h) = render();
+    load(
+        &mut h,
+        &[
+            (0, on(0, 60)),
+            (0, on(1, 64)),
+            (960, on(0, 61)),
+            (960, on(1, 65)),
+            (960, on(2, 67)),
+            (1900, off(0, 60)),
+            (1900, off(1, 64)),
+            (1900, off(0, 61)),
+            (1900, off(1, 65)),
+            (1900, off(2, 67)),
+        ],
+        1,
+    );
+    play(&mut h);
+    run(&mut r, 4_800);
+    send(&mut h, RenderCommand::Song(SongRequest::SetMute(1, true)));
+    run(&mut r, BLOCK);
+    assert_eq!(
+        logged(
+            &r,
+            MidiMessage::NoteOff {
+                ch: 1,
+                key: 64,
+                vel: 0
+            }
+        )
+        .len(),
+        1
+    );
+    send(&mut h, RenderCommand::Song(SongRequest::SetSolo(2, true)));
+    run(&mut r, 48_000);
+    assert!(song_note_frames(&r, 61).is_empty());
+    assert!(song_note_frames(&r, 65).is_empty());
+    assert_eq!(song_note_frames(&r, 67).len(), 1);
+}
+
+#[test]
+fn starting_the_song_stops_the_style_and_starting_the_style_pauses_the_song() {
+    let (mut r, mut h) = render();
+    send(
+        &mut h,
+        RenderCommand::LoadStyle(style(vec![marked(Section::Main(Variation::A), 70)])),
+    );
+    send(&mut h, RenderCommand::Transport(Request::StartStop));
+    run(&mut r, BLOCK);
+    assert!(r.position().is_some());
+    load(&mut h, &[(0, on(0, 60)), (96_000, off(0, 60))], 1);
+    run(&mut r, BLOCK);
+    assert!(r.position().is_some(), "loading leaves the style playing");
+    play(&mut h);
+    run(&mut r, BLOCK);
+    assert_eq!(r.position(), None, "R34: the style stopped at once");
+    assert_eq!(r.song_state(), SongState::Playing);
+    send(&mut h, RenderCommand::Transport(Request::StartStop));
+    run(&mut r, BLOCK);
+    assert!(r.position().is_some());
+    assert_eq!(r.song_state(), SongState::Paused);
+}
+
+#[test]
+fn keys_do_not_start_the_style_while_the_song_plays() {
+    let (mut r, mut h) = render();
+    send(
+        &mut h,
+        RenderCommand::LoadStyle(style(vec![marked(Section::Main(Variation::A), 70)])),
+    );
+    load(&mut h, &[(0, on(0, 60)), (96_000, off(0, 60))], 1);
+    play(&mut h);
+    run(&mut r, BLOCK);
+    // Sync start is on by default: a chord-zone key would start the style.
+    let _ = h.input.push(fk_engine::InputEvent {
+        message: MidiMessage::NoteOn {
+            ch: 0,
+            key: 40,
+            vel: 90,
+        },
+        arrival_us: 0,
+    });
+    run(&mut r, BLOCK);
+    assert_eq!(r.position(), None);
+    assert_eq!(r.song_state(), SongState::Playing);
+}
+
+#[test]
+fn the_song_ends_stopped_at_its_start() {
+    let (mut r, mut h) = render();
+    load(&mut h, &[(0, on(0, 60)), (480, off(0, 60))], 1);
+    play(&mut h);
+    run(&mut r, 48_000);
+    assert_eq!(r.song_state(), SongState::Stopped);
+    assert_eq!(r.song_position(), Some((1, 1)));
+    assert_eq!(song_voices(&r), 0);
+}
+
+#[test]
+fn panic_stops_the_song() {
+    let (mut r, mut h) = render();
+    load(&mut h, &[(0, on(0, 60)), (96_000, off(0, 60))], 1);
+    play(&mut h);
+    run(&mut r, 4_800);
+    send(&mut h, RenderCommand::Transport(Request::Panic));
+    run(&mut r, BLOCK);
+    assert_eq!(r.song_state(), SongState::Stopped);
+    assert_eq!(song_voices(&r), 0);
+}
+
+#[test]
+fn the_song_render_does_not_allocate() {
+    let (mut r, mut h) = render();
+    let mut events = vec![(0, vec![0xB0, 7, 100])];
+    for i in 0..64u32 {
+        events.push((i * 240, on(0, 60 + (i % 12) as u8)));
+        events.push((i * 240 + 200, off(0, 60 + (i % 12) as u8)));
+        events.push((i * 240 + 100, vec![0xC0, (i % 2) as u8]));
+    }
+    load(&mut h, &events, 2);
+    let mut buf = vec![0.0f32; BLOCK * 2];
+    r.process(&mut buf, BLOCK, 2);
+    assert_no_alloc(|| {
+        play(&mut h);
+        for i in 0..400 {
+            if i == 100 {
+                send(&mut h, RenderCommand::Song(SongRequest::Seek(2)));
+            }
+            if i == 200 {
+                play(&mut h);
+            }
+            if i == 220 {
+                play(&mut h);
+            }
+            r.process(&mut buf, BLOCK, 2);
+        }
+    });
+}

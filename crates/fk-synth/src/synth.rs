@@ -188,6 +188,11 @@ impl Synth {
         (c < CHANNELS && group < self.group_gain.len()).then_some(group * CHANNELS + c)
     }
 
+    /// The instrument a channel plays.
+    pub fn instrument(&self, group: usize, channel: u8) -> Option<&Arc<Instrument>> {
+        self.instruments.get(self.index(group, channel)?)?.as_ref()
+    }
+
     pub fn channel(&self, group: usize, channel: u8) -> Option<&ChannelState> {
         self.channels.get(self.index(group, channel)?)
     }
