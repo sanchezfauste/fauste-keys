@@ -286,3 +286,55 @@ fn the_helper_answers_paced_blocks_quickly() {
         "round trips: p50 {p50:?}, p90 {p90:?}, max {max:?}"
     );
 }
+
+/// As the engine's tests drive a plugin: 1024-frame blocks back to back,
+/// each waited for up to half its duration, a held note.
+#[test]
+fn back_to_back_blocks_keep_up_and_sound() {
+    let a = build_test_artifacts();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("link");
+    let link = Link::create(&path, 1024, 64).unwrap();
+    let mut host = HostProcess::spawn(&a.host, &path, &a.plugin, ID, 48_000.0, 1024).unwrap();
+    wait_status(&mut host, HostStatus::Ready);
+    let deadline = Duration::from_micros(10_667);
+    let (mut misses, mut run, mut worst_run, mut skipped) = (0, 0, 0, 0);
+    let mut peak = 0f32;
+    let mut times = Vec::new();
+    let mut note = Some(on(69));
+    for _ in 0..300 {
+        if !link.is_idle() {
+            skipped += 1;
+            run += 1;
+            worst_run = worst_run.max(run);
+            continue;
+        }
+        link.begin();
+        if let Some(e) = note.take() {
+            assert!(link.push_event(e));
+        }
+        let at = Instant::now();
+        let seq = link.request(1024);
+        let done = link.wait(seq, at + deadline);
+        times.push(at.elapsed());
+        if done {
+            run = 0;
+            let (mut l, mut r) = (vec![0.0; 1024], vec![0.0; 1024]);
+            link.read_audio(&mut l, &mut r);
+            peak = l.iter().fold(peak, |m, x| m.max(x.abs()));
+        } else {
+            misses += 1;
+            run += 1;
+            worst_run = worst_run.max(run);
+        }
+    }
+    times.sort();
+    let stats = format!(
+        "misses {misses}, skipped {skipped}, worst run {worst_run}, peak {peak}, \
+         p50 {:?}, p90 {:?}, max {:?}",
+        times[times.len() / 2],
+        times[times.len() * 9 / 10],
+        times[times.len() - 1]
+    );
+    assert!(worst_run < 8 && peak > 0.3, "{stats}");
+}
