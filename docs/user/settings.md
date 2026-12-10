@@ -82,6 +82,17 @@ Pedals, controls and computer keys are set in **Controls**.
   stutter through other chords on the way (0–500, default 50).
 - **Split point**: the lowest key of the right-hand zone (also dragged on
   the on-screen keyboard).
+- **Harmony type**: what the HARMONY switch adds to each Right 1 note
+  while a chord is held: **Duet** (the nearest chord note below),
+  **Trio** (the two nearest, neither the melody's own note), **Block**
+  (the chord closed under the melody, up to three notes), **Octave** (the
+  note an octave down) or **Echo** (each note repeats while held, softer
+  each time, at the style's tempo; it needs no chord).
+- **Harmony volume (%)**: how loud the added notes are against the melody
+  (0–100, default 80).
+- **Echo repeats** and **Echo spacing**: with Echo, how many repeats
+  (1–8, default 3) and how far apart (quarter, eighth, eighth-note
+  triplet or sixteenth; default an eighth).
 - **Late fill point**: how far into the bar a fill may still start; a
   fill asked for later waits for the next bar.
 - **Registration slots per bank**: how many slots the registration bar

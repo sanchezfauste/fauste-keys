@@ -159,6 +159,36 @@ pub struct ArrangerConfig {
     /// key-down the held keys are read, so a chord struck over a few
     /// milliseconds is read once (R8, R9). Default 50 ms; 0..=500.
     pub chord_window_ms: u16,
+    /// Harmony and echo on Right 1 (Phase 5, R35–R37).
+    pub harmony: HarmonyConfig,
+}
+
+/// Harmony and echo on Right 1's melody (Phase 5 design §5.3).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HarmonyConfig {
+    /// Default off.
+    pub enabled: bool,
+    /// Default `Duet`.
+    pub kind: crate::harmony::HarmonyType,
+    /// Harmony velocity, % of the melody's. Default 80; 0..=100.
+    pub volume: u8,
+    /// Echo repeats per note. Default 3; 1..=8.
+    pub echo_repeats: u8,
+    /// Echo spacing. Default an eighth.
+    pub echo_value: crate::harmony::EchoValue,
+}
+
+impl Default for HarmonyConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            kind: crate::harmony::HarmonyType::Duet,
+            volume: 80,
+            echo_repeats: 3,
+            echo_value: crate::harmony::EchoValue::Eighth,
+        }
+    }
 }
 
 impl Default for ArrangerConfig {
@@ -177,6 +207,7 @@ impl Default for ArrangerConfig {
             bass_inversion: false,
             stop_with_ending: false,
             chord_window_ms: 50,
+            harmony: HarmonyConfig::default(),
         }
     }
 }
@@ -571,6 +602,20 @@ impl Config {
             0,
             500,
             "arranger.chord_window_ms",
+            &mut w,
+        );
+        clamp_to(
+            &mut r.harmony.volume,
+            0,
+            100,
+            "arranger.harmony.volume",
+            &mut w,
+        );
+        clamp_to(
+            &mut r.harmony.echo_repeats,
+            1,
+            8,
+            "arranger.harmony.echo_repeats",
             &mut w,
         );
 

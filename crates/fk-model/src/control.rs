@@ -59,6 +59,8 @@ pub enum ControlAction {
     RotarySpeed,
     /// Applies the loaded style's keyboard preset 0–3 (Phase 5).
     StylePreset(u8),
+    /// Harmony on Right 1 on or off (Phase 5).
+    Harmony,
 }
 
 /// The state the toggles and steps start from.
@@ -107,7 +109,8 @@ impl ControlAction {
             | Self::SongTempoDown
             | Self::OpenSongs
             | Self::RotarySpeed
-            | Self::StylePreset(_) => return None,
+            | Self::StylePreset(_)
+            | Self::Harmony => return None,
             Self::TempoUp => Request::SetTempo(
                 s.tempo
                     .saturating_add(TEMPO_STEP)

@@ -4,6 +4,7 @@
 use fk_midi::MidiMessage;
 use fk_model::chord::Chord;
 use fk_model::config::{ArrangerConfig, ChordMode};
+use fk_model::harmony::{HarmonyType, echo_velocity, harmony_notes, harmony_velocity};
 use fk_model::note::KeySet;
 use fk_model::recognize::{ChordWindow, Recognition, recognize, recognize_full};
 use fk_model::touch::VelocityCurve;
@@ -59,6 +60,19 @@ pub(crate) struct Keyboard {
     /// The chord zone went from empty to held in a pending window: the
     /// press is reported when the window ends (R9).
     zone_pending: bool,
+    /// The harmony keys each held Right 1 key sounds (R35, R37).
+    harmony: [[u8; 3]; 128],
+    /// The echo of each held Right 1 key (R36).
+    echo: [Echo; 128],
+}
+
+/// The repeats a held key has left (R36).
+#[derive(Clone, Copy, Default)]
+struct Echo {
+    left: u8,
+    /// Frames until the next repeat, from the start of the pass.
+    wait: u32,
+    vel: u8,
 }
 
 impl Keyboard {
@@ -72,6 +86,8 @@ impl Keyboard {
             chord: None,
             window: ChordWindow::default(),
             zone_pending: false,
+            harmony: [[NONE; 3]; 128],
+            echo: [Echo::default(); 128],
         }
     }
 
@@ -173,14 +189,114 @@ impl Keyboard {
             ctx.out
                 .emit(frame, KEYBOARD, MidiMessage::NoteOn { ch, key: out, vel });
         }
+        if parts.contains(KeyboardPart::Right1) {
+            self.add_harmony(key, vel, frame, ctx);
+        }
         let mut news = self.chord_zone(before, Some(key), ctx);
         news.key_pressed = true;
         news
     }
 
+    /// Harmony or echo for Right 1's `key` (R35, R36).
+    fn add_harmony(&mut self, key: u8, vel: u8, frame: usize, ctx: &mut Context<'_>) {
+        self.end_harmony(key, frame, ctx.out);
+        let h = &ctx.arranger.harmony;
+        if !h.enabled {
+            return;
+        }
+        if h.kind == HarmonyType::Echo {
+            if let Some(e) = self.echo.get_mut(usize::from(key)) {
+                *e = Echo {
+                    left: h.echo_repeats,
+                    wait: ctx.echo_frames,
+                    vel,
+                };
+            }
+            return;
+        }
+        let Some(chord) = self.chord else {
+            return;
+        };
+        // The chord follows the transpose; the octave shift comes after.
+        let octave = self.octave.first().copied().unwrap_or(0);
+        let notes = harmony_notes(offset(key, ctx.transpose), chord, h.kind);
+        let vel = harmony_velocity(vel, h.volume);
+        let Some(slots) = self.harmony.get_mut(usize::from(key)) else {
+            return;
+        };
+        for (slot, n) in slots.iter_mut().zip(notes.iter()) {
+            let out = offset(n, octave.saturating_mul(12));
+            *slot = out;
+            ctx.out.emit(
+                frame,
+                KEYBOARD,
+                MidiMessage::NoteOn {
+                    ch: 0,
+                    key: out,
+                    vel,
+                },
+            );
+        }
+    }
+
+    /// Ends what Right 1's `key` added: its harmony notes and echo (R37).
+    fn end_harmony(&mut self, key: u8, frame: usize, out: &mut Output) {
+        if let Some(e) = self.echo.get_mut(usize::from(key)) {
+            e.left = 0;
+        }
+        let ch = channel(KeyboardPart::Right1);
+        if let Some(slots) = self.harmony.get_mut(usize::from(key)) {
+            for slot in slots.iter_mut().filter(|s| **s != NONE) {
+                let key = std::mem::replace(slot, NONE);
+                out.emit(frame, KEYBOARD, MidiMessage::NoteOff { ch, key, vel: 0 });
+            }
+        }
+    }
+
+    /// Plays the echo repeats due in this pass of `frames` (R36).
+    fn echo_repeats(&mut self, frames: u32, ctx: &mut Context<'_>) {
+        let ch = channel(KeyboardPart::Right1);
+        let sounding = self.sounding.first();
+        for (key, e) in self.echo.iter_mut().enumerate() {
+            while e.left > 0 && e.wait < frames {
+                let out = sounding.and_then(|s| s.get(key)).copied().unwrap_or(NONE);
+                if out == NONE {
+                    e.left = 0;
+                    break;
+                }
+                let frame = e.wait as usize;
+                e.vel = echo_velocity(e.vel);
+                ctx.out.emit(
+                    frame,
+                    KEYBOARD,
+                    MidiMessage::NoteOff {
+                        ch,
+                        key: out,
+                        vel: 0,
+                    },
+                );
+                ctx.out.emit(
+                    frame,
+                    KEYBOARD,
+                    MidiMessage::NoteOn {
+                        ch,
+                        key: out,
+                        vel: e.vel,
+                    },
+                );
+                e.left -= 1;
+                e.wait = e.wait.saturating_add(ctx.echo_frames.max(1));
+            }
+            if e.left > 0 {
+                e.wait -= frames;
+            }
+        }
+    }
+
     fn release(&mut self, key: u8, frame: usize, ctx: &mut Context<'_>) -> KeyNews {
         let key = self.shifted(key);
         let before = self.router.chord_keys();
+        self.end_harmony(key, frame, ctx.out);
         let parts = self.router.note_off(key);
         for part in parts.iter() {
             let ch = channel(part);
@@ -259,7 +375,8 @@ impl Keyboard {
 
     /// Counts `frames` of time; reads the held keys when a full-keyboard
     /// window ends (R9).
-    pub fn tick(&mut self, frames: u32, ctx: &Context<'_>) -> KeyNews {
+    pub fn tick(&mut self, frames: u32, ctx: &mut Context<'_>) -> KeyNews {
+        self.echo_repeats(frames, ctx);
         let mut news = KeyNews::default();
         if let Some(fresh) = self.window.advance(frames) {
             let keys = self.router.chord_keys();
@@ -301,6 +418,9 @@ impl Keyboard {
     /// Releases every sounding note and forgets every held key and the
     /// chord (Panic, R27).
     pub fn release_all(&mut self, frame: usize, out: &mut Output) {
+        for key in 0..=127u8 {
+            self.end_harmony(key, frame, out);
+        }
         for part in KeyboardPart::ALL {
             let ch = channel(part);
             if let Some(keys) = self.sounding.get_mut(part_index(part)) {
@@ -325,6 +445,8 @@ pub(crate) struct Context<'a> {
     pub transpose: i8,
     /// The full-keyboard window, in frames (R9).
     pub window_frames: u32,
+    /// Frames between echo repeats at the style's tempo (R36).
+    pub echo_frames: u32,
 }
 
 fn offset(key: u8, by: i8) -> u8 {

@@ -601,3 +601,19 @@ fn full_keyboard_mode_is_offered() {
         fk_model::config::ChordMode::FullKeyboard
     );
 }
+
+#[test]
+fn harmony_type_is_chosen_in_arranger_settings() {
+    let (mut h, fake) = harness();
+    open(&mut h, "Arranger");
+    h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Harmony type")
+        .click();
+    h.run_steps(2);
+    h.get_by_label("Block").click();
+    h.run_steps(2);
+    let last = configs(&fake).pop().unwrap();
+    assert_eq!(
+        last.arranger.harmony.kind,
+        fk_model::harmony::HarmonyType::Block
+    );
+}

@@ -67,6 +67,9 @@ pub(crate) struct SettingsState {
     /// The tap count and fixed velocity while dragged.
     pub taps: Option<u8>,
     pub chord_window: Option<u16>,
+    /// The harmony volume and echo repeats while dragged.
+    pub harmony_volume: Option<u8>,
+    pub echo_repeats: Option<u8>,
     pub slots: Option<u8>,
     pub fixed: Option<u8>,
     /// A combo popup was open at the end of the last frame.

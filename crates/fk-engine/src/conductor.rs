@@ -986,6 +986,12 @@ impl Conductor {
                 }
                 return;
             }
+            ControlAction::Harmony => {
+                let mut cfg = self.config.clone();
+                cfg.arranger.harmony.enabled = !cfg.arranger.harmony.enabled;
+                self.set_config(cfg);
+                return;
+            }
             ControlAction::StylePreset(n) => {
                 self.apply_preset(usize::from(n));
                 return;
@@ -1377,6 +1383,8 @@ impl Conductor {
             split_point: self.zones.split_point,
             left_chords: self.zones.accompaniment,
             chord_mode: self.config.arranger.chord_mode,
+            harmony: self.config.arranger.harmony.enabled,
+            harmony_type: self.config.arranger.harmony.kind,
             reverb_type: s.reverb_type,
             chorus_type: s.chorus_type,
             eq_low_db: s.eq_low_db,
@@ -1633,6 +1641,10 @@ impl Conductor {
         let mut cfg = self.config.clone();
         if split {
             cfg.arranger.chord_mode = reg.chord_mode;
+        }
+        if sounds {
+            cfg.arranger.harmony.enabled = reg.harmony;
+            cfg.arranger.harmony.kind = reg.harmony_type;
         }
         if effects {
             cfg.sound.reverb_type = reg.reverb_type;

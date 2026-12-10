@@ -66,6 +66,9 @@ no sound library either:
 - **INTRO 1–3**, **MAIN A–D**, **FILL**, **BREAK** and **ENDING 1–3**
   choose sections. The playing section is lit, the next one blinks; a
   section the style does not have is greyed out.
+- **HARMONY** adds chord notes under each Right 1 note, or an echo;
+  the type is chosen in [Settings › Arranger](settings.md#arranger) and
+  kept in registrations.
 - **PRESET 1–4** set up the keyboard parts as the style suggests: each
   part's sound and volume, with the accompaniment on. Which parts play
   is left as you set it. Only the

@@ -150,6 +150,18 @@ Right3`, channel 2); the roadmap item needs no more work.
 - Harmony is a panel switch, its type a setting; both are kept in
   registrations. A control action `Harmony` toggles it.
 
+### As built (plan 5.3)
+
+- The settings live under `arranger.harmony` (`enabled`, `kind`,
+  `volume`, `echo_repeats`, `echo_value`) so they reach the render with
+  the arranger settings. *(call: one command path instead of a new one.)*
+- The default type is Duet.
+- Echo needs no chord: it adds no chord notes. *(call.)*
+- Each echo repeat strikes the melody's sounding note again (a note-off,
+  then a note-on).
+- The HARMONY switch sits in the transport row; registrations keep the
+  switch and type and recall them with the `Sounds` group.
+
 ## 5.4 Phrase pads (`fk-model`, `fk-engine`, `fk-app`)
 
 - Four pads. Each holds a Standard MIDI File the player assigns

@@ -917,3 +917,15 @@ fn style_presets_rest_during_a_preview() {
     h.run_steps(2);
     assert_eq!(fake.commands().len(), before);
 }
+
+#[test]
+fn the_harmony_switch_sends_its_action() {
+    let (mut h, fake) = harness();
+    h.run_steps(2);
+    h.get_by_label("Harmony").click();
+    h.run_steps(2);
+    assert!(fake.commands().iter().any(|c| matches!(
+        c,
+        Command::Control(fk_model::control::ControlAction::Harmony)
+    )));
+}
