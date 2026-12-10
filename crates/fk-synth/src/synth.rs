@@ -329,6 +329,11 @@ impl Synth {
         }
     }
 
+    /// A group's gain.
+    pub fn group_gain(&self, group: usize) -> f32 {
+        self.group_gain.get(group).copied().unwrap_or(1.0)
+    }
+
     pub fn set_group_gain(&mut self, group: usize, gain: f32) {
         if let Some(g) = self.group_gain.get_mut(group) {
             *g = if gain.is_finite() { gain.max(0.0) } else { 0.0 };

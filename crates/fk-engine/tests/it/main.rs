@@ -11,6 +11,7 @@ mod conductor;
 mod keyboard;
 mod loader;
 mod parts;
+mod plugins;
 mod registrations;
 mod render;
 mod sequencer;

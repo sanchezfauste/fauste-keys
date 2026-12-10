@@ -1438,10 +1438,12 @@ version = "0.1.0"
 dependencies = [
  "arc-swap",
  "assert_no_alloc",
+ "base64",
  "crossbeam-channel",
  "fk-backends",
  "fk-midi",
  "fk-model",
+ "fk-plugins",
  "fk-style",
  "fk-synth",
  "proptest",

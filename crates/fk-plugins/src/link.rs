@@ -20,7 +20,7 @@
 
 use std::fs::OpenOptions;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
@@ -64,6 +64,17 @@ pub struct Link {
     map: MmapMut,
     max_block: usize,
     max_events: usize,
+    path: PathBuf,
+}
+
+impl std::fmt::Debug for Link {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Link")
+            .field("path", &self.path)
+            .field("max_block", &self.max_block)
+            .field("max_events", &self.max_events)
+            .finish()
+    }
 }
 
 impl Link {
@@ -85,6 +96,7 @@ impl Link {
             map,
             max_block,
             max_events,
+            path: path.to_path_buf(),
         };
         link.store(W_MAX_BLOCK, max_block as u32);
         link.store(W_MAX_EVENTS, max_events as u32);
@@ -108,6 +120,7 @@ impl Link {
             map,
             max_block: 0,
             max_events: 0,
+            path: path.to_path_buf(),
         };
         if link.word(W_MAGIC).map(|w| w.load(Ordering::Acquire)) != Some(MAGIC)
             || link.load(W_VERSION) != VERSION
@@ -129,6 +142,11 @@ impl Link {
 
     pub fn max_block(&self) -> usize {
         self.max_block
+    }
+
+    /// The link's file.
+    pub fn path(&self) -> &Path {
+        &self.path
     }
 
     fn words(&self) -> &[AtomicU32] {

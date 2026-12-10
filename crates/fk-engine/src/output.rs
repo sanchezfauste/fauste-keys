@@ -3,12 +3,17 @@
 //! queues back to the conductor.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use fk_midi::MidiMessage;
 use fk_synth::{Buses, Instrument, Synth, SynthEvent};
 use rtrb::Producer;
 
+use fk_model::zones::KeyboardPart;
+use fk_plugins::link::Link;
+
 use crate::command::{Garbage, LoggedEvent, RenderEvent, SoundAdjust};
+use crate::plugin_out::{self, PluginSlot};
 
 /// Counters the render publishes once per block.
 #[derive(Debug, Default)]
@@ -40,12 +45,15 @@ pub(crate) struct Output {
     /// Per (group, channel, key): the key its note-on played, plus one
     /// (0 = none, [`DROPPED`] = dropped by a velocity zone).
     played: Vec<[u8; 128]>,
+    /// The keyboard parts' plugins, by channel of the keyboard group.
+    plugins: Vec<PluginSlot>,
 }
 
 impl Output {
     pub fn new(
         synth: Synth,
         buses: Buses,
+        max_block: usize,
         log: usize,
         events: Producer<RenderEvent>,
         garbage: Producer<Garbage>,
@@ -62,6 +70,9 @@ impl Output {
             counters: Counters::default(),
             adjusts: vec![SoundAdjust::NEUTRAL; crate::GROUPS * fk_synth::CHANNELS],
             played: vec![[0; 128]; crate::GROUPS * fk_synth::CHANNELS],
+            plugins: (0..KeyboardPart::ALL.len())
+                .map(|_| PluginSlot::new(max_block))
+                .collect(),
         }
     }
 
@@ -71,6 +82,78 @@ impl Output {
         self.cursor = 0;
         self.len = len;
         self.origin = origin;
+        for p in &mut self.plugins {
+            p.begin();
+        }
+    }
+
+    /// Asks the plugin parts for this chunk.
+    pub fn signal_plugins(&mut self) {
+        for p in &mut self.plugins {
+            p.signal(self.len);
+        }
+    }
+
+    /// Mixes what the plugin parts rendered (after [`Self::finish`]),
+    /// waiting at most `ratio` of the chunk's duration for each.
+    pub fn mix_plugins(&mut self, rate: u32, ratio: f32, misses_to_drop: u32) {
+        let block = Duration::from_secs_f64(self.len as f64 / f64::from(rate.max(1)));
+        let group_gain = self.synth.group_gain(crate::KEYBOARD);
+        for (ch, part) in KeyboardPart::ALL.into_iter().enumerate() {
+            let mut mods = self
+                .synth
+                .channel(crate::KEYBOARD, ch as u8)
+                .map(fk_synth::channel::ChannelState::mods)
+                .unwrap_or_default();
+            mods.gain *= group_gain;
+            let Some(p) = self.plugins.get_mut(ch) else {
+                continue;
+            };
+            if p.mix(
+                &mut self.buses,
+                self.len,
+                block,
+                ratio,
+                misses_to_drop,
+                &mods,
+            ) {
+                self.event(RenderEvent::PluginDropped(part));
+            }
+        }
+    }
+
+    /// Whether a keyboard channel plays a plugin.
+    fn plays_plugin(&self, channel: u8) -> bool {
+        self.plugins
+            .get(usize::from(channel))
+            .is_some_and(PluginSlot::is_plugin)
+    }
+
+    /// A keyboard channel plays `link` (`None`: its sampler sound). The
+    /// sampler's notes on it end when a plugin takes over; the old link
+    /// goes to the garbage queue (the caller checked there is room).
+    pub fn set_plugin(&mut self, channel: u8, link: Option<Arc<Link>>) {
+        let Some(p) = self.plugins.get_mut(usize::from(channel)) else {
+            if let Some(link) = link {
+                self.discard(Garbage::PluginLink(link));
+            }
+            return;
+        };
+        let starts = link.is_some();
+        if let Some(old) = p.set(link) {
+            self.discard(Garbage::PluginLink(old));
+        }
+        if starts {
+            self.render_to(self.cursor);
+            self.synth.handle(
+                crate::KEYBOARD,
+                &MidiMessage::ControlChange {
+                    ch: channel,
+                    cc: 123,
+                    value: 0,
+                },
+            );
+        }
     }
 
     /// Renders the synth to the chunk's end.
@@ -103,6 +186,20 @@ impl Output {
                 shifted_to: None,
             });
         }
+        if group == crate::KEYBOARD
+            && let Some(p) = self
+                .plugins
+                .get_mut(usize::from(msg.channel()))
+                .filter(|p| p.is_plugin())
+        {
+            let route = plugin_out::route(&msg);
+            if route.plugin {
+                p.push(self.cursor, &msg);
+            }
+            if !route.synth {
+                return;
+            }
+        }
         if let Some(SynthEvent::ProgramChange {
             group,
             channel,
@@ -125,6 +222,10 @@ impl Output {
     /// velocity zone dropped stays dropped under its new key. Each move is
     /// logged as a note-off of the key it left with `shifted_to` set.
     pub fn shift(&mut self, frame: usize, group: usize, ch: u8, pairs: &[(u8, u8)]) {
+        if group == crate::KEYBOARD && self.plays_plugin(ch) {
+            // A plugin's notes are not moved.
+            return;
+        }
         let i = group * fk_synth::CHANNELS + usize::from(ch);
         let Some(transpose) = self.adjusts.get(i).map(|a| a.transpose) else {
             return;

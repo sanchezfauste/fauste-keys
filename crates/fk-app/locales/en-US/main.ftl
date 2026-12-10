@@ -10,6 +10,8 @@ notice-unreadable = { $file }: cannot be read ({ $detail })
 notice-invalid = { $file }: not a valid file ({ $detail })
 notice-over-memory = { $file }: the sample memory limit of { $limit } MiB is reached; some sounds are missing
 notice-not-found = { $file }: does not exist
+notice-plugin-failed = { $file }: the plugin did not start ({ $detail }); the part plays its sampler sound
+notice-plugin-stopped = { $file }: the plugin stopped or was too slow; the part plays its sampler sound
 notice-permission-denied = { $file }: no permission to read it
 notice-damaged = { $file }: was damaged; a copy was kept and the defaults are used
 

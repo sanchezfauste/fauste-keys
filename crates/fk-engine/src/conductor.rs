@@ -18,8 +18,8 @@ use fk_midi::{MidiMessage, Song};
 use fk_model::chord::{Chord, ChordType};
 use fk_model::config::Config;
 use fk_model::control::{
-    ActionState, Binding, ControlAction, ControlEvent, Shortcut, SoundChoice, bind_control,
-    control_owner,
+    ActionState, Binding, ControlAction, ControlEvent, PluginSound, Shortcut, SoundChoice,
+    bind_control, control_owner,
 };
 use fk_model::note::PitchClass;
 use fk_model::registration::{Bank, FreezeGroup, PartSettings, Registration, bank_file_name};
@@ -29,6 +29,7 @@ use fk_model::soundmap::{Fallback, MapEntry, SoundMap, SoundRequest};
 use fk_model::tap::TapTempo;
 use fk_model::transport::Request;
 use fk_model::zones::{KeyboardPart, ZoneSettings};
+use fk_plugins::client::PluginEntry;
 use fk_synth::LoadOptions;
 use fk_synth::LoadWarning;
 use fk_synth::fx::EffectSettings;
@@ -36,6 +37,7 @@ use fk_synth::fx::EffectSettings;
 use crate::audio::{AudioOut, AudioReport};
 use crate::command::{RenderCommand, RenderEvent, SoundAdjust};
 use crate::loader::{Job, LoadError, Loaded, Loader, SongFile};
+use crate::plugins::{PartNews, Plugins};
 use crate::render::RenderLink;
 use crate::snapshot::{
     AppSnapshot, AudioHost, DEFAULT_PART_VOLUME, Front, Notice, PartSound, SongChannel, SongInfo,
@@ -89,6 +91,16 @@ pub enum Command {
         part: KeyboardPart,
         sound: SoundChoice,
     },
+    /// A keyboard part plays a CLAP instrument (`None`: its sampler sound).
+    SetKeyboardPlugin {
+        part: KeyboardPart,
+        plugin: Option<PluginSound>,
+    },
+    /// Looks for CLAP instruments in the plugin folders and the system's.
+    ScanPlugins,
+    /// The plugin list as kept from the last scan (at start; not a change
+    /// to save).
+    SetPluginList(Vec<PluginEntry>),
     SetZones(ZoneSettings),
     /// The registration banks as loaded at start; none gives one empty
     /// bank. Not a change to save.
@@ -334,6 +346,9 @@ pub struct Conductor {
     rotary_fast: bool,
     /// An insert previewed during a drag and not saved yet.
     insert_unsaved: bool,
+    plugins: Plugins,
+    plugin_list: Arc<Vec<PluginEntry>>,
+    plugins_revision: u64,
 }
 
 impl Conductor {
@@ -365,6 +380,7 @@ impl Conductor {
             stop: Arc::clone(&stop),
         };
         let split = config.arranger.split_point;
+        let (link_rate, link_block) = (link.sample_rate, link.max_block);
         let mut c = Conductor {
             config,
             revision: 0,
@@ -434,13 +450,25 @@ impl Conductor {
             front: Front::Style,
             rotary_fast: false,
             insert_unsaved: false,
+            plugins: Plugins::new(link_rate, link_block),
+            plugin_list: Arc::new(Vec::new()),
+            plugins_revision: 0,
         };
         let sources: Vec<PathBuf> = c.config.sound.sources.iter().map(PathBuf::from).collect();
         for path in sources {
             c.load_source(path);
         }
+        for part in KeyboardPart::ALL {
+            c.start_plugin(part);
+        }
         c.publish();
         (c, handle)
+    }
+
+    /// The plugin host helper to run (the one next to the program by
+    /// default). Parts already playing a plugin keep their process.
+    pub fn set_plugin_host(&mut self, host: PathBuf) {
+        self.plugins.set_host(host);
     }
 
     /// The device output; the conductor steps it with every round.
@@ -464,8 +492,13 @@ impl Conductor {
         while let Ok(e) = self.link.events.pop() {
             self.render_event(e);
         }
+        self.poll_plugins();
         // Dropped here, never on the audio thread.
-        while self.link.garbage.pop().is_ok() {}
+        while let Ok(g) = self.link.garbage.pop() {
+            if let crate::Garbage::PluginLink(link) = g {
+                crate::plugins::discard_link(link);
+            }
+        }
         if self.transport() != self.shown {
             self.changed = true;
         }
@@ -582,6 +615,11 @@ impl Conductor {
                 }
                 self.install_keyboard(part);
             }
+            Command::SetKeyboardPlugin { part, plugin } => self.set_keyboard_plugin(part, plugin),
+            Command::ScanPlugins => {
+                self.plugins.start_scan(&self.config.plugins.folders);
+            }
+            Command::SetPluginList(list) => self.plugin_list = Arc::new(list),
             Command::SetZones(z) => self.set_zones(z),
             Command::SetBanks(banks) => {
                 self.banks = if banks.is_empty() {
@@ -1099,6 +1137,9 @@ impl Conductor {
         cfg.sound.sources.clone_from(&old.sound.sources);
         cfg.sound.keyboard.clone_from(&old.sound.keyboard);
         cfg.sound.inserts = old.sound.inserts;
+        cfg.sound
+            .keyboard_plugins
+            .clone_from(&old.sound.keyboard_plugins);
         cfg.controls.bindings.clone_from(&old.controls.bindings);
         cfg.controls.shortcuts.clone_from(&old.controls.shortcuts);
         cfg.setlists.active.clone_from(&old.setlists.active);
@@ -1241,9 +1282,14 @@ impl Conductor {
     }
 
     /// The current set-up as a registration.
-    fn capture(&self, name: String) -> Registration {
+    fn capture(&mut self, name: String) -> Registration {
         let t = self.transport();
         let song_front = self.front == Front::Song && self.song.is_some();
+        let plugins: [Option<PluginSound>; 4] = std::array::from_fn(|i| {
+            self.plugins
+                .capture(i)
+                .or_else(|| self.config.sound.keyboard_plugins.get(i).cloned().flatten())
+        });
         let parts = std::array::from_fn(|i| PartSettings {
             sound: self.config.sound.keyboard.get(i).cloned().flatten(),
             volume: self
@@ -1262,8 +1308,7 @@ impl Conductor {
                 .get(i)
                 .copied()
                 .unwrap_or_default(),
-            // Plugins are captured in plan 4.5 task 5.
-            plugin: None,
+            plugin: plugins.get(i).cloned().flatten(),
         });
         let s = &self.config.sound;
         Registration {
@@ -1464,6 +1509,9 @@ impl Conductor {
                     k.clone_from(&p.sound);
                     self.revision += 1;
                     self.install_keyboard(part);
+                }
+                if self.config.sound.keyboard_plugins.get(i) != Some(&p.plugin) {
+                    self.set_keyboard_plugin(part, p.plugin.clone());
                 }
                 self.set_part_volume(part, p.volume);
                 self.set_octave(part, p.octave);
@@ -1726,7 +1774,88 @@ impl Conductor {
         }
     }
 
+    fn set_keyboard_plugin(&mut self, part: KeyboardPart, plugin: Option<PluginSound>) {
+        if let Some(slot) = self.config.sound.keyboard_plugins.get_mut(part_index(part)) {
+            *slot = plugin;
+            self.revision += 1;
+        }
+        self.start_plugin(part);
+    }
+
+    /// Ends the part's plugin process, if any, and starts the one the
+    /// configuration names; the render plays it once its process is
+    /// ready.
+    fn start_plugin(&mut self, part: KeyboardPart) {
+        let i = part_index(part);
+        if self.plugins.stop(i) {
+            self.send(RenderCommand::SetPlugin { part, link: None });
+        }
+        let Some(sound) = self.config.sound.keyboard_plugins.get(i).cloned().flatten() else {
+            return;
+        };
+        if let Err(why) = self.plugins.start(i, sound) {
+            self.plugin_failed(part, Some(why));
+        }
+    }
+
+    /// The part's plugin did not start (`why`) or ended: it plays its
+    /// sampler sound again.
+    fn plugin_failed(&mut self, part: KeyboardPart, why: Option<String>) {
+        let i = part_index(part);
+        let name = self
+            .config
+            .sound
+            .keyboard_plugins
+            .get(i)
+            .cloned()
+            .flatten()
+            .map_or_else(String::new, |p| p.name);
+        tracing::warn!(
+            "plugin {name} on part {i}: {}",
+            why.as_deref().unwrap_or("stopped or too slow")
+        );
+        self.push_notice(Notice {
+            file: name,
+            error: why.map_or(LoadError::PluginStopped, LoadError::PluginFailed),
+        });
+        if self.plugins.stop(i) {
+            self.send(RenderCommand::SetPlugin { part, link: None });
+        }
+        if let Some(slot) = self.config.sound.keyboard_plugins.get_mut(i) {
+            *slot = None;
+            self.revision += 1;
+        }
+    }
+
+    fn poll_plugins(&mut self) {
+        for (i, news) in self.plugins.poll() {
+            let Some(part) = KeyboardPart::ALL.get(i).copied() else {
+                continue;
+            };
+            self.changed = true;
+            match news {
+                PartNews::Ready(link) => self.send(RenderCommand::SetPlugin {
+                    part,
+                    link: Some(link),
+                }),
+                PartNews::Failed(why) => self.plugin_failed(part, why),
+            }
+        }
+        if let Some(found) = self.plugins.scan_result() {
+            self.changed = true;
+            if *self.plugin_list != found {
+                self.plugin_list = Arc::new(found);
+                self.plugins_revision += 1;
+            }
+        }
+    }
+
     fn render_event(&mut self, e: RenderEvent) {
+        if let RenderEvent::PluginDropped(part) = e {
+            self.changed = true;
+            self.plugin_failed(part, None);
+            return;
+        }
         if let RenderEvent::ProgramChange {
             group,
             channel,
@@ -1934,6 +2063,10 @@ impl Conductor {
             song_solos: self.song_solos,
             front: self.front,
             rotary_fast: self.rotary_fast,
+            plugins: Arc::clone(&self.plugin_list),
+            plugins_revision: self.plugins_revision,
+            plugin_scan_running: self.plugins.scanning(),
+            keyboard_plugins_live: std::array::from_fn(|i| self.plugins.live(i)),
             messages: self.messages.iter().cloned().collect(),
             zones: self.zones,
             part_volumes: self.part_volumes,

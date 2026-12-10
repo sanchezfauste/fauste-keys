@@ -11,6 +11,8 @@ mod keyboard;
 pub mod loader;
 mod output;
 mod parts;
+mod plugin_out;
+pub mod plugins;
 mod render;
 mod sequencer;
 pub mod snapshot;

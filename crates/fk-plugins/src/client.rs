@@ -329,6 +329,12 @@ impl HostProcess {
         }
     }
 
+    /// Sends a state to restore without waiting for the answer (the
+    /// plugin takes it before its first block when sent before `ready`).
+    pub fn send_load(&mut self, bytes: &[u8]) -> bool {
+        self.send(&format!("load {}", B64.encode(bytes)))
+    }
+
     /// Closes the helper's stdin, which ends it.
     pub fn close_input(&mut self) {
         self.stdin = None;
