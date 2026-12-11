@@ -39,6 +39,35 @@ fn dot(ui: &mut Ui, name: String, color: egui::Color32) {
 
 /// Draws the header; the kind of file the library was asked for (the
 /// style or the song button), if it was.
+/// The record switch: lit with the time elapsed while recording.
+fn record(ui: &mut Ui, f: &Frame<'_>) {
+    let t = f.t;
+    let (text, name, look) = match f.snap.recording {
+        Some(since) => {
+            let s = since.elapsed().as_secs();
+            let time = format!("{:02}:{:02}", s / 60, s % 60);
+            (
+                format!("{} {time}", egui_phosphor::regular::RECORD),
+                t.tr_args("header-recording", &[("time", time.as_str().into())]),
+                Look::Lit,
+            )
+        }
+        None => (
+            format!("{} {}", egui_phosphor::regular::RECORD, t.tr("header-rec")),
+            t.tr("action-record"),
+            Look::Plain,
+        ),
+    };
+    if button(ui, &text, &name, true, look, vec2(84.0, 24.0)).clicked() {
+        f.send(Command::Control(ControlAction::Record));
+    }
+    if f.snap.recording.is_some() {
+        // The time moves on its own.
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(250));
+    }
+}
+
 pub fn show(ui: &mut Ui, f: &Frame<'_>) -> Option<fk_library::FileKind> {
     let mut library = None;
     let t = f.t;
@@ -95,6 +124,8 @@ pub fn show(ui: &mut Ui, f: &Frame<'_>) -> Option<fk_library::FileKind> {
             )
         };
         value(ui, bar);
+        ui.add_space(16.0);
+        record(ui, f);
     });
     ui.horizontal(|ui| {
         caption(ui, t.tr("header-chord"));

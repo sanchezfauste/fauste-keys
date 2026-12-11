@@ -65,6 +65,8 @@ pub enum ControlAction {
     Pad(u8),
     /// Stops every phrase pad.
     PadsStop,
+    /// Starts or stops recording the performance (Phase 6).
+    Record,
 }
 
 /// The state the toggles and steps start from.
@@ -116,7 +118,8 @@ impl ControlAction {
             | Self::StylePreset(_)
             | Self::Harmony
             | Self::Pad(_)
-            | Self::PadsStop => return None,
+            | Self::PadsStop
+            | Self::Record => return None,
             Self::TempoUp => Request::SetTempo(
                 s.tempo
                     .saturating_add(TEMPO_STEP)

@@ -173,7 +173,8 @@ sound substitutions), `favourites.json` (the favourite styles) and
 `registrations/` (one file per registration bank) and `setlists/` (one
 file per setlist), each with a few
 backups, `library.sqlite` (the library's index, rebuilt
-if deleted), `window.ron` (the window's size and place) and `logs/`
+if deleted), `window.ron` (the window's size and place), `Recordings/`
+(your [recordings](recording.md)) and `logs/`
 (the log, and a crash report if the interface ever fails). Setting the
 environment variable `FAUSTE_KEYS_HOME` to another folder starts the app
 with a separate state there.

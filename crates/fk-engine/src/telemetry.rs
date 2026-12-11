@@ -101,6 +101,8 @@ telemetry! {
     song_tempo: AtomicU32 => u32,
     /// Bit n: pad n plays; bit 4 + n: it waits for its beat (Phase 5).
     pads: AtomicU32 => u32,
+    /// Recording passes and events a full queue dropped (Phase 6, R41).
+    record_dropped: AtomicU64 => u64,
 }
 
 impl Telemetry {

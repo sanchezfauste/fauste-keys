@@ -202,5 +202,9 @@ pub fn notice_text(t: &I18n, n: &Notice) -> String {
             "notice-plugin-window",
             &[file, ("detail", Arg::from(d.as_str()))],
         ),
+        LoadError::RecordingFailed(d) => t.tr_args(
+            "notice-recording-failed",
+            &[file, ("detail", Arg::from(d.as_str()))],
+        ),
     }
 }

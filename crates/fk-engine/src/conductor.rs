@@ -296,6 +296,15 @@ pub struct Conductor {
     phrases: [Option<Arc<crate::pads::Phrase>>; 4],
     /// Each pad's loop and transpose settings as the render has them.
     pad_flags: [(bool, bool); 4],
+    /// The recording in progress and when it began (Phase 6, R40).
+    recording: Option<(crate::recorder::Recording, Instant)>,
+    /// The render's `record_dropped` count when the recording began.
+    record_dropped_base: u64,
+    /// Where recordings go when `recording.folder` is not set.
+    recordings_dir: PathBuf,
+    /// Each (group, channel)'s last bank and program, written at the start
+    /// of a recording's MIDI file (R42).
+    programs: [[Option<(u16, u8)>; 16]; crate::GROUPS],
     style_sounds: Vec<PartSound>,
     keyboard: [Option<String>; 4],
     substitutions: Vec<Substitution>,
@@ -484,6 +493,10 @@ impl Conductor {
             plugins: Plugins::new(link_rate, link_block),
             plugin_list: Arc::new(Vec::new()),
             plugins_revision: 0,
+            recording: None,
+            record_dropped_base: 0,
+            recordings_dir: PathBuf::from("Recordings"),
+            programs: [[None; 16]; crate::GROUPS],
         };
         c.sync_pads();
         let sources: Vec<PathBuf> = c.config.sound.sources.iter().map(PathBuf::from).collect();
@@ -525,6 +538,14 @@ impl Conductor {
             self.render_event(e);
         }
         self.poll_plugins();
+        if self
+            .recording
+            .as_ref()
+            .is_some_and(|(r, _)| r.is_finished())
+        {
+            // The writer stopped on its own: a write failed.
+            self.finish_recording();
+        }
         // Dropped here, never on the audio thread.
         while let Ok(g) = self.link.garbage.pop() {
             if let crate::Garbage::PluginLink(link) = g {
@@ -583,6 +604,8 @@ impl Conductor {
                         break;
                     }
                 }
+                // Quitting while recording keeps the files (R43).
+                self.finish_recording();
             })
     }
 
@@ -1030,6 +1053,14 @@ impl Conductor {
             }
             ControlAction::PadsStop => {
                 self.send(RenderCommand::Pad(crate::pads::PadRequest::StopAll));
+                return;
+            }
+            ControlAction::Record => {
+                if self.recording.is_some() {
+                    self.finish_recording();
+                } else {
+                    self.start_recording(now);
+                }
                 return;
             }
             ControlAction::Harmony => {
@@ -2180,6 +2211,19 @@ impl Conductor {
             bank,
             program,
         } = e
+            && let Some(slot) = self
+                .programs
+                .get_mut(usize::from(group))
+                .and_then(|g| g.get_mut(usize::from(channel)))
+        {
+            *slot = Some((bank, program));
+        }
+        if let RenderEvent::ProgramChange {
+            group,
+            channel,
+            bank,
+            program,
+        } = e
             && usize::from(group) == ACCOMPANIMENT
         {
             self.changed = true;
@@ -2336,11 +2380,109 @@ impl Conductor {
         }
     }
 
+    /// Where recordings go: `recording.folder`, else the app's folder.
+    pub fn set_recordings_dir(&mut self, dir: PathBuf) {
+        self.recordings_dir = dir;
+    }
+
+    fn start_recording(&mut self, now: Instant) {
+        let dir = self
+            .config
+            .recording
+            .folder
+            .as_ref()
+            .map_or_else(|| self.recordings_dir.clone(), PathBuf::from);
+        let stamp = jiff::Zoned::now().strftime("%Y-%m-%d %H-%M-%S").to_string();
+        let free = |n: u32| {
+            let name = if n == 0 {
+                stamp.clone()
+            } else {
+                format!("{stamp} ({})", n + 1)
+            };
+            (
+                dir.join(format!("{name}.wav")),
+                dir.join(format!("{name}.mid")),
+            )
+        };
+        let (wav, mid) = (0..1000)
+            .map(free)
+            .find(|(w, m)| !w.exists() && !m.exists())
+            .unwrap_or_else(|| free(0));
+        let setup: Vec<crate::recorder::Setup> = self
+            .programs
+            .iter()
+            .enumerate()
+            .flat_map(|(g, chs)| {
+                chs.iter()
+                    .enumerate()
+                    .filter_map(move |(ch, p)| p.map(|(b, pr)| (g as u8, ch as u8, b, pr)))
+            })
+            .collect();
+        let rate = self.link.sample_rate;
+        let r = &self.config.recording;
+        let samples = (u64::from(rate) * u64::from(r.queue_ms) / 1000 * 2) as usize;
+        let started = std::fs::create_dir_all(&dir).and_then(|()| {
+            crate::recorder::Recording::start(
+                wav.clone(),
+                mid,
+                rate,
+                setup,
+                self.link.telemetry.tempo(),
+                (samples, r.midi_queue as usize),
+            )
+        });
+        match started {
+            Ok((rec, tap)) => {
+                tracing::info!("recording to {}", wav.display());
+                self.record_dropped_base = self.link.telemetry.record_dropped();
+                self.send(RenderCommand::Record(Some(Box::new(tap))));
+                self.recording = Some((rec, now));
+                self.changed = true;
+            }
+            Err(e) => self.recording_failed(&wav, &e),
+        }
+    }
+
+    /// Stops the recording, if any, and finishes its files (R43).
+    pub fn finish_recording(&mut self) {
+        let Some((rec, _)) = self.recording.take() else {
+            return;
+        };
+        self.changed = true;
+        self.send(RenderCommand::Record(None));
+        let dropped = self
+            .link
+            .telemetry
+            .record_dropped()
+            .saturating_sub(self.record_dropped_base);
+        match rec.stop() {
+            Ok(s) => tracing::info!(
+                "recording finished: {} frames, {dropped} passes or events dropped",
+                s.frames
+            ),
+            Err(e) => self.recording_failed(&self.recordings_dir.clone(), &e),
+        }
+    }
+
+    fn recording_failed(&mut self, path: &Path, e: &std::io::Error) {
+        tracing::warn!("recording {}: {e}", path.display());
+        let file = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        self.push_notice(Notice {
+            file,
+            error: LoadError::RecordingFailed(e.to_string()),
+        });
+    }
+
     fn publish(&mut self) {
         self.changed = false;
         self.shown = self.transport();
         self.shown_audio = self.audio.as_ref().map(AudioOut::report);
         let snap = AppSnapshot {
+            recording: self.recording.as_ref().map(|(_, at)| *at),
+            record_dropped_base: self.record_dropped_base,
             config: Arc::new(self.config.clone()),
             config_revision: self.revision,
             style: self.style.clone(),

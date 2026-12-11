@@ -14,6 +14,7 @@ pub mod pads;
 mod parts;
 mod plugin_out;
 pub mod plugins;
+pub mod recorder;
 mod render;
 mod sequencer;
 pub mod snapshot;

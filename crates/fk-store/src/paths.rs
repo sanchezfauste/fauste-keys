@@ -35,6 +35,12 @@ impl AppPaths {
         self.data.join("config.json")
     }
 
+    /// Where recordings go unless the configuration names a folder
+    /// (Phase 6).
+    pub fn recordings_dir(&self) -> PathBuf {
+        self.data.join("Recordings")
+    }
+
     /// The user's sound map (spec §4.3).
     pub fn sound_map_file(&self) -> PathBuf {
         self.data.join("soundmap.json")
