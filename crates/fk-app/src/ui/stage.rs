@@ -138,25 +138,57 @@ pub fn show(ui: &mut Ui, f: &Frame<'_>) {
         }
     });
     ui.add_space(16.0);
+    // The entry's text, unless a song's own lyrics are showing.
+    let lyrics = song_front && f.snap.song.as_ref().is_some_and(|s| !s.lyrics.is_empty());
+    let text = f
+        .snap
+        .setlist_entry
+        .and_then(|n| active(f).and_then(|l| l.entries.get(n)))
+        .map(|e| e.text.trim())
+        .filter(|t| !t.is_empty() && !lyrics);
+    match text {
+        Some(text) => {
+            ui.columns(2, |cols| {
+                if let [left, right] = cols {
+                    egui::ScrollArea::vertical()
+                        .id_salt("stage-text")
+                        .show(left, |ui| {
+                            ui.label(
+                                RichText::new(text)
+                                    .font(fonts::medium(16.0 * f.snap.config.ui.lyrics_scale)),
+                            );
+                        });
+                    setlist(right, f);
+                }
+            });
+        }
+        None => setlist(ui, f),
+    }
+}
+
+/// The active setlist, the current entry marked.
+fn setlist(ui: &mut Ui, f: &Frame<'_>) {
     if let Some(list) = active(f) {
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            for (i, e) in list.entries.iter().enumerate() {
-                let here = f.snap.setlist_entry == Some(i);
-                let (text, color) = match entry_text(f, e) {
-                    Some(s) => (s, if here { theme::ACCENT } else { theme::TEXT }),
-                    None => (e.bank.clone(), theme::NEUTRAL_500),
-                };
-                let mark = if here {
-                    egui_phosphor::regular::CARET_RIGHT
-                } else {
-                    " "
-                };
-                ui.label(
-                    RichText::new(format!("{mark} {}. {text}", i + 1))
-                        .font(fonts::medium(20.0))
-                        .color(color),
-                );
-            }
-        });
+        egui::ScrollArea::vertical()
+            .id_salt("stage-setlist")
+            .show(ui, |ui| {
+                for (i, e) in list.entries.iter().enumerate() {
+                    let here = f.snap.setlist_entry == Some(i);
+                    let (text, color) = match entry_text(f, e) {
+                        Some(s) => (s, if here { theme::ACCENT } else { theme::TEXT }),
+                        None => (e.bank.clone(), theme::NEUTRAL_500),
+                    };
+                    let mark = if here {
+                        egui_phosphor::regular::CARET_RIGHT
+                    } else {
+                        " "
+                    };
+                    ui.label(
+                        RichText::new(format!("{mark} {}. {text}", i + 1))
+                            .font(fonts::medium(20.0))
+                            .color(color),
+                    );
+                }
+            });
     }
 }

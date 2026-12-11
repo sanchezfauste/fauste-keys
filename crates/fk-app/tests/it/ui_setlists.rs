@@ -255,3 +255,39 @@ fn add_the_current_song_sends_a_song_entry() {
         "{e:?}"
     );
 }
+
+#[test]
+fn an_entrys_text_is_typed_in_the_editor() {
+    let (mut h, fake) = harness();
+    with_setlist(&fake);
+    h.run_steps(2);
+    open_editor(&mut h);
+    h.get_by_label("Text for entry 2").click();
+    h.run_steps(2);
+    h.get_by_label("Text of entry 2").click();
+    h.run_steps(1);
+    h.get_by_label("Text of entry 2").type_text("Intro x2");
+    h.run_steps(1);
+    h.get_by_label("Remove entry 1").click();
+    h.run_steps(2);
+    assert!(fake.commands().iter().any(|c| matches!(
+        c,
+        Command::SetSetlistText { index: 1, text, .. } if text == "Intro x2"
+    )));
+}
+
+#[test]
+fn stage_mode_shows_the_current_entrys_text() {
+    let (mut h, fake) = harness();
+    with_setlist(&fake);
+    fake.set(|snap| {
+        let mut lists = (*snap.setlists).clone();
+        lists[0].entries[0].text = "Verse: C G Am F".to_owned();
+        snap.setlists = Arc::new(lists);
+        let mut c = (*snap.config).clone();
+        c.ui.stage_mode = true;
+        snap.config = Arc::new(c);
+    });
+    h.run_steps(2);
+    assert!(h.query_by_label_contains("Verse: C G Am F").is_some());
+}

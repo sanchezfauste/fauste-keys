@@ -66,6 +66,8 @@ pub struct SetlistPanel {
     /// is being typed in.
     draft: Option<Setlist>,
     typing: bool,
+    /// The entry whose stage text is open for editing.
+    text_for: Option<usize>,
 }
 
 impl SetlistPanel {
@@ -147,6 +149,13 @@ impl SetlistPanel {
                     note: d.note.clone(),
                 });
             }
+            if d.text != s.text {
+                out.push(Command::SetSetlistText {
+                    file: draft.file.clone(),
+                    index,
+                    text: d.text.clone(),
+                });
+            }
         }
         out
     }
@@ -178,6 +187,7 @@ impl SetlistPanel {
         let mut commit = false;
         let mut actions: Vec<Command> = Vec::new();
         let mut typing = false;
+        let mut text_for = self.text_for;
         egui::Window::new(t.tr("setlists-title"))
             .open(&mut open)
             .collapsible(false)
@@ -276,6 +286,24 @@ impl SetlistPanel {
                             });
                             typing |= r.has_focus();
                             commit |= r.lost_focus();
+                            let text = t.tr_args("setlist-text-open", &[("n", number.into())]);
+                            let look = if text_for == Some(i) {
+                                Look::On
+                            } else {
+                                Look::Plain
+                            };
+                            if button(
+                                ui,
+                                egui_phosphor::regular::TEXT_AA,
+                                &text,
+                                true,
+                                look,
+                                SMALL,
+                            )
+                            .clicked()
+                            {
+                                text_for = if text_for == Some(i) { None } else { Some(i) };
+                            }
                             let up = t.tr_args("setlist-move-up", &[("n", number.into())]);
                             if button(
                                 ui,
@@ -329,6 +357,21 @@ impl SetlistPanel {
                             ui.end_row();
                         }
                     });
+                if let Some(i) = text_for
+                    && let Some(e) = draft.entries.get_mut(i)
+                {
+                    let number = i + 1;
+                    let name = t.tr_args("setlist-text", &[("n", number.into())]);
+                    let r = ui.add(
+                        egui::TextEdit::multiline(&mut e.text)
+                            .hint_text(t.tr("setlist-text-hint"))
+                            .desired_rows(6)
+                            .desired_width(f32::INFINITY),
+                    );
+                    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, &name));
+                    typing |= r.has_focus();
+                    commit |= r.lost_focus();
+                }
                 ui.separator();
                 let add = t.tr("setlist-add-current");
                 let recalled = f.snap.recalled.clone();
@@ -362,7 +405,9 @@ impl SetlistPanel {
                     });
                 }
             });
+        self.text_for = text_for;
         if !open {
+            self.text_for = None;
             self.close(f);
             for c in actions {
                 f.send(c);
@@ -379,6 +424,7 @@ impl SetlistPanel {
                 f.send(c);
             }
             self.draft = None;
+            self.text_for = None;
             typing = false;
         }
         self.typing = typing;

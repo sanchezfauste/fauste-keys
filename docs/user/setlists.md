@@ -26,8 +26,9 @@ current song between two arrows, and **Setlists…**.
 - choose the setlist in use, or create one with **New setlist**;
 - rename it in **Setlist name**;
 - each entry shows its bank, slot and registration name (greyed when it
-  is not found), or, for a song, *Song:* and its file name; a note field, and buttons to move it up or down or
-  remove it;
+  is not found), or, for a song, *Song:* and its file name; a note field, a
+  text button (Aa) that opens a larger field for the song's lyrics,
+  chords or cues, and buttons to move it up or down or remove it;
 - **Add the current registration** appends the registration you last
   recalled; **Add the current song** appends the loaded MIDI song (going
   to it loads it stopped and in front, keeping the keyboard sounds; a
@@ -48,7 +49,10 @@ screen). The window goes full screen and shows:
   [MIDI song](songs.md) in front: the song's transport and position,
   and its lyrics large);
 - the chord, tempo and bar;
-- the setlist, with the current song marked.
+- the setlist, with the current song marked, and beside it the current
+  entry's text, large and scrollable (its size follows **Lyrics size on stage**
+  in the interface settings); a MIDI song's own lyrics take its place
+  while the song is in front.
 
 Everything else is hidden. **F11** or **Leave stage mode** returns to
 the normal screen. Escape stays Panic. Stage mode is a setting, so the

@@ -306,3 +306,18 @@ mod songs {
         assert_eq!(rig.snap().setlist_entry, Some(3));
     }
 }
+
+#[test]
+fn an_entry_keeps_its_text() {
+    let mut rig = rig();
+    rig.send(Command::SetSetlistText {
+        file: file(),
+        index: 0,
+        text: "Verse: C G\nChorus: F".to_owned(),
+    });
+    rig.tick(10);
+    let snap = rig.snap();
+    let gig = snap.setlists.iter().find(|l| l.file == "Gig.json").unwrap();
+    assert_eq!(gig.entries[0].text, "Verse: C G\nChorus: F");
+    assert_eq!(gig.revision, 1);
+}
