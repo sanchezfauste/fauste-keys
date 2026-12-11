@@ -17,6 +17,8 @@ pub struct SetlistEntry {
     /// A MIDI song file: the entry loads it (bank and slot are then
     /// ignored).
     pub song: Option<String>,
+    /// Lyrics, chords or cues, shown large in stage mode (Phase 5).
+    pub text: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

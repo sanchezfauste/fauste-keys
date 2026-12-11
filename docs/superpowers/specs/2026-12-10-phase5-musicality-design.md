@@ -228,6 +228,14 @@ Right3`, channel 2); the roadmap item needs no more work.
   song with lyrics plays.
 - Setlist files load leniently: a file without `text` keeps working.
 
+### As built (plan 5.5)
+
+- Each entry of the setlist editor has a text button that opens a
+  multi-line field under the list; typed text is sent like a note
+  (`Command::SetSetlistText`).
+- Stage mode puts the text in a column beside the setlist, at 16 px
+  times `ui.lyrics_scale`; with no text the setlist keeps the width.
+
 ## Configuration
 
 | Key | Default | Range |

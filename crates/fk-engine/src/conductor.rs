@@ -146,6 +146,12 @@ pub enum Command {
         index: usize,
         note: String,
     },
+    /// Sets the stage text of entry `index` of the setlist kept in `file`.
+    SetSetlistText {
+        file: String,
+        index: usize,
+        text: String,
+    },
     /// Moves an entry of the setlist kept in `file` from one place to
     /// another; the current song follows its entry.
     MoveSetlistEntry {
@@ -744,6 +750,17 @@ impl Conductor {
                         .and_then(|l| l.entries.get_mut(index))
                 {
                     e.note = note;
+                    self.setlist_edited(at);
+                }
+            }
+            Command::SetSetlistText { file, index, text } => {
+                if let Some(at) = self.setlist_at(&file)
+                    && let Some(e) = self
+                        .setlists
+                        .get_mut(at)
+                        .and_then(|l| l.entries.get_mut(index))
+                {
+                    e.text = text;
                     self.setlist_edited(at);
                 }
             }

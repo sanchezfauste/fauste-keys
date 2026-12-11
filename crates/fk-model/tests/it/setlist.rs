@@ -55,3 +55,13 @@ fn settings_defaults() {
     assert!(!c.ui.stage_mode);
     assert!(c.setlists.active.is_empty());
 }
+
+#[test]
+fn an_entry_without_text_loads_with_an_empty_one() {
+    let e: fk_model::setlist::SetlistEntry =
+        serde_json::from_str(r#"{"bank":"Gig","slot":1,"note":"Opener"}"#).expect("loads");
+    assert!(e.text.is_empty());
+    let with: fk_model::setlist::SetlistEntry =
+        serde_json::from_str(r#"{"bank":"Gig","text":"Verse: C G\nChorus: F"}"#).expect("loads");
+    assert_eq!(with.text, "Verse: C G\nChorus: F");
+}
