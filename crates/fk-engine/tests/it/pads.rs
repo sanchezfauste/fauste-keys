@@ -309,3 +309,91 @@ fn a_phrase_is_the_files_first_channel_with_notes() {
         ]
     );
 }
+
+#[test]
+fn a_stopped_pad_lets_go_of_its_pedal_and_controllers() {
+    let (mut r, mut h) = render();
+    let p = Arc::new(Phrase {
+        events: vec![
+            (
+                0,
+                MidiMessage::ControlChange {
+                    ch: 0,
+                    cc: 64,
+                    value: 127,
+                },
+            ),
+            (
+                0,
+                MidiMessage::NoteOn {
+                    ch: 0,
+                    key: 60,
+                    vel: 100,
+                },
+            ),
+            (
+                240,
+                MidiMessage::NoteOff {
+                    ch: 0,
+                    key: 60,
+                    vel: 0,
+                },
+            ),
+        ],
+        ..(*phrase(60, false)).clone()
+    });
+    set_pad(&mut h, true, p);
+    press(&mut h);
+    run(&mut r, BLOCK);
+    send(&mut h, RenderCommand::Pad(PadRequest::StopAll));
+    run(&mut r, BLOCK);
+    let log: Vec<MidiMessage> = r
+        .event_log()
+        .iter()
+        .filter(|e| usize::from(e.group) == KEYBOARD)
+        .map(|e| e.msg)
+        .collect();
+    assert!(
+        log.contains(&MidiMessage::ControlChange {
+            ch: 4,
+            cc: 64,
+            value: 0
+        }),
+        "{log:?}"
+    );
+    assert!(log.contains(&MidiMessage::ControlChange {
+        ch: 4,
+        cc: 121,
+        value: 0
+    }));
+}
+
+#[test]
+fn a_pad_follows_the_transpose_with_or_without_a_chord() {
+    let (mut r, mut h) = render();
+    send(&mut h, RenderCommand::Transport(Request::Transpose(2)));
+    // No chord held, following the chord.
+    set_pad(&mut h, false, phrase(60, false));
+    // Pad 2 plays as written: still transposed.
+    send(
+        &mut h,
+        RenderCommand::SetPad {
+            pad: 1,
+            phrase: Some(phrase(64, false)),
+            looped: false,
+            transpose: false,
+        },
+    );
+    press(&mut h);
+    send(&mut h, RenderCommand::Pad(PadRequest::Press(1)));
+    run(&mut r, BLOCK);
+    let ons: Vec<(u8, u8)> = r
+        .event_log()
+        .iter()
+        .filter_map(|e| match e.msg {
+            MidiMessage::NoteOn { ch, key, vel } if vel > 0 && ch >= 4 => Some((ch, key)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(ons, vec![(4, 62), (5, 66)]);
+}

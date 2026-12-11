@@ -332,7 +332,7 @@ impl Render {
         self.pads.advance(
             len,
             self.transport.tempo(),
-            self.keyboard.chord(),
+            (self.keyboard.chord(), self.transport.transpose()),
             &mut self.out,
         );
         self.out.finish();

@@ -20,6 +20,8 @@ pub const PADS: usize = 4;
 pub const FIRST_CHANNEL: u8 = 4;
 /// Marks a key with no sounding note.
 const NONE: u8 = u8::MAX;
+const SUSTAIN: u8 = 64;
+const RESET_CONTROLLERS: u8 = 121;
 
 /// A pad's phrase: one channel of a Standard MIDI File, made ready on the
 /// loader.
@@ -132,28 +134,39 @@ impl Pad {
         }
     }
 
+    /// Ends the pad's notes, lifts its pedal and resets its controllers,
+    /// so a stop or a new start never leaves the channel held or bent.
     fn release(&mut self, ch: u8, frame: usize, out: &mut Output) {
         for slot in self.sounding.iter_mut().filter(|s| **s != NONE) {
             let key = std::mem::replace(slot, NONE);
             out.emit(frame, KEYBOARD, MidiMessage::NoteOff { ch, key, vel: 0 });
         }
+        for cc in [SUSTAIN, RESET_CONTROLLERS] {
+            out.emit(
+                frame,
+                KEYBOARD,
+                MidiMessage::ControlChange { ch, cc, value: 0 },
+            );
+        }
     }
 
+    /// Plays `msg`. A note follows the chord (which carries the
+    /// transpose), or else the transpose alone; drums never move.
     fn play(
         &mut self,
         msg: MidiMessage,
         ch: u8,
-        chord: Option<Chord>,
+        (chord, transpose): (Option<Chord>, i8),
         frame: usize,
         out: &mut Output,
     ) {
         let drum = self.phrase.as_deref().is_some_and(|p| p.drum);
         match msg {
             MidiMessage::NoteOn { key, vel, .. } if vel > 0 => {
-                let played = if self.transpose && !drum {
-                    pad_key(key, chord)
-                } else {
-                    key
+                let played = match chord {
+                    _ if drum => key,
+                    Some(c) if self.transpose => pad_key(key, Some(c)),
+                    _ => (i16::from(key) + i16::from(transpose)).clamp(0, 127) as u8,
                 };
                 let Some(slot) = self.sounding.get_mut(usize::from(key)) else {
                     return;
@@ -294,8 +307,15 @@ impl Pads {
             })
     }
 
-    /// Plays this pass of `len` frames at `tempo` (BPM × 100) over `chord`.
-    pub fn advance(&mut self, len: usize, tempo: u32, chord: Option<Chord>, out: &mut Output) {
+    /// Plays this pass of `len` frames at `tempo` (BPM × 100) over `chord`
+    /// and the transport's transpose.
+    pub fn advance(
+        &mut self,
+        len: usize,
+        tempo: u32,
+        (chord, transpose): (Option<Chord>, i8),
+        out: &mut Output,
+    ) {
         let rate = self.rate;
         for (n, p) in self.pads.iter_mut().enumerate() {
             let ch = channel(n);
@@ -331,7 +351,8 @@ impl Pads {
                         break;
                     }
                     let frame = (f + (tick - p.pos).max(0.0) * tpf.recip()) as usize;
-                    p.play(msg, ch, chord, frame.min(len.saturating_sub(1)), out);
+                    let frame = frame.min(len.saturating_sub(1));
+                    p.play(msg, ch, (chord, transpose), frame, out);
                     p.next += 1;
                 }
                 if end < limit {

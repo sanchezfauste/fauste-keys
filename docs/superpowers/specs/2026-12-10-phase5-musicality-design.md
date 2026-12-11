@@ -204,6 +204,11 @@ Right3`, channel 2); the roadmap item needs no more work.
 - Settings: `pads.files`, `pads.looped` (off) and `pads.fixed` (off:
   the phrase follows the chord; on: "no transpose"). A phrase lasts its
   file's length rounded up to whole bars of its first time signature.
+- A melodic pad follows the transport's transpose (R25) like
+  everything else: through the chord when it follows one, on its own
+  when no chord is held or it plays as written. *(call.)*
+- Every pad stop, loop and new phrase lifts the pad channel's sustain
+  pedal and resets its controllers, so nothing is left held or bent.
 - The style stopping stops every pad at once; so do Panic and
   `PadsStop`. Pressing a waiting pad cancels it. *(call.)*
 - A registration keeps the four files and restores them with the
