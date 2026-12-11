@@ -228,9 +228,12 @@ Right3`, channel 2); the roadmap item needs no more work.
 | Key | Default | Range |
 |---|---|---|
 | `arranger.chord_window_ms` | 50 | 0..=500 |
-| `harmony.volume` | 80 | 0..=100 |
-| `harmony.echo_repeats` | 3 | 1..=8 |
-| `limits.pad_file_bytes` | 1 MiB | 1 KiB..=16 MiB |
+| `arranger.harmony.volume` | 80 | 0..=100 |
+| `arranger.harmony.echo_repeats` | 3 | 1..=8 |
+
+*(As built: harmony settings live under `arranger.harmony` (plan 5.3);
+pad files share `limits.max_smf_bytes` with MIDI songs instead of a
+limit of their own (plan 5.4).)*
 
 ## Testing
 
