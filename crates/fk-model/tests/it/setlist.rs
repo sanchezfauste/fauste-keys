@@ -57,7 +57,7 @@ fn settings_defaults() {
 }
 
 #[test]
-fn an_entry_without_text_loads_with_none() {
+fn an_entry_without_text_loads_with_an_empty_one() {
     let e: fk_model::setlist::SetlistEntry =
         serde_json::from_str(r#"{"bank":"Gig","slot":1,"note":"Opener"}"#).expect("loads");
     assert!(e.text.is_empty());

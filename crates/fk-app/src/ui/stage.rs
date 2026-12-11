@@ -144,8 +144,9 @@ pub fn show(ui: &mut Ui, f: &Frame<'_>) {
         .snap
         .setlist_entry
         .and_then(|n| active(f).and_then(|l| l.entries.get(n)))
-        .map(|e| e.text.trim())
-        .filter(|t| !t.is_empty() && !lyrics);
+        // Leading spaces stay: a chord line over a lyric is indented.
+        .map(|e| e.text.trim_end())
+        .filter(|t| !t.trim().is_empty() && !lyrics);
     match text {
         Some(text) => {
             ui.columns(2, |cols| {

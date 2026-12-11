@@ -165,6 +165,7 @@ impl SetlistPanel {
         for c in self.pending(f) {
             f.send(c);
         }
+        self.text_for = None;
         self.open = false;
         self.draft = None;
         self.typing = false;
@@ -303,6 +304,9 @@ impl SetlistPanel {
                             .clicked()
                             {
                                 text_for = if text_for == Some(i) { None } else { Some(i) };
+                                // The field closing or moving sends what was
+                                // typed in it.
+                                commit = true;
                             }
                             let up = t.tr_args("setlist-move-up", &[("n", number.into())]);
                             if button(
@@ -364,6 +368,7 @@ impl SetlistPanel {
                     let name = t.tr_args("setlist-text", &[("n", number.into())]);
                     let r = ui.add(
                         egui::TextEdit::multiline(&mut e.text)
+                            .id_salt(("setlist-text", file.as_str(), i))
                             .hint_text(t.tr("setlist-text-hint"))
                             .desired_rows(6)
                             .desired_width(f32::INFINITY),
