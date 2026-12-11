@@ -36,6 +36,10 @@ pub struct InputEvent {
 pub enum RenderCommand {
     /// A transport request (start/stop, variations, fills, tempo…).
     Transport(Request),
+    /// Starts copying the mix and the synth's messages into a recording's
+    /// queues (Phase 6, R41), or stops; the tap it replaces leaves through
+    /// the garbage queue.
+    Record(Option<Box<crate::recorder::RecordTap>>),
     /// The style to play; the one it replaces leaves through the garbage
     /// queue.
     LoadStyle(Arc<Style>),
@@ -140,6 +144,7 @@ pub enum Garbage {
     SongSounds(Arc<SongSounds>),
     Phrase(Arc<crate::pads::Phrase>),
     PluginLink(Arc<Link>),
+    Tap(Box<crate::recorder::RecordTap>),
 }
 
 /// A message the render sent to the synth, for tests and listening

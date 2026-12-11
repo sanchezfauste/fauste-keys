@@ -2,6 +2,7 @@
 //! frame (sample-accurate events, spec §4.1 step 6), the event log, and the
 //! queues back to the conductor.
 
+use crate::recorder::{RecEvent, RecordTap};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -22,10 +23,13 @@ pub(crate) struct Counters {
     pub sysex_ignored: u64,
     pub foreign_channel_events: u64,
     pub commands_deferred: u64,
+    pub record_dropped: u64,
 }
 
 /// A note-on a velocity zone dropped.
 const DROPPED: u8 = u8::MAX;
+/// The velocity a recording gives a note moved without an attack.
+const SHIFTED_VELOCITY: u8 = 64;
 
 pub(crate) struct Output {
     pub synth: Synth,
@@ -47,6 +51,8 @@ pub(crate) struct Output {
     played: Vec<[u8; 128]>,
     /// The keyboard parts' plugins, by channel of the keyboard group.
     plugins: Vec<PluginSlot>,
+    /// The recording in progress and the frame it began at (R41).
+    tap: Option<(Box<RecordTap>, u64)>,
 }
 
 impl Output {
@@ -74,6 +80,7 @@ impl Output {
             plugins: (0..KeyboardPart::ALL.len())
                 .map(|_| PluginSlot::new(max_block, plugin_events))
                 .collect(),
+            tap: None,
         }
     }
 
@@ -157,6 +164,46 @@ impl Output {
         }
     }
 
+    /// Starts recording into `tap`, or stops; the tap it replaces goes to
+    /// the garbage queue. The caller checked there is room.
+    pub fn set_tap(&mut self, tap: Option<Box<RecordTap>>) {
+        let start = self.origin;
+        if let Some((old, _)) = std::mem::replace(&mut self.tap, tap.map(|t| (t, start))) {
+            self.discard(Garbage::Tap(old));
+        }
+    }
+
+    /// Copies a message the synth received into the recording.
+    fn record(&mut self, group: usize, msg: MidiMessage) {
+        if let Some((tap, start)) = &mut self.tap {
+            let frame = (self.origin + self.cursor as u64).saturating_sub(*start);
+            let e = RecEvent {
+                frame,
+                group: group as u8,
+                msg,
+            };
+            if tap.midi.push(e).is_err() {
+                self.counters.record_dropped += 1;
+            }
+        }
+    }
+
+    /// Copies a pass of the master output into the recording, whole or
+    /// not at all.
+    pub fn record_audio(&mut self, left: &[f32], right: &[f32]) {
+        let Some((tap, _)) = &mut self.tap else {
+            return;
+        };
+        let len = left.len().min(right.len());
+        match tap.audio.write_chunk_uninit(2 * len) {
+            Ok(chunk) => {
+                let samples = left.iter().zip(right).take(len).flat_map(|(l, r)| [*l, *r]);
+                chunk.fill_from_iter(samples);
+            }
+            Err(_) => self.counters.record_dropped += 1,
+        }
+    }
+
     /// Renders the synth to the chunk's end.
     pub fn finish(&mut self) {
         self.render_to(self.len);
@@ -187,6 +234,7 @@ impl Output {
                 shifted_to: None,
             });
         }
+        self.record(group, msg);
         if group == crate::KEYBOARD
             && let Some(p) = self
                 .plugins
@@ -280,6 +328,24 @@ impl Output {
                     shifted_to: Some(actual_to),
                 });
             }
+            // A file has no move without an attack: the note ends and the
+            // new key starts at a middle velocity.
+            self.record(
+                group,
+                MidiMessage::NoteOff {
+                    ch,
+                    key: actual_from,
+                    vel: 0,
+                },
+            );
+            self.record(
+                group,
+                MidiMessage::NoteOn {
+                    ch,
+                    key: actual_to,
+                    vel: SHIFTED_VELOCITY,
+                },
+            );
         }
         self.synth
             .shift_notes(group, ch, actual.get(..n).unwrap_or(&[]));

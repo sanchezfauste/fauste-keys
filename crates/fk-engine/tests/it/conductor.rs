@@ -19,6 +19,8 @@ pub(crate) struct Rig {
     pub(crate) c: Conductor,
     pub(crate) h: ConductorHandle,
     pub(crate) r: Render,
+    /// The MIDI input, as the input thread feeds it.
+    pub(crate) input: rtrb::Producer<fk_engine::InputEvent>,
     now: Instant,
     dir: Option<tempfile::TempDir>,
 }
@@ -28,13 +30,14 @@ impl Rig {
         let mut s = settings();
         s.queue_capacity = cfg.tuning.render_queue_capacity as usize;
         let (r, handle) = Render::new(&s);
-        let (link, _input) = handle.split();
+        let (link, input) = handle.split();
         let now = Instant::now();
         let (c, h) = Conductor::new(cfg, SoundMap::default_map(), link, Loader::inline(), now);
         Rig {
             c,
             h,
             r,
+            input,
             now,
             dir: tempfile::tempdir().ok(),
         }

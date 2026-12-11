@@ -343,6 +343,10 @@ impl Render {
         );
         self.effects
             .process(&self.out.buses, len, &mut self.left, &mut self.right);
+        self.out.record_audio(
+            self.left.get(..len).unwrap_or(&[]),
+            self.right.get(..len).unwrap_or(&[]),
+        );
         self.frames += len as u64;
     }
 
@@ -361,6 +365,8 @@ impl Render {
             RenderCommand::SetSongSounds(_) => (self.song.sounds_room(), false),
             // The old phrase or, when it is the same, the new one.
             RenderCommand::SetPad { .. } => (1, false),
+            // The tap it replaces, if any.
+            RenderCommand::Record(_) => (1, false),
             _ => (0, false),
         }
     }
@@ -437,6 +443,7 @@ impl Render {
                 self.out.discard(Garbage::Touch(old));
             }
             RenderCommand::SetArranger(a) => self.arranger = a,
+            RenderCommand::Record(tap) => self.out.set_tap(tap),
             RenderCommand::LoadSong { song, sounds } => self.song.load(song, sounds, &mut self.out),
             RenderCommand::SetSongSounds(sounds) => self.song.set_sounds(sounds, &mut self.out),
             RenderCommand::SetPad {
@@ -640,6 +647,7 @@ impl Render {
         set::chord(t, chord_code(self.keyboard.chord()));
         set::tempo(t, self.transport.tempo());
         set::pads(t, self.pads.bits());
+        set::record_dropped(t, c.record_dropped);
         set::transport(t, TransportView::of(&self.transport).bits());
         let (section, bar, beat) = self
             .sequencer

@@ -20,6 +20,7 @@ crossbeam-channel.workspace = true
 arc-swap.workspace = true
 thread-priority.workspace = true
 tracing.workspace = true
+jiff.workspace = true
 
 [dev-dependencies]
 fk-plugins = { workspace = true, features = ["testing"] }

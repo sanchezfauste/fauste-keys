@@ -70,6 +70,9 @@ pub enum LoadError {
     PluginStopped,
     /// A plugin's window did not open, and why.
     PluginWindow(String),
+    /// A recording could not be made or written (Phase 6), and why; what
+    /// was written is kept.
+    RecordingFailed(String),
 }
 
 impl std::fmt::Display for LoadError {
@@ -90,6 +93,7 @@ impl std::fmt::Display for LoadError {
             LoadError::PluginFailed(e) => write!(f, "the plugin did not start: {e}"),
             LoadError::PluginStopped => f.write_str("the plugin stopped or was too slow"),
             LoadError::PluginWindow(e) => write!(f, "the plugin's window did not open: {e}"),
+            LoadError::RecordingFailed(e) => write!(f, "the recording failed: {e}"),
         }
     }
 }

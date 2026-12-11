@@ -65,6 +65,13 @@ pub fn show(ui: &mut Ui, f: &Frame<'_>, list: &mut StatusList) {
                 *list = toggle(*list, StatusList::Substitutions);
             }
         }
+        let lost = tel
+            .record_dropped()
+            .saturating_sub(f.snap.record_dropped_base);
+        if f.snap.recording.is_some() && lost > 0 {
+            ui.add_space(8.0);
+            small(ui, t.tr("status-recording-lost"), theme::PENDING);
+        }
         if let Some(last) = f.snap.messages.last() {
             ui.add_space(8.0);
             small(ui, notice_text(t, last), theme::PENDING);

@@ -145,6 +145,7 @@ impl Session {
         let loader = Loader::spawn(config.tuning.loader_threads as usize);
         let (mut conductor, handle) = Conductor::new(config.clone(), map.map, link, loader, now);
         conductor.attach_audio(audio);
+        conductor.set_recordings_dir(paths.recordings_dir());
         for n in damaged {
             let _ = handle.send(Command::Notice(n));
         }

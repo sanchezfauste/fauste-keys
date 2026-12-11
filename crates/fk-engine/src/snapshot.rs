@@ -52,6 +52,10 @@ pub struct AppSnapshot {
     pub part_volumes: [u8; 4],
     /// Each phrase pad has its phrase loaded (Phase 5).
     pub pads: [bool; 4],
+    /// When the recording in progress began (Phase 6).
+    pub recording: Option<std::time::Instant>,
+    /// The render's `record_dropped` count when the recording began.
+    pub record_dropped_base: u64,
     /// The gain of each channel group (keyboard, style, song).
     pub group_volumes: [f32; 3],
     /// The audio hosts and their output devices, once the services thread
@@ -144,6 +148,8 @@ pub struct SongChannel {
 impl Default for AppSnapshot {
     fn default() -> Self {
         AppSnapshot {
+            recording: None,
+            record_dropped_base: 0,
             config: Arc::default(),
             config_revision: 0,
             style: None,

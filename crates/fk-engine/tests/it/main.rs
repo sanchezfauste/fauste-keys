@@ -15,6 +15,7 @@ mod pads;
 mod parts;
 mod plugins;
 mod presets;
+mod recording;
 mod registrations;
 mod render;
 mod sequencer;

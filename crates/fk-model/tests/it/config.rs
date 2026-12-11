@@ -303,3 +303,17 @@ fn chord_window_has_default_and_range() {
     assert_eq!(c.arranger.chord_window_ms, 500);
     assert!(w.iter().any(|w| w.field == "arranger.chord_window_ms"));
 }
+
+#[test]
+fn recording_defaults_and_ranges() {
+    let mut c = Config::default();
+    assert_eq!(c.recording.folder, None);
+    assert_eq!(c.recording.queue_ms, 2000);
+    assert_eq!(c.recording.midi_queue, 16_384);
+    c.recording.queue_ms = 10;
+    c.recording.midi_queue = 10_000_000;
+    let w = c.validate();
+    assert_eq!(c.recording.queue_ms, 250);
+    assert_eq!(c.recording.midi_queue, 262_144);
+    assert!(w.iter().any(|w| w.field == "recording.queue_ms"));
+}

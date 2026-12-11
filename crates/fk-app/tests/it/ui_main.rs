@@ -951,3 +951,35 @@ fn pads_play_when_loaded_and_stop_all() {
     assert_eq!(pad(A::Pad(1)), 0);
     assert_eq!(pad(A::PadsStop), 1);
 }
+
+#[test]
+fn the_record_button_toggles_and_shows_the_time() {
+    let (mut h, fake) = harness();
+    h.run_steps(2);
+    h.get_by_label("Record on/off").click();
+    h.run_steps(2);
+    assert!(
+        fake.commands()
+            .iter()
+            .any(|c| matches!(c, Command::Control(ControlAction::Record)))
+    );
+    let since = std::time::Instant::now() - std::time::Duration::from_secs(65);
+    fake.set(|snap| snap.recording = Some(since));
+    h.run_steps(2);
+    assert!(h.query_by_label_contains("01:05").is_some());
+}
+
+#[test]
+fn audio_lost_while_recording_is_shown() {
+    let (mut h, fake) = harness();
+    set::record_dropped(&fake.telemetry, 5);
+    fake.set(|snap| {
+        snap.recording = Some(std::time::Instant::now());
+        snap.record_dropped_base = 5;
+    });
+    h.run_steps(2);
+    assert!(h.query_by_label_contains("lost").is_none());
+    set::record_dropped(&fake.telemetry, 7);
+    h.run_steps(2);
+    assert!(h.query_by_label_contains("lost").is_some());
+}

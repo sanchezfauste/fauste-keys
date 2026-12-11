@@ -43,6 +43,32 @@ pub struct Config {
     pub limits: Limits,
     pub tuning: Tuning,
     pub pads: PadsConfig,
+    pub recording: RecordingConfig,
+}
+
+/// Recording the performance (Phase 6 design §6.1).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RecordingConfig {
+    /// Where recordings go; `None` = a `Recordings` folder in the app's
+    /// data folder.
+    pub folder: Option<String>,
+    /// Audio the render may queue ahead of the disk, ms. Default 2000;
+    /// 250..=10 000.
+    pub queue_ms: u32,
+    /// MIDI events the render may queue ahead of the disk. Default
+    /// 16 384; 1024..=262 144.
+    pub midi_queue: u32,
+}
+
+impl Default for RecordingConfig {
+    fn default() -> Self {
+        Self {
+            folder: None,
+            queue_ms: 2000,
+            midi_queue: 16_384,
+        }
+    }
 }
 
 /// The four phrase pads (Phase 5 design §5.4).
@@ -75,6 +101,7 @@ impl Default for Config {
             limits: Limits::default(),
             tuning: Tuning::default(),
             pads: PadsConfig::default(),
+            recording: RecordingConfig::default(),
         }
     }
 }
@@ -952,6 +979,16 @@ impl Config {
             0,
             500,
             "controls.switch_debounce_ms",
+            &mut w,
+        );
+
+        let rec = &mut self.recording;
+        clamp_to(&mut rec.queue_ms, 250, 10_000, "recording.queue_ms", &mut w);
+        clamp_to(
+            &mut rec.midi_queue,
+            1024,
+            262_144,
+            "recording.midi_queue",
             &mut w,
         );
 
