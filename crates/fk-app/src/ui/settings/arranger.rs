@@ -9,7 +9,7 @@ use fk_model::harmony::{EchoValue, HarmonyType};
 use super::{SettingsState, combo, row};
 use crate::ui::app::Frame;
 use crate::ui::format::midi_note_name;
-use crate::ui::widgets::{edit_config, gesture_number, gesture_slider};
+use crate::ui::widgets::{Look, button, edit_config, gesture_number, gesture_slider};
 
 pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
     let a = &f.snap.config.arranger;
@@ -50,6 +50,7 @@ pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
     }
     split(ui, f, state);
     harmony(ui, f, state);
+    pads(ui, f);
     let late = f.t.tr("settings-late-fill");
     row(ui, &late, |ui| {
         if let Some(v) = gesture_slider(
@@ -156,6 +157,81 @@ fn harmony(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
                 gesture_number(ui, &mut state.harmony_volume, h.volume, 0..=100, &volume)
             {
                 edit_config(f, |c| c.arranger.harmony.volume = v);
+            }
+        });
+    }
+}
+
+/// Each phrase pad's file (chosen in a dialog on the services thread),
+/// loop, and whether it follows the chord (R38, R39).
+fn pads(ui: &mut Ui, f: &Frame<'_>) {
+    let p = &f.snap.config.pads;
+    for n in 0..4usize {
+        let number = u32::try_from(n + 1).unwrap_or(1);
+        let name = f.t.tr_args("settings-pad", &[("n", number.into())]);
+        row(ui, &name, |ui| {
+            let file = p.files.get(n).cloned().flatten();
+            let shown = file
+                .as_deref()
+                .and_then(|s| std::path::Path::new(s).file_stem())
+                .map_or_else(
+                    || f.t.tr("settings-pad-none"),
+                    |s| s.to_string_lossy().into_owned(),
+                );
+            ui.label(shown);
+            let choose = f.t.tr_args("settings-pad-choose", &[("n", number.into())]);
+            let small = egui::vec2(0.0, 0.0);
+            if button(
+                ui,
+                &f.t.tr("settings-pad-choose-short"),
+                &choose,
+                true,
+                Look::Plain,
+                small,
+            )
+            .clicked()
+            {
+                f.c.request(crate::session::ServiceRequest::PickPad(n as u8));
+            }
+            if file.is_some() {
+                let clear = f.t.tr_args("settings-pad-clear", &[("n", number.into())]);
+                if button(
+                    ui,
+                    &f.t.tr("settings-pad-clear-short"),
+                    &clear,
+                    true,
+                    Look::Plain,
+                    small,
+                )
+                .clicked()
+                {
+                    f.send(Command::SetPadFile {
+                        pad: n as u8,
+                        file: None,
+                    });
+                }
+            }
+            let mut looped = p.looped.get(n).copied().unwrap_or(false);
+            if ui
+                .checkbox(&mut looped, f.t.tr("settings-pad-loop"))
+                .changed()
+            {
+                edit_config(f, |c| {
+                    if let Some(l) = c.pads.looped.get_mut(n) {
+                        *l = looped;
+                    }
+                });
+            }
+            let mut follow = !p.fixed.get(n).copied().unwrap_or(false);
+            if ui
+                .checkbox(&mut follow, f.t.tr("settings-pad-follow"))
+                .changed()
+            {
+                edit_config(f, |c| {
+                    if let Some(x) = c.pads.fixed.get_mut(n) {
+                        *x = !follow;
+                    }
+                });
             }
         });
     }

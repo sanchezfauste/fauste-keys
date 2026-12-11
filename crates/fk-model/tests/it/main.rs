@@ -9,6 +9,7 @@ mod config;
 mod control;
 mod harmony;
 mod insert;
+mod pads;
 mod recognize;
 mod registration;
 mod section;

@@ -42,6 +42,20 @@ pub struct Config {
     pub setlists: SetlistConfig,
     pub limits: Limits,
     pub tuning: Tuning,
+    pub pads: PadsConfig,
+}
+
+/// The four phrase pads (Phase 5 design §5.4).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PadsConfig {
+    /// Each pad's Standard MIDI File; none by default.
+    pub files: [Option<String>; 4],
+    /// The pad repeats its phrase until stopped. Default off.
+    pub looped: [bool; 4],
+    /// The pad plays its phrase as written, not moved to the chord
+    /// (R38). Default off: phrases follow the chord.
+    pub fixed: [bool; 4],
 }
 
 impl Default for Config {
@@ -60,6 +74,7 @@ impl Default for Config {
             setlists: SetlistConfig::default(),
             limits: Limits::default(),
             tuning: Tuning::default(),
+            pads: PadsConfig::default(),
         }
     }
 }

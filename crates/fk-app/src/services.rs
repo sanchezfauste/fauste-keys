@@ -350,6 +350,11 @@ fn spawn_dialogs(
                     ServiceRequest::ListAudioDevices | ServiceRequest::ToggleFavourite(_) => {
                         Vec::new()
                     }
+                    ServiceRequest::PickPad(pad) => dialogs
+                        .open_song()
+                        .map(|p| Command::SetPadFile { pad, file: Some(p) })
+                        .into_iter()
+                        .collect(),
                     ServiceRequest::AddLibraryFolder => dialogs
                         .pick_folder()
                         .map(Command::AddLibraryFolder)

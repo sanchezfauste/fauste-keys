@@ -195,6 +195,30 @@ Right3`, channel 2); the roadmap item needs no more work.
   sounds are the phrase's own program changes, through the sound map.
 - Control actions `Pad(n)` (0–3) and `PadsStop`.
 
+### As built (plan 5.4)
+
+- A pad plays one channel of its file: the first channel with notes,
+  on keyboard channel 5 + n, with that channel's bank and program
+  through the sound map (a drum kit when it is channel 10). *(call: one
+  channel per pad keeps the four pads inside channels 5–8.)*
+- Settings: `pads.files`, `pads.looped` (off) and `pads.fixed` (off:
+  the phrase follows the chord; on: "no transpose"). A phrase lasts its
+  file's length rounded up to whole bars of its first time signature.
+- A melodic pad follows the transport's transpose (R25) like
+  everything else: through the chord when it follows one, on its own
+  when no chord is held or it plays as written. *(call.)*
+- Every pad stop, loop and new phrase lifts the pad channel's sustain
+  pedal and resets its controllers, so nothing is left held or bent.
+- The style stopping stops every pad at once; so do Panic and
+  `PadsStop`. Pressing a waiting pad cancels it. *(call.)*
+- A registration keeps the four files and restores them with the
+  `Style` group; a slot without a file keeps the pad's file, as a
+  registration without a song keeps the song.
+- Pad events are written after the style's in each audio pass, so a pad
+  note can sound up to one pass (a few milliseconds) late.
+- PAD 1–4 and a stop button sit in a row under the sections; the files,
+  loop and "follow the chord" are in Settings › Arranger.
+
 ## 5.5 Song text in stage mode (`fk-model`, `fk-app`)
 
 - A setlist entry gets a multi-line `text` (lyrics, chords, cues),
@@ -209,9 +233,12 @@ Right3`, channel 2); the roadmap item needs no more work.
 | Key | Default | Range |
 |---|---|---|
 | `arranger.chord_window_ms` | 50 | 0..=500 |
-| `harmony.volume` | 80 | 0..=100 |
-| `harmony.echo_repeats` | 3 | 1..=8 |
-| `limits.pad_file_bytes` | 1 MiB | 1 KiB..=16 MiB |
+| `arranger.harmony.volume` | 80 | 0..=100 |
+| `arranger.harmony.echo_repeats` | 3 | 1..=8 |
+
+*(As built: harmony settings live under `arranger.harmony` (plan 5.3);
+pad files share `limits.max_smf_bytes` with MIDI songs instead of a
+limit of their own (plan 5.4).)*
 
 ## Testing
 

@@ -929,3 +929,25 @@ fn the_harmony_switch_sends_its_action() {
         Command::Control(fk_model::control::ControlAction::Harmony)
     )));
 }
+
+#[test]
+fn pads_play_when_loaded_and_stop_all() {
+    let (mut h, fake) = harness();
+    fake.set(|s| s.pads = [true, false, false, false]);
+    h.run_steps(2);
+    h.get_by_label("Pad 1").click();
+    h.get_by_label("Pad 2").click();
+    h.get_by_label("Stop pads").click();
+    h.run_steps(2);
+    let cmds = fake.commands();
+    let pad = |a: fk_model::control::ControlAction| {
+        cmds.iter()
+            .filter(|c| matches!(c, Command::Control(x) if *x == a))
+            .count()
+    };
+    use fk_model::control::ControlAction as A;
+    assert_eq!(pad(A::Pad(0)), 1);
+    // Pad 2 has no phrase.
+    assert_eq!(pad(A::Pad(1)), 0);
+    assert_eq!(pad(A::PadsStop), 1);
+}

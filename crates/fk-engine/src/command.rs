@@ -97,6 +97,15 @@ pub enum RenderCommand {
     SetSongSounds(Arc<SongSounds>),
     /// The song transport.
     Song(SongRequest),
+    /// A pad's phrase and settings (Phase 5); the phrase it replaces goes
+    /// to the garbage queue.
+    SetPad {
+        pad: u8,
+        phrase: Option<Arc<crate::pads::Phrase>>,
+        looped: bool,
+        transpose: bool,
+    },
+    Pad(crate::pads::PadRequest),
 }
 
 /// What the render tells the conductor.
@@ -129,6 +138,7 @@ pub enum Garbage {
     Touch(Box<VelocityCurve>),
     Song(Arc<Song>),
     SongSounds(Arc<SongSounds>),
+    Phrase(Arc<crate::pads::Phrase>),
     PluginLink(Arc<Link>),
 }
 

@@ -90,6 +90,8 @@ pub struct Registration {
     /// Harmony on Right 1 (Phase 5).
     pub harmony: bool,
     pub harmony_type: crate::harmony::HarmonyType,
+    /// Each phrase pad's file; `None` keeps the pad's file (Phase 5).
+    pub pads: [Option<String>; 4],
     pub reverb_type: ReverbType,
     pub chorus_type: ChorusType,
     pub eq_low_db: f32,
@@ -123,6 +125,7 @@ impl Default for Registration {
             chord_mode: ChordMode::SingleFinger,
             harmony: false,
             harmony_type: crate::harmony::HarmonyType::Duet,
+            pads: Default::default(),
             reverb_type: ReverbType::Hall,
             chorus_type: ChorusType::Chorus,
             eq_low_db: 0.0,

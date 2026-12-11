@@ -164,6 +164,10 @@ pub fn action_name(t: &crate::i18n::I18n, a: fk_model::control::ControlAction) -
         A::SongTempoDown => "action-song-tempo-down",
         A::OpenSongs => "action-open-songs",
         A::Harmony => "action-harmony",
+        A::PadsStop => "action-pads-stop",
+        A::Pad(n) => {
+            return t.tr_args("action-pad", &[("n", Arg::from(u32::from(n) + 1))]);
+        }
         A::StylePreset(n) => {
             return t.tr_args("action-style-preset", &[("n", Arg::from(u32::from(n) + 1))]);
         }
@@ -233,6 +237,8 @@ pub fn bindable_actions() -> Vec<fk_model::control::ControlAction> {
     ]);
     all.extend((0..4).map(A::StylePreset));
     all.push(A::Harmony);
+    all.extend((0..4).map(A::Pad));
+    all.push(A::PadsStop);
     all
 }
 

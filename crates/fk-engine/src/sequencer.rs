@@ -213,6 +213,21 @@ impl Sequencer {
             .map_or(0.0, |p| ((p.pos % bar) / bar).clamp(0.0, 0.999_999) as f32)
     }
 
+    /// Frames from now to the next beat at `tempo` (BPM × 100); 0 on a
+    /// beat; `None` when stopped.
+    pub fn frames_to_beat(&self, tempo: u32) -> Option<u32> {
+        let p = self.playing?;
+        let style = self.style.as_deref()?;
+        let beat = beat_ticks(style);
+        let tpf = f64::from(tempo.max(100)) / 6000.0 * f64::from(style.ticks_per_quarter.max(1))
+            / self.rate;
+        let into = p.pos % beat;
+        if into < 1e-6 {
+            return Some(0);
+        }
+        Some(((beat - into) / tpf.max(1e-9)).ceil() as u32)
+    }
+
     /// The playing section, its bar and beat (from 1).
     pub fn position(&self) -> Option<(Section, u32, u32)> {
         let p = self.playing?;

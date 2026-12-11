@@ -20,9 +20,23 @@ use fk_synth::{LoadOptions, SoundBank};
 
 #[derive(Clone, Debug)]
 pub enum Job {
-    Style { path: PathBuf, max_bytes: u64 },
-    Song { path: PathBuf, max_bytes: u64 },
-    Source { path: PathBuf, options: LoadOptions },
+    Style {
+        path: PathBuf,
+        max_bytes: u64,
+    },
+    Song {
+        path: PathBuf,
+        max_bytes: u64,
+    },
+    /// A pad's phrase (Phase 5).
+    Pad {
+        path: PathBuf,
+        max_bytes: u64,
+    },
+    Source {
+        path: PathBuf,
+        options: LoadOptions,
+    },
 }
 
 /// Why a file did not load. The detail of `Unreadable` and `Invalid` is
@@ -94,6 +108,10 @@ pub enum Loaded {
         path: PathBuf,
         result: Result<SongFile, LoadError>,
     },
+    Pad {
+        path: PathBuf,
+        result: Result<Arc<crate::pads::Phrase>, LoadError>,
+    },
 }
 
 /// A song file made ready to play, with its lyrics.
@@ -145,6 +163,16 @@ pub fn load_song_file(path: &Path, max_bytes: u64) -> Result<SongFile, LoadError
         .map_err(|e| LoadError::Invalid(e.to_string()))
 }
 
+/// A pad's phrase: the first channel with notes of a Standard MIDI File.
+pub fn load_pad_file(path: &Path, max_bytes: u64) -> Result<Arc<crate::pads::Phrase>, LoadError> {
+    let bytes = read_limited(path, max_bytes)?;
+    let max = usize::try_from(max_bytes).unwrap_or(usize::MAX);
+    let smf = parse_smf(&bytes, max).map_err(|e| LoadError::Invalid(e.to_string()))?;
+    crate::pads::Phrase::from_song(&Song::from_smf(&smf))
+        .map(Arc::new)
+        .ok_or_else(|| LoadError::Invalid("no notes to play in quarter-note time".into()))
+}
+
 /// A SoundFont (`.sf2`, `.sf3`) or an SFZ instrument (`.sfz`).
 pub fn load_source_file(path: &Path, options: &LoadOptions) -> Result<SoundBank, LoadError> {
     let ext = path
@@ -186,6 +214,14 @@ fn run(job: Job) -> Loaded {
             result: load_song_file(path, *max_bytes),
         })
         .unwrap_or_else(|| Loaded::Song {
+            path: path.clone(),
+            result: Err(LoadError::Invalid("the parser failed on this file".into())),
+        }),
+        Job::Pad { path, max_bytes } => caught(&|| Loaded::Pad {
+            path: path.clone(),
+            result: load_pad_file(path, *max_bytes),
+        })
+        .unwrap_or_else(|| Loaded::Pad {
             path: path.clone(),
             result: Err(LoadError::Invalid("the parser failed on this file".into())),
         }),
@@ -268,7 +304,7 @@ impl Loader {
             } => {
                 let lane = match job {
                     // Songs load in milliseconds, like styles.
-                    Job::Style { .. } | Job::Song { .. } => styles,
+                    Job::Style { .. } | Job::Song { .. } | Job::Pad { .. } => styles,
                     Job::Source { .. } => sources,
                 };
                 if let Some(lane) = lane
