@@ -99,6 +99,8 @@ telemetry! {
     /// The song's tempo at its position, ratio applied, BPM × 100; 0
     /// without a song or under an SMPTE time base.
     song_tempo: AtomicU32 => u32,
+    /// Bit n: pad n plays; bit 4 + n: it waits for its beat (Phase 5).
+    pads: AtomicU32 => u32,
 }
 
 impl Telemetry {

@@ -10,6 +10,7 @@ pub mod conductor;
 mod keyboard;
 pub mod loader;
 mod output;
+pub mod pads;
 mod parts;
 mod plugin_out;
 pub mod plugins;

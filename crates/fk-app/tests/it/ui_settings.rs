@@ -617,3 +617,26 @@ fn harmony_type_is_chosen_in_arranger_settings() {
         fk_model::harmony::HarmonyType::Block
     );
 }
+
+#[test]
+fn a_pad_file_is_chosen_off_the_ui_thread_and_cleared() {
+    let (mut h, fake) = harness();
+    fake.set(|s| {
+        let mut c = (*s.config).clone();
+        c.pads.files[1] = Some("/pads/riff.mid".into());
+        s.config = std::sync::Arc::new(c);
+    });
+    open(&mut h, "Arranger");
+    h.get_by_label("Choose a file for pad 1").click();
+    h.run_steps(2);
+    assert!(
+        fake.requests()
+            .contains(&fk_app::session::ServiceRequest::PickPad(0))
+    );
+    h.get_by_label("Clear pad 2").click();
+    h.run_steps(2);
+    assert!(fake.commands().iter().any(|c| matches!(
+        c,
+        fk_engine::conductor::Command::SetPadFile { pad: 1, file: None }
+    )));
+}

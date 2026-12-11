@@ -644,3 +644,22 @@ fn harmony_toggles_and_is_kept_in_registrations() {
     assert!(h.enabled);
     assert_eq!(h.kind, HarmonyType::Block);
 }
+
+#[test]
+fn registrations_keep_the_pad_files() {
+    let (mut rig, _) = rig_with(Config::default());
+    let mut cfg = (*rig.snap().config).clone();
+    cfg.pads.files[2] = Some("/pads/riff.mid".into());
+    rig.send(Command::SetConfig(Box::new(cfg)));
+    rig.tick(10);
+    store(&mut rig, 0, "Pads");
+    let mut cfg = (*rig.snap().config).clone();
+    cfg.pads.files[2] = Some("/pads/other.mid".into());
+    rig.send(Command::SetConfig(Box::new(cfg)));
+    rig.tick(10);
+    act(&mut rig, ControlAction::Registration(0));
+    assert_eq!(
+        rig.snap().config.pads.files[2].as_deref(),
+        Some("/pads/riff.mid")
+    );
+}

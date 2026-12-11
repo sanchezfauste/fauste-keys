@@ -61,6 +61,10 @@ pub enum ControlAction {
     StylePreset(u8),
     /// Harmony on Right 1 on or off (Phase 5).
     Harmony,
+    /// Starts or stops phrase pad 0–3 (Phase 5).
+    Pad(u8),
+    /// Stops every phrase pad.
+    PadsStop,
 }
 
 /// The state the toggles and steps start from.
@@ -110,7 +114,9 @@ impl ControlAction {
             | Self::OpenSongs
             | Self::RotarySpeed
             | Self::StylePreset(_)
-            | Self::Harmony => return None,
+            | Self::Harmony
+            | Self::Pad(_)
+            | Self::PadsStop => return None,
             Self::TempoUp => Request::SetTempo(
                 s.tempo
                     .saturating_add(TEMPO_STEP)

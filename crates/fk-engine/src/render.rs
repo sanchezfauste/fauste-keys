@@ -151,6 +151,9 @@ pub struct Render {
     blocks: u64,
     sequencer: Sequencer,
     song: SongSequencer,
+    pads: crate::pads::Pads,
+    /// The style ran at the end of the last pass: pads stop with it (R39).
+    style_ran: bool,
     /// A command waiting for room in the garbage queue.
     held: Option<RenderCommand>,
     /// The keys held on the input, for the screen's keyboard.
@@ -226,6 +229,8 @@ impl Render {
             blocks: 0,
             sequencer: Sequencer::new(s.sample_rate, s.sounding_notes_per_part),
             song: SongSequencer::new(s.sample_rate, s.sounding_notes_per_part),
+            pads: crate::pads::Pads::new(s.sample_rate),
+            style_ran: false,
             held: None,
             held_keys: HeldKeys::default(),
             touch: Box::new(s.touch.clone()),
@@ -318,6 +323,18 @@ impl Render {
         self.sequencer.tidy(&mut self.out);
         self.song
             .advance(len, self.transport.transpose(), &mut self.out);
+        // Pads stop with the style (R39).
+        let runs = self.transport.running();
+        if self.style_ran && !runs {
+            self.pads.stop_all(0, &mut self.out);
+        }
+        self.style_ran = runs;
+        self.pads.advance(
+            len,
+            self.transport.tempo(),
+            self.keyboard.chord(),
+            &mut self.out,
+        );
         self.out.finish();
         self.out.mix_plugins(
             self.rate,
@@ -342,6 +359,8 @@ impl Render {
             }
             RenderCommand::LoadSong { .. } => (self.song.load_room(), false),
             RenderCommand::SetSongSounds(_) => (self.song.sounds_room(), false),
+            // The old phrase or, when it is the same, the new one.
+            RenderCommand::SetPad { .. } => (1, false),
             _ => (0, false),
         }
     }
@@ -420,6 +439,20 @@ impl Render {
             RenderCommand::SetArranger(a) => self.arranger = a,
             RenderCommand::LoadSong { song, sounds } => self.song.load(song, sounds, &mut self.out),
             RenderCommand::SetSongSounds(sounds) => self.song.set_sounds(sounds, &mut self.out),
+            RenderCommand::SetPad {
+                pad,
+                phrase,
+                looped,
+                transpose,
+            } => self.pads.set(pad, phrase, looped, transpose, &mut self.out),
+            RenderCommand::Pad(r) => {
+                let to_beat = if self.transport.running() {
+                    self.sequencer.frames_to_beat(self.transport.tempo())
+                } else {
+                    None
+                };
+                self.pads.request(r, to_beat, &mut self.out);
+            }
             RenderCommand::Song(r) => {
                 if self.song.starts(r) && self.transport.running() {
                     // R34: the style stops at once for the song.
@@ -484,6 +517,7 @@ impl Render {
         self.held_keys = HeldKeys::default();
         self.keyboard.release_all(0, &mut self.out);
         self.sequencer.release_parts(u8::MAX, 0, &mut self.out);
+        self.pads.stop_all(0, &mut self.out);
         for group in 0..GROUPS {
             for ch in 0..fk_synth::CHANNELS as u8 {
                 for cc in [RESET_CONTROLLERS, ALL_NOTES_OFF, ALL_SOUND_OFF] {
@@ -605,6 +639,7 @@ impl Render {
         set::retire_overflows(t, self.out.synth.retire_overflows());
         set::chord(t, chord_code(self.keyboard.chord()));
         set::tempo(t, self.transport.tempo());
+        set::pads(t, self.pads.bits());
         set::transport(t, TransportView::of(&self.transport).bits());
         let (section, bar, beat) = self
             .sequencer

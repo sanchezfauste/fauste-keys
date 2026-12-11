@@ -59,6 +59,44 @@ fn section_button(
     }
 }
 
+/// The phrase pads: lit while playing, pending while waiting for the
+/// beat, enabled once their phrase is loaded; and a stop for them all.
+fn pads(ui: &mut Ui, f: &Frame<'_>) {
+    use fk_model::control::ControlAction;
+    let t = f.t;
+    let bits = f.c.telemetry().pads();
+    ui.horizontal(|ui| {
+        caption(ui, t.tr("section-group-pad"));
+        for n in 0..4u8 {
+            let name = t.tr_args("action-pad", &[("n", u32::from(n + 1).into())]);
+            let look = if bits & (1 << n) != 0 {
+                Look::Lit
+            } else if bits & (1 << (4 + n)) != 0 {
+                Look::Pending
+            } else {
+                Look::Plain
+            };
+            let ready = f.snap.pads.get(usize::from(n)).copied().unwrap_or(false);
+            if button(ui, &(n + 1).to_string(), &name, ready, look, SECTION).clicked() {
+                f.send(Command::Control(ControlAction::Pad(n)));
+            }
+        }
+        let stop = t.tr("action-pads-stop");
+        if button(
+            ui,
+            egui_phosphor::regular::STOP,
+            &stop,
+            true,
+            Look::Plain,
+            SECTION,
+        )
+        .clicked()
+        {
+            f.send(Command::Control(ControlAction::PadsStop));
+        }
+    });
+}
+
 /// The style's keyboard presets: one button each, applied when pressed
 /// (never on a style load).
 fn presets(ui: &mut Ui, f: &Frame<'_>) {
@@ -181,6 +219,7 @@ pub fn show(ui: &mut Ui, f: &Frame<'_>) {
         }
         presets(ui, f);
     });
+    pads(ui, f);
     let tr = &f.snap.transport;
     ui.horizontal(|ui| {
         let switch = |ui: &mut Ui, text: String, name: String, on: bool, request: Request| {

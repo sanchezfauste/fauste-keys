@@ -69,6 +69,13 @@ no sound library either:
 - **HARMONY** adds chord notes under each Right 1 note, or an echo;
   the type is chosen in [Settings › Arranger](settings.md#arranger) and
   kept in registrations.
+- **PAD 1–4** play short MIDI phrases over the music: each pad plays
+  its phrase once (or over and over, when set to loop), moved to the
+  chord you hold. While the style runs a pad starts on the next beat;
+  pressing it again stops it at the end of the bar, and the stop button
+  stops them all. Give each pad a MIDI file in
+  [Settings › Arranger](settings.md#arranger); write the phrase in C
+  major and it follows any chord.
 - **PRESET 1–4** set up the keyboard parts as the style suggests: each
   part's sound and volume, with the accompaniment on. Which parts play
   is left as you set it. Only the

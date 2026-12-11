@@ -48,6 +48,8 @@ pub enum ServiceRequest {
     AddLibraryFolder,
     /// Asks for a folder and adds it to the plugin folders.
     AddPluginFolder,
+    /// Asks for a MIDI file for phrase pad n (Phase 5).
+    PickPad(u8),
     /// Marks a style path as a favourite, or unmarks it, and saves the list.
     ToggleFavourite(String),
 }

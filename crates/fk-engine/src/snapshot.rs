@@ -50,6 +50,8 @@ pub struct AppSnapshot {
     pub zones: ZoneSettings,
     /// CC7 of each keyboard part (Right 1, Right 2, Right 3, Left).
     pub part_volumes: [u8; 4],
+    /// Each phrase pad has its phrase loaded (Phase 5).
+    pub pads: [bool; 4],
     /// The gain of each channel group (keyboard, style, song).
     pub group_volumes: [f32; 3],
     /// The audio hosts and their output devices, once the services thread
@@ -159,6 +161,7 @@ impl Default for AppSnapshot {
             counters: Counters::default(),
             zones: ZoneSettings::new(ArrangerConfig::default().split_point),
             part_volumes: [DEFAULT_PART_VOLUME; 4],
+            pads: [false; 4],
             group_volumes: [1.0; 3],
             audio_devices: Arc::from([]),
             sound_map: Arc::new(SoundMap::default_map()),

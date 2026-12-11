@@ -95,6 +95,11 @@ Pedals, controls and computer keys are set in **Controls**.
 - **Echo repeats** and **Echo spacing**: with Echo, how many repeats
   (1–8, default 3) and how far apart (quarter, eighth, eighth-note
   triplet or sixteenth; default an eighth).
+- **Pad 1–4**: each phrase pad's MIDI file (**Choose…**, **Clear**),
+  whether it **Loops**, and whether it **Follows the chord** (on by
+  default; turn it off for a phrase that should play as written). A pad
+  plays the first channel of its file that has notes, with that
+  channel's sound.
 - **Late fill point**: how far into the bar a fill may still start; a
   fill asked for later waits for the next bar.
 - **Registration slots per bank**: how many slots the registration bar

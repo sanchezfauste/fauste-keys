@@ -7,6 +7,7 @@ pub mod control;
 pub mod harmony;
 pub mod insert;
 pub mod note;
+pub mod pads;
 pub mod recognize;
 pub mod registration;
 pub mod section;

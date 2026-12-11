@@ -93,6 +93,11 @@ pub enum Command {
     },
     /// Adds a folder to the plugin folders (once).
     AddPluginFolder(PathBuf),
+    /// Gives phrase pad `pad` a file, or none (Phase 5).
+    SetPadFile {
+        pad: u8,
+        file: Option<PathBuf>,
+    },
     /// Takes a folder out of the plugin folders.
     RemovePluginFolder(PathBuf),
     /// A keyboard part plays a CLAP instrument (`None`: its sampler sound).
@@ -280,6 +285,11 @@ pub struct Conductor {
     style: Option<StyleInfo>,
     /// The loaded style's keyboard presets.
     presets: Vec<fk_style::StylePreset>,
+    /// Each pad's file, as last asked of the loader, and its phrase.
+    pad_paths: [Option<PathBuf>; 4],
+    phrases: [Option<Arc<crate::pads::Phrase>>; 4],
+    /// Each pad's loop and transpose settings as the render has them.
+    pad_flags: [(bool, bool); 4],
     style_sounds: Vec<PartSound>,
     keyboard: [Option<String>; 4],
     substitutions: Vec<Substitution>,
@@ -411,6 +421,9 @@ impl Conductor {
             sources: Sources::default(),
             style: None,
             presets: Vec::new(),
+            pad_paths: Default::default(),
+            phrases: Default::default(),
+            pad_flags: [(false, true); 4],
             style_sounds: Vec::new(),
             keyboard: [None, None, None, None],
             substitutions: Vec::new(),
@@ -466,6 +479,7 @@ impl Conductor {
             plugin_list: Arc::new(Vec::new()),
             plugins_revision: 0,
         };
+        c.sync_pads();
         let sources: Vec<PathBuf> = c.config.sound.sources.iter().map(PathBuf::from).collect();
         for path in sources {
             c.load_source(path);
@@ -609,6 +623,13 @@ impl Conductor {
                 if folders.len() != before {
                     self.revision += 1;
                 }
+            }
+            Command::SetPadFile { pad, file } => {
+                let mut cfg = self.config.clone();
+                if let Some(slot) = cfg.pads.files.get_mut(usize::from(pad)) {
+                    *slot = file.map(|p| p.to_string_lossy().into_owned());
+                }
+                self.set_config(cfg);
             }
             Command::AddPluginFolder(path) => {
                 let p = path.to_string_lossy().into_owned();
@@ -986,6 +1007,14 @@ impl Conductor {
                 }
                 return;
             }
+            ControlAction::Pad(n) => {
+                self.send(RenderCommand::Pad(crate::pads::PadRequest::Press(n)));
+                return;
+            }
+            ControlAction::PadsStop => {
+                self.send(RenderCommand::Pad(crate::pads::PadRequest::StopAll));
+                return;
+            }
             ControlAction::Harmony => {
                 let mut cfg = self.config.clone();
                 cfg.arranger.harmony.enabled = !cfg.arranger.harmony.enabled;
@@ -1212,8 +1241,115 @@ impl Conductor {
         if cfg.sound != self.config.sound {
             self.send(RenderCommand::SetEffects(EffectSettings::from_config(&cfg)));
         }
+        let pads_changed = cfg.pads != self.config.pads;
         self.config = cfg;
         self.revision += 1;
+        if pads_changed {
+            self.sync_pads();
+        }
+    }
+
+    /// Loads the pad files that changed and gives every pad its settings.
+    fn sync_pads(&mut self) {
+        for n in 0..crate::pads::PADS {
+            let wanted = self
+                .config
+                .pads
+                .files
+                .get(n)
+                .cloned()
+                .flatten()
+                .map(PathBuf::from);
+            let Some(asked) = self.pad_paths.get_mut(n) else {
+                continue;
+            };
+            let flags = (
+                self.config.pads.looped.get(n).copied().unwrap_or(false),
+                !self.config.pads.fixed.get(n).copied().unwrap_or(false),
+            );
+            let mut send = self.pad_flags.get(n) != Some(&flags);
+            if *asked != wanted {
+                send = true;
+                asked.clone_from(&wanted);
+                if let Some(phrase) = self.phrases.get_mut(n) {
+                    *phrase = None;
+                }
+                if let Some(path) = wanted {
+                    self.loading.push(path.clone());
+                    self.loader.submit(Job::Pad {
+                        path,
+                        max_bytes: self.config.limits.max_smf_bytes,
+                    });
+                }
+            }
+            if send {
+                self.send_pad(n);
+            }
+        }
+        self.changed = true;
+    }
+
+    /// Pad `n`'s phrase and settings to the render.
+    fn send_pad(&mut self, n: usize) {
+        let p = &self.config.pads;
+        let (looped, transpose) = (
+            p.looped.get(n).copied().unwrap_or(false),
+            !p.fixed.get(n).copied().unwrap_or(false),
+        );
+        if let Some(f) = self.pad_flags.get_mut(n) {
+            *f = (looped, transpose);
+        }
+        let cmd = RenderCommand::SetPad {
+            pad: n as u8,
+            phrase: self.phrases.get(n).cloned().flatten(),
+            looped,
+            transpose,
+        };
+        self.send(cmd);
+    }
+
+    /// Pad `n`'s sound: its phrase's program through the sound map, on
+    /// keyboard channel 5 + n.
+    fn install_pad(&mut self, n: usize) {
+        let Some(phrase) = self.phrases.get(n).cloned().flatten() else {
+            return;
+        };
+        let req = SoundRequest {
+            msb: (phrase.bank >> 7) as u8,
+            lsb: (phrase.bank & 0x7F) as u8,
+            program: phrase.program,
+            drum: phrase.drum,
+        };
+        let sound = self
+            .sound_map
+            .resolve(&req, &self.config.sound.drum_bank_msbs, &self.sources)
+            .sound;
+        self.send(RenderCommand::SetInstrument {
+            group: KEYBOARD as u8,
+            channel: crate::pads::FIRST_CHANNEL + n as u8,
+            instrument: sound.and_then(|s| self.sources.instrument(s)),
+            adjust: SoundAdjust::NEUTRAL,
+        });
+    }
+
+    fn pad_loaded(&mut self, path: PathBuf, result: Result<Arc<crate::pads::Phrase>, LoadError>) {
+        self.loading.retain(|p| *p != path);
+        for n in 0..crate::pads::PADS {
+            if self.pad_paths.get(n).cloned().flatten().as_ref() != Some(&path) {
+                continue;
+            }
+            match &result {
+                Ok(phrase) => {
+                    if let Some(slot) = self.phrases.get_mut(n) {
+                        *slot = Some(phrase.clone());
+                    }
+                    self.install_pad(n);
+                }
+                Err(e) => tracing::warn!("pad {}: {}: {e:?}", n + 1, path.display()),
+            }
+            self.send_pad(n);
+        }
+        self.changed = true;
     }
 
     fn load_source(&mut self, path: PathBuf) {
@@ -1384,6 +1520,7 @@ impl Conductor {
             left_chords: self.zones.accompaniment,
             chord_mode: self.config.arranger.chord_mode,
             harmony: self.config.arranger.harmony.enabled,
+            pads: self.config.pads.files.clone(),
             harmony_type: self.config.arranger.harmony.kind,
             reverb_type: s.reverb_type,
             chorus_type: s.chorus_type,
@@ -1642,6 +1779,13 @@ impl Conductor {
         if split {
             cfg.arranger.chord_mode = reg.chord_mode;
         }
+        if style {
+            for (file, kept) in cfg.pads.files.iter_mut().zip(&reg.pads) {
+                if kept.is_some() {
+                    file.clone_from(kept);
+                }
+            }
+        }
         if sounds {
             cfg.arranger.harmony.enabled = reg.harmony;
             cfg.arranger.harmony.kind = reg.harmony_type;
@@ -1828,6 +1972,7 @@ impl Conductor {
                 }
             }
             Loaded::Song { path, result } => self.song_loaded(path, result),
+            Loaded::Pad { path, result } => self.pad_loaded(path, result),
             Loaded::Source { path, result } => {
                 self.loading.retain(|p| *p != path);
                 self.source_busy = false;
@@ -2125,6 +2270,9 @@ impl Conductor {
         for part in KeyboardPart::ALL {
             self.install_keyboard(part);
         }
+        for n in 0..crate::pads::PADS {
+            self.install_pad(n);
+        }
         let parts: Vec<(u8, u16, u8)> = self
             .style_sounds
             .iter()
@@ -2227,6 +2375,7 @@ impl Conductor {
             messages: self.messages.iter().cloned().collect(),
             zones: self.zones,
             part_volumes: self.part_volumes,
+            pads: std::array::from_fn(|n| self.phrases.get(n).is_some_and(Option::is_some)),
             group_volumes: self.group_volumes,
             audio_devices: Arc::clone(&self.audio_devices),
             sound_map: Arc::clone(&self.shown_map),
