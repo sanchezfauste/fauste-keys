@@ -37,8 +37,6 @@ fn dot(ui: &mut Ui, name: String, color: egui::Color32) {
     ui.painter().circle_filled(rect.center(), 4.5, color);
 }
 
-/// Draws the header; the kind of file the library was asked for (the
-/// style or the song button), if it was.
 /// The record switch: lit with the time elapsed while recording.
 fn record(ui: &mut Ui, f: &Frame<'_>) {
     let t = f.t;
@@ -68,6 +66,8 @@ fn record(ui: &mut Ui, f: &Frame<'_>) {
     }
 }
 
+/// Draws the header; the kind of file the library was asked for (the
+/// style or the song button), if it was.
 pub fn show(ui: &mut Ui, f: &Frame<'_>) -> Option<fk_library::FileKind> {
     let mut library = None;
     let t = f.t;

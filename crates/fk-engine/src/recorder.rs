@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use fk_midi::MidiMessage;
 
@@ -41,8 +41,10 @@ pub struct RecordTap {
 /// A 32-bit float stereo WAV whose sizes are set by [`WavWriter::finish`].
 pub struct WavWriter {
     file: BufWriter<File>,
-    bytes: u64,
 }
+
+/// The largest data chunk a WAV can describe, in whole stereo frames.
+const MAX_DATA: u64 = (u32::MAX as u64 - 36) / 8 * 8;
 
 impl WavWriter {
     pub fn create(path: &std::path::Path, rate: u32) -> io::Result<WavWriter> {
@@ -63,7 +65,7 @@ impl WavWriter {
         h.extend_from_slice(b"data");
         h.extend_from_slice(&0u32.to_le_bytes());
         file.write_all(&h)?;
-        Ok(WavWriter { file, bytes: 0 })
+        Ok(WavWriter { file })
     }
 
     /// Appends interleaved stereo samples.
@@ -71,19 +73,30 @@ impl WavWriter {
         for s in samples {
             self.file.write_all(&s.to_le_bytes())?;
         }
-        self.bytes += samples.len() as u64 * 4;
         Ok(())
     }
 
-    /// Sets the RIFF and data sizes and flushes. Sizes past 4 GiB are
-    /// capped (the file stays readable up to there).
-    pub fn finish(mut self) -> io::Result<()> {
-        let data = u32::try_from(self.bytes).unwrap_or(u32::MAX - 36);
-        self.file.seek(SeekFrom::Start(4))?;
-        self.file.write_all(&(data + 36).to_le_bytes())?;
-        self.file.seek(SeekFrom::Start(40))?;
-        self.file.write_all(&data.to_le_bytes())?;
-        self.file.flush()
+    /// Flushes and sets the RIFF and data sizes from what reached the
+    /// disk, so the file stays readable even after a failed write (what
+    /// could not be written is dropped, the rest kept). Sizes past 4 GiB
+    /// are capped.
+    pub fn finish(self) -> io::Result<()> {
+        let (mut file, flushed) = match self.file.into_inner() {
+            Ok(f) => (f, Ok(())),
+            Err(e) => {
+                let err = io::Error::new(e.error().kind(), e.error().to_string());
+                let (f, _unwritten) = e.into_inner().into_parts();
+                (f, Err(err))
+            }
+        };
+        let len = file.seek(SeekFrom::End(0))?;
+        let data = (len.saturating_sub(44) / 8 * 8).min(MAX_DATA) as u32;
+        file.seek(SeekFrom::Start(4))?;
+        file.write_all(&(data + 36).to_le_bytes())?;
+        file.seek(SeekFrom::Start(40))?;
+        file.write_all(&data.to_le_bytes())?;
+        file.flush()?;
+        flushed
     }
 }
 
@@ -229,7 +242,12 @@ pub struct Summary {
 pub struct Recording {
     stop: Arc<AtomicBool>,
     thread: JoinHandle<io::Result<Summary>>,
+    /// The WAV file, for messages.
+    pub wav: PathBuf,
 }
+
+/// How long a stop waits for the render to let go of the tap.
+const STOP_GRACE: Duration = Duration::from_secs(1);
 
 impl Recording {
     /// Creates both files and starts the writer thread. `capacity` is
@@ -243,6 +261,7 @@ impl Recording {
         capacity: (usize, usize),
     ) -> io::Result<(Recording, RecordTap)> {
         let mut writer = WavWriter::create(&wav, rate)?;
+        let name = wav.clone();
         // Fails early if the MIDI file cannot be created.
         File::create(&mid)?;
         let (audio, mut audio_rx) = rtrb::RingBuffer::<f32>::new(capacity.0.max(2));
@@ -256,8 +275,15 @@ impl Recording {
                 let mut samples = 0u64;
                 let mut buf = Vec::with_capacity(4096);
                 let mut failed = None;
+                let mut asked: Option<Instant> = None;
                 loop {
-                    let done = flag.load(Ordering::Acquire) || audio_rx.is_abandoned();
+                    if asked.is_none() && flag.load(Ordering::Acquire) {
+                        asked = Some(Instant::now());
+                    }
+                    // The recording ends when the render lets go of the tap;
+                    // a stop the render never acts on ends it after a grace.
+                    let late = asked.is_some_and(|t| t.elapsed() > STOP_GRACE);
+                    let done = late || audio_rx.is_abandoned();
                     buf.clear();
                     while let Ok(s) = audio_rx.pop() {
                         buf.push(s);
@@ -266,17 +292,16 @@ impl Recording {
                         }
                     }
                     let got = !buf.is_empty();
-                    if failed.is_none()
-                        && got
-                        && let Err(e) = writer.write(&buf)
-                    {
+                    if got && let Err(e) = writer.write(&buf) {
+                        // A full disk: stop here so the conductor can tell.
                         failed = Some(e);
+                        break;
                     }
                     samples += buf.len() as u64;
                     while let Ok(e) = midi_rx.pop() {
                         events.push(e);
                     }
-                    if done && !got {
+                    if (done && !got) || late {
                         break;
                     }
                     if !got {
@@ -291,13 +316,22 @@ impl Recording {
                     .unwrap_or(0)
                     .max(frames);
                 let bytes = smf_bytes(&setup, tempo, rate, &events, end);
-                let wrote = writer.finish().and_then(|()| std::fs::write(&mid, bytes));
-                match (failed, wrote) {
-                    (Some(e), _) | (None, Err(e)) => Err(e),
-                    (None, Ok(())) => Ok(Summary { frames }),
+                // Both files are finished whatever happened to the other.
+                let midi = std::fs::write(&mid, bytes);
+                let wav = writer.finish();
+                match (failed, wav, midi) {
+                    (Some(e), _, _) | (None, Err(e), _) | (None, Ok(()), Err(e)) => Err(e),
+                    (None, Ok(()), Ok(())) => Ok(Summary { frames }),
                 }
             })?;
-        Ok((Recording { stop, thread }, RecordTap { audio, midi }))
+        Ok((
+            Recording {
+                stop,
+                thread,
+                wav: name,
+            },
+            RecordTap { audio, midi },
+        ))
     }
 
     /// Whether the writer thread has ended on its own (a write failed or
@@ -306,7 +340,13 @@ impl Recording {
         self.thread.is_finished()
     }
 
-    /// Drains what is queued, finishes both files and returns what was
+    /// Asks the writer to finish once the render lets go of the tap (or
+    /// after a grace period), without waiting for it.
+    pub fn request_stop(&self) {
+        self.stop.store(true, Ordering::Release);
+    }
+
+    /// Asks the writer to finish, waits for it and returns what was
     /// written.
     pub fn stop(self) -> io::Result<Summary> {
         self.stop.store(true, Ordering::Release);

@@ -298,6 +298,8 @@ pub struct Conductor {
     pad_flags: [(bool, bool); 4],
     /// The recording in progress and when it began (Phase 6, R40).
     recording: Option<(crate::recorder::Recording, Instant)>,
+    /// Recordings asked to stop whose writer is finishing their files.
+    finishing: Vec<crate::recorder::Recording>,
     /// The render's `record_dropped` count when the recording began.
     record_dropped_base: u64,
     /// Where recordings go when `recording.folder` is not set.
@@ -494,6 +496,7 @@ impl Conductor {
             plugin_list: Arc::new(Vec::new()),
             plugins_revision: 0,
             recording: None,
+            finishing: Vec::new(),
             record_dropped_base: 0,
             recordings_dir: PathBuf::from("Recordings"),
             programs: [[None; 16]; crate::GROUPS],
@@ -546,6 +549,7 @@ impl Conductor {
             // The writer stopped on its own: a write failed.
             self.finish_recording();
         }
+        self.poll_finishing(false);
         // Dropped here, never on the audio thread.
         while let Ok(g) = self.link.garbage.pop() {
             if let crate::Garbage::PluginLink(link) = g {
@@ -606,6 +610,7 @@ impl Conductor {
                 }
                 // Quitting while recording keeps the files (R43).
                 self.finish_recording();
+                self.poll_finishing(true);
             })
     }
 
@@ -2443,24 +2448,43 @@ impl Conductor {
         }
     }
 
-    /// Stops the recording, if any, and finishes its files (R43).
+    /// Stops the recording, if any; its writer finishes the files (R43)
+    /// once the render lets go of the tap, without holding up the
+    /// conductor.
     pub fn finish_recording(&mut self) {
         let Some((rec, _)) = self.recording.take() else {
             return;
         };
         self.changed = true;
         self.send(RenderCommand::Record(None));
-        let dropped = self
-            .link
-            .telemetry
-            .record_dropped()
-            .saturating_sub(self.record_dropped_base);
-        match rec.stop() {
-            Ok(s) => tracing::info!(
-                "recording finished: {} frames, {dropped} passes or events dropped",
-                s.frames
-            ),
-            Err(e) => self.recording_failed(&self.recordings_dir.clone(), &e),
+        rec.request_stop();
+        self.finishing.push(rec);
+    }
+
+    /// Reports the recordings whose files are finished; with `wait`, waits
+    /// for all of them (on quitting).
+    pub fn poll_finishing(&mut self, wait: bool) {
+        let mut i = 0;
+        while i < self.finishing.len() {
+            if !wait && self.finishing.get(i).is_some_and(|r| !r.is_finished()) {
+                i += 1;
+                continue;
+            }
+            let rec = self.finishing.swap_remove(i);
+            let wav = rec.wav.clone();
+            let dropped = self
+                .link
+                .telemetry
+                .record_dropped()
+                .saturating_sub(self.record_dropped_base);
+            match rec.stop() {
+                Ok(s) => tracing::info!(
+                    "recording {} finished: {} frames, {dropped} passes or events dropped",
+                    wav.display(),
+                    s.frames
+                ),
+                Err(e) => self.recording_failed(&wav, &e),
+            }
         }
     }
 

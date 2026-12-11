@@ -274,6 +274,9 @@ mod conductor {
         rig.send(Command::Control(ControlAction::Record));
         rig.tick(10);
         assert!(rig.snap().recording.is_none());
+        // The render let go of the tap: the writer finishes on its own.
+        rig.tick(10);
+        rig.c.poll_finishing(true);
         let takes = dir.path().join("takes");
         let wav = files(&takes, "wav");
         let mid = files(&takes, "mid");
@@ -311,6 +314,8 @@ mod conductor {
         rig.tick(10);
         rig.tick(10);
         rig.c.finish_recording();
+        rig.tick(10);
+        rig.c.poll_finishing(true);
         let takes = dir.path().join("takes");
         let wav = files(&takes, "wav");
         let b = std::fs::read(&wav[0]).expect("wav");
@@ -339,4 +344,62 @@ mod conductor {
                 .any(|n| matches!(n.error, fk_engine::loader::LoadError::RecordingFailed(_)))
         );
     }
+}
+
+/// A full disk mid-recording ends the writer on its own (so the conductor
+/// can stop and tell), and the MIDI file is still written.
+#[cfg(target_os = "linux")]
+#[test]
+fn r43_a_write_failure_ends_the_recording_and_keeps_the_midi() {
+    let dir = tempfile::tempdir().expect("dir");
+    let mid = dir.path().join("t.mid");
+    let (rec, mut tap) = Recording::start(
+        std::path::PathBuf::from("/dev/full"),
+        mid.clone(),
+        48_000,
+        Vec::new(),
+        12_000,
+        (1 << 16, 64),
+    )
+    .expect("started");
+    let _ = tap.midi.push(on(0, 0, 0, 60));
+    let mut ended = false;
+    for _ in 0..500 {
+        while tap.audio.slots() > 0 {
+            let _ = tap.audio.push(0.1);
+        }
+        if rec.is_finished() {
+            ended = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(ended, "the writer kept going after the disk filled");
+    assert!(rec.stop().is_err());
+    let smf = parse_smf(&std::fs::read(&mid).expect("mid"), usize::MAX).expect("parses");
+    assert_eq!(smf.tracks.len(), 4);
+    drop(tap);
+}
+
+/// The writer ends by itself once the render lets go of the tap: stopping
+/// never makes the conductor wait for the disk.
+#[test]
+fn r43_the_writer_ends_when_the_tap_is_let_go() {
+    let dir = tempfile::tempdir().expect("dir");
+    let (rec, tap) = Recording::start(
+        dir.path().join("t.wav"),
+        dir.path().join("t.mid"),
+        48_000,
+        Vec::new(),
+        12_000,
+        (4800, 64),
+    )
+    .expect("started");
+    drop(tap);
+    let ended = (0..300).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        rec.is_finished()
+    });
+    assert!(ended);
+    assert!(rec.stop().is_ok());
 }
