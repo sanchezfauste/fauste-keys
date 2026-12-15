@@ -1,4 +1,4 @@
-//! MIDI: input ports and touch response.
+//! MIDI: input ports, touch response, the MIDI output and local echo.
 
 use egui::{Sense, Ui};
 use fk_model::touch::VelocityCurve;
@@ -12,6 +12,81 @@ pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
     inputs(ui, f);
     ui.separator();
     touch(ui, f, state);
+    ui.separator();
+    output(ui, f);
+}
+
+/// The output port, where each channel group goes, and local echo
+/// (Phase 6, R44–R47).
+fn output(ui: &mut Ui, f: &Frame<'_>) {
+    use fk_model::config::MidiOutRoute;
+    let t = f.t;
+    let cfg = &f.snap.config;
+    let name = t.tr("settings-midi-out-port");
+    let none = t.tr("settings-midi-out-none");
+    row(ui, &name, |ui| {
+        let port = cfg.midi_out.port.clone();
+        let mut chosen = port.clone();
+        combo(
+            ui,
+            "midi-out-port",
+            &name,
+            port.clone().unwrap_or_else(|| none.clone()),
+            |ui| {
+                ui.selectable_value(&mut chosen, None, &none);
+                for p in &f.snap.out_ports {
+                    ui.selectable_value(&mut chosen, Some(p.clone()), p);
+                }
+            },
+        );
+        if chosen != port {
+            edit_config(f, |c| c.midi_out.port = chosen);
+        }
+        if port.as_ref().is_some_and(|p| !f.snap.out_ports.contains(p)) {
+            ui.weak(t.tr("settings-port-absent"));
+        }
+    });
+    let routes = [
+        (MidiOutRoute::Off, t.tr("settings-midi-out-off")),
+        (MidiOutRoute::Out, t.tr("settings-midi-out-out")),
+        (MidiOutRoute::OutOnly, t.tr("settings-midi-out-only")),
+    ];
+    let groups = [
+        "settings-midi-out-keyboard",
+        "settings-midi-out-accompaniment",
+        "settings-midi-out-song",
+    ];
+    for (g, key) in groups.into_iter().enumerate() {
+        let name = t.tr(key);
+        let now = cfg.midi_out.groups.get(g).copied().unwrap_or_default();
+        row(ui, &name, |ui| {
+            let mut chosen = now;
+            let shown = routes
+                .iter()
+                .find(|(r, _)| *r == now)
+                .map(|(_, s)| s.clone())
+                .unwrap_or_default();
+            combo(ui, key, &name, shown, |ui| {
+                for (r, label) in &routes {
+                    ui.selectable_value(&mut chosen, *r, label);
+                }
+            });
+            if chosen != now {
+                edit_config(f, |c| {
+                    if let Some(slot) = c.midi_out.groups.get_mut(g) {
+                        *slot = chosen;
+                    }
+                });
+            }
+        });
+    }
+    let name = t.tr("settings-local-echo");
+    row(ui, &t.tr("settings-local-echo-caption"), |ui| {
+        let mut on = cfg.midi.local_echo;
+        if ui.checkbox(&mut on, &name).changed() {
+            edit_config(f, |c| c.midi.local_echo = on);
+        }
+    });
 }
 
 fn inputs(ui: &mut Ui, f: &Frame<'_>) {

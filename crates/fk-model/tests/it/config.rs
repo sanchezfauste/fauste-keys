@@ -317,3 +317,22 @@ fn recording_defaults_and_ranges() {
     assert_eq!(c.recording.midi_queue, 262_144);
     assert!(w.iter().any(|w| w.field == "recording.queue_ms"));
 }
+
+#[test]
+fn midi_out_defaults_and_ranges() {
+    use fk_model::config::MidiOutRoute;
+    let mut c = Config::default();
+    assert_eq!(c.midi_out.port, None);
+    assert_eq!(c.midi_out.groups, [MidiOutRoute::Off; 3]);
+    assert!(!c.midi.local_echo);
+    c.midi_out.queue = 1;
+    let _ = c.validate();
+    assert_eq!(c.midi_out.queue, 256);
+    // A route a newer version wrote is read leniently elsewhere; known ones load.
+    let back: Config =
+        serde_json::from_str(r#"{"midi_out":{"groups":["Out","OutOnly","Off"]}}"#).expect("loads");
+    assert_eq!(
+        back.midi_out.groups,
+        [MidiOutRoute::Out, MidiOutRoute::OutOnly, MidiOutRoute::Off]
+    );
+}

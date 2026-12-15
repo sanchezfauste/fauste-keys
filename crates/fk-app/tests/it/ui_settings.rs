@@ -640,3 +640,39 @@ fn a_pad_file_is_chosen_off_the_ui_thread_and_cleared() {
         fk_engine::conductor::Command::SetPadFile { pad: 1, file: None }
     )));
 }
+
+#[test]
+fn midi_output_port_routes_and_local_echo() {
+    use fk_model::config::MidiOutRoute;
+    let (mut h, fake) = harness();
+    fake.set(|s| s.out_ports = vec!["Module".into()]);
+    open(&mut h, "MIDI");
+    h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "MIDI output port")
+        .click();
+    h.run_steps(2);
+    h.get_by_label("Module").click();
+    h.run_steps(2);
+    assert_eq!(
+        configs(&fake).pop().unwrap().midi_out.port,
+        Some("Module".to_owned())
+    );
+    apply_last(&fake);
+    h.run_steps(2);
+    h.get_by_role_and_label(
+        egui::accesskit::Role::ComboBox,
+        "Accompaniment to the output",
+    )
+    .click();
+    h.run_steps(2);
+    h.get_by_label("Output only").click();
+    h.run_steps(2);
+    assert_eq!(
+        configs(&fake).pop().unwrap().midi_out.groups,
+        [MidiOutRoute::Off, MidiOutRoute::OutOnly, MidiOutRoute::Off]
+    );
+    apply_last(&fake);
+    h.run_steps(2);
+    h.get_by_label("Local echo").click();
+    h.run_steps(2);
+    assert!(configs(&fake).pop().unwrap().midi.local_echo);
+}

@@ -132,6 +132,23 @@ drops and counts rather than waits.
 - The WAV header is the 44-byte form (format 3, no `fact` chunk), which
   the common readers accept.
 
+### As built (plan 6.2)
+
+- The output gets each message as played, before the sound map's
+  adjustments (they are for the app's own sounds). A note the render moves
+  without an attack (R31) goes out as a note-off and a note-on at
+  velocity 64, so the module never keeps the key it left.
+- `MidiOut` (`fk-control::output`) runs on its own thread, waking every
+  millisecond. It follows a port change at once, rescans at
+  `midi.rescan_ms`, and discards messages while no port is open, so the
+  queue never stays full. A port it lets go of (a change, or quitting)
+  gets CC 123 and CC 64 = 0 on all 16 channels; the render sends the same
+  to the queue when a group's route goes to `Off`.
+- Local echo is sent by the input hub for every message that reaches the
+  render (not the ones bound to actions), through a bounded queue the size
+  of `midi_out.queue`; a full queue drops.
+- Telemetry `midi_out_dropped` counts the render's drops.
+
 ## Configuration
 
 | Key | Default | Range |

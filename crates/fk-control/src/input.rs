@@ -98,6 +98,9 @@ pub struct InputHub {
     pending: Mutex<Vec<MidiMessage>>,
     input_dropped: AtomicU64,
     control_dropped: AtomicU64,
+    /// Local echo (Phase 6, R47): what reaches the render is also sent
+    /// to the MIDI output.
+    echo: Mutex<Option<Sender<MidiMessage>>>,
 }
 
 impl InputHub {
@@ -123,6 +126,7 @@ impl InputHub {
             pending: Mutex::new(Vec::new()),
             input_dropped: AtomicU64::new(0),
             control_dropped: AtomicU64::new(0),
+            echo: Mutex::new(None),
         }
     }
 
@@ -281,7 +285,16 @@ impl InputHub {
         pending.drain(..sent);
     }
 
+    /// Starts or stops echoing the input to the MIDI output (R47).
+    pub fn set_echo(&self, echo: Option<Sender<MidiMessage>>) {
+        *self.echo.lock().unwrap_or_else(PoisonError::into_inner) = echo;
+    }
+
     fn forward(&self, msg: MidiMessage, now_us: u64) {
+        if let Some(echo) = &*self.echo.lock().unwrap_or_else(PoisonError::into_inner) {
+            // A full output queue drops: the output is best effort.
+            let _ = echo.try_send(msg);
+        }
         let mut sink = self.sink.lock().unwrap_or_else(PoisonError::into_inner);
         if !sink(msg, now_us) {
             self.input_dropped.fetch_add(1, Ordering::Relaxed);

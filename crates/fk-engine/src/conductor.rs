@@ -214,6 +214,8 @@ pub enum Command {
     SetShortcuts(Vec<Shortcut>),
     /// The MIDI input ports and whether each is connected.
     SetPorts(Vec<(String, bool)>),
+    /// The MIDI output ports seen, from the services thread (Phase 6).
+    SetOutPorts(Vec<String>),
     /// Ends a spawned conductor (other handles may still exist).
     Shutdown,
     /// Restarts audio on the configured host and device.
@@ -300,6 +302,7 @@ pub struct Conductor {
     recording: Option<(crate::recorder::Recording, Instant)>,
     /// Recordings asked to stop whose writer is finishing their files.
     finishing: Vec<crate::recorder::Recording>,
+    out_ports: Vec<String>,
     /// The render's `record_dropped` count when the recording began.
     record_dropped_base: u64,
     /// Where recordings go when `recording.folder` is not set.
@@ -497,11 +500,16 @@ impl Conductor {
             plugins_revision: 0,
             recording: None,
             finishing: Vec::new(),
+            out_ports: Vec::new(),
             record_dropped_base: 0,
             recordings_dir: PathBuf::from("Recordings"),
             programs: [[None; 16]; crate::GROUPS],
         };
         c.sync_pads();
+        // The render starts with every group off the output.
+        if c.config.midi_out.groups != fk_model::config::MidiOutConfig::default().groups {
+            c.send(RenderCommand::SetMidiOut(c.config.midi_out.groups));
+        }
         let sources: Vec<PathBuf> = c.config.sound.sources.iter().map(PathBuf::from).collect();
         for path in sources {
             c.load_source(path);
@@ -889,6 +897,7 @@ impl Conductor {
                 self.revision += 1;
             }
             Command::SetPorts(p) => self.ports = p,
+            Command::SetOutPorts(p) => self.out_ports = p,
             // `spawn` ends after this round; a stepped conductor goes on.
             Command::Shutdown => {
                 // What the player changed in a plugin survives the quit.
@@ -1293,6 +1302,9 @@ impl Conductor {
         }
         if cfg.sound != self.config.sound {
             self.send(RenderCommand::SetEffects(EffectSettings::from_config(&cfg)));
+        }
+        if cfg.midi_out.groups != self.config.midi_out.groups {
+            self.send(RenderCommand::SetMidiOut(cfg.midi_out.groups));
         }
         let pads_changed = cfg.pads != self.config.pads;
         self.config = cfg;
@@ -2507,6 +2519,7 @@ impl Conductor {
         let snap = AppSnapshot {
             recording: self.recording.as_ref().map(|(_, at)| *at),
             record_dropped_base: self.record_dropped_base,
+            out_ports: self.out_ports.clone(),
             config: Arc::new(self.config.clone()),
             config_revision: self.revision,
             style: self.style.clone(),

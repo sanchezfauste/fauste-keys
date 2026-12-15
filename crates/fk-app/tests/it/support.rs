@@ -25,6 +25,9 @@ pub struct World {
     pub audio_present: bool,
     pub callback: Option<Box<dyn AudioCallback>>,
     pub ports: Vec<String>,
+    /// MIDI output ports, and the bytes each message sent out held.
+    pub out_ports: Vec<String>,
+    pub out_sent: Vec<Vec<u8>>,
     pub style_to_open: Option<PathBuf>,
     pub song_to_open: Option<PathBuf>,
     pub folder_to_pick: Option<PathBuf>,
@@ -99,6 +102,35 @@ impl MidiSystem for FakeMidi {
     }
 }
 
+struct FakeMidiOut(Shared);
+struct FakeOutConnection(Shared);
+
+impl fk_control::output::OutConnection for FakeOutConnection {
+    fn send(&mut self, bytes: &[u8]) -> Result<(), String> {
+        lock(&self.0).out_sent.push(bytes.to_vec());
+        Ok(())
+    }
+}
+
+impl fk_control::output::MidiOutSystem for FakeMidiOut {
+    fn ports(&mut self) -> Vec<PortId> {
+        lock(&self.0)
+            .out_ports
+            .iter()
+            .map(|n| PortId {
+                name: n.clone(),
+                id: n.clone(),
+            })
+            .collect()
+    }
+    fn open(
+        &mut self,
+        _port: &PortId,
+    ) -> Result<Box<dyn fk_control::output::OutConnection>, String> {
+        Ok(Box::new(FakeOutConnection(Arc::clone(&self.0))))
+    }
+}
+
 struct FakeDialogs(Shared);
 
 impl Dialogs for FakeDialogs {
@@ -128,6 +160,7 @@ pub fn devices(w: &Shared) -> Devices {
     Devices {
         audio: Box::new(FakeDevice(Arc::clone(w))),
         midi: Box::new(FakeMidi(Arc::clone(w))),
+        midi_out: Box::new(FakeMidiOut(Arc::clone(w))),
         dialogs: Box::new(FakeDialogs(Arc::clone(w))),
         audio_list: Box::new(FakeAudioList),
         clock: ClockMode::Manual,

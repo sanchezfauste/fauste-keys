@@ -3,6 +3,7 @@
 //! queues back to the conductor.
 
 use crate::recorder::{RecEvent, RecordTap};
+use fk_model::config::MidiOutRoute;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -24,6 +25,7 @@ pub(crate) struct Counters {
     pub foreign_channel_events: u64,
     pub commands_deferred: u64,
     pub record_dropped: u64,
+    pub midi_out_dropped: u64,
 }
 
 /// A note-on a velocity zone dropped.
@@ -53,6 +55,9 @@ pub(crate) struct Output {
     plugins: Vec<PluginSlot>,
     /// The recording in progress and the frame it began at (R41).
     tap: Option<(Box<RecordTap>, u64)>,
+    /// The MIDI output queue and each group's route (R44, R45).
+    midi_out: Producer<MidiMessage>,
+    routes: [MidiOutRoute; crate::GROUPS],
 }
 
 impl Output {
@@ -62,8 +67,11 @@ impl Output {
         max_block: usize,
         plugin_events: usize,
         log: usize,
-        events: Producer<RenderEvent>,
-        garbage: Producer<Garbage>,
+        (events, garbage, midi_out): (
+            Producer<RenderEvent>,
+            Producer<Garbage>,
+            Producer<MidiMessage>,
+        ),
     ) -> Output {
         Output {
             synth,
@@ -81,6 +89,8 @@ impl Output {
                 .map(|_| PluginSlot::new(max_block, plugin_events))
                 .collect(),
             tap: None,
+            midi_out,
+            routes: [MidiOutRoute::Off; crate::GROUPS],
         }
     }
 
@@ -164,6 +174,27 @@ impl Output {
         }
     }
 
+    /// Sets each group's MIDI output route; a group that stops going out
+    /// gets all notes off and its sustain pedal up on every channel (R46).
+    pub fn set_routes(&mut self, routes: [MidiOutRoute; crate::GROUPS]) {
+        let was = std::mem::replace(&mut self.routes, routes);
+        for (old, new) in was.iter().zip(routes) {
+            if *old != MidiOutRoute::Off && new == MidiOutRoute::Off {
+                for ch in 0..fk_synth::CHANNELS as u8 {
+                    for cc in [123, 64] {
+                        self.send_out(MidiMessage::ControlChange { ch, cc, value: 0 });
+                    }
+                }
+            }
+        }
+    }
+
+    fn send_out(&mut self, msg: MidiMessage) {
+        if self.midi_out.push(msg).is_err() {
+            self.counters.midi_out_dropped += 1;
+        }
+    }
+
     /// Starts recording into `tap`, or stops; the tap it replaces goes to
     /// the garbage queue. The caller checked there is room.
     pub fn set_tap(&mut self, tap: Option<Box<RecordTap>>) {
@@ -222,6 +253,12 @@ impl Output {
     /// Sends `msg` to synth group `group` at `frame` of the chunk (clamped
     /// to frames not rendered yet).
     pub fn emit(&mut self, frame: usize, group: usize, msg: MidiMessage) {
+        // The output gets the message as played: the sound map's
+        // adjustments are for the app's own sounds.
+        let route = self.routes.get(group).copied().unwrap_or_default();
+        if route != MidiOutRoute::Off {
+            self.send_out(msg);
+        }
         let Some(msg) = self.adjust(group, msg) else {
             return;
         };
@@ -235,6 +272,9 @@ impl Output {
             });
         }
         self.record(group, msg);
+        if route == MidiOutRoute::OutOnly {
+            return;
+        }
         if group == crate::KEYBOARD
             && let Some(p) = self
                 .plugins
@@ -271,6 +311,26 @@ impl Output {
     /// velocity zone dropped stays dropped under its new key. Each move is
     /// logged as a note-off of the key it left with `shifted_to` set.
     pub fn shift(&mut self, frame: usize, group: usize, ch: u8, pairs: &[(u8, u8)]) {
+        // A MIDI output has no move without an attack: the note it holds
+        // ends and the new key starts (R44).
+        if self
+            .routes
+            .get(group)
+            .is_some_and(|r| *r != MidiOutRoute::Off)
+        {
+            for &(from, to) in pairs {
+                self.send_out(MidiMessage::NoteOff {
+                    ch,
+                    key: from,
+                    vel: 0,
+                });
+                self.send_out(MidiMessage::NoteOn {
+                    ch,
+                    key: to,
+                    vel: SHIFTED_VELOCITY,
+                });
+            }
+        }
         if group == crate::KEYBOARD && self.plays_plugin(ch) {
             // A plugin's notes are not moved.
             return;

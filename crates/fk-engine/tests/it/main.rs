@@ -10,6 +10,7 @@ mod bindings;
 mod conductor;
 mod keyboard;
 mod loader;
+mod midi_out;
 mod pad_files;
 mod pads;
 mod parts;

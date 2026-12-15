@@ -103,6 +103,8 @@ telemetry! {
     pads: AtomicU32 => u32,
     /// Recording passes and events a full queue dropped (Phase 6, R41).
     record_dropped: AtomicU64 => u64,
+    /// MIDI output messages a full queue dropped (Phase 6, R45).
+    midi_out_dropped: AtomicU64 => u64,
 }
 
 impl Telemetry {

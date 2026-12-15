@@ -356,3 +356,26 @@ fn releasing_local_notes_lets_go_of_what_they_hold() {
     r.hub.release_local();
     assert_eq!(r.got().len(), before + 1);
 }
+
+#[test]
+fn r47_local_echo_forwards_what_reaches_the_render() {
+    let r = rig();
+    let (tx, rx) = crossbeam_channel::bounded(16);
+    r.hub.receive(0, &[0x90, 60, 100], 1);
+    assert!(rx.try_recv().is_err());
+    r.hub.set_echo(Some(tx));
+    r.hub.receive(0, &[0x90, 62, 90], 2);
+    // A bound pedal is an action, not music: not echoed.
+    r.hub.receive(0, &[0xB3, 67, 127], 3);
+    assert_eq!(
+        rx.try_iter().collect::<Vec<_>>(),
+        vec![MidiMessage::NoteOn {
+            ch: 0,
+            key: 62,
+            vel: 90
+        }]
+    );
+    r.hub.set_echo(None);
+    r.hub.receive(0, &[0x80, 62, 0], 4);
+    assert!(rx.try_recv().is_err());
+}

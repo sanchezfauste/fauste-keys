@@ -24,6 +24,9 @@ pub(crate) struct ServiceParts {
     pub(crate) audio_list: Box<dyn AudioList>,
     pub(crate) library: LibraryHandle,
     pub(crate) favourites: Arc<ArcSwap<Vec<String>>>,
+    /// The MIDI output thread's handle and the local echo's queue.
+    pub(crate) midi_out: fk_control::output::MidiOutControl,
+    pub(crate) echo: Sender<fk_midi::MidiMessage>,
 }
 
 pub(crate) struct Services {
@@ -58,6 +61,11 @@ pub(crate) struct Services {
     favourites: Arc<ArcSwap<Vec<String>>>,
     /// The folders of the last rescan sent; `None` before the first.
     scanned: Option<Vec<String>>,
+    midi_out: fk_control::output::MidiOutControl,
+    echo: Sender<fk_midi::MidiMessage>,
+    echo_on: bool,
+    /// The output ports as last told to the conductor.
+    out_ports: Option<Vec<String>>,
 }
 
 impl Services {
@@ -75,6 +83,8 @@ impl Services {
             audio_list,
             library,
             favourites,
+            midi_out,
+            echo,
         } = parts;
         let snap = handle.snapshot.load_full();
         let c = &snap.config;
@@ -103,6 +113,10 @@ impl Services {
             library,
             favourites,
             scanned: None,
+            midi_out,
+            echo,
+            echo_on: false,
+            out_ports: None,
             paths,
             handle,
             hub,
@@ -160,6 +174,17 @@ impl Services {
         }
         let snap = self.handle.snapshot.load_full();
         let c = &snap.config;
+        self.midi_out.set_port(c.midi_out.port.clone());
+        if c.midi.local_echo != self.echo_on {
+            self.echo_on = c.midi.local_echo;
+            self.hub.set_echo(self.echo_on.then(|| self.echo.clone()));
+        }
+        let listed = self.midi_out.ports();
+        if self.out_ports.as_ref() != Some(&listed)
+            && self.handle.send(Command::SetOutPorts(listed.clone()))
+        {
+            self.out_ports = Some(listed);
+        }
         let switch = (
             c.controls.switch_threshold,
             c.controls.switch_hysteresis,

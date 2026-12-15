@@ -19,6 +19,7 @@ fk-engine.workspace = true
 fk-library.workspace = true
 fk-backends.workspace = true
 fk-control.workspace = true
+rtrb.workspace = true
 fk-synth.workspace = true
 arc-swap.workspace = true
 crossbeam-channel.workspace = true

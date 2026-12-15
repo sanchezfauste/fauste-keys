@@ -5,8 +5,9 @@
 
 pub mod input;
 mod midir_system;
+pub mod output;
 pub mod ports;
 
 pub use input::{InputHub, Sink};
-pub use midir_system::MidirSystem;
+pub use midir_system::{MidirOutput, MidirSystem};
 pub use ports::{MidiSystem, PortConnection, PortId, Ports};
