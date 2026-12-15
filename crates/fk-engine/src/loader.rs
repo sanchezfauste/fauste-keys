@@ -126,6 +126,8 @@ pub enum Loaded {
 pub struct SongFile {
     pub song: Arc<Song>,
     pub lyrics: Arc<Lyrics>,
+    /// What its score is drawn from; `None` in SMPTE time.
+    pub score: Option<Arc<crate::score::SongScore>>,
 }
 
 /// Reads at most `max` bytes of `path`; a longer file is refused.
@@ -163,9 +165,14 @@ pub fn load_song_file(path: &Path, max_bytes: u64) -> Result<SongFile, LoadError
     let bytes = read_limited(path, max_bytes)?;
     let max = usize::try_from(max_bytes).unwrap_or(usize::MAX);
     parse_smf(&bytes, max)
-        .map(|smf| SongFile {
-            song: Arc::new(Song::from_smf(&smf)),
-            lyrics: Arc::new(Lyrics::from_smf(&smf)),
+        .map(|smf| {
+            let song = Song::from_smf(&smf);
+            let lyrics = Lyrics::from_smf(&smf);
+            SongFile {
+                score: crate::score::SongScore::from_song(&song, &lyrics).map(Arc::new),
+                song: Arc::new(song),
+                lyrics: Arc::new(lyrics),
+            }
         })
         .map_err(|e| LoadError::Invalid(e.to_string()))
 }

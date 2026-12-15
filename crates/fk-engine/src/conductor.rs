@@ -1262,7 +1262,11 @@ impl Conductor {
             Ok(_) if self.wanted_song.as_ref().is_some_and(|w| *w != path) => {
                 tracing::debug!("{} loaded too late; not used", path.display());
             }
-            Ok(SongFile { song, lyrics }) => {
+            Ok(SongFile {
+                song,
+                lyrics,
+                score,
+            }) => {
                 let (sounds, channels) = self.song_sounds(&song);
                 self.song = Some(SongInfo {
                     name: stem(&path),
@@ -1271,6 +1275,7 @@ impl Conductor {
                     path,
                     bars: song.bars(),
                     channels,
+                    score,
                 });
                 self.song_ratio = 100;
                 self.song_mutes = 0;

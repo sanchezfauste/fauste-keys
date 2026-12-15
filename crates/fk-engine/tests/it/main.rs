@@ -20,6 +20,7 @@ mod presets;
 mod recording;
 mod registrations;
 mod render;
+mod score;
 mod sequencer;
 mod setlists;
 mod song;

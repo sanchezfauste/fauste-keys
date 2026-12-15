@@ -17,6 +17,7 @@ mod plugin_out;
 pub mod plugins;
 pub mod recorder;
 mod render;
+pub mod score;
 mod sequencer;
 pub mod snapshot;
 mod song;
