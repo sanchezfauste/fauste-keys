@@ -157,8 +157,10 @@ impl MidiOut {
             return;
         };
         match self.system.open(&port) {
-            Ok(conn) => {
+            Ok(mut conn) => {
                 tracing::info!("MIDI output {name:?} connected");
+                // Notes left on the module while the port was away end.
+                silence(conn.as_mut());
                 self.failed = None;
                 self.open = Some((port, conn));
             }
@@ -176,8 +178,9 @@ impl MidiOut {
             return;
         };
         let (bytes, n) = msg.to_bytes();
-        if conn.send(bytes.get(..n).unwrap_or(&bytes)).is_err() {
+        if let Err(e) = conn.send(bytes.get(..n).unwrap_or(&bytes)) {
             // The device went away: the next rescan finds it again.
+            tracing::warn!("MIDI output lost: {e}");
             self.open = None;
         }
     }

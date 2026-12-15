@@ -376,6 +376,41 @@ fn r47_local_echo_forwards_what_reaches_the_render() {
         }]
     );
     r.hub.set_echo(None);
+    let _ = rx.try_iter().count();
     r.hub.receive(0, &[0x80, 62, 0], 4);
     assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn r47_echo_carries_the_hubs_own_releases_and_stops_cleanly() {
+    let r = rig();
+    let (tx, rx) = crossbeam_channel::bounded(256);
+    r.hub.set_echo(Some(tx));
+    r.hub.receive(0, &[0x90, 62, 90], 1);
+    // The keyboard is unplugged with the key held.
+    r.hub.port_lost(0);
+    let got: Vec<MidiMessage> = rx.try_iter().collect();
+    assert!(
+        got.iter().any(|m| matches!(
+            m,
+            MidiMessage::NoteOff { key: 62, .. }
+                | MidiMessage::NoteOn {
+                    key: 62,
+                    vel: 0,
+                    ..
+                }
+        )),
+        "{got:?}"
+    );
+    // Turning echo off lets go of what it started on the module.
+    r.hub.set_echo(None);
+    let got: Vec<MidiMessage> = rx.try_iter().collect();
+    assert!(
+        got.contains(&MidiMessage::ControlChange {
+            ch: 0,
+            cc: 123,
+            value: 0
+        }),
+        "{got:?}"
+    );
 }

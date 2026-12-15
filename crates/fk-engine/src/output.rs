@@ -177,7 +177,23 @@ impl Output {
     /// Sets each group's MIDI output route; a group that stops going out
     /// gets all notes off and its sustain pedal up on every channel (R46).
     pub fn set_routes(&mut self, routes: [MidiOutRoute; crate::GROUPS]) {
-        let was = std::mem::replace(&mut self.routes, routes);
+        let was = self.routes;
+        // A group going out only stops sounding here: its notes inside
+        // would otherwise never hear their note-offs.
+        for (g, (old, new)) in was.iter().zip(routes).enumerate() {
+            if new == MidiOutRoute::OutOnly && *old != MidiOutRoute::OutOnly {
+                if let Some(r) = self.routes.get_mut(g) {
+                    // Inside only, for these messages.
+                    *r = MidiOutRoute::Off;
+                }
+                for ch in 0..fk_synth::CHANNELS as u8 {
+                    for cc in [64, 123, 120] {
+                        self.emit(0, g, MidiMessage::ControlChange { ch, cc, value: 0 });
+                    }
+                }
+            }
+        }
+        self.routes = routes;
         for (old, new) in was.iter().zip(routes) {
             if *old != MidiOutRoute::Off && new == MidiOutRoute::Off {
                 for ch in 0..fk_synth::CHANNELS as u8 {
@@ -312,18 +328,22 @@ impl Output {
     /// logged as a note-off of the key it left with `shifted_to` set.
     pub fn shift(&mut self, frame: usize, group: usize, ch: u8, pairs: &[(u8, u8)]) {
         // A MIDI output has no move without an attack: the note it holds
-        // ends and the new key starts (R44).
+        // ends and the new key starts (R44). Every note-off goes before any
+        // note-on: notes may move onto each other's keys, and a key one of
+        // them moves onto must not be cut.
         if self
             .routes
             .get(group)
             .is_some_and(|r| *r != MidiOutRoute::Off)
         {
-            for &(from, to) in pairs {
+            for &(from, _) in pairs {
                 self.send_out(MidiMessage::NoteOff {
                     ch,
                     key: from,
                     vel: 0,
                 });
+            }
+            for &(_, to) in pairs {
                 self.send_out(MidiMessage::NoteOn {
                     ch,
                     key: to,
@@ -548,5 +568,55 @@ impl Output {
 
     pub fn clear_log(&mut self) {
         self.log.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Notes moving onto each other's keys (R31) leave the module playing
+    /// what the app plays (Phase 6, R44).
+    #[test]
+    fn a_chained_move_keeps_every_note_on_the_module() {
+        let cfg = fk_model::config::Config::default();
+        let synth = Synth::new(&fk_synth::SynthSettings::from_config(
+            &cfg,
+            48_000,
+            128,
+            crate::GROUPS,
+        ));
+        let (ev, _ev_rx) = rtrb::RingBuffer::new(64);
+        let (gb, _gb_rx) = rtrb::RingBuffer::new(64);
+        let (mo, mut mo_rx) = rtrb::RingBuffer::new(256);
+        let mut out = Output::new(synth, Buses::new(128), 128, 8, 0, (ev, gb, mo));
+        out.begin(0, 128);
+        out.set_routes([MidiOutRoute::Off, MidiOutRoute::Out, MidiOutRoute::Off]);
+        let g = crate::ACCOMPANIMENT;
+        for key in [48, 52] {
+            out.emit(
+                0,
+                g,
+                MidiMessage::NoteOn {
+                    ch: 10,
+                    key,
+                    vel: 100,
+                },
+            );
+        }
+        out.shift(10, g, 10, &[(48, 52), (52, 55)]);
+        let mut sounding = std::collections::BTreeSet::new();
+        while let Ok(m) = mo_rx.pop() {
+            match m {
+                MidiMessage::NoteOn { key, vel, .. } if vel > 0 => {
+                    sounding.insert(key);
+                }
+                MidiMessage::NoteOn { key, .. } | MidiMessage::NoteOff { key, .. } => {
+                    sounding.remove(&key);
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(sounding.into_iter().collect::<Vec<_>>(), vec![52, 55]);
     }
 }

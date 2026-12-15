@@ -302,7 +302,7 @@ impl Session {
         if let Some(t) = self.services.take() {
             let _ = t.join();
         }
-        // After the conductor: the last notes it let go of go out first.
+        // After the conductor; the port is silenced as the thread ends.
         self.out_control.stop();
         if let Some(t) = self.out_thread.take() {
             let _ = t.join();

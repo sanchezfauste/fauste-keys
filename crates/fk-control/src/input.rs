@@ -238,6 +238,10 @@ impl InputHub {
         if release.is_empty() {
             return;
         }
+        // The module behind the echo lets go too.
+        for m in &release {
+            self.echo(*m);
+        }
         let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
         pending.extend(release);
         self.send_pending(&mut pending);
@@ -286,15 +290,31 @@ impl InputHub {
     }
 
     /// Starts or stops echoing the input to the MIDI output (R47).
+    /// Stopping lets go of what the echo started on the module: all notes
+    /// off and the sustain pedal up on every channel.
     pub fn set_echo(&self, echo: Option<Sender<MidiMessage>>) {
-        *self.echo.lock().unwrap_or_else(PoisonError::into_inner) = echo;
+        let old = std::mem::replace(
+            &mut *self.echo.lock().unwrap_or_else(PoisonError::into_inner),
+            echo,
+        );
+        if let Some(old) = old {
+            for ch in 0..CHANNELS as u8 {
+                for cc in [123, 64] {
+                    let _ = old.try_send(MidiMessage::ControlChange { ch, cc, value: 0 });
+                }
+            }
+        }
     }
 
-    fn forward(&self, msg: MidiMessage, now_us: u64) {
+    fn echo(&self, msg: MidiMessage) {
         if let Some(echo) = &*self.echo.lock().unwrap_or_else(PoisonError::into_inner) {
             // A full output queue drops: the output is best effort.
             let _ = echo.try_send(msg);
         }
+    }
+
+    fn forward(&self, msg: MidiMessage, now_us: u64) {
+        self.echo(msg);
         let mut sink = self.sink.lock().unwrap_or_else(PoisonError::into_inner);
         if !sink(msg, now_us) {
             self.input_dropped.fetch_add(1, Ordering::Relaxed);

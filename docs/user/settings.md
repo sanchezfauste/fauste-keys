@@ -55,6 +55,8 @@ the maximum number of voices.
   every channel of the port, so nothing stays held there.
 - **Local echo**: sends your keyboard's input to the output port as you
   play it (before splits, octave and transpose), on its own channel.
+  With the keyboard also sent to the output, the module hears your
+  playing twice: use one or the other.
 
 Pedals, controls and computer keys are set in **Controls**.
 

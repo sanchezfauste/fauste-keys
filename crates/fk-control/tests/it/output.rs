@@ -81,6 +81,14 @@ impl Rig {
     fn sent(&self) -> Vec<(String, Vec<u8>)> {
         std::mem::take(&mut self.world.lock().unwrap_or_else(|e| e.into_inner()).sent)
     }
+
+    /// What was sent, without the silence a port gets when it opens.
+    fn notes(&self) -> Vec<(String, Vec<u8>)> {
+        self.sent()
+            .into_iter()
+            .filter(|(_, b)| !matches!(b[..], [s, 123 | 64, 0] if s & 0xF0 == 0xB0))
+            .collect()
+    }
 }
 
 const NOTE: MidiMessage = MidiMessage::NoteOn {
@@ -100,7 +108,7 @@ fn r45_messages_go_to_the_chosen_port() {
     );
     assert!(r.render.push(NOTE).is_ok());
     r.step(1);
-    assert_eq!(r.sent(), vec![("Module".to_owned(), vec![0x99, 36, 100])]);
+    assert_eq!(r.notes(), vec![("Module".to_owned(), vec![0x99, 36, 100])]);
 }
 
 #[test]
@@ -138,7 +146,7 @@ fn r46_a_port_change_silences_the_old_port() {
     }
     let _ = r.render.push(NOTE);
     r.step(1);
-    assert_eq!(r.sent(), vec![("B".to_owned(), vec![0x99, 36, 100])]);
+    assert_eq!(r.notes(), vec![("B".to_owned(), vec![0x99, 36, 100])]);
 }
 
 #[test]
@@ -155,11 +163,11 @@ fn r45_a_port_that_comes_back_is_opened_again() {
     r.step(100);
     let _ = r.render.push(NOTE);
     r.step(1);
-    assert!(r.sent().is_empty());
+    assert!(r.notes().is_empty());
     r.step(500);
     let _ = r.render.push(NOTE);
     r.step(1);
-    assert_eq!(r.sent(), vec![("Module".to_owned(), vec![0x99, 36, 100])]);
+    assert_eq!(r.notes(), vec![("Module".to_owned(), vec![0x99, 36, 100])]);
 }
 
 #[test]
@@ -174,5 +182,32 @@ fn r47_echoed_input_goes_out_too() {
     };
     assert!(r.echo.try_send(on).is_ok());
     r.step(1);
-    assert_eq!(r.sent(), vec![("Module".to_owned(), vec![0x90, 60, 80])]);
+    assert_eq!(r.notes(), vec![("Module".to_owned(), vec![0x90, 60, 80])]);
+}
+
+#[test]
+fn r46_a_port_opened_again_is_silenced_first() {
+    let mut r = rig(&["Module"]);
+    r.out.control().set_port(Some("Module".to_owned()));
+    r.step(1);
+    let _ = r.sent();
+    // The cable glitches: a send fails, then the port is back.
+    r.world
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .ports
+        .clear();
+    let _ = r.render.push(NOTE);
+    r.step(1);
+    r.world
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .ports
+        .push("Module".to_owned());
+    r.step(600);
+    let sent = r.sent();
+    assert!(
+        sent.contains(&("Module".to_owned(), vec![0xB0, 123, 0])),
+        "{sent:?}"
+    );
 }

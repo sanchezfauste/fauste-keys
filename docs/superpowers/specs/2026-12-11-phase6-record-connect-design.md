@@ -148,6 +148,12 @@ drops and counts rather than waits.
   render (not the ones bound to actions), through a bounded queue the size
   of `midi_out.queue`; a full queue drops.
 - Telemetry `midi_out_dropped` counts the render's drops.
+- A port is also silenced each time it opens, so notes left on a module
+  while its cable was away end. A group switched to `OutOnly` first lets
+  go of its notes inside the app (CC 64, 123 and 120 to the synth only).
+  Turning local echo off sends CC 123 and CC 64 = 0 on every channel
+  through the echo, and the hub's own releases (a port lost, the window
+  losing the focus) are echoed too.
 
 ## Configuration
 

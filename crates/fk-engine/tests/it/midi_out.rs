@@ -130,3 +130,35 @@ fn r44_the_conductor_routes_the_groups_from_the_configuration() {
         "{sent:?}"
     );
 }
+
+#[test]
+fn r44_switching_to_out_only_lets_go_of_the_notes_inside() {
+    let (mut r, mut h) = setup([Off, Off, Off]);
+    // No reverb or chorus tail to wait for.
+    for cc in [91, 93] {
+        let msg = MidiMessage::ControlChange {
+            ch: 0,
+            cc,
+            value: 0,
+        };
+        send(
+            &mut h,
+            RenderCommand::Channel {
+                group: KEYBOARD as u8,
+                msg,
+            },
+        );
+    }
+    send(
+        &mut h,
+        RenderCommand::Channel {
+            group: KEYBOARD as u8,
+            msg: ON,
+        },
+    );
+    assert!(peak(&run(&mut r, 4 * BLOCK)) > 0.0);
+    send(&mut h, RenderCommand::SetMidiOut([OutOnly, Off, Off]));
+    // The sine's short release, then silence inside.
+    let _ = run(&mut r, 48 * BLOCK);
+    assert_eq!(peak(&run(&mut r, 4 * BLOCK)), 0.0);
+}
