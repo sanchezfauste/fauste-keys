@@ -9,6 +9,7 @@ mod command;
 pub mod conductor;
 mod keyboard;
 pub mod loader;
+pub mod mic;
 mod output;
 pub mod pads;
 mod parts;

@@ -166,6 +166,7 @@ pub fn action_name(t: &crate::i18n::I18n, a: fk_model::control::ControlAction) -
         A::Harmony => "action-harmony",
         A::PadsStop => "action-pads-stop",
         A::Record => "action-record",
+        A::Mic => "action-mic",
         A::Pad(n) => {
             return t.tr_args("action-pad", &[("n", Arg::from(u32::from(n) + 1))]);
         }
@@ -241,6 +242,7 @@ pub fn bindable_actions() -> Vec<fk_model::control::ControlAction> {
     all.extend((0..4).map(A::Pad));
     all.push(A::PadsStop);
     all.push(A::Record);
+    all.push(A::Mic);
     all
 }
 

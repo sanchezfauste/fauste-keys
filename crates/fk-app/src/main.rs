@@ -68,6 +68,7 @@ fn run() -> Result<(), String> {
         audio: Box::new(CpalDevice::new(cfg.audio.clone())),
         midi: Box::new(MidirSystem),
         midi_out: Box::new(MidirOutput),
+        mic: Box::new(fk_engine::mic::CpalMic),
         dialogs: Box::new(dialogs),
         audio_list: Box::new(CpalAudioList),
         clock: ClockMode::Thread,
@@ -97,7 +98,7 @@ fn run() -> Result<(), String> {
     result.map_err(|e| e.to_string())
 }
 
-/// The cpal hosts and their output devices.
+/// The cpal hosts and their output and input devices.
 struct CpalAudioList;
 
 impl fk_app::session::AudioList for CpalAudioList {
@@ -110,7 +111,13 @@ impl fk_app::session::AudioList for CpalAudioList {
                         tracing::warn!("cannot list the devices of {name}: {e}");
                         Vec::new()
                     });
-                fk_engine::snapshot::AudioHost { name, devices }
+                let inputs =
+                    fk_backends::CpalBackend::input_devices(Some(&name)).unwrap_or_default();
+                fk_engine::snapshot::AudioHost {
+                    name,
+                    devices,
+                    inputs,
+                }
             })
             .collect()
     }

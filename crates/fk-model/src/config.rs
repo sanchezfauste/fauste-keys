@@ -45,6 +45,100 @@ pub struct Config {
     pub pads: PadsConfig,
     pub recording: RecordingConfig,
     pub midi_out: MidiOutConfig,
+    pub mic: MicConfig,
+}
+
+/// Which input channel the microphone is read from (Phase 6, R48).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MicChannel {
+    /// The first channel.
+    #[default]
+    First,
+    /// The mean of the first two channels.
+    Mix,
+}
+
+/// The voice's compressor (R49).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MicCompressor {
+    /// dB, −60..=0. Default −20.
+    pub threshold_db: f32,
+    /// 1..=20. Default 3.
+    pub ratio: f32,
+    /// dB, 0..=24. Default 0.
+    pub makeup_db: f32,
+}
+
+impl Default for MicCompressor {
+    fn default() -> Self {
+        Self {
+            threshold_db: -20.0,
+            ratio: 3.0,
+            makeup_db: 0.0,
+        }
+    }
+}
+
+/// The voice's echo (R49).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MicEcho {
+    /// ms, 20..=2000. Default 350.
+    pub time_ms: u32,
+    /// 0..=0.9. Default 0.3.
+    pub feedback: f32,
+    /// The repeats' level against the voice, 0..=1. Default 0.25.
+    pub mix: f32,
+}
+
+impl Default for MicEcho {
+    fn default() -> Self {
+        Self {
+            time_ms: 350,
+            feedback: 0.3,
+            mix: 0.25,
+        }
+    }
+}
+
+/// The microphone (Phase 6 design §6.3). It is muted at every start
+/// (rule 10); switching it on is not a setting.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MicConfig {
+    /// The input device; `None` opens no microphone.
+    pub device: Option<String>,
+    pub channel: MicChannel,
+    /// Input gain, dB. Default 0; −24..=24.
+    pub gain_db: f32,
+    /// The low cut's corner, Hz; `None` = off. 40..=300.
+    pub low_cut_hz: Option<u32>,
+    /// `None` = off.
+    pub compressor: Option<MicCompressor>,
+    /// `None` = off.
+    pub echo: Option<MicEcho>,
+    /// Sends to the global reverb and chorus, 0..=127. Defaults 20 and 0.
+    pub reverb_send: u8,
+    pub chorus_send: u8,
+    /// Input the render may hold, ms. Default 40; 5..=500.
+    pub queue_ms: u32,
+}
+
+impl Default for MicConfig {
+    fn default() -> Self {
+        Self {
+            device: None,
+            channel: MicChannel::First,
+            gain_db: 0.0,
+            low_cut_hz: None,
+            compressor: None,
+            echo: None,
+            reverb_send: 20,
+            chorus_send: 0,
+            queue_ms: 40,
+        }
+    }
 }
 
 /// Where a channel group's messages go (Phase 6, R44).
@@ -141,6 +235,7 @@ impl Default for Config {
             pads: PadsConfig::default(),
             recording: RecordingConfig::default(),
             midi_out: MidiOutConfig::default(),
+            mic: MicConfig::default(),
         }
     }
 }
@@ -1032,6 +1127,47 @@ impl Config {
             "midi_out.queue",
             &mut w,
         );
+
+        let m = &mut self.mic;
+        clamp_finite(&mut m.gain_db, (-24.0, 24.0, 0.0), "mic.gain_db", &mut w);
+        if let Some(hz) = &mut m.low_cut_hz {
+            clamp_to(hz, 40, 300, "mic.low_cut_hz", &mut w);
+        }
+        if let Some(c) = &mut m.compressor {
+            let d = MicCompressor::default();
+            clamp_finite(
+                &mut c.threshold_db,
+                (-60.0, 0.0, d.threshold_db),
+                "mic.compressor.threshold_db",
+                &mut w,
+            );
+            clamp_finite(
+                &mut c.ratio,
+                (1.0, 20.0, d.ratio),
+                "mic.compressor.ratio",
+                &mut w,
+            );
+            clamp_finite(
+                &mut c.makeup_db,
+                (0.0, 24.0, d.makeup_db),
+                "mic.compressor.makeup_db",
+                &mut w,
+            );
+        }
+        if let Some(e) = &mut m.echo {
+            let d = MicEcho::default();
+            clamp_to(&mut e.time_ms, 20, 2000, "mic.echo.time_ms", &mut w);
+            clamp_finite(
+                &mut e.feedback,
+                (0.0, 0.9, d.feedback),
+                "mic.echo.feedback",
+                &mut w,
+            );
+            clamp_finite(&mut e.mix, (0.0, 1.0, d.mix), "mic.echo.mix", &mut w);
+        }
+        clamp_to(&mut m.reverb_send, 0, 127, "mic.reverb_send", &mut w);
+        clamp_to(&mut m.chorus_send, 0, 127, "mic.chorus_send", &mut w);
+        clamp_to(&mut m.queue_ms, 5, 500, "mic.queue_ms", &mut w);
 
         let rec = &mut self.recording;
         clamp_to(&mut rec.queue_ms, 250, 10_000, "recording.queue_ms", &mut w);

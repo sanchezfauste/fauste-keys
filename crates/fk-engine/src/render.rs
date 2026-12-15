@@ -65,6 +65,8 @@ pub struct RenderSettings {
     pub plugin_events: usize,
     /// Messages queued for the MIDI output (Phase 6).
     pub midi_out_queue: usize,
+    /// The microphone's voice chain at start (Phase 6).
+    pub voice: fk_synth::fx::VoiceSettings,
 }
 
 impl RenderSettings {
@@ -88,6 +90,7 @@ impl RenderSettings {
             plugin_misses_to_drop: cfg.tuning.plugin_misses_to_drop,
             plugin_events: cfg.tuning.plugin_events_per_block as usize,
             midi_out_queue: cfg.midi_out.queue as usize,
+            voice: fk_synth::fx::VoiceSettings::from(&cfg.mic),
         }
     }
 }
@@ -158,6 +161,16 @@ pub struct Render {
     sequencer: Sequencer,
     song: SongSequencer,
     pads: crate::pads::Pads,
+    /// The microphone: its queue, the voice chain, whether it is heard,
+    /// a pass of its samples, whether the queue is filled enough to read
+    /// from, and the input peak and late passes for the telemetry.
+    mic: Option<Box<crate::mic::MicInput>>,
+    voice: fk_synth::fx::VoiceChain,
+    mic_on: bool,
+    mic_buf: Vec<f32>,
+    mic_primed: bool,
+    mic_level: f32,
+    mic_underruns: u64,
     /// The style ran at the end of the last pass: pads stop with it (R39).
     style_ran: bool,
     /// A command waiting for room in the garbage queue.
@@ -236,6 +249,17 @@ impl Render {
             sequencer: Sequencer::new(s.sample_rate, s.sounding_notes_per_part),
             song: SongSequencer::new(s.sample_rate, s.sounding_notes_per_part),
             pads: crate::pads::Pads::new(s.sample_rate),
+            mic: None,
+            voice: {
+                let mut v = fk_synth::fx::VoiceChain::new(s.sample_rate);
+                v.set(&s.voice);
+                v
+            },
+            mic_on: false,
+            mic_buf: vec![0.0; max_block],
+            mic_primed: false,
+            mic_level: 0.0,
+            mic_underruns: 0,
             style_ran: false,
             held: None,
             held_keys: HeldKeys::default(),
@@ -348,6 +372,7 @@ impl Render {
             self.plugin_deadline_ratio,
             self.plugin_misses_to_drop,
         );
+        self.mic_pass(len);
         self.effects
             .process(&self.out.buses, len, &mut self.left, &mut self.right);
         self.out.record_audio(
@@ -355,6 +380,57 @@ impl Render {
             self.right.get(..len).unwrap_or(&[]),
         );
         self.frames += len as u64;
+    }
+
+    /// Reads a pass of the microphone, one pass behind its input: it
+    /// starts once half the queue is filled, keeps the wait from growing,
+    /// and gives silence (counted) when the input is late. The voice joins
+    /// the buses while it is switched on; the meter moves either way.
+    fn mic_pass(&mut self, len: usize) {
+        self.mic_level = 0.0;
+        let Some(mic) = &mut self.mic else {
+            return;
+        };
+        let q = &mut mic.samples;
+        let cap = q.buffer().capacity();
+        let half = (cap / 2).max(len);
+        let waiting = q.slots();
+        if !self.mic_primed {
+            if waiting < half {
+                return;
+            }
+            self.mic_primed = true;
+        }
+        // An input running ahead drops what keeps the voice late.
+        if waiting > half + cap / 4
+            && let Ok(chunk) = q.read_chunk(waiting - half)
+        {
+            chunk.commit_all();
+        }
+        let buf = self.mic_buf.get_mut(..len).unwrap_or(&mut []);
+        let got = q.slots().min(buf.len());
+        if let Ok(chunk) = q.read_chunk(got) {
+            let (a, b) = chunk.as_slices();
+            for (d, s) in buf.iter_mut().zip(a.iter().chain(b)) {
+                *d = *s;
+            }
+            chunk.commit_all();
+        }
+        if got < buf.len() {
+            if let Some(rest) = buf.get_mut(got..) {
+                rest.fill(0.0);
+            }
+            self.mic_underruns += 1;
+            self.mic_primed = false;
+        }
+        self.mic_level = buf
+            .get(..got)
+            .unwrap_or(&[])
+            .iter()
+            .fold(0.0f32, |m, v| m.max(v.abs()));
+        if self.mic_on {
+            self.voice.process(buf, &mut self.out.buses);
+        }
     }
 
     /// How many garbage places applying `cmd` needs (it lets go of that
@@ -374,6 +450,7 @@ impl Render {
             RenderCommand::SetPad { .. } => (1, false),
             // The tap it replaces, if any.
             RenderCommand::Record(_) => (1, false),
+            RenderCommand::SetMicInput(_) => (1, false),
             _ => (0, false),
         }
     }
@@ -452,6 +529,14 @@ impl Render {
             RenderCommand::SetArranger(a) => self.arranger = a,
             RenderCommand::Record(tap) => self.out.set_tap(tap),
             RenderCommand::SetMidiOut(routes) => self.out.set_routes(routes),
+            RenderCommand::SetMicInput(m) => {
+                self.mic_primed = false;
+                if let Some(old) = std::mem::replace(&mut self.mic, m) {
+                    self.out.discard(Garbage::Mic(old));
+                }
+            }
+            RenderCommand::SetMicOn(on) => self.mic_on = on,
+            RenderCommand::SetVoice(v) => self.voice.set(&v),
             RenderCommand::LoadSong { song, sounds } => self.song.load(song, sounds, &mut self.out),
             RenderCommand::SetSongSounds(sounds) => self.song.set_sounds(sounds, &mut self.out),
             RenderCommand::SetPad {
@@ -657,6 +742,8 @@ impl Render {
         set::pads(t, self.pads.bits());
         set::record_dropped(t, c.record_dropped);
         set::midi_out_dropped(t, c.midi_out_dropped);
+        set::mic_level(t, (self.mic_level.min(1.0) * 1000.0) as u32);
+        set::mic_underruns(t, self.mic_underruns);
         set::transport(t, TransportView::of(&self.transport).bits());
         let (section, bar, beat) = self
             .sequencer

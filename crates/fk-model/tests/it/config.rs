@@ -336,3 +336,55 @@ fn midi_out_defaults_and_ranges() {
         [MidiOutRoute::Out, MidiOutRoute::OutOnly, MidiOutRoute::Off]
     );
 }
+
+#[test]
+fn microphone_defaults_and_ranges() {
+    use fk_model::config::{MicChannel, MicCompressor, MicEcho};
+    let mut c = Config::default();
+    let m = &c.mic;
+    assert_eq!(m.device, None);
+    assert_eq!(m.channel, MicChannel::First);
+    assert_eq!(m.gain_db, 0.0);
+    assert_eq!(m.low_cut_hz, None);
+    assert_eq!(m.compressor, None);
+    assert_eq!(m.echo, None);
+    assert_eq!((m.reverb_send, m.chorus_send), (20, 0));
+    assert_eq!(m.queue_ms, 40);
+    c.mic.gain_db = 99.0;
+    c.mic.low_cut_hz = Some(10);
+    c.mic.compressor = Some(MicCompressor {
+        threshold_db: 5.0,
+        ratio: 0.5,
+        makeup_db: 30.0,
+    });
+    c.mic.echo = Some(MicEcho {
+        time_ms: 5,
+        feedback: 2.0,
+        mix: -1.0,
+    });
+    c.mic.reverb_send = 200;
+    c.mic.queue_ms = 1;
+    let w = c.validate();
+    let m = &c.mic;
+    assert_eq!(m.gain_db, 24.0);
+    assert_eq!(m.low_cut_hz, Some(40));
+    assert_eq!(
+        m.compressor,
+        Some(MicCompressor {
+            threshold_db: 0.0,
+            ratio: 1.0,
+            makeup_db: 24.0
+        })
+    );
+    assert_eq!(
+        m.echo,
+        Some(MicEcho {
+            time_ms: 20,
+            feedback: 0.9,
+            mix: 0.0
+        })
+    );
+    assert_eq!(m.reverb_send, 127);
+    assert_eq!(m.queue_ms, 5);
+    assert!(w.iter().any(|w| w.field == "mic.gain_db"));
+}

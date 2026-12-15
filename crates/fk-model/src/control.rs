@@ -67,6 +67,8 @@ pub enum ControlAction {
     PadsStop,
     /// Starts or stops recording the performance (Phase 6).
     Record,
+    /// Switches the microphone's voice on or off (Phase 6).
+    Mic,
 }
 
 /// The state the toggles and steps start from.
@@ -119,7 +121,8 @@ impl ControlAction {
             | Self::Harmony
             | Self::Pad(_)
             | Self::PadsStop
-            | Self::Record => return None,
+            | Self::Record
+            | Self::Mic => return None,
             Self::TempoUp => Request::SetTempo(
                 s.tempo
                     .saturating_add(TEMPO_STEP)

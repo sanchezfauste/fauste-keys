@@ -131,6 +131,22 @@ impl fk_control::output::MidiOutSystem for FakeMidiOut {
     }
 }
 
+/// A system with no audio input to open.
+struct NoMic;
+
+impl fk_engine::mic::MicDevice for NoMic {
+    fn open(
+        &mut self,
+        _host: Option<&str>,
+        _device: &str,
+        _rate: u32,
+        _mix: bool,
+        _queue: rtrb::Producer<f32>,
+    ) -> Result<Box<dyn fk_engine::mic::MicStream>, String> {
+        Err("no microphone".to_owned())
+    }
+}
+
 struct FakeDialogs(Shared);
 
 impl Dialogs for FakeDialogs {
@@ -161,6 +177,7 @@ pub fn devices(w: &Shared) -> Devices {
         audio: Box::new(FakeDevice(Arc::clone(w))),
         midi: Box::new(FakeMidi(Arc::clone(w))),
         midi_out: Box::new(FakeMidiOut(Arc::clone(w))),
+        mic: Box::new(NoMic),
         dialogs: Box::new(FakeDialogs(Arc::clone(w))),
         audio_list: Box::new(FakeAudioList),
         clock: ClockMode::Manual,
@@ -245,10 +262,12 @@ pub fn fake_hosts() -> Vec<fk_engine::snapshot::AudioHost> {
         AudioHost {
             name: "ALSA".into(),
             devices: vec!["default".into(), "USB".into()],
+            inputs: vec!["Headset".into()],
         },
         AudioHost {
             name: "JACK".into(),
             devices: vec!["system".into()],
+            inputs: Vec::new(),
         },
     ]
 }

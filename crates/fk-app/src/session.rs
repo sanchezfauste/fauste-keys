@@ -68,6 +68,8 @@ pub struct Devices {
     pub midi: Box<dyn MidiSystem>,
     /// The MIDI outputs (Phase 6).
     pub midi_out: Box<dyn fk_control::output::MidiOutSystem>,
+    /// The audio inputs, for the microphone (Phase 6).
+    pub mic: Box<dyn fk_engine::mic::MicDevice>,
     pub dialogs: Box<dyn Dialogs>,
     pub audio_list: Box<dyn AudioList>,
     pub clock: ClockMode,
@@ -154,6 +156,7 @@ impl Session {
         let (mut conductor, handle) = Conductor::new(config.clone(), map.map, link, loader, now);
         conductor.attach_audio(audio);
         conductor.set_recordings_dir(paths.recordings_dir());
+        conductor.attach_mic(devices.mic);
         for n in damaged {
             let _ = handle.send(Command::Notice(n));
         }

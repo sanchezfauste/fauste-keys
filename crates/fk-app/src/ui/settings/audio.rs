@@ -151,4 +151,6 @@ pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
     row(ui, &f.t.tr("settings-xruns"), |ui| {
         ui.label(report.map_or(0, |a| a.xruns).to_string());
     });
+    ui.separator();
+    super::mic::show(ui, f, &mut state.mic);
 }

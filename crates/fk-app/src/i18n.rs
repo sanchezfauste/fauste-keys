@@ -206,5 +206,9 @@ pub fn notice_text(t: &I18n, n: &Notice) -> String {
             "notice-recording-failed",
             &[file, ("detail", Arg::from(d.as_str()))],
         ),
+        LoadError::MicFailed(d) => t.tr_args(
+            "notice-mic-failed",
+            &[file, ("detail", Arg::from(d.as_str()))],
+        ),
     }
 }
