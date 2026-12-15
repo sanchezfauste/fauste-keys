@@ -190,7 +190,7 @@ drops and counts rather than waits.
 | `mic.gain_db` | 0 | −24..=24 |
 | `mic.low_cut_hz` | none | 40..=300 |
 | `mic.compressor` | off | threshold −60..=0 dB, ratio 1..=20, makeup 0..=24 dB |
-| `mic.echo` | off | time 20..=2000 ms or a note value, feedback 0..=0.9, mix 0..=1 |
+| `mic.echo` | off | time 20..=2000 ms, feedback 0..=0.9, mix 0..=1 |
 | `mic.reverb_send`, `mic.chorus_send` | 20, 0 | 0..=127 |
 | `mic.queue_ms` | 40 | 5..=500 |
 

@@ -1092,6 +1092,10 @@ impl Conductor {
                 return;
             }
             ControlAction::Mic => {
+                // Nothing to hear without an open microphone.
+                if self.mic_stream.is_none() && !self.mic_on {
+                    return;
+                }
                 self.mic_on = !self.mic_on;
                 self.send(RenderCommand::SetMicOn(self.mic_on));
                 return;
@@ -2452,8 +2456,18 @@ impl Conductor {
         if !changed && !lost && !retry {
             return;
         }
+        if changed || lost {
+            // Another microphone, or one plugged back in, is never heard by
+            // itself: it may be near a speaker (rule 10).
+            self.mute_mic();
+        }
         if self.mic_stream.take().is_some() || changed {
             self.send(RenderCommand::SetMicInput(None));
+        }
+        if lost && !changed {
+            tracing::warn!("microphone lost; trying again");
+            self.mic_retry = Some(now + Duration::from_secs(3));
+            return;
         }
         self.mic_opened.clone_from(&want);
         self.mic_retry = None;
@@ -2483,6 +2497,14 @@ impl Conductor {
                 }
                 self.mic_retry = Some(now + Duration::from_secs(3));
             }
+        }
+    }
+
+    fn mute_mic(&mut self) {
+        if self.mic_on {
+            self.mic_on = false;
+            self.changed = true;
+            self.send(RenderCommand::SetMicOn(false));
         }
     }
 

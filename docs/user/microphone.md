@@ -7,7 +7,9 @@ cannot, a message says so.
 
 The **MIC** button in the header switches your voice on and off. It is
 **off every time the app starts**, so a microphone left near a speaker
-never howls on its own. The small bar beside it shows the input level
+never howls on its own. For the same reason it switches off whenever
+you choose another microphone or the microphone is unplugged, and it
+does nothing while no microphone is open. The small bar beside it shows the input level
 even while the voice is off: sing and check it moves before switching on.
 
 Your voice comes out in the middle of the mix with the keyboard and the

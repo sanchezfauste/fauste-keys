@@ -119,3 +119,42 @@ fn r49_the_sends_feed_the_global_reverb_and_chorus() {
     assert!((peak(&rev) - peak(&dry)).abs() < 1e-3);
     assert!((peak(&cho) - peak(&dry) * 64.0 / 127.0).abs() < 1e-3);
 }
+
+#[test]
+fn r49_a_broken_input_sample_never_reaches_the_buses() {
+    let cfg = MicConfig {
+        echo: Some(MicEcho::default()),
+        ..MicConfig::default()
+    };
+    let mut x = sine(440.0, 0.5);
+    x[10] = f32::NAN;
+    x[20] = f32::INFINITY;
+    let (dry, rev, cho) = run(&cfg, &x);
+    assert!(dry.iter().chain(&rev).chain(&cho).all(|v| v.is_finite()));
+}
+
+#[test]
+fn r49_a_reset_forgets_the_repeats_and_the_filters() {
+    let mut chain = VoiceChain::new(SR);
+    chain.set(&VoiceSettings::from(&MicConfig {
+        echo: Some(MicEcho {
+            time_ms: 50,
+            feedback: 0.5,
+            mix: 0.5,
+        }),
+        low_cut_hz: Some(100),
+        reverb_send: 0,
+        ..MicConfig::default()
+    }));
+    let mut buses = Buses::new(128);
+    let loud = [0.9f32; 128];
+    chain.process(&loud, &mut buses);
+    chain.reset();
+    let mut heard = 0.0f32;
+    for _ in 0..40 {
+        buses.clear(128);
+        assert_no_alloc(|| chain.process(&[0.0; 128], &mut buses));
+        heard = heard.max(peak(&buses.dry[0]));
+    }
+    assert_eq!(heard, 0.0);
+}

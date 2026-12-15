@@ -243,6 +243,18 @@ impl CpalInput {
     }
 }
 
+/// How much an input format is preferred (lower first), or `None` when
+/// the microphone cannot read it: 32-bit float before 16-bit, two
+/// channels first when they are mixed, else the fewest channels.
+pub fn input_preference(format: SampleFormat, channels: u16, mix: bool) -> Option<(u8, bool, u16)> {
+    let f = match format {
+        SampleFormat::F32 => 0,
+        SampleFormat::I16 => 1,
+        _ => return None,
+    };
+    (channels > 0).then_some((f, mix && channels < 2, channels))
+}
+
 impl CpalBackend {
     /// The input devices of `host` (the default host when `None`).
     pub fn input_devices(host: Option<&str>) -> Result<Vec<String>, BackendError> {
@@ -274,7 +286,9 @@ impl CpalBackend {
             .supported_input_configs()
             .map_err(|e| BackendError::Unsupported(e.to_string()))?
             .filter(|r| r.contains_rate(rate))
-            .min_by_key(|r| (r.sample_format() != SampleFormat::F32, r.channels()))
+            .filter_map(|r| input_preference(r.sample_format(), r.channels(), mix).map(|k| (k, r)))
+            .min_by_key(|(k, _)| *k)
+            .map(|(_, r)| r)
             .ok_or_else(|| {
                 BackendError::Unsupported(format!("the input cannot record at {rate} Hz"))
             })?;

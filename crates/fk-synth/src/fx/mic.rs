@@ -155,6 +155,18 @@ impl VoiceChain {
         self.chorus_send = f32::from(cfg.chorus_send.min(127)) / 127.0;
     }
 
+    /// Forgets the voice heard before: the echo's repeats, the
+    /// compressor's level and the low cut's memory.
+    pub fn reset(&mut self) {
+        self.line.fill(0.0);
+        self.pos = 0;
+        self.env = 0.0;
+        if let Some(f) = &mut self.low_cut {
+            f.x = [0.0; 2];
+            f.y = [0.0; 2];
+        }
+    }
+
     fn compress(&mut self, x: f32) -> f32 {
         let Some((threshold, ratio, makeup)) = self.compressor else {
             return x;
@@ -204,6 +216,8 @@ impl VoiceChain {
         let [rl, rr] = &mut buses.reverb;
         let [cl, cr] = &mut buses.chorus;
         for (i, &x) in input.iter().enumerate() {
+            // A broken sample from the device is silence.
+            let x = if x.is_finite() { x } else { 0.0 };
             let mut y = x * self.gain;
             if let Some(f) = &mut self.low_cut {
                 y = f.process(y);

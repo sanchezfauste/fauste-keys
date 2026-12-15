@@ -169,6 +169,11 @@ pub struct Render {
     mic_on: bool,
     mic_buf: Vec<f32>,
     mic_primed: bool,
+    /// The queue's lowest fill in this window, and the frames the window
+    /// has run: an input that keeps more than it needs is trimmed by its
+    /// lowest fill, so bursts are not mistaken for drift.
+    mic_low: usize,
+    mic_seen: usize,
     mic_level: f32,
     mic_underruns: u64,
     /// The style ran at the end of the last pass: pads stop with it (R39).
@@ -258,6 +263,8 @@ impl Render {
             mic_on: false,
             mic_buf: vec![0.0; max_block],
             mic_primed: false,
+            mic_low: usize::MAX,
+            mic_seen: 0,
             mic_level: 0.0,
             mic_underruns: 0,
             style_ran: false,
@@ -383,8 +390,9 @@ impl Render {
     }
 
     /// Reads a pass of the microphone, one pass behind its input: it
-    /// starts once half the queue is filled, keeps the wait from growing,
-    /// and gives silence (counted) when the input is late. The voice joins
+    /// starts once half the queue is filled, trims what the queue never
+    /// used over a window of its length (so the wait does not grow with
+    /// clock drift), and gives silence (counted) when the input is late. The voice joins
     /// the buses while it is switched on; the meter moves either way.
     fn mic_pass(&mut self, len: usize) {
         self.mic_level = 0.0;
@@ -400,12 +408,21 @@ impl Render {
                 return;
             }
             self.mic_primed = true;
+            self.mic_low = usize::MAX;
+            self.mic_seen = 0;
         }
-        // An input running ahead drops what keeps the voice late.
-        if waiting > half + cap / 4
-            && let Ok(chunk) = q.read_chunk(waiting - half)
-        {
-            chunk.commit_all();
+        self.mic_low = self.mic_low.min(waiting);
+        self.mic_seen += len;
+        if self.mic_seen >= cap {
+            // What the queue held all window long only delays the voice.
+            let margin = len.max(cap / 8);
+            if self.mic_low > 2 * margin
+                && let Ok(chunk) = q.read_chunk(self.mic_low - margin)
+            {
+                chunk.commit_all();
+            }
+            self.mic_low = usize::MAX;
+            self.mic_seen = 0;
         }
         let buf = self.mic_buf.get_mut(..len).unwrap_or(&mut []);
         let got = q.slots().min(buf.len());
@@ -531,11 +548,17 @@ impl Render {
             RenderCommand::SetMidiOut(routes) => self.out.set_routes(routes),
             RenderCommand::SetMicInput(m) => {
                 self.mic_primed = false;
+                self.voice.reset();
                 if let Some(old) = std::mem::replace(&mut self.mic, m) {
                     self.out.discard(Garbage::Mic(old));
                 }
             }
-            RenderCommand::SetMicOn(on) => self.mic_on = on,
+            RenderCommand::SetMicOn(on) => {
+                if on && !self.mic_on {
+                    self.voice.reset();
+                }
+                self.mic_on = on;
+            }
             RenderCommand::SetVoice(v) => self.voice.set(&v),
             RenderCommand::LoadSong { song, sounds } => self.song.load(song, sounds, &mut self.out),
             RenderCommand::SetSongSounds(sounds) => self.song.set_sounds(sounds, &mut self.out),

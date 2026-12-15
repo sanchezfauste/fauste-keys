@@ -31,6 +31,9 @@ the maximum number of voices.
 - **Status**, **Output latency** (the buffer's length in milliseconds),
   **Real-time priority** (whether the system gave the audio thread
   priority) and **Xruns** (dropouts since the start).
+- **Microphone**, its channel and the voice chain (gain, low cut,
+  compressor, echo, reverb and chorus): see
+  [Singing through the app](microphone.md).
 
 ## MIDI
 
