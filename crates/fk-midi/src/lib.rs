@@ -17,5 +17,6 @@ pub use smf::{
     trailing_chunks,
 };
 pub use song::{
-    CHASE_STRIDE, ChannelInfo, Chase, MeterChange, Song, SongEvent, TempoChange, Timebase,
+    CHASE_STRIDE, ChannelInfo, Chase, KeyChange, MeterChange, Song, SongEvent, TempoChange,
+    Timebase,
 };

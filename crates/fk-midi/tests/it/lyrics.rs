@@ -226,3 +226,28 @@ fn lyrics_on_two_tracks_are_not_merged() {
     let bytes = SmfWriter::new(1, 480).track(&first).track(&sung).build();
     assert_eq!(texts(&lyrics(&bytes)), vec!["Hello"]);
 }
+
+#[test]
+fn r56_the_melody_is_the_channel_the_lyrics_track_plays() {
+    let words: Vec<(u32, Vec<u8>)> = vec![
+        (0, vec![0x93, 67, 100]),
+        (0, lyr(b"la ")),
+        (240, vec![0x83, 67, 0]),
+        (0, vec![0x93, 69, 100]),
+        (0, lyr(b"la")),
+        (240, vec![0x83, 69, 0]),
+        (0, vec![0x92, 40, 100]),
+        (240, vec![0x82, 40, 0]),
+    ];
+    let bytes = SmfWriter::new(1, 480)
+        .track(&[(0, vec![0x90, 48, 100]), (960, vec![0x80, 48, 0])])
+        .track(&words)
+        .build();
+    assert_eq!(lyrics(&bytes).melody, Some(3));
+    // Words in a track of their own give no hint.
+    let apart = SmfWriter::new(1, 480)
+        .track(&[(0, vec![0x90, 48, 100]), (960, vec![0x80, 48, 0])])
+        .track(&[(0, lyr(b"la ")), (240, lyr(b"la"))])
+        .build();
+    assert_eq!(lyrics(&apart).melody, None);
+}
