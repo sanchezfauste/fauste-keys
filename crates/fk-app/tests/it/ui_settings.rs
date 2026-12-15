@@ -701,3 +701,16 @@ fn microphone_device_and_voice_chain() {
         Some(MicEcho::default())
     );
 }
+
+#[test]
+fn r55_the_score_quantum_is_set_in_interface() {
+    let (mut h, fake) = harness_in("en-US");
+    open(&mut h, "Interface");
+    combo_pick(&mut h, "Shortest note in a score", "Thirty-second notes");
+    let last = configs(&fake).pop().unwrap();
+    assert_eq!(last.score.quantum, fk_model::config::Quantum::ThirtySecond);
+    assert!(
+        h.query_by_role_and_label(egui::accesskit::Role::Slider, "Live staff bars")
+            .is_some()
+    );
+}

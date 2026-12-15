@@ -24,6 +24,7 @@ fn score(notes: &[ScoreNote], meters: &[(u64, u8, u8)], keys: &[(u64, i8)], leng
         keys,
         quantum: Quantum::Sixteenth,
         length,
+        staves: None,
     })
 }
 
@@ -275,6 +276,7 @@ fn r55_odd_input_still_engraves() {
         keys: &[(0, 100)],
         quantum: Quantum::ThirtySecond,
         length: 0,
+        staves: None,
     });
     assert!(!s.bars.is_empty());
     assert!(s.bars.iter().all(|b| (-7..=7).contains(&b.fifths)));
@@ -329,4 +331,20 @@ fn r55_every_bar_adds_up_over_a_long_busy_channel() {
             assert_eq!(at, b.length, "bar at {}", b.start);
         }
     }
+}
+
+#[test]
+fn r58_the_live_staff_is_always_grand_and_split_at_middle_c() {
+    let s = engrave(&ScoreInput {
+        notes: &[n(0, Q, 72), n(Q, Q, 59)],
+        ticks_per_quarter: Q as u32,
+        meters: &[],
+        keys: &[(0, 0)],
+        quantum: Quantum::Sixteenth,
+        length: 4 * Q,
+        staves: Some(Staves::Grand),
+    });
+    assert_eq!(s.staves, Staves::Grand);
+    assert_eq!(notes(&s.bars[0].treble), vec![(0, 24, vec![72])]);
+    assert_eq!(notes(&s.bars[0].bass), vec![(24, 24, vec![59])]);
 }

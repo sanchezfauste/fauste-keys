@@ -30,6 +30,7 @@ pub fn sounds_guide_url() -> String {
 pub const LICENSE_URL: &str = "https://www.gnu.org/licenses/gpl-3.0.html";
 
 const INTER_OFL: &str = include_str!("../../assets/fonts/OFL.txt");
+const NOTO_MUSIC_OFL: &str = include_str!("../../assets/fonts/NotoMusic-OFL.txt");
 const PHOSPHOR_MIT: &str = include_str!("../../assets/licenses/Phosphor-MIT.txt");
 
 fn text(ui: &mut Ui, value: String, size: f32, color: egui::Color32) {
@@ -93,6 +94,7 @@ pub fn show(ctx: &egui::Context, t: &I18n) -> bool {
                     ui.separator();
                     text(ui, t.tr("about-bundled"), 12.0, theme::NEUTRAL_300);
                     notice(ui, &t.tr("about-inter"), INTER_OFL);
+                    notice(ui, &t.tr("about-noto-music"), NOTO_MUSIC_OFL);
                     notice(ui, &t.tr("about-phosphor"), PHOSPHOR_MIT);
                     text(ui, t.tr("about-crates"), 12.0, theme::NEUTRAL_300);
                 });

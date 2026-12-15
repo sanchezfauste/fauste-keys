@@ -36,6 +36,8 @@ pub struct ScoreInput<'a> {
     pub quantum: Quantum,
     /// The last tick to engrave to (the notes' ends extend it).
     pub length: u64,
+    /// The staves to use; `None` chooses them by the notes' range.
+    pub staves: Option<Staves>,
 }
 
 /// Which staves the score uses.
@@ -452,7 +454,7 @@ pub fn engrave(input: &ScoreInput<'_>) -> Score {
         start + snap(rel, g).max(0.0) as u64
     };
 
-    let staves = {
+    let staves = input.staves.unwrap_or_else(|| {
         let lo = input.notes.iter().map(|n| n.key).min();
         let hi = input.notes.iter().map(|n| n.key).max();
         match (lo, hi) {
@@ -461,7 +463,7 @@ pub fn engrave(input: &ScoreInput<'_>) -> Score {
             (None, _) => Staves::Treble,
             _ => Staves::Grand,
         }
-    };
+    });
     let mut upper = Vec::new();
     let mut lower = Vec::new();
     for n in input.notes {

@@ -1,4 +1,5 @@
-//! Interface: language, scale, stage mode and the stage lyrics size.
+//! Interface: language, scale, stage mode, the stage lyrics size and the
+//! score views.
 
 use egui::Ui;
 
@@ -6,6 +7,7 @@ use super::{SettingsState, combo, row};
 use crate::i18n::LOCALES;
 use crate::ui::app::Frame;
 use crate::ui::widgets::{edit_config, gesture_slider};
+use fk_model::config::Quantum;
 
 pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
     let language = f.t.tr("settings-language");
@@ -58,6 +60,44 @@ pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
             &lyrics,
         ) {
             edit_config(f, |c| c.ui.lyrics_scale = v);
+        }
+    });
+    let shortest = f.t.tr("settings-score-quantum");
+    let names = [
+        (Quantum::Eighth, f.t.tr("settings-score-eighth")),
+        (Quantum::Sixteenth, f.t.tr("settings-score-sixteenth")),
+        (
+            Quantum::ThirtySecond,
+            f.t.tr("settings-score-thirty-second"),
+        ),
+    ];
+    let current = f.snap.config.score.quantum;
+    row(ui, &shortest, |ui| {
+        let mut chosen = current;
+        let shown = names
+            .iter()
+            .find(|(q, _)| *q == current)
+            .map_or_else(String::new, |(_, n)| n.clone());
+        combo(ui, "score-quantum", &shortest, shown, |ui| {
+            for (q, n) in &names {
+                ui.selectable_value(&mut chosen, *q, n);
+            }
+        });
+        if chosen != current {
+            edit_config(f, |c| c.score.quantum = chosen);
+        }
+    });
+    let bars = f.t.tr("settings-live-bars");
+    row(ui, &bars, |ui| {
+        if let Some(v) = gesture_slider(
+            ui,
+            &mut state.live_bars,
+            f32::from(f.snap.config.score.live_bars),
+            1.0..=16.0,
+            1.0,
+            &bars,
+        ) {
+            edit_config(f, |c| c.score.live_bars = v.round().clamp(1.0, 16.0) as u8);
         }
     });
 }

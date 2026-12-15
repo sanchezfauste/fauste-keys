@@ -113,6 +113,7 @@ pub fn show(ui: &mut Ui, f: &Frame<'_>) {
             f.send(Command::Song(SongRequest::SetTempoRatio(ratio + 1)));
         }
         ui.add_space(12.0);
+        super::score::song_toggle(ui, f);
         let back = t.tr("song-style");
         if button(ui, &back, &back, true, Look::Plain, vec2(0.0, 28.0)).clicked() {
             f.send(Command::ShowStyle);
