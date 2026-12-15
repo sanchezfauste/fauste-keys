@@ -41,6 +41,8 @@ pub struct AppSnapshot {
     pub ports: Vec<(String, bool)>,
     /// MIDI output ports seen (Phase 6).
     pub out_ports: Vec<String>,
+    /// The microphone's voice is heard (Phase 6); off at every start.
+    pub mic_on: bool,
     /// The action waiting for a control to bind (Learn).
     pub learn: Option<ControlAction>,
     /// A learned control that another action has, waiting for the UI to
@@ -153,6 +155,7 @@ impl Default for AppSnapshot {
             recording: None,
             record_dropped_base: 0,
             out_ports: Vec::new(),
+            mic_on: false,
             config: Arc::default(),
             config_revision: 0,
             style: None,
@@ -332,4 +335,6 @@ pub struct Counters {
 pub struct AudioHost {
     pub name: String,
     pub devices: Vec<String>,
+    /// Its input devices, for the microphone (Phase 6).
+    pub inputs: Vec<String>,
 }

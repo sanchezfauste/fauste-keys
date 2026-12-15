@@ -6,6 +6,7 @@ mod audio;
 mod controls;
 mod interface;
 mod library;
+mod mic;
 mod midi;
 mod sound;
 
@@ -70,6 +71,8 @@ pub(crate) struct SettingsState {
     /// The harmony volume and echo repeats while dragged.
     pub harmony_volume: Option<u8>,
     pub echo_repeats: Option<u8>,
+    /// The microphone's numbers while dragged (Phase 6).
+    pub mic: mic::MicDraft,
     pub slots: Option<u8>,
     pub fixed: Option<u8>,
     /// A combo popup was open at the end of the last frame.

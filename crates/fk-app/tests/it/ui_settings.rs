@@ -676,3 +676,28 @@ fn midi_output_port_routes_and_local_echo() {
     h.run_steps(2);
     assert!(configs(&fake).pop().unwrap().midi.local_echo);
 }
+
+#[test]
+fn microphone_device_and_voice_chain() {
+    use fk_model::config::MicEcho;
+    let (mut h, fake) = harness();
+    fake.set(|s| s.audio_devices = crate::support::fake_hosts().into());
+    open(&mut h, "Audio");
+    h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Microphone")
+        .click();
+    h.run_steps(2);
+    h.get_by_label("Headset").click();
+    h.run_steps(2);
+    assert_eq!(
+        configs(&fake).pop().unwrap().mic.device,
+        Some("Headset".to_owned())
+    );
+    apply_last(&fake);
+    h.run_steps(2);
+    h.get_by_label("Voice echo").click();
+    h.run_steps(2);
+    assert_eq!(
+        configs(&fake).pop().unwrap().mic.echo,
+        Some(MicEcho::default())
+    );
+}

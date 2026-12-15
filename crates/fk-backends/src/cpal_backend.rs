@@ -1,4 +1,4 @@
-//! Audio output through cpal (ALSA, PulseAudio and PipeWire on Linux,
+//! Audio output, and the microphone's input, through cpal (ALSA, PulseAudio and PipeWire on Linux,
 //! WASAPI on Windows, Core Audio on macOS).
 //!
 //! Opening is two steps: [`CpalBackend::plan`] settles the rate, buffer,
@@ -220,6 +220,123 @@ impl CpalBackend {
             .play()
             .map_err(|e| BackendError::Stream(e.to_string()))?;
         Ok(CpalStream { stream, health })
+    }
+}
+
+/// A running microphone input; dropping it closes the device.
+pub struct CpalInput {
+    stream: cpal::Stream,
+    health: Arc<Health>,
+}
+
+impl CpalInput {
+    pub fn lost(&self) -> bool {
+        self.health.lost.load(Ordering::Relaxed)
+    }
+
+    pub fn xruns(&self) -> u64 {
+        self.health.xruns.load(Ordering::Relaxed)
+    }
+
+    pub fn stop(self) {
+        let _ = self.stream.pause();
+    }
+}
+
+/// How much an input format is preferred (lower first), or `None` when
+/// the microphone cannot read it: 32-bit float before 16-bit, two
+/// channels first when they are mixed, else the fewest channels.
+pub fn input_preference(format: SampleFormat, channels: u16, mix: bool) -> Option<(u8, bool, u16)> {
+    let f = match format {
+        SampleFormat::F32 => 0,
+        SampleFormat::I16 => 1,
+        _ => return None,
+    };
+    (channels > 0).then_some((f, mix && channels < 2, channels))
+}
+
+impl CpalBackend {
+    /// The input devices of `host` (the default host when `None`).
+    pub fn input_devices(host: Option<&str>) -> Result<Vec<String>, BackendError> {
+        let host = find_host(host)?;
+        let devices = host
+            .input_devices()
+            .map_err(|e| BackendError::NoDevice(e.to_string()))?;
+        Ok(devices.map(|d| d.to_string()).collect())
+    }
+
+    /// Opens input `device` of `host` at `rate` and pushes its mono signal
+    /// (the first channel, or the mean of the first two when `mix`) into
+    /// `out`; what does not fit is dropped. A device that cannot record at
+    /// `rate` is refused.
+    pub fn start_input(
+        host: Option<&str>,
+        device: &str,
+        rate: u32,
+        mix: bool,
+        mut out: rtrb::Producer<f32>,
+    ) -> Result<CpalInput, BackendError> {
+        let host = find_host(host)?;
+        let dev = host
+            .input_devices()
+            .map_err(|e| BackendError::NoDevice(e.to_string()))?
+            .find(|d| d.to_string() == device)
+            .ok_or_else(|| BackendError::NoDevice(device.to_owned()))?;
+        let range = dev
+            .supported_input_configs()
+            .map_err(|e| BackendError::Unsupported(e.to_string()))?
+            .filter(|r| r.contains_rate(rate))
+            .filter_map(|r| input_preference(r.sample_format(), r.channels(), mix).map(|k| (k, r)))
+            .min_by_key(|(k, _)| *k)
+            .map(|(_, r)| r)
+            .ok_or_else(|| {
+                BackendError::Unsupported(format!("the input cannot record at {rate} Hz"))
+            })?;
+        let channels = usize::from(range.channels()).max(1);
+        let config = StreamConfig {
+            channels: range.channels(),
+            sample_rate: rate,
+            buffer_size: BufferSize::Default,
+        };
+        let health = Arc::new(Health::default());
+        let take = move |frame: &[f32]| match frame {
+            [a, b, ..] if mix => 0.5 * (a + b),
+            [a, ..] => *a,
+            [] => 0.0,
+        };
+        let stream = match range.sample_format() {
+            SampleFormat::F32 => dev.build_input_stream::<f32, _, _>(
+                config,
+                move |data: &[f32], _| {
+                    for frame in data.chunks(channels) {
+                        let _ = out.push(take(frame));
+                    }
+                },
+                counter(&health),
+                None,
+            ),
+            SampleFormat::I16 => dev.build_input_stream::<i16, _, _>(
+                config,
+                move |data: &[i16], _| {
+                    let mut f = [0.0f32; 2];
+                    for frame in data.chunks(channels) {
+                        for (d, s) in f.iter_mut().zip(frame) {
+                            *d = cpal::Sample::to_sample::<f32>(*s);
+                        }
+                        let n = frame.len().min(2);
+                        let _ = out.push(take(f.get(..n).unwrap_or(&[])));
+                    }
+                },
+                counter(&health),
+                None,
+            ),
+            other => return Err(BackendError::Unsupported(format!("{other:?}"))),
+        }
+        .map_err(|e| BackendError::Stream(e.to_string()))?;
+        stream
+            .play()
+            .map_err(|e| BackendError::Stream(e.to_string()))?;
+        Ok(CpalInput { stream, health })
     }
 }
 

@@ -983,3 +983,16 @@ fn audio_lost_while_recording_is_shown() {
     h.run_steps(2);
     assert!(h.query_by_label_contains("lost").is_some());
 }
+
+#[test]
+fn the_mic_button_switches_the_voice() {
+    let (mut h, fake) = harness();
+    h.run_steps(2);
+    h.get_by_label("Microphone on/off").click();
+    h.run_steps(2);
+    assert!(
+        fake.commands()
+            .iter()
+            .any(|c| matches!(c, Command::Control(ControlAction::Mic)))
+    );
+}

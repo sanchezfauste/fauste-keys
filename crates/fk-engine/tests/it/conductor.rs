@@ -663,6 +663,7 @@ fn audio_devices_reach_the_snapshot() {
     let hosts = vec![AudioHost {
         name: "ALSA".into(),
         devices: vec!["default".into()],
+        inputs: Vec::new(),
     }];
     rig.send(Command::SetAudioDevices(hosts.clone()));
     rig.tick(10);

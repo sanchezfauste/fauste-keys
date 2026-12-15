@@ -43,6 +43,13 @@ pub enum RenderCommand {
     /// Each channel group's MIDI output route (Phase 6, R44): keyboard,
     /// accompaniment, song.
     SetMidiOut([fk_model::config::MidiOutRoute; 3]),
+    /// The microphone's input queue, or none; the one it replaces leaves
+    /// through the garbage queue (Phase 6, R48).
+    SetMicInput(Option<Box<crate::mic::MicInput>>),
+    /// The voice heard or muted (R50).
+    SetMicOn(bool),
+    /// The voice chain's settings (R49).
+    SetVoice(fk_synth::fx::VoiceSettings),
     /// The style to play; the one it replaces leaves through the garbage
     /// queue.
     LoadStyle(Arc<Style>),
@@ -148,6 +155,7 @@ pub enum Garbage {
     Phrase(Arc<crate::pads::Phrase>),
     PluginLink(Arc<Link>),
     Tap(Box<crate::recorder::RecordTap>),
+    Mic(Box<crate::mic::MicInput>),
 }
 
 /// A message the render sent to the synth, for tests and listening

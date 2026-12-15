@@ -7,7 +7,10 @@ mod cpal_backend;
 mod null;
 mod offline;
 
-pub use cpal_backend::{BackendError, CpalBackend, CpalStream, ErrorClass, StreamPlan, classify};
+pub use cpal_backend::{
+    BackendError, CpalBackend, CpalInput, CpalStream, ErrorClass, StreamPlan, classify,
+    input_preference,
+};
 pub use null::{Null, NullHandle};
 pub use offline::Offline;
 

@@ -81,3 +81,18 @@ fn classify_maps_device_and_realtime_errors() {
     assert_eq!(classify(K::DeviceChanged), ErrorClass::Other);
     assert_eq!(classify(K::Other), ErrorClass::Other);
 }
+
+#[test]
+fn the_microphone_takes_a_format_it_can_read() {
+    use cpal::SampleFormat::{F32, I16, I32};
+    use fk_backends::input_preference;
+    // A device with only an unreadable format in mono still records in
+    // stereo 16-bit.
+    let i16_stereo = input_preference(I16, 2, false);
+    assert!(i16_stereo.is_some());
+    assert_eq!(input_preference(I32, 1, false), None);
+    assert!(input_preference(F32, 2, false) < i16_stereo);
+    // Mono first, unless both channels are mixed.
+    assert!(input_preference(I16, 1, false) < i16_stereo);
+    assert!(input_preference(I16, 2, true) < input_preference(I16, 1, true));
+}

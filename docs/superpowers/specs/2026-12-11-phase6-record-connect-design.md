@@ -155,6 +155,26 @@ drops and counts rather than waits.
   through the echo, and the hub's own releases (a port lost, the window
   losing the focus) are echoed too.
 
+### As built (plan 6.3)
+
+- The microphone's settings are on the Audio tab, under the output
+  device, rather than a tab of their own. *(call: they share the host and
+  rate.)*
+- The echo time is free (ms); a tempo-synced note value is left out.
+  *(call.)*
+- The measured round-trip latency is not shown; the user guide explains
+  the delay from `mic.queue_ms`. *(call.)*
+- The input queue holds `mic.queue_ms` (at least four render blocks). The
+  render starts reading once half of it is filled, drops what would make
+  the voice later than three quarters of it, and on a late input gives
+  silence, counts it (`mic_underruns`) and waits for half again.
+- The input stream takes `f32` or `i16` samples; other formats are
+  refused with a message. A device lost or refused is tried again every
+  three seconds, with one message per choice.
+- The voice is mono, the same on both sides of the mix. Telemetry
+  `mic_level` gives the input peak of the last pass (‰), shown as a bar
+  beside the MIC button once a microphone is chosen.
+
 ## Configuration
 
 | Key | Default | Range |
@@ -170,7 +190,7 @@ drops and counts rather than waits.
 | `mic.gain_db` | 0 | −24..=24 |
 | `mic.low_cut_hz` | none | 40..=300 |
 | `mic.compressor` | off | threshold −60..=0 dB, ratio 1..=20, makeup 0..=24 dB |
-| `mic.echo` | off | time 20..=2000 ms or a note value, feedback 0..=0.9, mix 0..=1 |
+| `mic.echo` | off | time 20..=2000 ms, feedback 0..=0.9, mix 0..=1 |
 | `mic.reverb_send`, `mic.chorus_send` | 20, 0 | 0..=127 |
 | `mic.queue_ms` | 40 | 5..=500 |
 

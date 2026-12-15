@@ -607,6 +607,16 @@ dropped). A channel without an insert renders exactly as before.
 them; the render applies `RenderCommand::SetInsert { part, settings }`
 and `SetRotaryFast` and starts with `RenderSettings::inserts`.
 
+### The voice chain
+
+`fx::VoiceChain` is the microphone's (Phase 6): input gain, a
+second-order Butterworth low cut, a peak compressor (5 ms attack, 150 ms
+release), an echo whose 2 s line is allocated in `new`, then the voice
+added to both sides of the dry bus and, at its send levels, to the reverb
+and chorus buses. A non-finite input sample is taken as silence.
+`set(&VoiceSettings)` (a `Copy` view of `MicConfig`) and `reset()`
+(forgets the repeats, the envelope and the filter) never allocate.
+
 ## Sound map
 
 `fk_model::soundmap` resolves a `SoundRequest { msb, lsb, program, drum }`
@@ -706,6 +716,27 @@ the synth up to the message's frame, so style events are sample-accurate.
   group, message, and `shifted_to` for a note moved without a new attack,
   R31), kept while it has room. Tests read it with
   `event_log()`.
+
+### The microphone
+
+`fk_engine::mic` holds `MicInput` (the `rtrb` queue of mono samples the
+input stream fills), and the `MicDevice`/`MicStream` traits the conductor
+opens it through (`CpalMic` over `CpalBackend::start_input`, which takes
+`f32` or `i16` input at the output's rate, by `input_preference`). The
+render takes the queue with `RenderCommand::SetMicInput` (the one it
+replaces leaves as `Garbage::Mic`), switches the voice with `SetMicOn`
+(resetting the chain when it comes on) and its settings with `SetVoice`,
+and starts with `RenderSettings::voice`. Each pass, `mic_pass` reads
+`len` samples before the master effects: it starts once half the queue
+is filled, trims by the queue's lowest fill over a window of its length
+(so bursty input is not mistaken for drift), and on a late input gives
+silence, counts `mic_underruns` and waits for half again. `mic_level` is
+the pass's input peak (‰), read whether the voice is on or not.
+
+The conductor's `follow_mic` opens, reopens and closes the microphone as
+`mic.*` and the audio host change, mutes the voice whenever a device is
+changed or lost (rule 10), retries a refused or lost device every three
+seconds, and ignores `ControlAction::Mic` while none is open.
 
 ## Lyrics
 

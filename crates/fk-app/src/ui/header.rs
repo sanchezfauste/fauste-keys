@@ -37,6 +37,36 @@ fn dot(ui: &mut Ui, name: String, color: egui::Color32) {
     ui.painter().circle_filled(rect.center(), 4.5, color);
 }
 
+/// The microphone switch, lit while the voice is heard, and the input's
+/// level beside it once a microphone is chosen.
+fn mic(ui: &mut Ui, f: &Frame<'_>) {
+    let t = f.t;
+    let look = if f.snap.mic_on {
+        Look::Lit
+    } else {
+        Look::Plain
+    };
+    let text = format!(
+        "{} {}",
+        egui_phosphor::regular::MICROPHONE,
+        t.tr("header-mic")
+    );
+    let name = t.tr("action-mic");
+    if button(ui, &text, &name, true, look, vec2(72.0, 24.0)).clicked() {
+        f.send(Command::Control(ControlAction::Mic));
+    }
+    if f.snap.config.mic.device.is_some() {
+        let level = f.c.telemetry().mic_level() as f32 / 1000.0;
+        ui.add(
+            egui::ProgressBar::new(level.clamp(0.0, 1.0))
+                .desired_width(48.0)
+                .desired_height(6.0),
+        );
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(50));
+    }
+}
+
 /// The record switch: lit with the time elapsed while recording.
 fn record(ui: &mut Ui, f: &Frame<'_>) {
     let t = f.t;
@@ -126,6 +156,7 @@ pub fn show(ui: &mut Ui, f: &Frame<'_>) -> Option<fk_library::FileKind> {
         value(ui, bar);
         ui.add_space(16.0);
         record(ui, f);
+        mic(ui, f);
     });
     ui.horizontal(|ui| {
         caption(ui, t.tr("header-chord"));

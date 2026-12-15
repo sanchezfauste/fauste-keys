@@ -105,6 +105,10 @@ telemetry! {
     record_dropped: AtomicU64 => u64,
     /// MIDI output messages a full queue dropped (Phase 6, R45).
     midi_out_dropped: AtomicU64 => u64,
+    /// The microphone's input peak in the last pass, ‰ of full scale.
+    mic_level: AtomicU32 => u32,
+    /// Passes the microphone's input was late for (Phase 6, R48).
+    mic_underruns: AtomicU64 => u64,
 }
 
 impl Telemetry {

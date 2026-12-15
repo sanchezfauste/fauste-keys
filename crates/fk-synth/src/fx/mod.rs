@@ -7,6 +7,7 @@ mod delay;
 mod dynamics;
 mod eq;
 mod insert;
+mod mic;
 mod rack;
 mod reverb;
 
@@ -14,5 +15,6 @@ pub use chorus::Chorus;
 pub use dynamics::{Compressor, Limiter};
 pub use eq::MasterEq;
 pub use insert::Insert;
+pub use mic::{VoiceChain, VoiceSettings};
 pub use rack::{EffectSettings, Effects};
 pub use reverb::Reverb;

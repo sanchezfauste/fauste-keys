@@ -303,6 +303,13 @@ pub struct Conductor {
     /// Recordings asked to stop whose writer is finishing their files.
     finishing: Vec<crate::recorder::Recording>,
     out_ports: Vec<String>,
+    /// The microphone (Phase 6): the device, its stream, what it was
+    /// opened with, whether the voice is heard, and when to try again.
+    mic_device: Option<Box<dyn crate::mic::MicDevice>>,
+    mic_stream: Option<Box<dyn crate::mic::MicStream>>,
+    mic_opened: Option<MicKey>,
+    mic_on: bool,
+    mic_retry: Option<Instant>,
     /// The render's `record_dropped` count when the recording began.
     record_dropped_base: u64,
     /// Where recordings go when `recording.folder` is not set.
@@ -390,6 +397,15 @@ pub struct Conductor {
     plugins: Plugins,
     plugin_list: Arc<Vec<PluginEntry>>,
     plugins_revision: u64,
+}
+
+/// What the microphone was opened with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct MicKey {
+    host: Option<String>,
+    device: String,
+    mix: bool,
+    queue_ms: u32,
 }
 
 impl Conductor {
@@ -501,6 +517,11 @@ impl Conductor {
             recording: None,
             finishing: Vec::new(),
             out_ports: Vec::new(),
+            mic_device: None,
+            mic_stream: None,
+            mic_opened: None,
+            mic_on: false,
+            mic_retry: None,
             record_dropped_base: 0,
             recordings_dir: PathBuf::from("Recordings"),
             programs: [[None; 16]; crate::GROUPS],
@@ -558,6 +579,7 @@ impl Conductor {
             self.finish_recording();
         }
         self.poll_finishing(false);
+        self.follow_mic(now);
         // Dropped here, never on the audio thread.
         while let Ok(g) = self.link.garbage.pop() {
             if let crate::Garbage::PluginLink(link) = g {
@@ -1069,6 +1091,15 @@ impl Conductor {
                 self.send(RenderCommand::Pad(crate::pads::PadRequest::StopAll));
                 return;
             }
+            ControlAction::Mic => {
+                // Nothing to hear without an open microphone.
+                if self.mic_stream.is_none() && !self.mic_on {
+                    return;
+                }
+                self.mic_on = !self.mic_on;
+                self.send(RenderCommand::SetMicOn(self.mic_on));
+                return;
+            }
             ControlAction::Record => {
                 if self.recording.is_some() {
                     self.finish_recording();
@@ -1302,6 +1333,11 @@ impl Conductor {
         }
         if cfg.sound != self.config.sound {
             self.send(RenderCommand::SetEffects(EffectSettings::from_config(&cfg)));
+        }
+        if cfg.mic != self.config.mic {
+            self.send(RenderCommand::SetVoice(fk_synth::fx::VoiceSettings::from(
+                &cfg.mic,
+            )));
         }
         if cfg.midi_out.groups != self.config.midi_out.groups {
             self.send(RenderCommand::SetMidiOut(cfg.midi_out.groups));
@@ -2397,6 +2433,81 @@ impl Conductor {
         }
     }
 
+    /// The microphone's device (Phase 6); opened as configured from the
+    /// next step on.
+    pub fn attach_mic(&mut self, device: Box<dyn crate::mic::MicDevice>) {
+        self.mic_device = Some(device);
+        self.mic_opened = None;
+    }
+
+    /// Opens, reopens or closes the microphone to follow the settings; a
+    /// device lost or refused is tried again every few seconds.
+    fn follow_mic(&mut self, now: Instant) {
+        let want = self.config.mic.device.clone().map(|device| MicKey {
+            host: self.config.audio.host.clone(),
+            device,
+            mix: self.config.mic.channel == fk_model::config::MicChannel::Mix,
+            queue_ms: self.config.mic.queue_ms,
+        });
+        let lost = self.mic_stream.as_ref().is_some_and(|s| s.lost());
+        let changed = want != self.mic_opened;
+        let retry =
+            self.mic_stream.is_none() && want.is_some() && self.mic_retry.is_some_and(|t| now >= t);
+        if !changed && !lost && !retry {
+            return;
+        }
+        if changed || lost {
+            // Another microphone, or one plugged back in, is never heard by
+            // itself: it may be near a speaker (rule 10).
+            self.mute_mic();
+        }
+        if self.mic_stream.take().is_some() || changed {
+            self.send(RenderCommand::SetMicInput(None));
+        }
+        if lost && !changed {
+            tracing::warn!("microphone lost; trying again");
+            self.mic_retry = Some(now + Duration::from_secs(3));
+            return;
+        }
+        self.mic_opened.clone_from(&want);
+        self.mic_retry = None;
+        let (Some(key), Some(device)) = (want, self.mic_device.as_mut()) else {
+            return;
+        };
+        let rate = self.link.sample_rate;
+        let cap = ((u64::from(rate) * u64::from(key.queue_ms) / 1000) as usize)
+            .max(4 * self.link.max_block);
+        let (tx, rx) = rtrb::RingBuffer::new(cap);
+        match device.open(key.host.as_deref(), &key.device, rate, key.mix, tx) {
+            Ok(stream) => {
+                tracing::info!("microphone {:?} open", key.device);
+                self.mic_stream = Some(stream);
+                self.send(RenderCommand::SetMicInput(Some(Box::new(
+                    crate::mic::MicInput { samples: rx },
+                ))));
+            }
+            Err(why) => {
+                // Told once per choice, retried quietly.
+                if !retry {
+                    tracing::warn!("microphone {:?}: {why}", key.device);
+                    self.push_notice(Notice {
+                        file: key.device.clone(),
+                        error: LoadError::MicFailed(why),
+                    });
+                }
+                self.mic_retry = Some(now + Duration::from_secs(3));
+            }
+        }
+    }
+
+    fn mute_mic(&mut self) {
+        if self.mic_on {
+            self.mic_on = false;
+            self.changed = true;
+            self.send(RenderCommand::SetMicOn(false));
+        }
+    }
+
     /// Where recordings go: `recording.folder`, else the app's folder.
     pub fn set_recordings_dir(&mut self, dir: PathBuf) {
         self.recordings_dir = dir;
@@ -2520,6 +2631,7 @@ impl Conductor {
             recording: self.recording.as_ref().map(|(_, at)| *at),
             record_dropped_base: self.record_dropped_base,
             out_ports: self.out_ports.clone(),
+            mic_on: self.mic_on,
             config: Arc::new(self.config.clone()),
             config_revision: self.revision,
             style: self.style.clone(),
