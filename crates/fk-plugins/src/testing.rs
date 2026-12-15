@@ -61,3 +61,45 @@ pub fn build_test_artifacts() -> Artifacts {
         })
         .clone()
 }
+
+/// Lays Test Sine out under `dir` as `sine.vst3`, the bundle this system
+/// loads, and returns the bundle's path.
+#[allow(clippy::panic)]
+pub fn vst3_bundle(a: &Artifacts, dir: &Path) -> PathBuf {
+    let bundle = dir.join("sine.vst3");
+    let contents = bundle.join("Contents");
+    let arch = std::env::consts::ARCH;
+    let (folder, file) = if cfg!(target_os = "macos") {
+        ("MacOS".to_owned(), "sine".to_owned())
+    } else if cfg!(windows) {
+        let a = if arch == "aarch64" { "arm64" } else { arch };
+        (format!("{a}-win"), "sine.vst3".to_owned())
+    } else {
+        let a = if arch == "x86" { "i386" } else { arch };
+        (format!("{a}-linux"), "sine.so".to_owned())
+    };
+    let lib_dir = contents.join(folder);
+    let made = std::fs::create_dir_all(&lib_dir)
+        .and_then(|()| std::fs::copy(&a.plugin, lib_dir.join(file)).map(|_| ()))
+        .and_then(|()| {
+            if cfg!(target_os = "macos") {
+                std::fs::write(
+                    contents.join("Info.plist"),
+                    concat!(
+                        r#"<?xml version="1.0" encoding="UTF-8"?>"#,
+                        r#"<plist version="1.0"><dict>"#,
+                        "<key>CFBundleExecutable</key><string>sine</string>",
+                        "<key>CFBundleIdentifier</key><string>org.fauste-keys.test-sine</string>",
+                        "<key>CFBundlePackageType</key><string>BNDL</string>",
+                        "</dict></plist>"
+                    ),
+                )
+            } else {
+                Ok(())
+            }
+        });
+    if let Err(e) = made {
+        panic!("laying out the VST3 bundle failed: {e}");
+    }
+    bundle
+}

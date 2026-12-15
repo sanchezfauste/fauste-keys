@@ -8,6 +8,8 @@
 pub mod clap;
 pub mod client;
 pub mod link;
+pub mod plugin;
 #[cfg(feature = "testing")]
 pub mod testing;
+pub mod vst3;
 mod wake;

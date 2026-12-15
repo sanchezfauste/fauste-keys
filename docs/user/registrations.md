@@ -3,7 +3,7 @@
 A registration keeps the whole panel set-up in one slot so one press
 brings it back: the style and its tempo, Main variation and part mutes,
 sync start and stop, accompaniment on or off, transpose, each keyboard
-part's sound (or CLAP plugin, with its settings), volume, octave, on/off and insert effect (FX), the split point, left-hand
+part's sound (or plugin, with its settings), volume, octave, on/off and insert effect (FX), the split point, left-hand
 chords, the chord mode, and the reverb, chorus and EQ; and, when stored
 with a MIDI song in front, the song with its tempo ratio, mutes and
 solos (see [MIDI songs](songs.md#songs-in-registrations-and-setlists)).

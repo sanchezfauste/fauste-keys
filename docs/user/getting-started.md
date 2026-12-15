@@ -15,7 +15,7 @@ cargo run --release -p fk-app
 ```
 
 The first command also builds `fauste-keys-plugin-host`, the helper that
-runs CLAP plugins, next to the app; without it, plugin instruments do not
+runs CLAP and VST3 plugins, next to the app; without it, plugin instruments do not
 start (everything else works).
 
 On Linux the build needs the ALSA development package (`libasound2-dev`
@@ -95,13 +95,13 @@ no sound library either:
   wheel is past halfway, or with **Fast** in the panel or the `R` key.
 - A keyboard part's **sound button** opens the sound picker. Besides the
   sounds of your libraries it lists, under **Plugins**, the CLAP
-  instruments found in Settings › Sound. A plugin starts in its own
+  and VST3 instruments found in Settings › Sound. A plugin starts in its own
   process (the button says *starting* until it plays); if it crashes, or
   is too slow for the audio, the part goes back to its library sound and
   a notice says so. Choosing a library sound for the part plays it
   instead of the plugin. A part playing a plugin has no FX: the plugin
   brings its own effects, and **View** in that place opens the plugin's
-  own window (see [CLAP instruments](sounds.md#clap-instruments)).
+  own window (see [Plugin instruments](sounds.md#plugin-instruments)).
 - **PANIC** silences everything at once.
 
 ## Playing without a MIDI keyboard

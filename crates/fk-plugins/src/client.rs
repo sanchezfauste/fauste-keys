@@ -48,8 +48,8 @@ pub fn write_list(path: &Path, list: &[PluginEntry]) -> io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
-/// The folders CLAP plugins are installed in on this system, and the
-/// ones `CLAP_PATH` names.
+/// The folders CLAP and VST3 plugins are installed in on this system,
+/// and the ones `CLAP_PATH` names.
 pub fn system_folders() -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Some(p) = std::env::var_os("CLAP_PATH") {
@@ -59,32 +59,40 @@ pub fn system_folders() -> Vec<PathBuf> {
     if cfg!(target_os = "macos") {
         if let Some(h) = &home {
             out.push(h.join("Library/Audio/Plug-Ins/CLAP"));
+            out.push(h.join("Library/Audio/Plug-Ins/VST3"));
         }
         out.push(PathBuf::from("/Library/Audio/Plug-Ins/CLAP"));
+        out.push(PathBuf::from("/Library/Audio/Plug-Ins/VST3"));
     } else if cfg!(windows) {
         for var in ["COMMONPROGRAMFILES", "LOCALAPPDATA"] {
             if let Some(base) = std::env::var_os(var) {
                 let base = PathBuf::from(base);
-                out.push(if var == "LOCALAPPDATA" {
-                    base.join("Programs").join("Common").join("CLAP")
+                let base = if var == "LOCALAPPDATA" {
+                    base.join("Programs").join("Common")
                 } else {
-                    base.join("CLAP")
-                });
+                    base
+                };
+                out.push(base.join("CLAP"));
+                out.push(base.join("VST3"));
             }
         }
     } else {
         if let Some(h) = &home {
             out.push(h.join(".clap"));
+            out.push(h.join(".vst3"));
         }
         out.push(PathBuf::from("/usr/lib/clap"));
         out.push(PathBuf::from("/usr/local/lib/clap"));
+        out.push(PathBuf::from("/usr/lib/vst3"));
+        out.push(PathBuf::from("/usr/local/lib/vst3"));
     }
     out
 }
 
-/// The `.clap` files under `paths` (searched recursively, 16 folders
-/// deep), at most `max_files`. A `.clap` folder is a bundle: its library is the
-/// file in `Contents/MacOS`.
+/// The `.clap` files and `.vst3` bundles under `paths` (searched
+/// recursively, 16 folders deep), at most `max_files`. A `.clap` folder is
+/// a bundle: its library is the file in `Contents/MacOS`. A `.vst3` folder
+/// or file is the plugin itself (the helper finds its library).
 pub fn find_plugin_files(paths: &[PathBuf], max_files: usize) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut stack: Vec<(PathBuf, u32)> = paths.iter().rev().map(|p| (p.clone(), 0)).collect();
@@ -95,10 +103,15 @@ pub fn find_plugin_files(paths: &[PathBuf], max_files: usize) -> Vec<PathBuf> {
         let is_clap = p
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("clap"));
+        let is_vst3 = p
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("vst3"));
         let Ok(meta) = std::fs::metadata(&p) else {
             continue;
         };
-        if meta.is_file() {
+        if is_vst3 {
+            out.push(p);
+        } else if meta.is_file() {
             if is_clap {
                 out.push(p);
             }

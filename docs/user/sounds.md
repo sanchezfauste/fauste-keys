@@ -107,17 +107,21 @@ For the style parts:
   substitutions, and **Choose sound…** fixes one for good. The choice
   is kept in the sound map.
 
-## CLAP instruments
+## Plugin instruments
 
-A keyboard part can also play a **CLAP instrument plugin**: a synthesizer
-or sampler program in a `.clap` file. Plugins are not built into Fauste
+<a id="clap-instruments"></a>
+A keyboard part can also play a **CLAP or VST3 instrument plugin**: a
+synthesizer or sampler program in a `.clap` file or a `.vst3` bundle. Plugins are not built into Fauste
 Keys and are not shipped with it; many free and open-source ones exist,
 and their makers' pages say which systems they run on.
 
 1. Install the plugin as its installer or page says. CLAP plugins go in
    the system's CLAP folder: `~/.clap` or `/usr/lib/clap` on Linux,
    `C:\Program Files\Common Files\CLAP` on Windows, and
-   `~/Library/Audio/Plug-Ins/CLAP` on macOS. A plugin kept elsewhere is
+   `~/Library/Audio/Plug-Ins/CLAP` on macOS; VST3 plugins in the VST3
+   folder beside it (`~/.vst3` or `/usr/lib/vst3`,
+   `C:\Program Files\Common Files\VST3`,
+   `~/Library/Audio/Plug-Ins/VST3`). A plugin kept elsewhere is
    found once its folder is added in
    [Settings › Sound](settings.md#sound).
 2. **Rescan plugins** in Settings › Sound.

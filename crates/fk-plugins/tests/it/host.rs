@@ -345,3 +345,82 @@ fn paced_blocks_keep_up_and_sound() {
     );
     assert!(worst_run < 8 && peak > 0.3, "{stats}");
 }
+
+/// Test Sine's VST3 class, as the VST3 tests name it.
+const VST3_ID: &str = "46414B455445535453494E4556535433";
+
+fn start_vst3() -> (Running, PathBuf) {
+    let a = build_test_artifacts();
+    let dir = tempfile::tempdir().unwrap();
+    let bundle = fk_plugins::testing::vst3_bundle(&a, dir.path());
+    let path = dir.path().join("link");
+    let link = Link::create(&path, 256, 64).unwrap();
+    let mut host = HostProcess::spawn(&a.host, &path, &bundle, VST3_ID, 48_000.0, 256).unwrap();
+    let until = Instant::now() + Duration::from_secs(20);
+    while host.poll() == HostStatus::Starting {
+        assert!(Instant::now() < until, "the helper never got ready");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(host.poll(), HostStatus::Ready);
+    (
+        Running {
+            _dir: dir,
+            link,
+            host,
+        },
+        bundle,
+    )
+}
+
+#[test]
+fn vst3_scan_through_the_helper_finds_bundles() {
+    let a = build_test_artifacts();
+    let dir = tempfile::tempdir().unwrap();
+    let sub = dir.path().join("deep");
+    std::fs::create_dir_all(&sub).unwrap();
+    let bundle = fk_plugins::testing::vst3_bundle(&a, &sub);
+    std::fs::create_dir_all(dir.path().join("broken.vst3").join("Contents")).unwrap();
+    let found = client::scan(
+        &a.host,
+        &[dir.path().to_path_buf()],
+        Duration::from_secs(20),
+        10_000,
+    );
+    assert_eq!(
+        found,
+        vec![PluginEntry {
+            id: VST3_ID.into(),
+            name: "Test Sine".into(),
+            vendor: "Fauste Keys tests".into(),
+            path: bundle.to_string_lossy().into_owned(),
+        }]
+    );
+}
+
+#[test]
+fn vst3_runs_through_the_link() {
+    let (mut r, _) = start_vst3();
+    let first = block(&r.link, &[on(69)], Duration::from_secs(2)).unwrap();
+    assert!(first.iter().any(|x| x.abs() > 0.1));
+    for _ in 0..20 {
+        let l = block(&r.link, &[], Duration::from_secs(2)).unwrap();
+        assert!(l.iter().any(|x| x.abs() > 0.1));
+    }
+    assert_eq!(r.host.poll(), HostStatus::Ready);
+}
+
+#[test]
+fn vst3_a_crash_is_seen_as_exited() {
+    let (mut r, _) = start_vst3();
+    assert!(block(&r.link, &[on(2)], Duration::from_millis(200)).is_none());
+    wait_status(&mut r.host, HostStatus::Exited);
+}
+
+#[test]
+fn vst3_state_through_the_helper() {
+    let (mut r, _) = start_vst3();
+    let saved = r.host.request_state(Duration::from_secs(2)).unwrap();
+    assert!(saved.starts_with(b"FKV3"));
+    assert!(r.host.load_state(&saved, Duration::from_secs(2)));
+    assert!(!r.host.load_state(&[3], Duration::from_secs(2)));
+}

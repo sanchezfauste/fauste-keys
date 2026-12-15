@@ -1050,6 +1050,47 @@ part.
   start. `Conductor::set_plugin_host` chooses the helper (by default the
   one next to the running program).
 
+
+## VST3 instruments
+
+A keyboard part can play a VST3 instrument the same way (Phase 7): the
+helper, the link, the client and the engine do not tell the formats
+apart. `plugin::Instrument` (and its `Processor`) forwards to
+`clap::Instance` or `vst3::Instance` by the plugin's path: one with a
+`.vst3` component is VST3 (`vst3::is_vst3`). A VST3 plugin is kept by its
+bundle path, or its single-file module on Windows.
+
+- **The module** (`vst3::module`). The library for this system inside
+  the bundle (`Contents/<arch>-linux/<name>.so`,
+  `Contents/<arch>-win/<name>.vst3`, `Contents/MacOS/<name>`), loaded
+  with its entry (`ModuleEntry` with the library handle, `InitDll`, or
+  `bundleEntry` with a `CFBundle`) and its exit called after the factory
+  is released.
+- **Scan.** Every "Audio Module Class" of the factory; with
+  `IPluginFactory2`, an "Instrument" sub-category marks an instrument and
+  a class vendor replaces the factory's. The id is the class id as 32
+  hex digits.
+- **Instance.** The component is created and initialised with the host
+  (`IHostApplication`; it makes no objects for the plugin); the
+  controller is the component itself or its own class, then connected
+  through both connection points, given a component handler and the
+  component's state. Buses: the first output stereo (a plugin that
+  refuses keeps its own arrangement), the other outputs and all inputs
+  inactive with silent buffers, the first event input active; 32-bit
+  samples, real-time processing, then active. The controller's MIDI
+  mapping is read once into a table per channel (controllers 0–127,
+  channel pressure, pitch bend).
+- **Processor.** On the audio thread: `setProcessing` when made and when
+  dropped; per block, notes into a preallocated `IEventList`, mapped
+  controllers and the editor's edits (the handler's `performEdit`,
+  taken with `try_lock`) into preallocated `IParameterChanges`, a
+  `ProcessContext` that counts samples, then the first output bus's
+  first two channels (one channel heard on both sides).
+- **State** is `FKV3`, then the component's and the controller's
+  streams, each a little-endian length and its bytes.
+- **View.** `createView("editor")` for the system's window type, a frame
+  (`IPlugFrame`) that reports resizes, and on Linux the frame's
+  `IRunLoop`, whose descriptors and timers the main loop's `tick` serves.
 ## The conductor
 
 `fk_engine::conductor::Conductor` owns the state between the UI, control

@@ -1,4 +1,4 @@
-//! `fauste-keys-plugin-host`: runs CLAP plugins outside the app, so a
+//! `fauste-keys-plugin-host`: runs CLAP and VST3 plugins outside the app, so a
 //! plugin that crashes or stalls never takes the app or its audio down.
 //! See `fk_plugins::client` for the protocol.
 
@@ -11,9 +11,9 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
-use fk_plugins::clap::{Instance, scan_file};
 use fk_plugins::client::PluginEntry;
 use fk_plugins::link::Link;
+use fk_plugins::plugin::{Instrument as Instance, scan_file};
 
 fn say(line: &str) {
     let mut out = std::io::stdout().lock();
@@ -190,7 +190,8 @@ fn serve(inst: &Instance, link: &Link, stop: &AtomicBool, rate: f64) {
 mod window {
     use std::time::Duration;
 
-    use fk_plugins::clap::{Instance, WindowKind, WindowNews, WindowParent};
+    use fk_plugins::clap::{WindowKind, WindowNews, WindowParent};
+    use fk_plugins::plugin::Instrument as Instance;
     use winit::application::ApplicationHandler;
     use winit::dpi::{LogicalSize, PhysicalSize, Size};
     use winit::event::WindowEvent;

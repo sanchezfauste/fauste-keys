@@ -8,3 +8,4 @@
 mod clap;
 mod host;
 mod link;
+mod vst3;
