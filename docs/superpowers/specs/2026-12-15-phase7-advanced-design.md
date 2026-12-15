@@ -42,8 +42,9 @@ allocation-free render code sized from configuration.
 - **R51** The plugin scan finds VST3 instruments as well as CLAP ones:
   `.vst3` bundles (and single-file modules) in the system's standard VST3
   folders and in `plugins.folders`. The helper's `scan` prints one line
-  per instrument class (category "Instrument") with its format, id
-  (the class id as 32 hex digits), name and vendor.
+  per instrument class (category "Instrument") with its id (the class
+  id as 32 hex digits), name and vendor; the format follows from the
+  path.
 - **R52** A keyboard part plays a VST3 instrument exactly as a CLAP one:
   the same helper process, the same shared-memory link and timing, the
   sampler sound as fallback, and a crash or stall costing only its part.

@@ -15,7 +15,7 @@ In the platform data directory (`FAUSTE_KEYS_HOME` overrides it):
 | `registrations/<bank>.json` | One registration bank: `{"schema_version": 1, "name", "slots": [null or a registration]}` (a registration may hold `song`, `song_tempo_ratio`, `song_mutes`, `song_solos`, `harmony` and `harmony_type` (recalled with the `Sounds` group), `pads` (four optional files, recalled with the `Style` group), and each part an `insert` and a `plugin`; older files have none), written by `save_bank` to the file it was loaded from when it changes (only that bank); a new bank's file name is the bank name made safe (`bank_file_name`: letters, digits, spaces, `-` and `_` kept, others `_`, empty gives `bank.json`); backups, quarantine and temporary files as for `config.json`; a slot that does not parse loads empty with a warning, values out of range are brought in (`Registration::sanitize`), files over 16 MiB are refused; two files holding the same bank name load as two banks, the one not in its name's own file renamed `Name (2)` with a warning |
 | `Recordings/` | Recordings (Phase 6): `<date time>.wav` (32-bit float stereo) and `<date time>.mid` (type 1, 960 ticks per quarter), written by the recorder thread; `recording.folder` replaces the folder; a name already taken gets ` (2)`; never read back by the app |
 | `setlists/<setlist>.json` | One setlist: `{"schema_version": 1, "name", "entries": [{"bank", "slot", "note", "song", "text"}]}` (`song`: a MIDI file path or null; `text`: the stage text, Phase 5; older files have neither), kept and saved like a registration bank (its own file, only when it changed, the same safe-name rule with `setlist.json` for an empty name, the same backups, set-aside and `Name (2)` rule); an entry that does not parse is dropped with a warning |
-| `plugins.json` | The CLAP instruments the last plugin scan found: a JSON list of `{ id, name, vendor, path }`, written whole (temporary file and rename) by the services thread when a scan changes the list, read at start; a cache: a missing or damaged file is an empty list until the next scan |
+| `plugins.json` | The CLAP and VST3 instruments the last plugin scan found: a JSON list of `{ id, name, vendor, path }`, written whole (temporary file and rename) by the services thread when a scan changes the list, read at start; a cache: a missing or damaged file is an empty list until the next scan |
 | `library.sqlite` | The library's index (styles and MIDI songs; layout 2): a cache of the library folders, never user data. Deleted and rebuilt when it does not open, is not a database or has another layout (`PRAGMA user_version` 2); in memory if it cannot be written |
 | `logs/fauste-keys.log`, `.1`…`.N` | The log, rotated at `limits.log_file_mb`, keeping `limits.log_files` files |
 | `logs/crash-<nanoseconds>.txt` | A crash report: thread, message and location of a panic (at most `limits.max_crash_reports` per run) |
@@ -85,7 +85,7 @@ fields, unknown fields are ignored with a warning, and then
 | `sound.limiter_ceiling_db` | −0.3 | −6.0..=0.0 (dBFS) |
 | `sound.keyboard` | `[null, null, null, null]` | per part (Right 1, Right 2, Right 3, Left): `null` (the General MIDI default) or `{ source, bank, program }` |
 | `sound.inserts` | four `{ "kind": "None", "params": [0, 0, 0, 0], "mix": 0 }` | per part: `kind` one of `None`, `Rotary`, `Amp`, `Delay`, `Distortion`, `Phaser`; `params` and `mix` 0–1 (a value out of range is clamped, one that is not a number takes the kind's default) |
-| `sound.keyboard_plugins` | `[null, null, null, null]` | per part: `null` (the sampler sound plays) or `{ id, path, name, state }`, a CLAP instrument played instead of `sound.keyboard` (which stays as its fallback); `state` is the plugin's saved state in base64 or `null`. A plugin that fails is set back to `null` |
+| `sound.keyboard_plugins` | `[null, null, null, null]` | per part: `null` (the sampler sound plays) or `{ id, path, name, state }`, a CLAP or VST3 instrument (VST3 when `path` is a `.vst3` bundle or file) played instead of `sound.keyboard` (which stays as its fallback); `state` is the plugin's saved state in base64 or `null`. A plugin that fails is set back to `null` |
 | `ui.language` | none (follow the system) | — |
 | `ui.scale` | 1.0 | 0.5..=3.0 |
 | `ui.refresh_ms` | 33 | 10..=1000 |
@@ -98,7 +98,7 @@ fields, unknown fields are ignored with a warning, and then
 | `controls.switch_threshold` | 64 | 1..=127 |
 | `controls.switch_hysteresis` | 8 | 0..=32, and below `controls.switch_threshold` |
 | `controls.switch_debounce_ms` | 40 | 0..=500 |
-| `plugins.folders` | none | at most 64; the rest dropped with a warning. Searched for `.clap` files besides the system's CLAP folders and `CLAP_PATH` |
+| `plugins.folders` | none | at most 64; the rest dropped with a warning. Searched for `.clap` files and `.vst3` bundles besides the system's CLAP and VST3 folders and `CLAP_PATH` |
 | `library.folders` | none | at most 64; the rest dropped with a warning (schema 2: `library.style_folders`) |
 | `library.max_results` | 500 | 10..=5000 |
 | `registration.slots_per_bank` | 8 | 1..=16 |

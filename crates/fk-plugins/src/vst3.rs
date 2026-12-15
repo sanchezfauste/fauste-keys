@@ -238,6 +238,11 @@ impl Instance {
         if unsafe { component.initialize(host_unknown) } != kResultOk {
             return Err(err("the component did not initialise"));
         }
+        let Some(processor) = component.cast::<IAudioProcessor>() else {
+            // SAFETY: undoing the `initialize` above.
+            unsafe { component.terminate() };
+            return Err(err("the component cannot process audio"));
+        };
         let mut inst = Instance {
             name,
             max_block: max_block.max(1),
@@ -255,9 +260,7 @@ impl Instance {
             connected: None,
             separate: false,
             controller: None,
-            processor: component
-                .cast::<IAudioProcessor>()
-                .ok_or_else(|| err("the component cannot process audio"))?,
+            processor,
             component,
             handler,
             _host: host,
@@ -536,11 +539,7 @@ impl Instance {
             right: i32::try_from(width).ok()?,
             bottom: i32::try_from(height).ok()?,
         };
-        // SAFETY: a live view; `rect` is ours.
-        unsafe {
-            v.view.checkSizeConstraint(&mut rect);
-            v.view.onSize(&mut rect);
-        }
+        v.frame.size_view(&mut rect);
         Some((
             u32::try_from(rect.right - rect.left).ok()?,
             u32::try_from(rect.bottom - rect.top).ok()?,
@@ -591,8 +590,11 @@ impl Instance {
             if self.component.getState(cs.as_ptr()) != kResultOk {
                 return None;
             }
-            if let Some(c) = &self.controller {
-                c.getState(ks.as_ptr());
+            if let Some(c) = &self.controller
+                && c.getState(ks.as_ptr()) != kResultOk
+            {
+                // A part written halfway is no state.
+                ctrl.clear();
             }
         }
         let (a, b) = (comp.bytes(), ctrl.bytes());
@@ -636,7 +638,9 @@ impl Instance {
             if let Some(c) = &self.controller {
                 comp.rewind();
                 c.setComponentState(cs.as_ptr());
-                c.setState(ks.as_ptr());
+                if !ctrl.is_empty() {
+                    c.setState(ks.as_ptr());
+                }
             }
         }
         true
@@ -734,6 +738,8 @@ impl<'a> Processor<'a> {
         p.out_buses = p.out_ptrs.iter_mut().map(bus).collect();
         p.in_buses = p.in_ptrs.iter_mut().map(bus).collect();
         p.context.sampleRate = inst.rate;
+        p.context.state = ProcessContext_::StatesAndFlags_::kTempoValid as u32
+            | ProcessContext_::StatesAndFlags_::kTimeSigValid as u32;
         p.context.tempo = 120.0;
         p.context.timeSigNumerator = 4;
         p.context.timeSigDenominator = 4;

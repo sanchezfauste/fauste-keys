@@ -3,15 +3,17 @@
 //! parameter changes of a block, the view's frame and, on Linux, its run
 //! loop).
 //!
-//! The event list and the parameter changes are filled and read on the
-//! audio thread only, within their preallocated capacity.
+//! The event list and the parameter changes are filled on the audio
+//! thread between `process` calls and only read by the plugin during one,
+//! perhaps from threads of its own: their read methods take no borrow and
+//! write nothing, so concurrent reads are sound.
 
 #![allow(non_snake_case)]
 // The binding enums are `u32` on Unix and `i32` on Windows: the casts are
 // needed on one of them.
 #![allow(clippy::unnecessary_cast)]
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, RefCell, UnsafeCell};
 use std::ffi::c_void;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -126,6 +128,15 @@ impl MemStream {
     pub(super) fn bytes(&self) -> Vec<u8> {
         self.data.borrow().clone()
     }
+
+    pub(super) fn clear(&self) {
+        self.data.borrow_mut().clear();
+        self.pos.set(0);
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.data.borrow().is_empty()
+    }
 }
 
 impl Class for MemStream {
@@ -186,7 +197,8 @@ impl IBStreamTrait for MemStream {
             m if m == IBStream_::IStreamSeekMode_::kIBSeekEnd as u32 => len,
             _ => return kInvalidArgument,
         };
-        let to = (base + pos).clamp(0, len);
+        // Past the end is clamped to it (reads there give nothing).
+        let to = base.saturating_add(pos).clamp(0, len);
         self.pos.set(to as usize);
         if !result.is_null() {
             // SAFETY: checked non-null.
@@ -207,24 +219,39 @@ impl IBStreamTrait for MemStream {
 
 /// `IEventList`: a block's notes, within a fixed capacity.
 pub(super) struct EventList {
-    events: RefCell<Vec<Event>>,
+    events: UnsafeCell<Vec<Event>>,
 }
 
 impl EventList {
     pub(super) fn with_capacity(n: usize) -> EventList {
         EventList {
-            events: RefCell::new(Vec::with_capacity(n)),
+            events: UnsafeCell::new(Vec::with_capacity(n)),
         }
     }
 
+    /// The host's side: between `process` calls only, on the audio thread.
+    #[allow(unsafe_code, clippy::mut_from_ref)]
+    fn list_mut(&self) -> &mut Vec<Event> {
+        // SAFETY: the host writes only between `process` calls, when the
+        // plugin holds no reference into the list (module docs).
+        unsafe { &mut *self.events.get() }
+    }
+
+    /// The plugin's side: reads during `process`, perhaps concurrent.
+    #[allow(unsafe_code)]
+    fn list(&self) -> &Vec<Event> {
+        // SAFETY: no write happens while the plugin reads (module docs).
+        unsafe { &*self.events.get() }
+    }
+
     pub(super) fn clear(&self) {
-        self.events.borrow_mut().clear();
+        self.list_mut().clear();
     }
 
     /// A note-on (`Some(velocity)`) or note-off.
     #[allow(unsafe_code)]
     pub(super) fn note(&self, offset: i32, ch: u8, key: u8, velocity: Option<f32>) {
-        let mut list = self.events.borrow_mut();
+        let list = self.list_mut();
         if list.len() == list.capacity() {
             return;
         }
@@ -265,11 +292,11 @@ impl Class for EventList {
 #[allow(unsafe_code)]
 impl IEventListTrait for EventList {
     unsafe fn getEventCount(&self) -> int32 {
-        self.events.borrow().len() as int32
+        self.list().len() as int32
     }
 
     unsafe fn getEvent(&self, index: int32, e: *mut Event) -> tresult {
-        let list = self.events.borrow();
+        let list = self.list();
         match (
             usize::try_from(index).ok().and_then(|i| list.get(i)),
             e.is_null(),
@@ -291,7 +318,23 @@ impl IEventListTrait for EventList {
 /// `IParamValueQueue`: one parameter's points in a block.
 pub(super) struct ParamQueue {
     id: Cell<ParamID>,
-    points: RefCell<Vec<(i32, f64)>>,
+    points: UnsafeCell<Vec<(i32, f64)>>,
+}
+
+impl ParamQueue {
+    /// As [`EventList::list_mut`].
+    #[allow(unsafe_code, clippy::mut_from_ref)]
+    fn points_mut(&self) -> &mut Vec<(i32, f64)> {
+        // SAFETY: see `EventList::list_mut`.
+        unsafe { &mut *self.points.get() }
+    }
+
+    /// As [`EventList::list`].
+    #[allow(unsafe_code)]
+    fn points(&self) -> &Vec<(i32, f64)> {
+        // SAFETY: see `EventList::list`.
+        unsafe { &*self.points.get() }
+    }
 }
 
 impl Class for ParamQueue {
@@ -305,11 +348,11 @@ impl IParamValueQueueTrait for ParamQueue {
     }
 
     unsafe fn getPointCount(&self) -> int32 {
-        self.points.borrow().len() as int32
+        self.points().len() as int32
     }
 
     unsafe fn getPoint(&self, index: int32, offset: *mut int32, value: *mut f64) -> tresult {
-        let points = self.points.borrow();
+        let points = self.points();
         let Some((o, v)) = usize::try_from(index).ok().and_then(|i| points.get(i)) else {
             return kInvalidArgument;
         };
@@ -324,17 +367,9 @@ impl IParamValueQueueTrait for ParamQueue {
         kResultOk
     }
 
-    unsafe fn addPoint(&self, offset: int32, value: f64, index: *mut int32) -> tresult {
-        let mut points = self.points.borrow_mut();
-        if points.len() == points.capacity() {
-            return kResultFalse;
-        }
-        points.push((offset, value));
-        if !index.is_null() {
-            // SAFETY: checked non-null.
-            unsafe { *index = points.len() as int32 - 1 };
-        }
-        kResultOk
+    unsafe fn addPoint(&self, _offset: int32, _value: f64, _index: *mut int32) -> tresult {
+        // The host's input changes are read-only for the plugin.
+        kResultFalse
     }
 }
 
@@ -352,7 +387,7 @@ impl ParamChanges {
                 .map(|_| {
                     ComWrapper::new(ParamQueue {
                         id: Cell::new(0),
-                        points: RefCell::new(Vec::with_capacity(points)),
+                        points: UnsafeCell::new(Vec::with_capacity(points)),
                     })
                 })
                 .collect(),
@@ -362,7 +397,7 @@ impl ParamChanges {
 
     pub(super) fn clear(&self) {
         for q in self.queues.iter().take(self.used.get()) {
-            q.points.borrow_mut().clear();
+            q.points_mut().clear();
         }
         self.used.set(0);
     }
@@ -388,7 +423,7 @@ impl ParamChanges {
     /// A point of `id` at `offset`.
     pub(super) fn add(&self, id: ParamID, offset: i32, value: f64) {
         if let Some((_, q)) = self.queue(id) {
-            let mut points = q.points.borrow_mut();
+            let points = q.points_mut();
             if points.len() < points.capacity() {
                 points.push((offset, value));
             }
@@ -417,23 +452,11 @@ impl IParameterChangesTrait for ParamChanges {
 
     unsafe fn addParameterData(
         &self,
-        id: *const ParamID,
-        index: *mut int32,
+        _id: *const ParamID,
+        _index: *mut int32,
     ) -> *mut IParamValueQueue {
-        if id.is_null() {
-            return std::ptr::null_mut();
-        }
-        // SAFETY: checked non-null.
-        let id = unsafe { *id };
-        let Some((i, q)) = self.queue(id) else {
-            return std::ptr::null_mut();
-        };
-        if !index.is_null() {
-            // SAFETY: checked non-null.
-            unsafe { *index = i as int32 };
-        }
-        q.as_com_ref::<IParamValueQueue>()
-            .map_or(std::ptr::null_mut(), |r| r.as_ptr())
+        // The host's input changes are read-only for the plugin.
+        std::ptr::null_mut()
     }
 }
 
@@ -482,16 +505,24 @@ impl RunLoop {
                 let n = unsafe { libc::poll(polls.as_mut_ptr(), polls.len() as libc::nfds_t, ms) };
                 if n > 0 {
                     for ((h, fd), p) in fds.iter().zip(&polls) {
-                        if p.revents != 0 {
+                        if p.revents & libc::POLLIN != 0 && self.has_fd(h, *fd) {
                             // SAFETY: a live handler the plugin registered.
                             unsafe { h.onFDIsSet(*fd) };
+                        } else if p.revents & (libc::POLLNVAL | libc::POLLHUP | libc::POLLERR) != 0
+                        {
+                            // Closed or hung up: it would wake every poll.
+                            self.drop_fd(h, *fd);
                         }
                     }
                 }
             }
             let now = Instant::now();
             for (h, _, next) in &timers {
-                if now >= *next {
+                let live = self
+                    .timers
+                    .lock()
+                    .is_ok_and(|t| t.iter().any(|(x, _, _)| x.as_ptr() == h.as_ptr()));
+                if now >= *next && live {
                     // SAFETY: a live handler the plugin registered.
                     unsafe { h.onTimer() };
                 }
@@ -506,6 +537,21 @@ impl RunLoop {
         }
         #[cfg(not(all(unix, not(target_os = "macos"))))]
         std::thread::sleep(wait);
+    }
+
+    /// Still registered (an earlier callback may have unregistered it).
+    #[cfg(all(unix, not(target_os = "macos")))]
+    fn has_fd(&self, h: &ComPtr<Linux::IEventHandler>, fd: i32) -> bool {
+        self.fds
+            .lock()
+            .is_ok_and(|f| f.iter().any(|(x, y)| x.as_ptr() == h.as_ptr() && *y == fd))
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    fn drop_fd(&self, h: &ComPtr<Linux::IEventHandler>, fd: i32) {
+        if let Ok(mut f) = self.fds.lock() {
+            f.retain(|(x, y)| !(x.as_ptr() == h.as_ptr() && *y == fd));
+        }
     }
 
     /// Lets go of every handler (the plugin is going).
@@ -525,6 +571,9 @@ impl RunLoop {
 /// `IPlugFrame` (and `IRunLoop` on Linux): resizes the view asks for.
 pub(super) struct Frame {
     news: Arc<Mutex<Vec<WindowNews>>>,
+    /// The view is being sized: a resize it asks for meanwhile is not
+    /// passed back to it (a plugin may ask from `onSize`).
+    sizing: std::sync::atomic::AtomicBool,
     #[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
     run_loop: Arc<RunLoop>,
     view: ComPtr<IPlugView>,
@@ -538,9 +587,25 @@ impl Frame {
     ) -> Frame {
         Frame {
             news,
+            sizing: std::sync::atomic::AtomicBool::new(false),
             run_loop,
             view,
         }
+    }
+
+    /// Sizes the view to `rect` once, unless it is being sized already.
+    #[allow(unsafe_code)]
+    pub(super) fn size_view(&self, rect: &mut ViewRect) {
+        use std::sync::atomic::Ordering;
+        if self.sizing.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        // SAFETY: the frame's own live view; `rect` is the caller's.
+        unsafe {
+            self.view.checkSizeConstraint(rect);
+            self.view.onSize(rect);
+        }
+        self.sizing.store(false, Ordering::Release);
     }
 }
 
@@ -563,11 +628,13 @@ impl IPlugFrameTrait for Frame {
             u32::try_from(r.right - r.left).unwrap_or(0),
             u32::try_from(r.bottom - r.top).unwrap_or(0),
         );
+        if self.sizing.load(std::sync::atomic::Ordering::Acquire) {
+            return kResultOk;
+        }
         if let Ok(mut n) = self.news.lock() {
             n.push(WindowNews::Resize(w, h));
         }
-        // SAFETY: the frame's own live view.
-        unsafe { self.view.onSize(r) };
+        self.size_view(r);
         kResultOk
     }
 }
@@ -618,5 +685,146 @@ impl Linux::IRunLoopTrait for Frame {
             t.retain(|(h, _, _)| h.as_ptr() != handler);
         }
         kResultOk
+    }
+}
+
+#[cfg(test)]
+#[allow(unsafe_code, clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    /// A view whose `onSize` asks its frame to resize it again, as some
+    /// plugins do.
+    struct EagerView {
+        frame: Cell<*mut IPlugFrame>,
+        sized: Cell<u32>,
+    }
+
+    impl Class for EagerView {
+        type Interfaces = (IPlugView,);
+    }
+
+    impl IPlugViewTrait for EagerView {
+        unsafe fn isPlatformTypeSupported(&self, _t: FIDString) -> tresult {
+            kResultTrue
+        }
+        unsafe fn attached(&self, _p: *mut c_void, _t: FIDString) -> tresult {
+            kResultOk
+        }
+        unsafe fn removed(&self) -> tresult {
+            kResultOk
+        }
+        unsafe fn onWheel(&self, _d: f32) -> tresult {
+            kResultOk
+        }
+        unsafe fn onKeyDown(&self, _k: char16, _c: int16, _m: int16) -> tresult {
+            kResultOk
+        }
+        unsafe fn onKeyUp(&self, _k: char16, _c: int16, _m: int16) -> tresult {
+            kResultOk
+        }
+        unsafe fn getSize(&self, _s: *mut ViewRect) -> tresult {
+            kResultOk
+        }
+        unsafe fn onSize(&self, size: *mut ViewRect) -> tresult {
+            self.sized.set(self.sized.get() + 1);
+            if self.sized.get() < 50
+                && let Some(f) = unsafe { vst3::ComRef::from_raw(self.frame.get()) }
+            {
+                unsafe { f.resizeView(std::ptr::null_mut(), size) };
+            }
+            kResultOk
+        }
+        unsafe fn onFocus(&self, _s: TBool) -> tresult {
+            kResultOk
+        }
+        unsafe fn setFrame(&self, frame: *mut IPlugFrame) -> tresult {
+            self.frame.set(frame);
+            kResultOk
+        }
+        unsafe fn canResize(&self) -> tresult {
+            kResultTrue
+        }
+        unsafe fn checkSizeConstraint(&self, _r: *mut ViewRect) -> tresult {
+            kResultOk
+        }
+    }
+
+    #[test]
+    fn a_view_that_resizes_from_on_size_is_sized_once() {
+        let view = ComWrapper::new(EagerView {
+            frame: Cell::new(std::ptr::null_mut()),
+            sized: Cell::new(0),
+        });
+        let news = Arc::new(Mutex::new(Vec::new()));
+        let frame = ComWrapper::new(Frame::new(
+            Arc::clone(&news),
+            Arc::new(RunLoop::default()),
+            view.to_com_ptr::<IPlugView>().unwrap(),
+        ));
+        let f = frame.as_com_ref::<IPlugFrame>().unwrap();
+        unsafe { view.setFrame(f.as_ptr()) };
+        let mut rect = ViewRect {
+            left: 0,
+            top: 0,
+            right: 300,
+            bottom: 200,
+        };
+        unsafe { f.resizeView(std::ptr::null_mut(), &mut rect) };
+        assert_eq!(view.sized.get(), 1);
+        assert_eq!(news.lock().unwrap().len(), 1);
+        unsafe { view.setFrame(std::ptr::null_mut()) };
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    struct Counter(Cell<u32>);
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    impl Class for Counter {
+        type Interfaces = (Linux::IEventHandler,);
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    impl Linux::IEventHandlerTrait for Counter {
+        unsafe fn onFDIsSet(&self, _fd: Linux::FileDescriptor) {
+            self.0.set(self.0.get() + 1);
+        }
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn a_hung_up_or_closed_descriptor_is_not_served_in_a_loop() {
+        use vst3::Steinberg::Linux::IRunLoopTrait;
+        let view = ComWrapper::new(EagerView {
+            frame: Cell::new(std::ptr::null_mut()),
+            sized: Cell::new(0),
+        });
+        let run_loop = Arc::new(RunLoop::default());
+        let frame = ComWrapper::new(Frame::new(
+            Arc::new(Mutex::new(Vec::new())),
+            Arc::clone(&run_loop),
+            view.to_com_ptr::<IPlugView>().unwrap(),
+        ));
+        let counter = ComWrapper::new(Counter(Cell::new(0)));
+        let h = counter.as_com_ref::<Linux::IEventHandler>().unwrap();
+        let mut hung = [0i32; 2];
+        let mut closed = [0i32; 2];
+        unsafe {
+            assert_eq!(libc::pipe(hung.as_mut_ptr()), 0);
+            assert_eq!(libc::pipe(closed.as_mut_ptr()), 0);
+            // The writer goes: the reader is hung up.
+            libc::close(hung[1]);
+            libc::close(closed[1]);
+            frame.registerEventHandler(h.as_ptr(), hung[0]);
+            frame.registerEventHandler(h.as_ptr(), closed[0]);
+            // A descriptor closed after it was registered.
+            libc::close(closed[0]);
+        }
+        for _ in 0..3 {
+            run_loop.run(Duration::from_millis(1));
+        }
+        assert_eq!(counter.0.get(), 0);
+        assert_eq!(run_loop.fds.lock().unwrap().len(), 0);
+        unsafe { libc::close(hung[0]) };
     }
 }

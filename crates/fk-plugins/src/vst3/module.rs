@@ -142,12 +142,19 @@ impl Module {
         // SAFETY: `GetPluginFactory` returns a new reference to the
         // module's factory, or null.
         let factory = unsafe {
-            let get = lib
-                .get::<unsafe extern "system" fn() -> *mut IPluginFactory>(b"GetPluginFactory\0")
-                .map_err(|_| err("not a VST3 module"))?;
-            ComPtr::from_raw(get())
+            lib.get::<unsafe extern "system" fn() -> *mut IPluginFactory>(b"GetPluginFactory\0")
+                .ok()
+                .and_then(|get| ComPtr::from_raw(get()))
         };
-        let factory = factory.ok_or_else(|| err("the module has no factory"))?;
+        let Some(factory) = factory else {
+            if let Some(exit) = exit {
+                // SAFETY: the entry succeeded; its exit undoes it.
+                unsafe {
+                    exit();
+                }
+            }
+            return Err(err("the module has no factory"));
+        };
         Ok(Module {
             factory: std::mem::ManuallyDrop::new(factory),
             exit,
