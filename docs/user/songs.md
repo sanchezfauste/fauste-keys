@@ -106,8 +106,8 @@ notation, under the panel and above the lyrics; it stays shown until you
 switch it off, at the next start too.
 
 - It opens on the melody: the channel the lyrics are sung to, or, in a
-  song without lyrics, the highest-pitched channel that plays through
-  most of the song (never the drums). **Score channel** picks another of
+  song without lyrics, the highest-pitched channel among those that play
+  in at least a quarter of the bars (never the drums). **Score channel** picks another of
   the channels that play.
 - A channel that never goes under the A below middle C is written on a
   treble staff, one that never goes over the E above middle C on a bass
@@ -121,10 +121,11 @@ switch it off, at the next start too.
   over a beat or a bar line are tied.
 - While the song plays, the bar it is in is lit and the score follows
   it, turning to the next line halfway through a line's last bar.
-  Stopped, you can scroll freely, and a click on a bar moves the song
-  there.
+  Stopped or paused, you can scroll freely, and a click on a bar moves
+  the song there.
 - A song timed in frames rather than beats (rare) has no score, and the
-  view says so.
+  view says so. A score stops after 5000 bars (`score.max_bars` in the
+  configuration file), and the view says so.
 
 ## The live staff
 

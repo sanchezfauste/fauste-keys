@@ -633,7 +633,7 @@ pub fn song_toggle(ui: &mut Ui, f: &Frame<'_>) {
     }
 }
 
-fn engrave_song(s: &SongScore, ch: u8, quantum: Quantum) -> Score {
+fn engrave_song(s: &SongScore, ch: u8, quantum: Quantum, max_bars: u32) -> Score {
     let notes: &[ScoreNote] = s.channels.get(usize::from(ch)).map_or(&[], Vec::as_slice);
     engrave(&ScoreInput {
         notes,
@@ -643,6 +643,7 @@ fn engrave_song(s: &SongScore, ch: u8, quantum: Quantum) -> Score {
         quantum,
         length: s.length,
         staves: None,
+        max_bars,
     })
 }
 
@@ -661,6 +662,11 @@ fn line_to_show(laid: &[Line], cur: usize, beat: u32, beats: u32) -> usize {
     } else {
         at
     }
+}
+
+/// Where line `line` starts in the scroll area: rows sit `spacing` apart.
+fn row_offset(line: usize, row_h: f32, spacing: f32) -> f32 {
+    line as f32 * (row_h + spacing)
 }
 
 /// The song's score under the song panel (R55–R57).
@@ -706,18 +712,25 @@ pub fn show_song(ui: &mut Ui, f: &Frame<'_>, view: &mut ScoreView) {
         .engraved
         .as_ref()
         .is_some_and(|(c, q, _)| *c == chosen && *q == quantum);
+    let max_bars = f.snap.config.score.max_bars;
     if !fresh {
-        view.engraved = Some((
-            chosen,
-            quantum,
-            Arc::new(engrave_song(data, chosen, quantum)),
-        ));
+        let score = engrave_song(data, chosen, quantum, max_bars);
+        if score.truncated {
+            tracing::warn!(
+                "{}: the score stops after {max_bars} bars (score.max_bars)",
+                song.path.display()
+            );
+        }
+        view.engraved = Some((chosen, quantum, Arc::new(score)));
         view.laid = None;
     }
     let Some((_, _, score)) = view.engraved.as_ref() else {
         return;
     };
     let score = Arc::clone(score);
+    if score.truncated {
+        ui.label(f.t.tr_args("score-truncated", &[("bars", max_bars.into())]));
+    }
     let width = ui.available_width().max(20.0 * SP);
     if view
         .laid
@@ -740,7 +753,7 @@ pub fn show_song(ui: &mut Ui, f: &Frame<'_>, view: &mut ScoreView) {
     if playing && let Some(cur) = current {
         let beats = score.bars.get(cur).map_or(4, |b| u32::from(b.meter.0));
         let show = line_to_show(laid, cur, tel.song_beat(), beats);
-        area = area.vertical_scroll_offset(show as f32 * row_h);
+        area = area.vertical_scroll_offset(row_offset(show, row_h, ui.spacing().item_spacing.y));
     }
     area.show_rows(ui, row_h, laid.len(), |ui, range| {
         for k in range {
@@ -851,6 +864,7 @@ pub fn show_live(ui: &mut Ui, f: &Frame<'_>, live: &mut LiveStaff) {
         quantum: f.snap.config.score.quantum,
         length: u64::from(bars) * 4 * TPQ as u64,
         staves: Some(Staves::Grand),
+        max_bars: bars,
     });
     let chord = format::chord_from_code(tel.chord()).map(format::chord_name);
     ui.horizontal(|ui| {
@@ -926,5 +940,11 @@ mod tests {
         assert_eq!(line_to_show(&laid, 4, 1, 4), 1);
         // The last line has nowhere to turn to.
         assert_eq!(line_to_show(&laid, 5, 4, 4), 1);
+    }
+
+    #[test]
+    fn r57_the_followed_line_counts_the_space_between_rows() {
+        assert_eq!(row_offset(0, 96.0, 4.0), 0.0);
+        assert_eq!(row_offset(30, 96.0, 4.0), 3000.0);
     }
 }

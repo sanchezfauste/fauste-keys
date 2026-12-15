@@ -25,6 +25,7 @@ fn score(notes: &[ScoreNote], meters: &[(u64, u8, u8)], keys: &[(u64, i8)], leng
         quantum: Quantum::Sixteenth,
         length,
         staves: None,
+        max_bars: 10_000,
     })
 }
 
@@ -277,6 +278,7 @@ fn r55_odd_input_still_engraves() {
         quantum: Quantum::ThirtySecond,
         length: 0,
         staves: None,
+        max_bars: 10_000,
     });
     assert!(!s.bars.is_empty());
     assert!(s.bars.iter().all(|b| (-7..=7).contains(&b.fifths)));
@@ -343,8 +345,89 @@ fn r58_the_live_staff_is_always_grand_and_split_at_middle_c() {
         quantum: Quantum::Sixteenth,
         length: 4 * Q,
         staves: Some(Staves::Grand),
+        max_bars: 10_000,
     });
     assert_eq!(s.staves, Staves::Grand);
     assert_eq!(notes(&s.bars[0].treble), vec![(0, 24, vec![72])]);
     assert_eq!(notes(&s.bars[0].bass), vec![(24, 24, vec![59])]);
+}
+
+#[test]
+fn r55_a_huge_song_length_is_cut_at_the_bar_limit() {
+    // One tick per quarter and a note far away: billions of bars.
+    let notes = [n(0, 1, 60), n(6_000_000_000, 1, 62)];
+    let s = engrave(&ScoreInput {
+        notes: &notes,
+        ticks_per_quarter: 1,
+        meters: &[(0, 4, 4)],
+        keys: &[(0, 0)],
+        quantum: Quantum::Sixteenth,
+        length: u64::MAX,
+        staves: None,
+        max_bars: 1000,
+    });
+    assert_eq!(s.bars.len(), 1000);
+    assert!(s.truncated);
+    assert!(!score(&[n(0, Q, 60)], &[(0, 4, 4)], &[(0, 0)], 4 * Q).truncated);
+}
+
+#[test]
+fn r55_many_meter_changes_engrave_in_linear_time() {
+    // A meter change on every bar line.
+    let meters: Vec<(u64, u8, u8)> = (0..100_000u64).map(|i| (i * 3 * Q, 3, 4)).collect();
+    let t = std::time::Instant::now();
+    let s = engrave(&ScoreInput {
+        notes: &[n(0, Q, 60)],
+        ticks_per_quarter: Q as u32,
+        meters: &meters,
+        keys: &[(0, 0)],
+        quantum: Quantum::Sixteenth,
+        length: 100_000 * 3 * Q,
+        staves: None,
+        max_bars: 100_000,
+    });
+    assert_eq!(s.bars.len(), 100_000);
+    assert!(
+        t.elapsed() < std::time::Duration::from_secs(10),
+        "{:?}",
+        t.elapsed()
+    );
+}
+
+#[test]
+fn r55_short_notes_keep_the_grid_of_their_beat() {
+    // Staccato eighths under the eighth quantum: plain eighths and rests.
+    let notes: Vec<ScoreNote> = (0..8).map(|i| n(i * Q / 2, 40, 67)).collect();
+    let s = engrave(&ScoreInput {
+        notes: &notes,
+        ticks_per_quarter: Q as u32,
+        meters: &[(0, 4, 4)],
+        keys: &[(0, 0)],
+        quantum: Quantum::Eighth,
+        length: 4 * Q,
+        staves: None,
+        max_bars: 10_000,
+    });
+    for sym in &s.bars[0].treble {
+        assert!(!sym.value.triplet, "{sym:?}");
+        assert_eq!(sym.at % 12, 0, "{sym:?}");
+    }
+}
+
+#[test]
+fn r55_a_tie_carries_its_accidental_to_the_tied_note_only() {
+    // F sharp tied over the bar line, then struck again in that bar.
+    let s = score(
+        &[n(3 * Q, 2 * Q, 66), n(6 * Q, Q, 66)],
+        &[(0, 4, 4)],
+        &[(0, 0)],
+        8 * Q,
+    );
+    let heads: Vec<_> = s.bars[1]
+        .treble
+        .iter()
+        .filter(|s| !s.heads.is_empty())
+        .map(|s| s.heads[0].accidental)
+        .collect();
+    assert_eq!(heads, vec![None, Some(Accidental::Sharp)]);
 }

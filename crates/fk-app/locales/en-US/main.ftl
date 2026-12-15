@@ -459,6 +459,7 @@ score-channel = Score channel
 score-channel-n = Channel { $ch }
 score-channel-melody = Channel { $ch } (melody)
 score-bar = Bar { $bar }
+score-truncated = Only the first { $bars } bars are written.
 score-none = This song has no score: its time is counted in frames, not beats.
 live-staff = Live staff
 live-staff-help = Shows what you play as notation, with the chord above

@@ -90,6 +90,10 @@ fields, unknown fields are ignored with a warning, and then
 | `ui.scale` | 1.0 | 0.5..=3.0 |
 | `ui.refresh_ms` | 33 | 10..=1000 |
 | `ui.max_messages` | 20 | 1..=200 |
+| `score.live_bars` | 4 | 1..=16 |
+| `score.quantum` | `Sixteenth` | `Eighth`, `Sixteenth`, `ThirtySecond` |
+| `score.max_bars` | 5000 | 100..=100 000 (a longer song's score stops there, with a log line) |
+| `score.show_song`, `score.show_live` | `false` | whether the song's score and the live staff are shown |
 | `ui.stage_mode` | off | on or off |
 | `ui.lyrics_scale` | 2.0 | 1.0..=4.0 |
 | `ui.computer_keyboard_notes` | off | on, off |

@@ -459,6 +459,7 @@ score-channel = Canal de la partitura
 score-channel-n = Canal { $ch }
 score-channel-melody = Canal { $ch } (melodía)
 score-bar = Compás { $bar }
+score-truncated = Solo se escriben los primeros { $bars } compases.
 score-none = Esta canción no tiene partitura: su tiempo se cuenta en fotogramas, no en pulsos.
 live-staff = Pentagrama en vivo
 live-staff-help = Muestra lo que tocas como notación, con el acorde encima

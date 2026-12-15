@@ -388,3 +388,14 @@ fn microphone_defaults_and_ranges() {
     assert_eq!(m.queue_ms, 5);
     assert!(w.iter().any(|w| w.field == "mic.gain_db"));
 }
+
+#[test]
+fn score_bars_are_clamped() {
+    let mut c = fk_model::config::Config::default();
+    assert_eq!(c.score.max_bars, 5000);
+    c.score.max_bars = 1;
+    c.score.live_bars = 40;
+    let w = c.validate();
+    assert_eq!((c.score.max_bars, c.score.live_bars), (100, 16));
+    assert_eq!(w.len(), 2);
+}

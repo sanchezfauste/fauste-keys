@@ -121,11 +121,17 @@ pub enum Quantum {
 pub struct ScoreConfig {
     /// Bars the live staff shows. Default 4; 1..=16.
     pub live_bars: u8,
+    /// The shortest note the score writes. Default `Sixteenth`; one of
+    /// `Eighth`, `Sixteenth`, `ThirtySecond`.
     pub quantum: Quantum,
-    /// Whether the song's score and the live staff are shown (kept
-    /// across starts). Both off by default.
+    /// Whether the song's score is shown (kept across starts). Default
+    /// off.
     pub show_song: bool,
+    /// Whether the live staff is shown (kept across starts). Default off.
     pub show_live: bool,
+    /// The most bars of a song the score writes. Default 5000;
+    /// 100..=100 000.
+    pub max_bars: u32,
 }
 
 impl Default for ScoreConfig {
@@ -135,6 +141,7 @@ impl Default for ScoreConfig {
             quantum: Quantum::Sixteenth,
             show_song: false,
             show_live: false,
+            max_bars: 5000,
         }
     }
 }
@@ -1208,6 +1215,13 @@ impl Config {
         clamp_to(&mut m.chorus_send, 0, 127, "mic.chorus_send", &mut w);
         clamp_to(&mut m.queue_ms, 5, 500, "mic.queue_ms", &mut w);
         clamp_to(&mut self.score.live_bars, 1, 16, "score.live_bars", &mut w);
+        clamp_to(
+            &mut self.score.max_bars,
+            100,
+            100_000,
+            "score.max_bars",
+            &mut w,
+        );
 
         let rec = &mut self.recording;
         clamp_to(&mut rec.queue_ms, 250, 10_000, "recording.queue_ms", &mut w);

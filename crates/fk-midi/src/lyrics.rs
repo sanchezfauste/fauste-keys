@@ -97,11 +97,6 @@ impl Lyrics {
 /// non-blank ones: fewer are a name, a code or a block of untimed text.
 const MIN_TEXT_EVENTS: usize = 8;
 
-/// The events of the track whose lyric events (meta `05`) hold the most
-/// sung text, or of the track whose text events (meta `01`) hold more,
-/// with at least [`MIN_TEXT_EVENTS`] of them; decoded, in tick order.
-/// One track only: files that copy the lyrics to a second track would
-/// otherwise show every syllable twice.
 /// The channel a track plays most note-ons on.
 fn main_channel(t: &Track) -> Option<u8> {
     let mut count = [0u32; 16];
@@ -120,7 +115,12 @@ fn main_channel(t: &Track) -> Option<u8> {
     (*n > 0).then_some(ch as u8)
 }
 
-/// The lyric events, and the index of the track they come from.
+/// The events of the track whose lyric events (meta `05`) hold the most
+/// sung text, or of the track whose text events (meta `01`) hold more,
+/// with at least [`MIN_TEXT_EVENTS`] of them; decoded, in tick order.
+/// One track only: files that copy the lyrics to a second track would
+/// otherwise show every syllable twice.
+/// Gives the index of that track too.
 fn source(smf: &Smf) -> (Vec<(u64, String)>, Option<usize>) {
     let sung = |v: &[(u64, String)]| {
         v.iter()

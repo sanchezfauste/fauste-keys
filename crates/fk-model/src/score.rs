@@ -38,6 +38,8 @@ pub struct ScoreInput<'a> {
     pub length: u64,
     /// The staves to use; `None` chooses them by the notes' range.
     pub staves: Option<Staves>,
+    /// The most bars to engrave; a longer song is cut there.
+    pub max_bars: u32,
 }
 
 /// Which staves the score uses.
@@ -130,6 +132,8 @@ pub struct Bar {
 pub struct Score {
     pub staves: Staves,
     pub bars: Vec<Bar>,
+    /// The song went on past `ScoreInput::max_bars`.
+    pub truncated: bool,
 }
 
 const fn v(units: u32, base: Base, dots: u8, triplet: bool) -> Value {
@@ -191,23 +195,32 @@ fn beat_units(num: u8, den: u8) -> u32 {
     }
 }
 
-fn frames(meters: &[(u64, u8, u8)], end: u64) -> Vec<Frame> {
+/// The bars up to `end`, at most `max_bars` of them (and whether that cut
+/// them short). `meters` is walked once, in order.
+fn frames(meters: &[(u64, u8, u8)], end: u64, max_bars: u32) -> (Vec<Frame>, bool) {
     let mut out = Vec::new();
     let mut t = 0u64;
+    // The meter in force: the last at or before `t`, else the first.
+    let mut cur = 0usize;
     loop {
-        let (num, den) = meters
-            .iter()
-            .take_while(|m| m.0 <= t)
-            .last()
-            .or(meters.first())
-            .map_or((4, 4), |m| (m.1, m.2));
+        while meters.get(cur + 1).is_some_and(|m| m.0 <= t) {
+            cur += 1;
+        }
+        let (num, den) = meters.get(cur).map_or((4, 4), |m| (m.1, m.2));
         let (num, den) = if num == 0 || den == 0 || !den.is_power_of_two() || den > 32 {
             (4, 4)
         } else {
             (num, den)
         };
         let mut len = u64::from(bar_units(num, den));
-        if let Some(next) = meters.iter().map(|m| m.0).find(|&u| u > t && u < t + len) {
+        if let Some(next) = meters
+            .get(cur + 1..)
+            .unwrap_or(&[])
+            .iter()
+            .map(|m| m.0)
+            .find(|&u| u > t)
+            && next < t + len
+        {
             len = next - t;
         }
         let len = u32::try_from(len).unwrap_or(u32::MAX);
@@ -217,9 +230,12 @@ fn frames(meters: &[(u64, u8, u8)], end: u64) -> Vec<Frame> {
             meter: (num, den),
             beat: beat_units(num, den),
         });
-        t += u64::from(len);
+        t = t.saturating_add(u64::from(len));
         if t >= end {
-            return out;
+            return (out, false);
+        }
+        if out.len() >= max_bars.max(1) as usize {
+            return (out, true);
         }
     }
 }
@@ -420,7 +436,7 @@ pub fn engrave(input: &ScoreInput<'_>) -> Score {
         .iter()
         .map(|m| (to_units(m.0).round() as u64, m.1, m.2))
         .collect();
-    let frames = frames(&meters, end);
+    let (frames, truncated) = frames(&meters, end, input.max_bars);
     let (straight, triplet) = grids(input.quantum);
 
     // The frame and bar-relative position of a point.
@@ -443,7 +459,8 @@ pub fn engrave(input: &ScoreInput<'_>) -> Score {
             e.1 += (snap(rel, triplet) - rel).abs();
         }
     }
-    let quantise = |t: u64| -> u64 {
+    // A point snapped to its window's grid, and that grid.
+    let quantise = |t: u64| -> (u64, u32) {
         let (i, rel) = locate(to_units(t));
         let w = (rel / UQF).floor().max(0.0) as u32;
         let g = match error.get(&(i, w)) {
@@ -451,7 +468,7 @@ pub fn engrave(input: &ScoreInput<'_>) -> Score {
             _ => straight,
         };
         let start = frames.get(i).map_or(0, |f| f.start);
-        start + snap(rel, g).max(0.0) as u64
+        (start + snap(rel, g).max(0.0) as u64, g)
     };
 
     let staves = input.staves.unwrap_or_else(|| {
@@ -467,10 +484,11 @@ pub fn engrave(input: &ScoreInput<'_>) -> Score {
     let mut upper = Vec::new();
     let mut lower = Vec::new();
     for n in input.notes {
-        let s = quantise(n.start);
-        let mut e = quantise(n.end);
+        let (s, g) = quantise(n.start);
+        let (mut e, _) = quantise(n.end);
         if e <= s {
-            e = s + u64::from(straight.min(triplet));
+            // Too short to round to anything: one step of its own grid.
+            e = s + u64::from(g);
         }
         let treble = match staves {
             Staves::Treble => true,
@@ -528,7 +546,11 @@ pub fn engrave(input: &ScoreInput<'_>) -> Score {
             }
         })
         .collect();
-    Score { staves, bars }
+    Score {
+        staves,
+        bars,
+        truncated,
+    }
 }
 
 /// One bar of one staff: notes, ties, rests, accidentals and beams.
@@ -588,7 +610,11 @@ fn staff(events: &[Event], cursor: &mut usize, f: &Frame, fifths: i8, bottom: i3
                     let in_force = state.get(&d).copied().unwrap_or_else(|| {
                         key_alt.get(d.rem_euclid(7) as usize).copied().unwrap_or(0)
                     });
-                    state.insert(d, alt);
+                    // A tied note carries its sign without changing the
+                    // bar's state for later notes on its line.
+                    if !continued {
+                        state.insert(d, alt);
+                    }
                     let accidental = (!continued && alt != in_force).then_some(match alt {
                         1.. => Accidental::Sharp,
                         0 => Accidental::Natural,
