@@ -16,7 +16,9 @@
 use std::cell::{Cell, RefCell, UnsafeCell};
 use std::ffi::c_void;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(all(unix, not(target_os = "macos")))]
+use std::time::Instant;
 
 #[cfg(all(unix, not(target_os = "macos")))]
 use vst3::Steinberg::Linux::{IEventHandlerTrait, ITimerHandlerTrait};

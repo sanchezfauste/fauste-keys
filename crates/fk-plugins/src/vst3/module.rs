@@ -1,6 +1,7 @@
 //! A VST3 module: the library inside a `.vst3` bundle, its per-system
 //! entry and exit, and its factory.
 
+#[cfg(not(windows))]
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 
@@ -88,7 +89,7 @@ impl Module {
         let file = library_file(path)
             .ok_or_else(|| err(format!("no library for this system in {}", path.display())))?;
         #[cfg(target_os = "macos")]
-        let mut bundle = None;
+        let bundle;
         // SAFETY: loading a plugin library runs its initialisers; that is
         // what the helper process is for.
         let (lib, exit) = unsafe {
