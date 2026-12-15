@@ -46,9 +46,28 @@ pub fn is_vst3(path: &Path) -> bool {
     })
 }
 
-/// A class id as 32 upper-case hex digits.
+/// A class id in its written order: on Windows the bytes are laid out as
+/// a COM GUID (its first three fields little-endian), elsewhere as
+/// written. The same swap turns either way, so an id saved on one system
+/// names the same class on another.
+fn canonical(id: &TUID) -> TUID {
+    let mut out = *id;
+    if cfg!(windows) {
+        for (lo, hi) in [(0usize, 4usize), (4, 6), (6, 8)] {
+            if let Some(field) = out.get_mut(lo..hi) {
+                field.reverse();
+            }
+        }
+    }
+    out
+}
+
+/// A class id as 32 upper-case hex digits, in its written order.
 fn hex(id: &TUID) -> String {
-    id.iter().map(|b| format!("{:02X}", *b as u8)).collect()
+    canonical(id)
+        .iter()
+        .map(|b| format!("{:02X}", *b as u8))
+        .collect()
 }
 
 fn parse_id(id: &str) -> Option<TUID> {
@@ -60,7 +79,7 @@ fn parse_id(id: &str) -> Option<TUID> {
         let pair = id.get(2 * i..2 * i + 2)?;
         *slot = u8::from_str_radix(pair, 16).ok()? as std::ffi::c_char;
     }
-    Some(out)
+    Some(canonical(&out))
 }
 
 /// A C string in a fixed array, up to its first zero.
@@ -860,5 +879,17 @@ impl Drop for Processor<'_> {
             self.inst.processor.setProcessing(0);
         }
         self.inst.processing.store(false, Ordering::Release);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn class_ids_are_written_in_the_same_order_on_every_system() {
+        let id = vst3::uid(0x46414B45, 0x54455354, 0x53494E45, 0x56535433);
+        assert_eq!(hex(&id), "46414B455445535453494E4556535433");
+        assert_eq!(parse_id("46414B455445535453494E4556535433"), Some(id));
     }
 }
