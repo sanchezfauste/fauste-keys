@@ -11,7 +11,7 @@ Fauste Keys is a Cargo workspace (spec §2.1). Implemented so far:
 | `fk-style` | done for Phase 1; Phase 2: song titles | `parse_mdb` (total): the song records of the `FNRc` chunk (`SongEntry`: title, genre, keywords, tempo, meter, Latin-1 text). `parse_style` (total): the track split into sections, the setup events, tempo, time signature, generation, the `CASM` chord-table records (`RawChordTable`, `decode` into `ChannelRules`) and each section's routing per source channel (`SectionData::channels`, `default_channels`); Phase 5: `parse_presets` (total), the `OTSc` chunk's keyboard presets (`Style::presets`, `StylePreset`, `PresetPart`: per keyboard part the bank, program, volume, pan, reverb and chorus sends, from channels 0–3 of up to four `MTrk` tracks; system exclusive skipped). The conductor keeps them with the loaded style and applies one on `ControlAction::StylePreset(n)` (`apply_preset`: each part's sound through the sound map, replacing a plugin, unless it resolves to nothing, and its volume; the accompaniment on; which parts are on is left alone; nothing during a style preview); a track without sounds keeps its preset number; the snapshot's `StyleInfo::presets` counts them |
 | `fk-synth` | partial | the instrument model (`Instrument`, `Region`, `Sample` in `f32` or `i16`), DSP units (`dsp`: envelope, low-pass filter, LFO), `Crossfade`, `OffMode`, `stream` (`WavLayout`, `decode_pcm`, `StreamSource`, `Rings`, `serve`), `Voice`, `ChannelState` (with `controller`), `Synth` (voice pool, channel groups, pedals, stealing, retire list), `sf2` (`read_sf2` raw records, total; `load_sf2` into a `SoundBank`, SF3 included), `decode` (WAV, FLAC, Ogg Vorbis), `sfz` (`parse_sfz`, `load_sfz` through a `FileSource`), `fx` (reverb, chorus, master EQ, compressor, limiter, the `Effects` rack, the keyboard parts' `Insert`; `Synth::set_insert`, `set_rotary_fast`), `LoadOptions`; `testing::{Sf2Writer, WavWriter, MemFiles}` behind the `testing` feature |
 | `fk-engine` | done for Phases 1 and 2: preview, registrations (banks, capture and recall, `SetBanks`, `StoreRegistration`, `AddBank`), setlists (`SetSetlists`, `AddSetlist`, `SelectSetlist`, the edits by file, navigation), stage mode, the bindings editor's `SetShortcuts`, `ConfirmLearn` and `learn_offer` | the render (`Render`, `RenderSettings`, `RenderHandle`, `RenderLink`): the command, input, event and garbage queues (`RenderCommand`, `InputEvent`, `RenderEvent`, `Garbage`), sound-map adjustments per channel (`SoundAdjust`), the keyboard path, the style sequencer with the parts' sounding-note tables and the chord tables' routing, transposition and retrigger rules, Panic, `Telemetry`, the event log; `audio` (`AudioOut` with `restart`, `Device` with `configure`, `DeviceCallback`, `CpalDevice`, the virtual clock); `loader` (`Loader`, `LoadError` with the plugin notices, `SongFile`); `song` (`SongSequencer`, `SongSounds`, `SongRequest`, `SongState`); `sounds` (`Sources`, `resolve_sound`); `conductor` (`Conductor`, `ConductorHandle`, `Command`, with `SetInsert`, the `RotarySpeed` toggle and `SetPluginWindow`); `stream` (`StreamReader`); `snapshot` (`AppSnapshot` with `rotary_fast` and `keyboard_plugin_windows`, `Notice`, `AudioHost`, `SongInfo`, `Front`); the `testing` feature re-exports the telemetry setters (`telemetry_set`) for interface tests |
-| `fk-plugins` | Phase 4 | the one crate allowed `unsafe`: `link` (`Link`, `RawEvent`: the shared-memory block protocol), `clap` (`scan_file`, `Instance` for main-thread calls and its `Processor` for the audio thread, `WindowParent`, `WindowKind`, `WindowNews`, `PluginInfo`, `PluginError`; `clap/host.rs` holds the host services: the CLAP host side, used only by the helper), `client` (`HostProcess`, `HostStatus`, `WindowNews`, `PluginEntry`, `scan`, `find_plugin_files`, `system_folders`, `read_list`/`write_list`), the `fauste-keys-plugin-host` binary (with its `window` module); `testing::build_test_artifacts` behind the `testing` feature; `test-sine/` is the Test Sine plugin |
+| `fk-plugins` | Phases 4 and 7 | the one crate allowed `unsafe`: `link` (`Link`, `RawEvent`: the shared-memory block protocol), `plugin` (`Instrument`, `Processor`, `scan_file`: either format, by path), `vst3` (`is_vst3`, `scan_file`, `Instance`, `Processor`; `vst3/module.rs` the bundle's library, entry and factory; `vst3/com.rs` the host's objects), `clap` (`scan_file`, `Instance` for main-thread calls and its `Processor` for the audio thread, `WindowParent`, `WindowKind`, `WindowNews`, `PluginInfo`, `PluginError`; `clap/host.rs` holds the host services: the CLAP host side, used only by the helper), `client` (`HostProcess`, `HostStatus`, `WindowNews`, `PluginEntry`, `scan`, `find_plugin_files`, `system_folders`, `read_list`/`write_list`), the `fauste-keys-plugin-host` binary (with its `window` module); `testing::{build_test_artifacts, vst3_bundle}` behind the `testing` feature; `test-sine/` is the Test Sine plugin (CLAP, and VST3 through `test-sine/src/vst3.rs`) |
 | `fk-backends` | done for Phase 1 | `AudioCallback`, `Offline` (renders into memory, for tests), `Null` (a thread that keeps time without a device), `CpalBackend` (`hosts`, `output_devices`, `plan`, `start`), `CpalStream` (errors, xruns, loss, real-time refusal), `classify` |
 | `fk-control` | done for Phase 1 | `InputHub` (bindings, switches, learn, held notes, pedals and pitch bend per port, released on port loss; `retry_pending`; `play` and `release_local` for the app's own keyboards), `Ports` (open, rescan, reconnect) over a `MidiSystem`, `MidirSystem` |
 | `fk-app` | done for Phases 1 and 2 | `cli`, `session` (`Session`, `Devices`, `Dialogs`, `AudioList`, `ServiceRequest`, the services thread), `first_start`, `start_app`, `logging` (`RotatingFile`), `crash` (`Reports`, the panic hook), `i18n` (Fluent, `notice_text`), `dialogs` (`RfdDialogs`), `ui` (`Controller`, `Shell`, `AppUi`, the header, sections, parts with their FX panel, on-screen keyboard, status bar, sound picker, shortcuts, About, the library browser (`ui/library.rs`), the registration bar (`ui/registrations.rs`), the setlist line and editor (`ui/setlists.rs`), the stage screen (`ui/stage.rs`), the song panel (`ui/song.rs`) and lyrics (`ui/lyrics.rs`), `settings` with its seven tabs); the session loads the registration banks and setlists and the services thread saves them |
@@ -1049,6 +1049,48 @@ part.
   list in `plugins.json` and hands it back with `SetPluginList` at
   start. `Conductor::set_plugin_host` chooses the helper (by default the
   one next to the running program).
+
+
+## VST3 instruments
+
+A keyboard part can play a VST3 instrument the same way (Phase 7): the
+helper, the link, the client and the engine do not tell the formats
+apart. `plugin::Instrument` (and its `Processor`) forwards to
+`clap::Instance` or `vst3::Instance` by the plugin's path: one with a
+`.vst3` component is VST3 (`vst3::is_vst3`). A VST3 plugin is kept by its
+bundle path, or its single-file module on Windows.
+
+- **The module** (`vst3::module`). The library for this system inside
+  the bundle (`Contents/<arch>-linux/<name>.so`,
+  `Contents/<arch>-win/<name>.vst3`, `Contents/MacOS/<name>`), loaded
+  with its entry (`ModuleEntry` with the library handle, `InitDll`, or
+  `bundleEntry` with a `CFBundle`) and its exit called after the factory
+  is released.
+- **Scan.** Every "Audio Module Class" of the factory; with
+  `IPluginFactory2`, an "Instrument" sub-category marks an instrument and
+  a class vendor replaces the factory's. The id is the class id as 32
+  hex digits.
+- **Instance.** The component is created and initialised with the host
+  (`IHostApplication`; it makes no objects for the plugin); the
+  controller is the component itself or its own class, then connected
+  through both connection points, given a component handler and the
+  component's state. Buses: the first output stereo (a plugin that
+  refuses keeps its own arrangement), the other outputs and all inputs
+  inactive with silent buffers, the first event input active; 32-bit
+  samples, real-time processing, then active. The controller's MIDI
+  mapping is read once into a table per channel (controllers 0–127,
+  channel pressure, pitch bend).
+- **Processor.** On the audio thread: `setProcessing` when made and when
+  dropped; per block, notes into a preallocated `IEventList`, mapped
+  controllers and the editor's edits (the handler's `performEdit`,
+  taken with `try_lock`) into preallocated `IParameterChanges`, a
+  `ProcessContext` that counts samples, then the first output bus's
+  first two channels (one channel heard on both sides).
+- **State** is `FKV3`, then the component's and the controller's
+  streams, each a little-endian length and its bytes.
+- **View.** `createView("editor")` for the system's window type, a frame
+  (`IPlugFrame`) that reports resizes, and on Linux the frame's
+  `IRunLoop`, whose descriptors and timers the main loop's `tick` serves.
 
 ## The conductor
 

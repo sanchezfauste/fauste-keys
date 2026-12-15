@@ -1,0 +1,219 @@
+# Phase 7 — Advanced
+
+The design for Phase 7 of
+[`2026-12-08-fauste-keys-design.md`](2026-12-08-fauste-keys-design.md)
+(roadmap items 22, 33, 16 and 9). The main spec's rules hold throughout:
+real-time safety (rule 5), no hardcoded product limits (rule 4), a UI
+that never blocks (rule 8), never crash on bad data (rule 9), and nothing
+plays by itself (rule 10).
+
+## Intent
+
+Once the arranger, the player and the stage are solid, Phase 7 adds what
+a player grows into: VST3 instruments beside the CLAP ones, a score to
+read while playing, an arpeggiator and a built-in drawbar organ, and a
+style editor to make styles of one's own.
+
+The maintainer decided:
+- **The score shows both** the MIDI song being played (one channel at a
+  time, the melody by default) and what the player plays, live.
+- **The style editor is complete**: record parts from the keyboard,
+  combine parts of other styles, edit note by note on a grid, and edit
+  each part's transposition rules. It saves a style file the app (and the
+  style format's other readers) load like any other.
+- **The order is the roadmap's**: VST3, score, arpeggiator and organ,
+  style editor.
+
+Non-goals:
+- VST2, AU, LV2 hosting; plugin effects (instruments only, as for CLAP).
+- Printing or exporting the score; editing notes on the score.
+- Audio phrases in styles; editing the style's keyboard presets or song
+  database chunks (they are carried over unchanged when present).
+- A drawbar organ emulating a specific instrument's flaws beyond the
+  common ones listed in R59.
+
+Anti-goal: nothing here may put the audio thread at risk. A plugin runs
+in the helper process as CLAP plugins do; the score and the editor work
+on copies off the render; the arpeggiator and the organ are
+allocation-free render code sized from configuration.
+
+## 7.1 VST3 instruments (`fk-plugins`, `fk-engine`, `fk-app`)
+
+- **R51** The plugin scan finds VST3 instruments as well as CLAP ones:
+  `.vst3` bundles (and single-file modules) in the system's standard VST3
+  folders and in `plugins.folders`. The helper's `scan` prints one line
+  per instrument class (category "Instrument") with its id (the class
+  id as 32 hex digits), name and vendor; the format follows from the
+  path.
+- **R52** A keyboard part plays a VST3 instrument exactly as a CLAP one:
+  the same helper process, the same shared-memory link and timing, the
+  sampler sound as fallback, and a crash or stall costing only its part.
+  `PluginSound` gains `format` (`Clap` by default, so saved choices load
+  unchanged).
+- **R53** The instrument's state (component and controller) is saved
+  with the part and restored on load, through the helper's `state` and
+  `load` commands.
+- **R54** The plugin's editor opens in the helper's window, as for CLAP
+  (`IPlugView` attached to the platform's window type; resizes both
+  ways).
+- Notes and channel messages reach the plugin as VST3 note-on/off
+  events and, for controllers, pitch bend and channel pressure, through
+  the controller's MIDI mapping when it has one (others are dropped).
+- The VST3 bindings come from a crate under a licence compatible with
+  `GPL-3.0-or-later`; `cargo deny` checks it. The test plugin gains a
+  VST3 entry point so tests cover scan, play, state and crash without
+  any third-party plugin.
+
+### As built (plan 7.1)
+
+- `PluginSound` gains no `format` field: the format follows from the
+  plugin's path (a `.vst3` component), so saved choices load unchanged
+  and a part needs nothing new. *(call.)*
+- The host makes no objects for a plugin (`IHostApplication::
+  createInstance` answers not implemented); plugins that message between
+  their component and controller through host-made messages fall back to
+  their own means or lose that messaging. *(call.)*
+- Test Sine's VST3 entry has no view, so the view code (frame, resizes,
+  Linux run loop) is exercised only by real plugins, as CLAP's embedded
+  views are.
+- The plugin list keeps its format-blind entries; the Sound settings
+  title names both formats.
+
+## 7.2 Score (`fk-model`, `fk-app`)
+
+- **R55** A Score view shows one channel of the loaded MIDI song as
+  standard notation: a treble staff, a bass staff, or both joined when
+  the channel's range needs it; clefs, key and time signatures from the
+  song (key estimated from its notes when it has none); notes quantised
+  to the nearest of sixteenths and eighth-note triplets *(call)*; rests,
+  ties across bar lines and beats, accidentals by the key, beams per
+  beat, chords stacked.
+- **R56** The channel is chosen in the view; by default the melody: the
+  channel the lyrics come from when the song has lyrics, else the
+  non-drum channel with the highest average pitch among channels with
+  notes in at least a quarter of the bars *(call)*.
+- **R57** While the song plays, the current bar is highlighted and the
+  view keeps it on screen, a line of bars at a time, turning before the
+  last bar of a line ends. Stopped, the view scrolls freely and a click
+  on a bar moves the song there.
+- **R58** A Live staff shows what the player plays: the keyboard parts'
+  notes on a grand staff split at middle C, the recognised chord's name
+  above, held notes as they sound, the last `score.live_bars` bars
+  (default 4) scrolling past in time with the tempo (or a free scroll of
+  one bar per two seconds when nothing is playing).
+- Notation is a pure function in `fk-model` (`score`: from timed notes,
+  meter, key and quantum to bars of positioned symbols), tested symbol
+  by symbol; the UI only draws it, with a notation font (SMuFL, under the
+  SIL Open Font Licence) bundled with the app.
+
+## 7.3 Arpeggiator and drawbar organ (`fk-model`, `fk-synth`, `fk-engine`, `fk-app`)
+
+- **R59 Drawbar organ.** A built-in instrument a keyboard part can play
+  instead of a sampler sound or a plugin:
+  - nine drawbars (16′, 5⅓′, 8′, 4′, 2⅔′, 2′, 1⅗′, 1⅓′, 1′), 0–8 each;
+  - percussion on/off, second or third harmonic, fast or slow decay,
+    soft or normal, on the first note of a legato phrase only;
+  - key click (0–100 %), vibrato and chorus (off, three depths each);
+  - tone generation by additive sines with the top octave folded back,
+    note on and off without an envelope beyond a short anti-click ramp;
+  - it pairs with the rotary insert of Phase 4.
+  The drawbars are kept with the part (registrations), and nine MIDI
+  controllers can be bound to them (`ControlAction` gains continuous
+  targets for drawbars).
+- **R60 Arpeggiator.** On the right-hand parts (Right 1–3), off by
+  default and switched like a part:
+  - patterns: up, down, up-down, down-up, as played, random, chord
+    (all notes repeated);
+  - rate: 1/4 to 1/32 with triplets, following the tempo (the style's,
+    the song's or the internal one);
+  - range 1–4 octaves, gate 10–100 %, swing 0–75 %, latch (the
+    pattern keeps playing after the keys are released, until new keys
+    or a stop);
+  - velocity as played or fixed.
+  Its step logic is a pure, allocation-free function in `fk-model`; its
+  held-note set is sized from `arpeggiator.max_notes`.
+- Both switch off at every start except as recalled by a registration
+  (rule 10 holds: a latched pattern never resumes by itself).
+
+## 7.4 Style editor: recording, combining and saving (`fk-style`, `fk-engine`, `fk-app`)
+
+- **R61** A Style editor screen opens a new style (empty, with a tempo,
+  meter and section lengths) or a copy of a loaded one. The original file
+  is never written unless the player saves over it explicitly.
+- **R62** Recording: choose a section and a part (the eight accompaniment
+  parts: two rhythm, bass, two chord, pad, two phrase); the section loops
+  with a click (count-in of one bar), the keyboard plays the part's
+  sound, and what is played is recorded in the part's source chord
+  (default C major seventh, editable), quantised on input to
+  `editor.quantise` (default sixteenths, or off), replacing or adding to
+  the part. Drum parts take every key.
+- **R63** Combining: copy a part, or a whole section, from another
+  style's section into the edited one; delete a part or a section; set
+  section lengths in bars.
+- **R64** Per part: sound (bank and program), volume, pan, reverb and
+  chorus send, in the style's setup.
+- **R65** Saving writes a style file (a Standard MIDI File with the
+  section markers and the generation-2 marker, then the chord-table
+  chunk; other chunks of a copied style are kept). `fk-style` gains the
+  writer; reading back what it wrote gives the same `Style`
+  (round-trip tested, and fuzzed with the parser).
+
+## 7.5 Style editor: notes and rules (`fk-style`, `fk-model`, `fk-app`)
+
+- **R66** A grid editor (piano roll; drum lanes for drum parts) for one
+  section and part: add, delete, move, lengthen and shorten notes, change
+  velocity, select several, snap to the grid (off, 1/4 … 1/32, triplets),
+  zoom, and hear the edit while it plays.
+- **R67** Each part's transposition rules are editable with the main
+  spec's terms: the source chord and root, how notes follow the chord
+  (bypass, melody, chord, bass, melodic minor, harmonic minor), whether
+  the root transposes or stays, the high key, the note range, and
+  retriggering on a chord change. The section plays with the edited
+  rules at once.
+- **R68** Undo and redo cover every editor change since the editor
+  opened.
+
+## Configuration
+
+| Field | Default | Range |
+|---|---|---|
+| `score.live_bars` | 4 | 1..=16 |
+| `score.quantum` | `Sixteenth` | `Eighth`, `Sixteenth`, `ThirtySecond` (each with its triplets) |
+| `arpeggiator.max_notes` | 16 | 4..=64 |
+| `editor.quantise` | `Sixteenth` | off, 1/4 … 1/32, triplets |
+| `editor.undo_steps` | 200 | 10..=10000 |
+| `editor.count_in_bars` | 1 | 0..=4 |
+
+The arpeggiator's and the organ's settings are part settings (kept by
+registrations), not configuration.
+
+## Plans
+
+1. **7.1 VST3 instruments**: R51–R54.
+2. **7.2 Score**: R55–R58.
+3. **7.3 Drawbar organ and arpeggiator**: R59–R60.
+4. **7.4 Style editor: recording, combining, saving**: R61–R65.
+5. **7.5 Style editor: notes and rules**: R66–R68.
+
+## Testing
+
+- VST3: the test plugin's VST3 entry scanned, played (a sine at the
+  expected pitch through the link), its state saved and restored, and a
+  crash costing only its part — on all three systems in CI.
+- Score: notation from synthetic note lists (each rule: quantum, ties,
+  rests, accidentals, staff choice, beams), the melody guess, the line
+  turning; a UI test that the view follows the song.
+- Organ: spectrum of one key for each drawbar, percussion's decay and
+  retrigger rule, foldback, no allocation in the render.
+- Arpeggiator: one test per pattern and option against the tempo grid,
+  latch, release, no allocation.
+- Editor: the writer's round trip on generated styles and on every style
+  of the opt-in corpus (the written style parses to the same model and
+  plays the same events), recording with quantise and source chord,
+  copy between styles, rules edited and heard, undo and redo.
+
+## What is left to the builder
+
+The editor's layout, the drawing of the score, the organ's exact tone
+(within R59), and the names of the views follow the existing UI's
+patterns.

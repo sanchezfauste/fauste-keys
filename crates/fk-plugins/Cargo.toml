@@ -12,6 +12,7 @@ base64.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 clap-sys.workspace = true
+vst3.workspace = true
 libloading.workspace = true
 memmap2.workspace = true
 # The helper's audio thread asks for real-time priority (no D-Bus: on
@@ -22,6 +23,10 @@ winit = { workspace = true, features = ["rwh_06", "x11"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# The bundle reference a VST3 module's entry takes.
+core-foundation = "0.10"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading"] }

@@ -45,7 +45,13 @@
   `clap` loads the plugin in the test process (pitch on an audio thread,
   state, the floating window and timers, bad files, unknown ids); `host`
   drives the real helper (scan, render, a missed deadline, a crash, stdin
-  closing, state while blocks run, the window and its news). `fk-engine`'s
+  closing, state while blocks run, the window and its news). Test Sine
+  also exports a VST3 factory (one single-component instrument class
+  without a view); `testing::vst3_bundle` lays it out as this system's
+  `.vst3` bundle, and `vst3` (scan, pitch, state, no view, unknown
+  classes) and `host::vst3_*` (scan of a folder, render, a crash, state
+  through the helper) cover it. `vst3::com`'s unit tests cover a view
+  that resizes from `onSize` and descriptors that hang up. `fk-engine`'s
   `tests/it/plugins.rs` plays Test Sine on a keyboard part end to end
   with 1024-frame blocks paced at their real duration, as a sound card
   would (unpaced, one late answer becomes a burst of skipped blocks and a

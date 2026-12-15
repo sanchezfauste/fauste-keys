@@ -12,6 +12,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 clap-sys.workspace = true
+vst3.workspace = true
 
 [lints.rust]
 unsafe_code = "deny"

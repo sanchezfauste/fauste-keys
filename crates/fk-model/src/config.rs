@@ -448,7 +448,7 @@ pub struct SoundConfig {
     /// The sound of each keyboard part (Right 1, Right 2, Right 3, Left);
     /// `None` = the General MIDI default for the part.
     pub keyboard: [Option<SoundChoice>; 4],
-    /// A CLAP instrument per keyboard part, played instead of the sampler
+    /// A CLAP or VST3 instrument per keyboard part, played instead of the sampler
     /// sound (which stays as the fallback). Default none.
     pub keyboard_plugins: [Option<PluginSound>; 4],
     /// The insert effect of each keyboard part (Right 1, Right 2, Right 3,
@@ -546,11 +546,12 @@ impl Default for LibraryConfig {
     }
 }
 
-/// CLAP instrument plugins (Phase 4 design §4.5).
+/// CLAP and VST3 instrument plugins (Phase 4 design §4.5, Phase 7 §7.1).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PluginsConfig {
-    /// Folders scanned for plugins besides the system's CLAP folders.
+    /// Folders scanned for plugins besides the system's CLAP and VST3
+    /// folders.
     /// Default none; at most 64.
     pub folders: Vec<String>,
 }

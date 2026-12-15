@@ -16,6 +16,8 @@
 //! Part of `fk-plugins`' `unsafe` exception (CLAUDE.md rule 6): a CLAP
 //! plugin is a C ABI.
 
+mod vst3;
+
 use std::cell::UnsafeCell;
 use std::f64::consts::TAU;
 use std::ffi::{CStr, c_char, c_void};

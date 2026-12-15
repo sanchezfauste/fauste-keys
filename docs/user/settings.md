@@ -146,9 +146,9 @@ Pedals, controls and computer keys are set in **Controls**.
   while they play: only their first second or so stays in memory, so a
   library of several GB loads. The sample memory line shows how much of the limit
   (`limits.max_sample_memory_bytes`) is used.
-- **Plugin instruments (CLAP)**: the folders searched for CLAP
-  instrument plugins besides the system's own CLAP folders (and those
-  `CLAP_PATH` names). **Add plugin folder…** adds one; the bin button
+- **Plugin instruments (CLAP, VST3)**: the folders searched for CLAP
+  and VST3 instrument plugins besides the system's own CLAP and VST3
+  folders (and those `CLAP_PATH` names). **Add plugin folder…** adds one; the bin button
   removes it. **Rescan plugins** looks for instruments in the background,
   each plugin file in a process of its own, so one that crashes is just
   left out; the line below says how many were found. The list is kept
