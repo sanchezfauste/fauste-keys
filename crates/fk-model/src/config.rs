@@ -44,6 +44,44 @@ pub struct Config {
     pub tuning: Tuning,
     pub pads: PadsConfig,
     pub recording: RecordingConfig,
+    pub midi_out: MidiOutConfig,
+}
+
+/// Where a channel group's messages go (Phase 6, R44).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MidiOutRoute {
+    /// Heard inside the app only.
+    #[default]
+    Off,
+    /// Sent to the MIDI output and heard inside the app.
+    Out,
+    /// Sent to the MIDI output only: an external module replaces the
+    /// app's sound.
+    OutOnly,
+}
+
+/// The MIDI output (Phase 6 design §6.2).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MidiOutConfig {
+    /// The output port's name; `None` sends nowhere.
+    pub port: Option<String>,
+    /// Each channel group's route: keyboard, accompaniment, song.
+    /// Default all `Off`.
+    pub groups: [MidiOutRoute; 3],
+    /// Messages the render may queue for the port. Default 4096;
+    /// 256..=65 536.
+    pub queue: u32,
+}
+
+impl Default for MidiOutConfig {
+    fn default() -> Self {
+        Self {
+            port: None,
+            groups: [MidiOutRoute::Off; 3],
+            queue: 4096,
+        }
+    }
 }
 
 /// Recording the performance (Phase 6 design §6.1).
@@ -102,6 +140,7 @@ impl Default for Config {
             tuning: Tuning::default(),
             pads: PadsConfig::default(),
             recording: RecordingConfig::default(),
+            midi_out: MidiOutConfig::default(),
         }
     }
 }
@@ -145,6 +184,9 @@ pub struct MidiConfig {
     /// How often ports are rescanned for hot-plug, in ms. Default 2000;
     /// 250..=60 000.
     pub rescan_ms: u32,
+    /// Forwards the keyboard input, as played, to the MIDI output port
+    /// (Phase 6, R47). Default off.
+    pub local_echo: bool,
 }
 
 impl Default for MidiConfig {
@@ -154,6 +196,7 @@ impl Default for MidiConfig {
             touch: VelocityCurve::Normal,
             input_transpose: 0,
             rescan_ms: 2000,
+            local_echo: false,
         }
     }
 }
@@ -979,6 +1022,14 @@ impl Config {
             0,
             500,
             "controls.switch_debounce_ms",
+            &mut w,
+        );
+
+        clamp_to(
+            &mut self.midi_out.queue,
+            256,
+            65_536,
+            "midi_out.queue",
             &mut w,
         );
 

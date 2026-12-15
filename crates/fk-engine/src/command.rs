@@ -40,6 +40,9 @@ pub enum RenderCommand {
     /// queues (Phase 6, R41), or stops; the tap it replaces leaves through
     /// the garbage queue.
     Record(Option<Box<crate::recorder::RecordTap>>),
+    /// Each channel group's MIDI output route (Phase 6, R44): keyboard,
+    /// accompaniment, song.
+    SetMidiOut([fk_model::config::MidiOutRoute; 3]),
     /// The style to play; the one it replaces leaves through the garbage
     /// queue.
     LoadStyle(Arc<Style>),

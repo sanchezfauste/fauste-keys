@@ -629,3 +629,40 @@ fn set_chord_is_followed_without_keys() {
     assert_eq!(r.chord(), None);
     let _ = &mut h;
 }
+
+/// A note moved without an attack (R31) reaches a MIDI output as a new
+/// note, so the module never keeps the key it left (Phase 6, R44).
+#[test]
+fn r31_a_moved_note_goes_out_as_a_new_note() {
+    use fk_model::config::MidiOutRoute::{Off, Out};
+    let s = routed(
+        Vec::new(),
+        one_main(note(BASS, 48, 0, BAR - 10).to_vec()),
+        |c| {
+            c[usize::from(BASS)] = Some(bass(|b| {
+                b.rules = b.rules.map(|n| NoteRulesExt::with_rtr(n, Rtr::PitchShift))
+            }));
+        },
+    );
+    let (mut r, mut h) = play_style(s, &C_MAJOR);
+    send(&mut h, RenderCommand::SetMidiOut([Off, Out, Off]));
+    run(&mut r, BAR_FRAMES as usize / 4);
+    change_chord(&mut h, &C_MAJOR, &F_MAJOR);
+    run(&mut r, BAR_FRAMES as usize);
+    let c = h.midi_out.as_mut().expect("queue");
+    let sent: Vec<MidiMessage> = std::iter::from_fn(|| c.pop().ok())
+        .filter(|m| m.channel() == BASS)
+        .collect();
+    let on = |k: u8| {
+        sent.iter()
+            .any(|m| matches!(m, MidiMessage::NoteOn { key, vel, .. } if *key == k && *vel > 0))
+    };
+    let off = |k: u8| {
+        sent.iter().any(|m| {
+            matches!(m, MidiMessage::NoteOff { key, .. } | MidiMessage::NoteOn { key, vel: 0, .. } if *key == k)
+        })
+    };
+    assert!(on(53), "{sent:?}");
+    assert!(off(48), "{sent:?}");
+    assert!(off(53), "{sent:?}");
+}

@@ -402,3 +402,28 @@ fn setlists_are_loaded_and_saved() {
     assert!(dir_path.join("Friday.json.bak1").exists());
     assert!(!dir_path.join("Other.json.bak1").exists());
 }
+
+#[test]
+fn midi_output_lists_ports_echoes_the_keyboard_and_is_silenced_on_quit() {
+    let dir = tempfile::tempdir().unwrap();
+    fast_config(dir.path(), |c| {
+        c.midi_out.port = Some("Module".into());
+        c.midi.local_echo = true;
+    });
+    let w = world();
+    lock(&w).out_ports = vec!["Module".into()];
+    let s = Session::start(paths(&dir), devices(&w));
+    assert!(wait_for(&s.handle.snapshot, |x| x.out_ports
+        == vec!["Module".to_owned()]));
+    let on = fk_midi::MidiMessage::NoteOn {
+        ch: 0,
+        key: 60,
+        vel: 100,
+    };
+    assert!(until(|| {
+        s.hub.play(on, 0);
+        lock(&w).out_sent.contains(&vec![0x90, 60, 100])
+    }));
+    s.shutdown();
+    assert!(lock(&w).out_sent.contains(&vec![0xB0, 123, 0]));
+}

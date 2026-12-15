@@ -21,6 +21,8 @@ pub(crate) struct Rig {
     pub(crate) r: Render,
     /// The MIDI input, as the input thread feeds it.
     pub(crate) input: rtrb::Producer<fk_engine::InputEvent>,
+    /// What the render routes to the MIDI output.
+    pub(crate) midi_out: Option<rtrb::Consumer<MidiMessage>>,
     now: Instant,
     dir: Option<tempfile::TempDir>,
 }
@@ -29,7 +31,8 @@ impl Rig {
     pub(crate) fn new(cfg: Config) -> Rig {
         let mut s = settings();
         s.queue_capacity = cfg.tuning.render_queue_capacity as usize;
-        let (r, handle) = Render::new(&s);
+        let (r, mut handle) = Render::new(&s);
+        let midi_out = handle.midi_out.take();
         let (link, input) = handle.split();
         let now = Instant::now();
         let (c, h) = Conductor::new(cfg, SoundMap::default_map(), link, Loader::inline(), now);
@@ -38,6 +41,7 @@ impl Rig {
             h,
             r,
             input,
+            midi_out,
             now,
             dir: tempfile::tempdir().ok(),
         }

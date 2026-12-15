@@ -41,6 +41,22 @@ the maximum number of voices.
   for a light touch, *Hard* needs a firmer one, *Fixed* plays every note
   at one velocity. The small graph shows the curve: the played velocity
   across, the sounding one up.
+- **MIDI output port**: where the app sends MIDI to drive an external
+  sound module or another program. A port that is not plugged in is
+  marked "(not connected)" and opens when it comes back.
+- **Keyboard / Accompaniment / Song to the output**: for each group,
+  *Not sent*, *Sent and heard here* (the module plays along with the
+  app), or *Output only* (the app is silent for that group and the
+  module plays it instead). The keyboard goes out on channels 1–4 (its
+  parts) and 5–8 (the pads), the accompaniment on its style channels
+  9–16, a song on its own channels 1–16: send the song or the keyboard
+  to one module, not both. Taking a group off the output, changing the
+  port or quitting sends all notes off and lifts the sustain pedal on
+  every channel of the port, so nothing stays held there.
+- **Local echo**: sends your keyboard's input to the output port as you
+  play it (before splits, octave and transpose), on its own channel.
+  With the keyboard also sent to the output, the module hears your
+  playing twice: use one or the other.
 
 Pedals, controls and computer keys are set in **Controls**.
 

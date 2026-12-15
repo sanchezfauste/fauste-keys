@@ -1403,6 +1403,7 @@ dependencies = [
  "fluent-syntax",
  "pollster",
  "rfd",
+ "rtrb",
  "sys-locale",
  "tempfile",
  "tracing",
@@ -1429,6 +1430,7 @@ dependencies = [
  "fk-midi",
  "fk-model",
  "midir",
+ "rtrb",
  "tracing",
 ]
 

@@ -39,6 +39,8 @@ pub struct AppSnapshot {
     pub audio: Option<AudioReport>,
     /// MIDI input ports and whether each is connected.
     pub ports: Vec<(String, bool)>,
+    /// MIDI output ports seen (Phase 6).
+    pub out_ports: Vec<String>,
     /// The action waiting for a control to bind (Learn).
     pub learn: Option<ControlAction>,
     /// A learned control that another action has, waiting for the UI to
@@ -150,6 +152,7 @@ impl Default for AppSnapshot {
         AppSnapshot {
             recording: None,
             record_dropped_base: 0,
+            out_ports: Vec::new(),
             config: Arc::default(),
             config_revision: 0,
             style: None,

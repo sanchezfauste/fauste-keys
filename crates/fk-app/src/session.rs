@@ -66,6 +66,8 @@ pub trait AudioList: Send {
 pub struct Devices {
     pub audio: Box<dyn Device>,
     pub midi: Box<dyn MidiSystem>,
+    /// The MIDI outputs (Phase 6).
+    pub midi_out: Box<dyn fk_control::output::MidiOutSystem>,
     pub dialogs: Box<dyn Dialogs>,
     pub audio_list: Box<dyn AudioList>,
     pub clock: ClockMode,
@@ -84,6 +86,8 @@ pub struct Session {
     conductor: Option<JoinHandle<()>>,
     services: Option<JoinHandle<()>>,
     library_thread: Option<JoinHandle<()>>,
+    out_control: fk_control::output::MidiOutControl,
+    out_thread: Option<std::thread::JoinHandle<()>>,
 }
 
 /// The services thread's mailbox.
@@ -131,7 +135,11 @@ impl Session {
         let rate = config.audio.sample_rate;
         let block = config.audio.buffer_frames as usize;
         let settings = RenderSettings::from_config(&config, rate, block);
-        let (render, render_handle) = Render::new(&settings);
+        let (render, mut render_handle) = Render::new(&settings);
+        let out_queue = render_handle
+            .midi_out
+            .take()
+            .unwrap_or_else(|| rtrb::RingBuffer::new(1).1);
         let (link, mut input) = render_handle.split();
         let audio = AudioOut::new(
             Arc::new(Mutex::new(render)),
@@ -216,6 +224,19 @@ impl Session {
         if !handle.send(Command::SetSetlists(lists)) {
             tracing::warn!("the setlists could not reach the conductor");
         }
+        // The MIDI output's own thread: it wakes every millisecond.
+        let (echo, echo_rx) = crossbeam_channel::bounded(config.midi_out.queue as usize);
+        let midi_out = fk_control::output::MidiOut::new(
+            devices.midi_out,
+            out_queue,
+            echo_rx,
+            Duration::from_millis(u64::from(config.midi.rescan_ms)),
+        );
+        let out_control = midi_out.control();
+        let out_thread = midi_out
+            .spawn(Duration::from_millis(1))
+            .map_err(|e| tracing::error!("cannot start the MIDI output thread: {e}"))
+            .ok();
         let (requests, mailbox) = crossbeam_channel::unbounded();
         let services = Services::new(
             paths.clone(),
@@ -227,6 +248,8 @@ impl Session {
                 audio_list: devices.audio_list,
                 library: library.clone(),
                 favourites: Arc::clone(&favourites),
+                midi_out: out_control.clone(),
+                echo,
             },
             mailbox,
             tick,
@@ -244,6 +267,8 @@ impl Session {
             conductor,
             services,
             library_thread,
+            out_control,
+            out_thread,
         }
     }
 
@@ -275,6 +300,11 @@ impl Session {
         }
         let _ = self.requests.send(Request::Quit);
         if let Some(t) = self.services.take() {
+            let _ = t.join();
+        }
+        // After the conductor; the port is silenced as the thread ends.
+        self.out_control.stop();
+        if let Some(t) = self.out_thread.take() {
             let _ = t.join();
         }
         // A running scan stops at its next step.

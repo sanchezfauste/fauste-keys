@@ -3,6 +3,7 @@
 //! queues back to the conductor.
 
 use crate::recorder::{RecEvent, RecordTap};
+use fk_model::config::MidiOutRoute;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -24,6 +25,7 @@ pub(crate) struct Counters {
     pub foreign_channel_events: u64,
     pub commands_deferred: u64,
     pub record_dropped: u64,
+    pub midi_out_dropped: u64,
 }
 
 /// A note-on a velocity zone dropped.
@@ -53,6 +55,9 @@ pub(crate) struct Output {
     plugins: Vec<PluginSlot>,
     /// The recording in progress and the frame it began at (R41).
     tap: Option<(Box<RecordTap>, u64)>,
+    /// The MIDI output queue and each group's route (R44, R45).
+    midi_out: Producer<MidiMessage>,
+    routes: [MidiOutRoute; crate::GROUPS],
 }
 
 impl Output {
@@ -62,8 +67,11 @@ impl Output {
         max_block: usize,
         plugin_events: usize,
         log: usize,
-        events: Producer<RenderEvent>,
-        garbage: Producer<Garbage>,
+        (events, garbage, midi_out): (
+            Producer<RenderEvent>,
+            Producer<Garbage>,
+            Producer<MidiMessage>,
+        ),
     ) -> Output {
         Output {
             synth,
@@ -81,6 +89,8 @@ impl Output {
                 .map(|_| PluginSlot::new(max_block, plugin_events))
                 .collect(),
             tap: None,
+            midi_out,
+            routes: [MidiOutRoute::Off; crate::GROUPS],
         }
     }
 
@@ -164,6 +174,43 @@ impl Output {
         }
     }
 
+    /// Sets each group's MIDI output route; a group that stops going out
+    /// gets all notes off and its sustain pedal up on every channel (R46).
+    pub fn set_routes(&mut self, routes: [MidiOutRoute; crate::GROUPS]) {
+        let was = self.routes;
+        // A group going out only stops sounding here: its notes inside
+        // would otherwise never hear their note-offs.
+        for (g, (old, new)) in was.iter().zip(routes).enumerate() {
+            if new == MidiOutRoute::OutOnly && *old != MidiOutRoute::OutOnly {
+                if let Some(r) = self.routes.get_mut(g) {
+                    // Inside only, for these messages.
+                    *r = MidiOutRoute::Off;
+                }
+                for ch in 0..fk_synth::CHANNELS as u8 {
+                    for cc in [64, 123, 120] {
+                        self.emit(0, g, MidiMessage::ControlChange { ch, cc, value: 0 });
+                    }
+                }
+            }
+        }
+        self.routes = routes;
+        for (old, new) in was.iter().zip(routes) {
+            if *old != MidiOutRoute::Off && new == MidiOutRoute::Off {
+                for ch in 0..fk_synth::CHANNELS as u8 {
+                    for cc in [123, 64] {
+                        self.send_out(MidiMessage::ControlChange { ch, cc, value: 0 });
+                    }
+                }
+            }
+        }
+    }
+
+    fn send_out(&mut self, msg: MidiMessage) {
+        if self.midi_out.push(msg).is_err() {
+            self.counters.midi_out_dropped += 1;
+        }
+    }
+
     /// Starts recording into `tap`, or stops; the tap it replaces goes to
     /// the garbage queue. The caller checked there is room.
     pub fn set_tap(&mut self, tap: Option<Box<RecordTap>>) {
@@ -222,6 +269,12 @@ impl Output {
     /// Sends `msg` to synth group `group` at `frame` of the chunk (clamped
     /// to frames not rendered yet).
     pub fn emit(&mut self, frame: usize, group: usize, msg: MidiMessage) {
+        // The output gets the message as played: the sound map's
+        // adjustments are for the app's own sounds.
+        let route = self.routes.get(group).copied().unwrap_or_default();
+        if route != MidiOutRoute::Off {
+            self.send_out(msg);
+        }
         let Some(msg) = self.adjust(group, msg) else {
             return;
         };
@@ -235,6 +288,9 @@ impl Output {
             });
         }
         self.record(group, msg);
+        if route == MidiOutRoute::OutOnly {
+            return;
+        }
         if group == crate::KEYBOARD
             && let Some(p) = self
                 .plugins
@@ -271,6 +327,30 @@ impl Output {
     /// velocity zone dropped stays dropped under its new key. Each move is
     /// logged as a note-off of the key it left with `shifted_to` set.
     pub fn shift(&mut self, frame: usize, group: usize, ch: u8, pairs: &[(u8, u8)]) {
+        // A MIDI output has no move without an attack: the note it holds
+        // ends and the new key starts (R44). Every note-off goes before any
+        // note-on: notes may move onto each other's keys, and a key one of
+        // them moves onto must not be cut.
+        if self
+            .routes
+            .get(group)
+            .is_some_and(|r| *r != MidiOutRoute::Off)
+        {
+            for &(from, _) in pairs {
+                self.send_out(MidiMessage::NoteOff {
+                    ch,
+                    key: from,
+                    vel: 0,
+                });
+            }
+            for &(_, to) in pairs {
+                self.send_out(MidiMessage::NoteOn {
+                    ch,
+                    key: to,
+                    vel: SHIFTED_VELOCITY,
+                });
+            }
+        }
         if group == crate::KEYBOARD && self.plays_plugin(ch) {
             // A plugin's notes are not moved.
             return;
@@ -488,5 +568,55 @@ impl Output {
 
     pub fn clear_log(&mut self) {
         self.log.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Notes moving onto each other's keys (R31) leave the module playing
+    /// what the app plays (Phase 6, R44).
+    #[test]
+    fn a_chained_move_keeps_every_note_on_the_module() {
+        let cfg = fk_model::config::Config::default();
+        let synth = Synth::new(&fk_synth::SynthSettings::from_config(
+            &cfg,
+            48_000,
+            128,
+            crate::GROUPS,
+        ));
+        let (ev, _ev_rx) = rtrb::RingBuffer::new(64);
+        let (gb, _gb_rx) = rtrb::RingBuffer::new(64);
+        let (mo, mut mo_rx) = rtrb::RingBuffer::new(256);
+        let mut out = Output::new(synth, Buses::new(128), 128, 8, 0, (ev, gb, mo));
+        out.begin(0, 128);
+        out.set_routes([MidiOutRoute::Off, MidiOutRoute::Out, MidiOutRoute::Off]);
+        let g = crate::ACCOMPANIMENT;
+        for key in [48, 52] {
+            out.emit(
+                0,
+                g,
+                MidiMessage::NoteOn {
+                    ch: 10,
+                    key,
+                    vel: 100,
+                },
+            );
+        }
+        out.shift(10, g, 10, &[(48, 52), (52, 55)]);
+        let mut sounding = std::collections::BTreeSet::new();
+        while let Ok(m) = mo_rx.pop() {
+            match m {
+                MidiMessage::NoteOn { key, vel, .. } if vel > 0 => {
+                    sounding.insert(key);
+                }
+                MidiMessage::NoteOn { key, .. } | MidiMessage::NoteOff { key, .. } => {
+                    sounding.remove(&key);
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(sounding.into_iter().collect::<Vec<_>>(), vec![52, 55]);
     }
 }

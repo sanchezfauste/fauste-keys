@@ -13,7 +13,7 @@ use fk_app::session::Devices;
 use fk_app::ui::app::AppUi;
 use fk_app::ui::shell::Shell;
 use fk_app::{APP_ID, logging, start_app};
-use fk_control::MidirSystem;
+use fk_control::{MidirOutput, MidirSystem};
 use fk_engine::audio::{ClockMode, CpalDevice};
 use fk_model::config::Limits;
 use fk_store::{AppPaths, load_config};
@@ -67,6 +67,7 @@ fn run() -> Result<(), String> {
     let session = start_app(paths, loaded, |cfg| Devices {
         audio: Box::new(CpalDevice::new(cfg.audio.clone())),
         midi: Box::new(MidirSystem),
+        midi_out: Box::new(MidirOutput),
         dialogs: Box::new(dialogs),
         audio_list: Box::new(CpalAudioList),
         clock: ClockMode::Thread,

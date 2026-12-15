@@ -9,4 +9,4 @@
 | [MIDI songs](songs.md) | Opening a song, play, pause, bar seek, tempo ratio, transpose, mute and solo per channel, lyrics, the song and the style |
 | [Recording](recording.md) | Recording a performance to a WAV of the sound and a MIDI file of what was played, where recordings go |
 | [Finding better sounds](sounds.md) | General MIDI SoundFonts and SFZ instruments, what makes a good library, licences, where free libraries are published, adding them, a suggested set-up |
-| [Settings](settings.md) | Audio device and restart, MIDI inputs, touch response, pedals, MIDI controls and computer keys (learn, remove, reset), arranger options, sound libraries and the sound map, library folders, language, scale, stage mode and the lyrics size on stage |
+| [Settings](settings.md) | Audio device and restart, MIDI inputs, touch response, the MIDI output and local echo, pedals, MIDI controls and computer keys (learn, remove, reset), arranger options, sound libraries and the sound map, library folders, language, scale, stage mode and the lyrics size on stage |

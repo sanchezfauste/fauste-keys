@@ -63,6 +63,8 @@ pub struct RenderSettings {
     pub plugin_misses_to_drop: u32,
     /// Events kept per plugin part while its plugin is busy.
     pub plugin_events: usize,
+    /// Messages queued for the MIDI output (Phase 6).
+    pub midi_out_queue: usize,
 }
 
 impl RenderSettings {
@@ -85,6 +87,7 @@ impl RenderSettings {
             plugin_deadline_ratio: cfg.tuning.plugin_deadline_ratio,
             plugin_misses_to_drop: cfg.tuning.plugin_misses_to_drop,
             plugin_events: cfg.tuning.plugin_events_per_block as usize,
+            midi_out_queue: cfg.midi_out.queue as usize,
         }
     }
 }
@@ -98,6 +101,9 @@ pub struct RenderHandle {
     pub telemetry: Arc<Telemetry>,
     /// The disk streaming reader, when the synth streams.
     pub stream: Option<StreamReader>,
+    /// What the render routes to the MIDI output (Phase 6, R45), for the
+    /// sender thread to take.
+    pub midi_out: Option<Consumer<fk_midi::MidiMessage>>,
     /// The render's sample rate and largest chunk, for plugin links.
     pub sample_rate: u32,
     pub max_block: usize,
@@ -196,6 +202,7 @@ impl Render {
         let (in_tx, in_rx) = RingBuffer::new(s.input_capacity.max(1));
         let (ev_tx, ev_rx) = RingBuffer::new(q);
         let (gb_tx, gb_rx) = RingBuffer::new(q);
+        let (out_tx, out_rx) = RingBuffer::new(s.midi_out_queue.max(1));
         let telemetry = Arc::new(Telemetry::default());
         set::section(&telemetry, u32::MAX);
         set::pending(&telemetry, u32::MAX);
@@ -211,8 +218,7 @@ impl Render {
             max_block,
             s.plugin_events.max(1),
             s.event_log,
-            ev_tx,
-            gb_tx,
+            (ev_tx, gb_tx, out_tx),
         );
         let render = Render {
             out,
@@ -253,6 +259,7 @@ impl Render {
             garbage: gb_rx,
             telemetry,
             stream,
+            midi_out: Some(out_rx),
             sample_rate: s.sample_rate.max(1),
             max_block,
         };
@@ -444,6 +451,7 @@ impl Render {
             }
             RenderCommand::SetArranger(a) => self.arranger = a,
             RenderCommand::Record(tap) => self.out.set_tap(tap),
+            RenderCommand::SetMidiOut(routes) => self.out.set_routes(routes),
             RenderCommand::LoadSong { song, sounds } => self.song.load(song, sounds, &mut self.out),
             RenderCommand::SetSongSounds(sounds) => self.song.set_sounds(sounds, &mut self.out),
             RenderCommand::SetPad {
@@ -648,6 +656,7 @@ impl Render {
         set::tempo(t, self.transport.tempo());
         set::pads(t, self.pads.bits());
         set::record_dropped(t, c.record_dropped);
+        set::midi_out_dropped(t, c.midi_out_dropped);
         set::transport(t, TransportView::of(&self.transport).bits());
         let (section, bar, beat) = self
             .sequencer
