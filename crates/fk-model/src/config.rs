@@ -46,6 +46,7 @@ pub struct Config {
     pub recording: RecordingConfig,
     pub midi_out: MidiOutConfig,
     pub mic: MicConfig,
+    pub score: ScoreConfig,
 }
 
 /// Which input channel the microphone is read from (Phase 6, R48).
@@ -98,6 +99,42 @@ impl Default for MicEcho {
             time_ms: 350,
             feedback: 0.3,
             mix: 0.25,
+        }
+    }
+}
+
+/// The shortest note value the score writes; each comes with its
+/// triplets (eighth notes write eighth-note triplets; sixteenths write
+/// eighth-note triplets too; thirty-seconds write sixteenth-note
+/// triplets).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Quantum {
+    Eighth,
+    #[default]
+    Sixteenth,
+    ThirtySecond,
+}
+
+/// The score views (Phase 7 design §7.2).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ScoreConfig {
+    /// Bars the live staff shows. Default 4; 1..=16.
+    pub live_bars: u8,
+    pub quantum: Quantum,
+    /// Whether the song's score and the live staff are shown (kept
+    /// across starts). Both off by default.
+    pub show_song: bool,
+    pub show_live: bool,
+}
+
+impl Default for ScoreConfig {
+    fn default() -> Self {
+        Self {
+            live_bars: 4,
+            quantum: Quantum::Sixteenth,
+            show_song: false,
+            show_live: false,
         }
     }
 }
@@ -236,6 +273,7 @@ impl Default for Config {
             recording: RecordingConfig::default(),
             midi_out: MidiOutConfig::default(),
             mic: MicConfig::default(),
+            score: ScoreConfig::default(),
         }
     }
 }
@@ -1169,6 +1207,7 @@ impl Config {
         clamp_to(&mut m.reverb_send, 0, 127, "mic.reverb_send", &mut w);
         clamp_to(&mut m.chorus_send, 0, 127, "mic.chorus_send", &mut w);
         clamp_to(&mut m.queue_ms, 5, 500, "mic.queue_ms", &mut w);
+        clamp_to(&mut self.score.live_bars, 1, 16, "score.live_bars", &mut w);
 
         let rec = &mut self.recording;
         clamp_to(&mut rec.queue_ms, 250, 10_000, "recording.queue_ms", &mut w);
