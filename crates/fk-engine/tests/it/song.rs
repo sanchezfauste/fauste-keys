@@ -423,6 +423,11 @@ mod conductor {
         assert_eq!(song.lyrics.lines.len(), 2);
         assert_eq!(song.lyrics.lines[0].text(), "One line");
         assert_eq!(song.title.as_deref(), Some("Ballad title"));
+        let score = song
+            .score
+            .as_ref()
+            .expect("the score's notes reach the snapshot");
+        assert_eq!(score.channels[0].len(), 1);
     }
 
     #[test]

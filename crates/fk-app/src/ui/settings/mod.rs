@@ -59,6 +59,7 @@ pub(crate) struct SettingsState {
     pub scale: Option<f32>,
     /// The stage lyrics size while its slider is held.
     pub lyrics_scale: Option<f32>,
+    pub live_bars: Option<f32>,
     pub audio: audio::AudioDraft,
     pub controls: controls::ControlsState,
     /// The late-fill point, split point and voice count while dragged.

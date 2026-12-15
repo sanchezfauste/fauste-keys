@@ -70,6 +70,8 @@ pub struct AppUi {
     /// Whether the window was last set full screen for the stage view.
     stage_shown: bool,
     status: StatusList,
+    score: super::score::ScoreView,
+    live: super::score::LiveStaff,
     #[cfg(feature = "test-hooks")]
     fail_next_frame: bool,
 }
@@ -94,6 +96,8 @@ impl AppUi {
             setlists: super::setlists::SetlistPanel::default(),
             stage_shown: false,
             status: StatusList::None,
+            score: super::score::ScoreView::default(),
+            live: super::score::LiveStaff::default(),
             #[cfg(feature = "test-hooks")]
             fail_next_frame: false,
         }
@@ -184,6 +188,8 @@ impl AppUi {
                 let octave = i64::from(computer.octave());
                 ui.label(f.t.tr_args("keyboard-computer-octave", &[("octave", Arg::from(octave))]));
             }
+            ui.add_space(12.0);
+            super::score::live_toggle(ui, f);
         });
     }
 
@@ -336,6 +342,9 @@ impl AppUi {
         ui.separator();
         if f.snap.front == fk_engine::snapshot::Front::Song && f.snap.song.is_some() {
             super::song::show(ui, &f);
+            if f.snap.config.score.show_song {
+                super::score::show_song(ui, &f, &mut self.score);
+            }
             super::lyrics::show(ui, &f, 1.0);
         } else {
             sections::show(ui, &f);
@@ -353,6 +362,9 @@ impl AppUi {
         let zones = f.snap.zones;
         let chord_zone = zones.accompaniment && f.snap.transport.accompaniment;
         Self::computer_switch(&mut self.computer, ui, &f);
+        if f.snap.config.score.show_live {
+            super::score::show_live(ui, &f, &mut self.live);
+        }
         let c = Arc::clone(&self.controller);
         let mut play = |m| c.play(m);
         if let Some(split) = self.keyboard.show(

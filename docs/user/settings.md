@@ -180,3 +180,9 @@ Pedals, controls and computer keys are set in **Controls**.
 - **Lyrics size on stage**: how large a song's lyrics show on the stage
   view, 1 to 4 times their size on the main screen (2 by default; see
   [MIDI songs](songs.md#lyrics)).
+- **Shortest note in a score**: eighth, sixteenth (the default) or
+  thirty-second notes, each with its triplets (eighth-note triplets for
+  the first two, sixteenth-note triplets for thirty-seconds). Notes are
+  rounded to them in [the score and the live staff](songs.md#the-score).
+- **Live staff bars**: how many bars the live staff shows, 1 to 16 (4
+  by default).

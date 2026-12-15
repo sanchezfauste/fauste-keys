@@ -140,6 +140,8 @@ pub struct SongInfo {
     pub bars: u32,
     /// The 16 channels.
     pub channels: Vec<SongChannel>,
+    /// What its score is drawn from; `None` in SMPTE time.
+    pub score: Option<Arc<crate::score::SongScore>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

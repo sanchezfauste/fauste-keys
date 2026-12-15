@@ -12,6 +12,7 @@ mod insert;
 mod pads;
 mod recognize;
 mod registration;
+mod score;
 mod section;
 mod setlist;
 mod soundmap;

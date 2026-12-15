@@ -31,7 +31,7 @@ be used freely.
 Third-party components
 ----------------------
 
-The program bundles the Inter font (SIL Open Font License 1.1) and the
-Phosphor icons (MIT), and is built with open-source Rust libraries, each
+The program bundles the Inter and Noto Music fonts (SIL Open Font
+License 1.1) and the Phosphor icons (MIT), and is built with open-source Rust libraries, each
 under its own licence. Their notices are installed with every
 release and reachable from the program's About window.

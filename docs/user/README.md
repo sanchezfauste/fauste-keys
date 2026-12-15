@@ -6,8 +6,8 @@
 | [The library](library.md) | Adding folders, styles and MIDI songs, searching by name, folder or title, favourites, preview, the library's keys |
 | [Registrations](registrations.md) | Storing the panel set-up in a slot, recalling it, banks, freezing parts of it, the keys |
 | [Setlists and stage mode](setlists.md) | Ordering registrations and MIDI songs for a gig, notes, walking through the songs with a pedal, the full-screen stage view |
-| [MIDI songs](songs.md) | Opening a song, play, pause, bar seek, tempo ratio, transpose, mute and solo per channel, lyrics, the song and the style |
+| [MIDI songs](songs.md) | Opening a song, play, pause, bar seek, tempo ratio, transpose, mute and solo per channel, lyrics, the score and the live staff, the song and the style |
 | [Singing through the app](microphone.md) | Choosing a microphone, the MIC switch, the voice chain (gain, low cut, compressor, echo, reverb and chorus), latency |
 | [Recording](recording.md) | Recording a performance to a WAV of the sound and a MIDI file of what was played, where recordings go |
 | [Finding better sounds](sounds.md) | General MIDI SoundFonts and SFZ instruments, what makes a good library, licences, where free libraries are published, adding them, a suggested set-up |
-| [Settings](settings.md) | Audio device and restart, MIDI inputs, touch response, the MIDI output and local echo, pedals, MIDI controls and computer keys (learn, remove, reset), arranger options, sound libraries and the sound map, library folders, language, scale, stage mode and the lyrics size on stage |
+| [Settings](settings.md) | Audio device and restart, MIDI inputs, touch response, the MIDI output and local echo, pedals, MIDI controls and computer keys (learn, remove, reset), arranger options, sound libraries and the sound map, library folders, language, scale, stage mode, the lyrics size on stage and the score |

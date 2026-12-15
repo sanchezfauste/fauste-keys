@@ -49,13 +49,17 @@ pub struct Lyrics {
     pub credits: Vec<String>,
     pub title: Option<String>,
     pub artist: Option<String>,
+    /// The channel the lyrics' own track plays most notes on: the melody
+    /// they are sung to (`None` when that track has no notes).
+    pub melody: Option<u8>,
 }
 
 impl Lyrics {
     /// The lyrics `smf` carries. Total: any file gives lyrics or none.
     pub fn from_smf(smf: &Smf) -> Self {
         let mut out = Self::default();
-        let source = source(smf);
+        let (source, track) = source(smf);
+        out.melody = track.and_then(|i| smf.tracks.get(i)).and_then(main_channel);
         let mut b = Builder::default();
         headers(smf, &mut out);
         for (tick, text) in source {
@@ -93,35 +97,55 @@ impl Lyrics {
 /// non-blank ones: fewer are a name, a code or a block of untimed text.
 const MIN_TEXT_EVENTS: usize = 8;
 
+/// The channel a track plays most note-ons on.
+fn main_channel(t: &Track) -> Option<u8> {
+    let mut count = [0u32; 16];
+    for e in &t.events {
+        if let EventKind::Channel(crate::MidiMessage::NoteOn { ch, vel, .. }) = e.kind
+            && vel > 0
+            && let Some(c) = count.get_mut(usize::from(ch & 15))
+        {
+            *c += 1;
+        }
+    }
+    let (ch, n) = count
+        .iter()
+        .enumerate()
+        .max_by_key(|(i, n)| (**n, std::cmp::Reverse(*i)))?;
+    (*n > 0).then_some(ch as u8)
+}
+
 /// The events of the track whose lyric events (meta `05`) hold the most
 /// sung text, or of the track whose text events (meta `01`) hold more,
 /// with at least [`MIN_TEXT_EVENTS`] of them; decoded, in tick order.
 /// One track only: files that copy the lyrics to a second track would
 /// otherwise show every syllable twice.
-fn source(smf: &Smf) -> Vec<(u64, String)> {
+/// Gives the index of that track too.
+fn source(smf: &Smf) -> (Vec<(u64, String)>, Option<usize>) {
     let sung = |v: &[(u64, String)]| {
         v.iter()
             .filter(|(_, t)| !t.trim().is_empty() && !t.starts_with('@'))
             .count()
     };
-    let mut lyric: (usize, Vec<(u64, String)>) = (0, Vec::new());
-    let mut text: (usize, Vec<(u64, String)>) = (MIN_TEXT_EVENTS - 1, Vec::new());
-    for t in &smf.tracks {
+    let mut lyric: (usize, Vec<(u64, String)>, Option<usize>) = (0, Vec::new(), None);
+    let mut text: (usize, Vec<(u64, String)>, Option<usize>) =
+        (MIN_TEXT_EVENTS - 1, Vec::new(), None);
+    for (i, t) in smf.tracks.iter().enumerate() {
         let l = events(t, true);
         let n = sung(&l);
         if n > lyric.0 {
-            lyric = (n, l);
+            lyric = (n, l, Some(i));
         }
         let x = events(t, false);
         let n = sung(&x);
         if n > text.0 {
-            text = (n, x);
+            text = (n, x, Some(i));
         }
     }
     if lyric.0 > 0 && (text.1.is_empty() || lyric.0 >= text.0) {
-        lyric.1
+        (lyric.1, lyric.2)
     } else {
-        text.1
+        (text.1, text.2)
     }
 }
 

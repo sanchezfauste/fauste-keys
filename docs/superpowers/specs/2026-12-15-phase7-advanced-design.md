@@ -106,6 +106,30 @@ allocation-free render code sized from configuration.
   by symbol; the UI only draws it, with a notation font (SMuFL, under the
   SIL Open Font Licence) bundled with the app.
 
+### As built (plan 7.2)
+
+- The notation font is Noto Music (SIL OFL 1.1), which draws the
+  Unicode musical symbols rather than SMuFL's private code points: it is
+  small (124 KB), covers every glyph the score uses, and its staff space
+  is a quarter of its em. *(call.)*
+- Quantising picks, per quarter-long window of each bar, the straight or
+  the triplet grid of `score.quantum`, whichever moves the notes there
+  less. The quanta's triplets: eighth-note triplets for `Eighth` and
+  `Sixteenth`, sixteenth-note triplets for `ThirtySecond`. *(call.)*
+- Staff choice: treble when no note is under A3, bass when none is over
+  E4, else grand. *(call.)*
+- `score.show_song` and `score.show_live` keep the two views shown
+  across starts; `score.quantum` and `score.live_bars` are in Interface
+  settings.
+- The live staff is written in C with no key signature, and its time
+  runs on the interface's clock from the telemetry's held keys (its
+  bars do not line up with the style's bars). *(call.)*
+- The score writes at most `score.max_bars` bars (a damaged file's
+  length cannot make it build millions); past them the view says so and
+  logs it. *(review fix.)*
+- Paused counts as stopped for R57: the view scrolls freely and a
+  click on a bar seeks. *(call.)*
+
 ## 7.3 Arpeggiator and drawbar organ (`fk-model`, `fk-synth`, `fk-engine`, `fk-app`)
 
 - **R59 Drawbar organ.** A built-in instrument a keyboard part can play
@@ -179,6 +203,8 @@ allocation-free render code sized from configuration.
 |---|---|---|
 | `score.live_bars` | 4 | 1..=16 |
 | `score.quantum` | `Sixteenth` | `Eighth`, `Sixteenth`, `ThirtySecond` (each with its triplets) |
+| `score.max_bars` | 5000 | 100..=100 000 |
+| `score.show_song`, `score.show_live` | `false` | (whether the views are shown) |
 | `arpeggiator.max_notes` | 16 | 4..=64 |
 | `editor.quantise` | `Sixteenth` | off, 1/4 … 1/32, triplets |
 | `editor.undo_steps` | 200 | 10..=10000 |

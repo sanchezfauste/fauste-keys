@@ -56,6 +56,15 @@ pub enum Timebase {
     Seconds(u32),
 }
 
+/// A key signature: sharps (positive) or flats (negative), and the mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KeyChange {
+    pub tick: u64,
+    /// −7..=7.
+    pub fifths: i8,
+    pub minor: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Song {
     pub timebase: Timebase,
@@ -67,6 +76,8 @@ pub struct Song {
     /// The last tick of any track event, end of track included.
     pub length: u64,
     pub channels: [ChannelInfo; 16],
+    /// The key signatures, in tick order; empty when the file gives none.
+    pub keys: Vec<KeyChange>,
     /// The chase state before event `k · CHASE_STRIDE`, for each `k`.
     checkpoints: Vec<Chase>,
 }
@@ -153,6 +164,7 @@ impl Song {
         let mut events = Vec::new();
         let mut tempos = Vec::new();
         let mut meters = Vec::new();
+        let mut keys = Vec::new();
         let mut length = 0;
         for track in &smf.tracks {
             for e in &track.events {
@@ -170,6 +182,15 @@ impl Song {
                         num, denom_pow2, ..
                     }) if *num > 0 && *denom_pow2 <= 6 => {
                         meters.push((e.tick, *num, 1u8 << denom_pow2));
+                    }
+                    EventKind::Meta(MetaEvent::KeySignature { sharps, minor })
+                        if (-7..=7).contains(sharps) =>
+                    {
+                        keys.push(KeyChange {
+                            tick: e.tick,
+                            fifths: *sharps,
+                            minor: *minor,
+                        });
                     }
                     _ => {}
                 }
@@ -198,6 +219,7 @@ impl Song {
             );
         }
         meters.sort_by_key(|m| m.0);
+        keys.sort_by_key(|k| k.tick);
         let quarter = match timebase {
             Timebase::Quarter(t) => u64::from(t),
             Timebase::Seconds(_) => SMPTE_QUARTER,
@@ -220,6 +242,7 @@ impl Song {
             meters,
             length,
             channels,
+            keys,
         }
     }
 

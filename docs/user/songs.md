@@ -99,6 +99,44 @@ before a line marks a new verse.
   instead of the file name.
 - Only you see the lyrics: there is no second window for an audience.
 
+## The score
+
+**Score** in the song panel shows one channel of the song as standard
+notation, under the panel and above the lyrics; it stays shown until you
+switch it off, at the next start too.
+
+- It opens on the melody: the channel the lyrics are sung to, or, in a
+  song without lyrics, the highest-pitched channel among those that play
+  in at least a quarter of the bars (never the drums). **Score channel** picks another of
+  the channels that play.
+- A channel that never goes under the A below middle C is written on a
+  treble staff, one that never goes over the E above middle C on a bass
+  staff, any other on both, split at middle C. Clefs, key and time signatures come
+  from the song; a song that gives no key is written in the key its
+  notes fit best.
+- Notes are rounded to the nearest sixteenth or eighth-note triplet (the
+  shortest note is a setting: see [Settings](settings.md#interface)).
+  Each staff is one voice: notes that start together are a chord, and a
+  note still sounding when the next one starts is cut there. Notes held
+  over a beat or a bar line are tied.
+- While the song plays, the bar it is in is lit and the score follows
+  it, turning to the next line halfway through a line's last bar.
+  Stopped or paused, you can scroll freely, and a click on a bar moves
+  the song there.
+- A song timed in frames rather than beats (rare) has no score, and the
+  view says so. A score stops after 5000 bars (`score.max_bars` in the
+  configuration file), and the view says so.
+
+## The live staff
+
+**Live staff**, next to **Computer keyboard** above the keyboard, shows
+what you play as notation on a grand staff split at middle C, with the
+chord being recognised above it. Held notes grow as they sound; the last
+four bars (a setting, 1 to 16) scroll past in time with the style or the
+song while either plays, and at one bar every two seconds otherwise. It
+is written in C, and stays shown at the next start until you switch it
+off.
+
 ## Stage mode
 
 With the song in front, the stage view shows its transport and position

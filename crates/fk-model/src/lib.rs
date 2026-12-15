@@ -10,6 +10,7 @@ pub mod note;
 pub mod pads;
 pub mod recognize;
 pub mod registration;
+pub mod score;
 pub mod section;
 pub mod setlist;
 pub mod soundmap;

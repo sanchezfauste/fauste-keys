@@ -319,3 +319,44 @@ fn a_zero_length_note_keeps_its_order() {
         MidiMessage::NoteOff { key: 60, .. }
     ));
 }
+
+#[test]
+fn r55_key_signatures_are_kept_in_tick_order() {
+    let s = song(
+        &SmfWriter::new(1, 480)
+            .track(&[(0, meta(0x59, &[0xFD, 0])), (1920, meta(0x59, &[2, 1]))])
+            .track(&[(0, on(0, 60)), (480, off(0, 60))])
+            .build(),
+    );
+    assert_eq!(
+        s.keys,
+        vec![
+            fk_midi::KeyChange {
+                tick: 0,
+                fifths: -3,
+                minor: false
+            },
+            fk_midi::KeyChange {
+                tick: 1920,
+                fifths: 2,
+                minor: true
+            },
+        ]
+    );
+    let none = song(
+        &SmfWriter::new(0, 480)
+            .track(&[(0, on(0, 60)), (480, off(0, 60))])
+            .build(),
+    );
+    assert!(none.keys.is_empty());
+}
+
+#[test]
+fn r55_an_out_of_range_key_signature_is_dropped() {
+    let s = song(
+        &SmfWriter::new(0, 480)
+            .track(&[(0, meta(0x59, &[9, 0])), (0, on(0, 60)), (480, off(0, 60))])
+            .build(),
+    );
+    assert!(s.keys.is_empty());
+}

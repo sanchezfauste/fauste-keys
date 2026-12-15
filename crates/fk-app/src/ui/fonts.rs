@@ -1,10 +1,12 @@
-//! Inter for text (three weights) and Phosphor icons.
+//! Inter for text (three weights), Phosphor icons and Noto Music for
+//! notation.
 
 use egui::{FontData, FontDefinitions, FontFamily, FontId};
 
 /// Font family names registered by [`definitions`].
 pub const MEDIUM: &str = "inter-500";
 pub const SEMIBOLD: &str = "inter-600";
+pub const MUSIC: &str = "noto-music";
 
 pub fn definitions() -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
@@ -36,6 +38,13 @@ pub fn definitions() -> FontDefinitions {
         keys.extend(fallbacks.iter().cloned());
         fonts.families.insert(FontFamily::Name(weight.into()), keys);
     }
+    fonts.font_data.insert(
+        MUSIC.to_owned(),
+        FontData::from_static(include_bytes!("../../assets/fonts/NotoMusic-Regular.ttf")).into(),
+    );
+    fonts
+        .families
+        .insert(FontFamily::Name(MUSIC.into()), vec![MUSIC.to_owned()]);
     egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
     for weight in [MEDIUM, SEMIBOLD] {
         if let Some(keys) = fonts.families.get_mut(&FontFamily::Name(weight.into())) {
@@ -52,6 +61,11 @@ pub fn install(ctx: &egui::Context) {
 
 pub fn regular(size: f32) -> FontId {
     FontId::proportional(size)
+}
+
+/// The notation font's family.
+pub fn music() -> FontFamily {
+    FontFamily::Name(MUSIC.into())
 }
 
 pub fn medium(size: f32) -> FontId {
