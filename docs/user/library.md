@@ -21,6 +21,8 @@ it is built again.
 
 ## Searching
 
+![The library browser: the search field, Styles, Songs or both, All or Favourites, the folder filter, and the styles and songs found with their folder, tempo and meter](../images/guide/library.png)
+
 Type in the search field: every word must appear in the style's name or
 folder, or in one of its songs. Case and accents do not matter, so
 "cafe" finds "Café". Styles whose name starts with the first word come

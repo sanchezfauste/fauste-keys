@@ -21,6 +21,8 @@ current song between two arrows, and **Setlists…**.
 
 ## Editing setlists
 
+![The Setlists window: the Friday setlist and its five entries, each with a note, and the buttons to move and remove them](../images/guide/setlists.png)
+
 **Setlists…** opens a window:
 
 - choose the setlist in use, or create one with **New setlist**;
@@ -37,6 +39,8 @@ current song between two arrows, and **Setlists…**.
 The setlist in use is remembered when the app restarts.
 
 ## Stage mode
+
+![Stage mode: the setlist entry's note in large type, the next entry, the chord, tempo and bar, the song's transport and lyrics, and the setlist](../images/guide/stage.png)
 
 **F11**, or **Settings › Interface › Stage mode**, switches to the stage
 view (from the settings, it appears when you return to the main

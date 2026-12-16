@@ -21,6 +21,8 @@ song's sounds at once.
 
 ## The song panel
 
+![A MIDI song in front: the song panel with its transport, bar, tempo, Score and Back to the style, a button pair per channel to mute and solo, and the lyrics](../images/guide/song.png)
+
 While the song is **in front** (below), its panel takes the place of the
 section buttons:
 
@@ -100,6 +102,8 @@ before a line marks a new verse.
 - Only you see the lyrics: there is no second window for an audience.
 
 ## The score
+
+![The score of the song's melody channel, the bar playing highlighted, with the lyrics below](../images/guide/score.png)
 
 **Score** in the song panel shows one channel of the song as standard
 notation, under the panel and above the lyrics; it stays shown until you

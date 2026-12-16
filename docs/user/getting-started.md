@@ -56,6 +56,8 @@ no sound library either:
 
 ## Playing
 
+![The main screen: the Pop Ballad style playing Main B on a C major seventh, the registration bar with the Friday gig bank, the setlist line, the keyboard parts and the on-screen keyboard with the split point](../images/main-screen.png)
+
 - The **left** of the split point plays chords for the accompaniment
   (and the **Left** sound when it is on); the **right** plays **Right 1**,
   and **Right 2** when it is on. Drag the marker under the on-screen
@@ -125,6 +127,12 @@ no sound library either:
   the app starts.
 - **PANIC** silences everything at once (and stops a latched
   arpeggiator).
+
+![The sound picker for Right 2: a search field, the Drawbar organ, and the sounds of the libraries grouped by family](../images/guide/sound-picker.png)
+
+![The Right 1 organ: nine drawbars from 16′ to 1′, Percussion, Key click and Vibrato and chorus](../images/guide/organ.png)
+
+![The Right 1 arpeggiator: the switch, Latch, the pattern, the rate, Octaves, Gate, Swing and Velocity](../images/guide/arpeggiator.png)
 
 ## Playing without a MIDI keyboard
 
@@ -203,3 +211,13 @@ with a separate state there.
 
 If the interface ever hits an error, the music keeps playing and a
 banner offers **Restart interface**.
+
+## About
+
+The info button at the top right, next to the gear, opens the About
+window: the version, the author and the project's link, the copyright,
+the licence, a short disclaimer and the licences of the bundled fonts and
+icons. **Close** or
+Escape closes it.
+
+![The About window: the version, the author with the project's link, the copyright, the licence, the disclaimer and the bundled components](../images/guide/about.png)

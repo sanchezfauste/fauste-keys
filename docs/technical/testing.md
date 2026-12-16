@@ -168,3 +168,9 @@
   `AppUi::fail_next_frame`, behind `fk-app`'s `test-hooks` feature.
   kittest refuses characters the interface font cannot draw, so a
   missing glyph fails a test instead of showing a box.
+- **Screenshots.** `tests/it/screenshots.rs` is built only with `fk-app`'s
+  `screenshots` feature, so `cargo test --workspace` neither builds wgpu
+  nor writes images. It renders a scripted scene on the same
+  `FakeController` with kittest's wgpu renderer and writes the README and
+  guide screenshots; run it through `scripts/site/screenshots.sh` (see
+  [The user guide and the website](user-guide.md#the-screenshots)).

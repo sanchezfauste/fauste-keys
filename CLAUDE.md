@@ -79,6 +79,9 @@ cargo +nightly fuzz run --fuzz-dir fuzz style                                  #
 cargo +nightly fuzz run --fuzz-dir fuzz sf2                                    # fuzz the SoundFont reader and loader
 cargo +nightly fuzz run --fuzz-dir fuzz sfz                                    # fuzz the SFZ parser, loader and articulation rules
 scripts/check-commits.sh origin/master                                         # commit subjects vs Conventional Commits
+scripts/site/screenshots.sh                                                    # retake the README and guide screenshots in docs/images (needs a GPU or Mesa's lavapipe)
+scripts/site/build.sh && scripts/site/check-links.sh target/site && scripts/site/check-translations.sh target/site   # build and check the website (the guide in every language)
+python3 scripts/site/guide.py changed                                          # English guide pages changed since each translation
 ```
 
 Only commit when fmt, clippy and the whole test suite pass:
@@ -154,7 +157,10 @@ locally.
 ### Documentation is part of every change
 
 A change is not done until everything that describes it says the same:
-`README.md`, the user guide in `docs/user/`, the technical docs in
+`README.md`, the user guide in `docs/user/` (with its screenshots in
+`docs/images/`, retaken by `scripts/site/screenshots.sh` when a screen it
+shows changes; the translations in `docs/i18n/` are regenerated before a
+release, see `docs/technical/user-guide.md`), the technical docs in
 `docs/technical/`, the spec when behaviour changes, the plan, this file
 when the workflow, commands or layout change, and UI strings in every
 locale file.
@@ -193,10 +199,11 @@ locale file.
 | `docs/superpowers/specs` | The binding design spec |
 | `docs/superpowers/plans` | Implementation plans |
 | `docs/user`, `docs/technical` | User and technical documentation |
+| `docs/i18n`, `docs/images`, `docs/book.toml`, `docs/book-assets` | The guide's AI translations, its screenshots, and the mdBook set-up with the language menu |
 | `test-data/` | Local corpora for opt-in tests (git-ignored except its README) |
 | `fuzz/` | cargo-fuzz targets (`smf`, `style`, `sf2`, `sfz`), a workspace of their own built with nightly |
-| `.github/` | CI (`ci.yml`: fmt, clippy and tests on Linux, Windows and macOS, cargo-deny, the fuzz build), `commits.yml` (Conventional Commits for PR titles and commits), `release-please.yml`, nightly `fuzz.yml`, Dependabot, the PR and issue templates, `actions/apt-install` (cached Ubuntu packages) |
-| `scripts/` | `check-commits.sh` |
+| `.github/` | CI (`ci.yml`: fmt, clippy and tests on Linux, Windows and macOS, cargo-deny, the fuzz build), `commits.yml` (Conventional Commits for PR titles and commits), `release-please.yml`, nightly `fuzz.yml`, `pages.yml` (the website on GitHub Pages), `screenshots.yml` (a pull request when the screenshots change), Dependabot, the PR and issue templates, `actions/apt-install` (cached Ubuntu packages) |
+| `scripts/` | `check-commits.sh`; `site/`: the screenshots, the website build and its checks (see `docs/technical/user-guide.md`) |
 
 ## Testing notes
 

@@ -1,59 +1,360 @@
-# Fauste Keys
+<h1 align="center">Fauste Keys</h1>
 
-Fauste Keys turns a computer and any MIDI keyboard — even a plain digital
-piano with no accompaniment features — into an arranger keyboard: the left
-hand plays chords, an automatic accompaniment built from style files
-follows them, the right hand plays layered sounds from SF2/SFZ libraries
-(or CLAP and VST3 instrument plugins), and MIDI songs can be played along with. It is
-designed for live performance first, and runs on Linux, Windows and macOS.
+<p align="center"><strong>An arranger keyboard on your computer: styles that follow your chords, layered sounds, MIDI songs with lyrics.</strong></p>
 
-**Status:** early development: Phases 1 to 6 are done, and Phase 7 is under way. Phase 2 added
-the style library (index your style folders, search by name, folder or
-song title, favourites, preview), registrations (store the panel set-up
-in banks of slots and recall it in one press), setlists with a
-full-screen stage mode, and a bindings editor (every action on a MIDI
-control and a computer key). Phase 3 added MIDI songs: they play through
-your sound libraries with tempo, transpose, mute and solo, their lyrics
-show on the main and stage screens, and the library, registrations,
-setlists and controls handle them like styles. Phase 4 added SFZ
-articulations, disk streaming of large samples, insert effects per
-keyboard part, a guide to finding better sounds, and CLAP instrument
-plugins on the keyboard parts, with their own windows. Phase 5 added
-full-keyboard chords, style presets, Right 3, harmony and echo, phrase
-pads and stage text. Phase 6 added audio and MIDI recording, singing
-through a microphone with a voice chain, and MIDI output with local
-echo. Phase 7 has added VST3 instrument plugins, a score of the song and of what you play, a drawbar organ, an arpeggiator and a style editor (record, edit on a note grid, set transposition rules, combine and save styles, with undo). See the
-[design spec](docs/superpowers/specs/2026-12-08-fauste-keys-design.md).
+<p align="center">
+  <a href="https://github.com/sanchezfauste/fauste-keys/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/sanchezfauste/fauste-keys/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="Licence: GPL-3.0-or-later" src="https://img.shields.io/badge/licence-GPL--3.0--or--later-blue.svg"></a>
+  <img alt="Platforms: Linux, Windows, macOS" src="https://img.shields.io/badge/platforms-Linux%20%7C%20Windows%20%7C%20macOS-lightgrey.svg">
+</p>
+
+<p align="center">
+  <a href="https://sanchezfauste.com/fauste-keys/guide/"><strong>User guide</strong></a>
+  &middot;
+  <a href="docs/technical/README.md"><strong>Technical documentation</strong></a>
+  &middot;
+  <a href="docs/superpowers/specs/2026-12-08-fauste-keys-design.md"><strong>Design spec</strong></a>
+</p>
+
+**Fauste Keys** is a desktop application for Linux, Windows and macOS,
+written in Rust, that turns a computer and any MIDI keyboard, even a plain
+digital piano with no accompaniment features, into an arranger keyboard:
+the left hand plays chords, an automatic accompaniment built from style
+files follows them, the right hand plays layered sounds from SF2/SFZ
+libraries (or CLAP and VST3 instrument plugins), and MIDI songs can be
+played along with, lyrics and score included. It is designed for live
+performance first, with an audio engine that the interface can never
+block.
+
+The user guide is in English, with an AI translation into Español.
+
+> **Built with AI assistance, provided as is.** Fauste Keys, its
+> documentation and its translations were developed with substantial help
+> from AI tools. It comes without any warranty and you use it at your own
+> risk: see the [Disclaimer](#disclaimer).
+
+![Main screen](docs/images/main-screen.png)
+
+## Contents
+
+[Features](#features) · [Platform support](#platform-support) · [Build from source](#build-from-source) · [Develop](#develop) · [How it is built](#how-it-is-built) · [Versioning and releases](#versioning-and-releases) · [Roadmap](#roadmap) · [Documentation](#documentation) · [Working with AI agents](#working-with-ai-agents) · [Disclaimer](#disclaimer) · [Licence](#licence)
+
+## Features
+
+- **Styles that follow your chords:** style files (Standard MIDI Files
+  with a `CASM` chord table) play Intro 1–3, Main A–D, fills, Break and
+  Ending 1–3, transposed to the chord you hold under the split point.
+  Single-finger, fingered and full-keyboard chord modes, sync start and
+  stop, tap tempo, transpose, and the style parts muted one by one. See
+  [getting started](docs/user/getting-started.md#playing).
+- **Keyboard parts:** Right 1, Right 2, Right 3 and Left, each with its
+  own sound, volume, octave and insert effect (rotary speaker, amp,
+  delay, distortion, phaser), harmony and echo under Right 1, and
+  **style presets** that set the parts up as the style suggests.
+- **A sampler for your sound libraries:** SF2 and SF3 SoundFonts and SFZ
+  instruments (with articulations and disk streaming of large samples),
+  a sound map that finds the nearest sound when a style asks for one the
+  libraries lack, reverb and chorus. The app ships no sounds:
+  [finding better sounds](docs/user/sounds.md) explains what to look for.
+- **Plugin instruments:** CLAP and VST3 instruments on the keyboard
+  parts, each in its own process, with their own windows; a plugin that
+  crashes or is too slow falls back to a library sound.
+- **Drawbar organ and arpeggiator:** an organ with nine drawbars,
+  percussion, key click and vibrato and chorus that needs no library,
+  and an arpeggiator per right-hand part with patterns, rates, octaves,
+  gate, swing and latch.
+- **Phrase pads:** four pads that play short MIDI phrases moved to the
+  chord you hold.
+- **Library:** index your style and song folders, search by name, folder
+  or song title, keep favourites, and preview a style before loading it.
+  See [the library](docs/user/library.md).
+- **Registrations:** the whole panel set-up in banks of slots, recalled
+  in one press, with parts of it frozen. See
+  [registrations](docs/user/registrations.md).
+- **Setlists and stage mode:** registrations and songs in the order of a
+  gig, with notes, walked through with a pedal, and a full-screen stage
+  view with large type. See [setlists](docs/user/setlists.md).
+- **MIDI songs:** play Standard MIDI Files through your libraries with
+  tempo, transpose, mute and solo per channel; their **lyrics** show on
+  the main and stage screens, and their **score** is written out, with a
+  live staff of what you play. See [MIDI songs](docs/user/songs.md).
+- **Style editor:** make a style from scratch or from a copy: record each
+  part with count-in, click and quantise, edit notes on a grid, set the
+  transposition rules, copy parts and sections from another style, undo
+  and redo, and save. See [the style editor](docs/user/style-editor.md).
+- **Record and connect:** record a performance to a WAV of the sound and
+  a MIDI file of what was played; sing through a microphone with a voice
+  chain; send the keyboard, the accompaniment or the song to a MIDI
+  output, with local echo.
+- **Controls:** every action on a MIDI control (pedals as switches,
+  learned in one press) and on a computer key; the computer keyboard can
+  also play notes.
+- **Resilient:** a lost audio device keeps time on a virtual clock and
+  comes back by itself; the interface recovers from a panic without
+  touching the audio; bad style, MIDI, SoundFont and SFZ files degrade to
+  "not available"; and nothing plays by itself after a start, a restart
+  or a crash.
+- **Two-language interface** (Fluent): English and Spanish, following
+  the system's language or the one chosen in Settings. The interface in
+  every language, English included, was produced with AI and may contain
+  errors. Corrections are welcome as issues or pull requests.
+
+## Platform support
+
+| OS | Audio | MIDI |
+|---|---|---|
+| Linux (x86-64, ARM64) | ALSA (PipeWire and PulseAudio desktops through their ALSA plugin) | ALSA sequencer |
+| Windows 10/11 (x86-64) | WASAPI | Windows MIDI |
+| macOS (Intel, Apple silicon) | Core Audio | Core MIDI |
+
+MIDI ports are found as they are plugged in. With no audio device the
+app keeps running on a virtual clock and picks the device up when it
+appears.
+
+Formats: style files (`.sty`, `.prs`, `.sst`, `.bcs`, `.pst`, `.pcs`:
+Standard MIDI Files with a `CASM` chord table), Standard MIDI Files
+(`.mid`, `.midi`, `.kar`) with their lyrics, SF2 and SF3 SoundFonts, SFZ
+instruments with WAV, FLAC and Ogg Vorbis samples, and CLAP and VST3
+instrument plugins.
+
+## Build from source
+
+There are no packages yet. The toolchain is pinned in
+`rust-toolchain.toml` (Rust 1.98.1, edition 2024). Install
+[rustup](https://rustup.rs); it picks the right version by itself.
+
+### Linux
+
+| Distribution | Packages |
+|---|---|
+| Debian, Ubuntu | `sudo apt install build-essential pkg-config libasound2-dev` |
+| Fedora | `sudo dnf install gcc pkgconf-pkg-config alsa-lib-devel` |
+| Arch | `sudo pacman -S base-devel pkgconf alsa-lib` |
+
+The window system libraries (X11 or Wayland, `libxkbcommon`, OpenGL) are
+loaded at run time. Any desktop has them.
+
+### Windows
+
+Install the **Visual Studio Build Tools** with the *Desktop development
+with C++* workload (MSVC and the Windows SDK), then rustup. Use the
+default `x86_64-pc-windows-msvc` toolchain.
+
+### macOS
+
+```sh
+xcode-select --install
+```
+
+### Build and run
+
+```sh
+git clone https://github.com/sanchezfauste/fauste-keys.git
+cd fauste-keys
+cargo build --release --workspace   # the app, and the plugin helper next to it
+cargo run --release -p fk-app       # starts target/release/fauste-keys
+```
+
+The first command also builds `fauste-keys-plugin-host`, the helper that
+runs CLAP and VST3 plugins; without it plugin instruments do not start
+(everything else works).
+
+`FAUSTE_KEYS_HOME` keeps every file of the application in one folder (a
+scratch or portable state). Without it, the OS locations are used; see
+[where the app keeps its files](docs/user/getting-started.md#where-the-app-keeps-its-files).
+
+## Develop
+
+### Workspace
+
+| Crate | Role |
+|---|---|
+| [`fk-model`](crates/fk-model) | Config, domain types and the pure arranger rules (chords, sections, transposition, zones, velocity curves), the sound map |
+| [`fk-midi`](crates/fk-midi) | MIDI messages, Standard MIDI File reading, songs (tempo and meter maps, chase state) and their lyrics |
+| [`fk-style`](crates/fk-style) | Style file parsing into a `Style`, the style writer, the style editor's edits |
+| [`fk-synth`](crates/fk-synth) | The sampler: SF2/SF3 and SFZ loaders, voices, the drawbar organ, effects |
+| [`fk-engine`](crates/fk-engine) | The render (sequencers and synth), the audio device and virtual clock, the conductor, loader, snapshots and telemetry |
+| [`fk-backends`](crates/fk-backends) | The audio callback trait; cpal, Null and Offline backends |
+| [`fk-control`](crates/fk-control) | MIDI input (bindings, pedals as switches, learn), ports with hot-plug, MIDI output |
+| [`fk-plugins`](crates/fk-plugins) | CLAP and VST3 instrument hosting in a helper process (the one crate allowed `unsafe`) |
+| [`fk-library`](crates/fk-library) | The library of styles and songs: the SQLite index, the scan, the search |
+| [`fk-store`](crates/fk-store) | Persistence, migrations, lenient configuration, the sound map file |
+| [`fk-app`](crates/fk-app) | The egui application, the services thread and the `fauste-keys` binary |
+
+### Everyday commands
+
+```sh
+cargo fmt --all                                        # format
+cargo clippy --workspace --all-targets -- -D warnings  # lint (CI fails on any warning)
+cargo test --workspace                                 # all tests: no audio device, MIDI port or display needed
+cargo test -p fk-engine --test it conductor::          # one test file
+cargo deny check                                       # licences, advisories, sources
+RUST_LOG=debug cargo run -p fk-app                     # verbose logs
+scripts/site/screenshots.sh                            # retake the README and guide screenshots
+scripts/site/build.sh                                  # build the website (the guide in every language) into target/site
+git config core.hooksPath .githooks                    # enable the Conventional Commits hook
+```
+
+The corpus tests, the stress test, the fuzz targets and the example that
+renders a style to a WAV are listed in [`CLAUDE.md`](CLAUDE.md#commands)
+and [Testing](docs/technical/testing.md).
+
+### Rules the code follows
+
+- **No `unsafe`** outside `fk-plugins`, and no `unwrap`, `expect` or
+  `panic` outside tests. The engine-side crates deny
+  `clippy::indexing_slicing`.
+- **The audio callback never allocates, frees, locks, logs, does I/O or
+  panics.** `assert_no_alloc` wraps the render in the tests.
+- **Behaviour lives in `fk-model`:** arranger rules are pure,
+  allocation-free functions, tested rule by rule.
+- **No hardcoded product limits:** everything tunable is in `Config`,
+  with defaults, ranges and lenient loading.
+- **Never crash on bad data:** parsers are total and fuzzed.
+- **TDD:** write the failing test first. Interface interactions are
+  tested headlessly with `egui_kittest`.
+- **English** for all code, identifiers, comments, commits and docs.
+  Every UI string goes through Fluent, in `en-US` and every other locale
+  file.
+
+## How it is built
+
+The design is a binding
+[design spec](docs/superpowers/specs/2026-12-08-fauste-keys-design.md):
+normative arranger rules, engine, synth, styles, songs, persistence,
+interface, testing and phases. Each phase is split into implementation
+plans in [`docs/superpowers/plans`](docs/superpowers/plans). Each plan is
+executed task by task with test-driven development, reviewed by a fresh
+reviewer, and reaches `master` through a pull request once CI is green on
+every OS. Deviations and decisions are recorded as rulings in the plans.
+
+In short:
+
+- MIDI input goes through the **input hub** (bindings, pedals, learn) to
+  the **conductor** thread, along with the interface's commands;
+- the conductor applies the **pure arranger rules** of `fk-model` and
+  sends sample-accurate commands to the **render**;
+- the render runs the style and song sequencers and the sampler inside
+  the audio callback, without allocating or locking; loaded assets enter
+  through a command queue and leave through a garbage queue;
+- styles, sound libraries and songs are loaded off the audio thread, and
+  saving runs on the services thread;
+- the interface reads immutable snapshots and never waits for the audio
+  path.
+
+Details are in the [technical documentation](docs/technical/README.md).
+
+## Versioning and releases
+
+- [Semantic Versioning](https://semver.org/spec/v2.0.0.html) and
+  [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)
+  (`feat(engine): …`, `fix(app): …`, `docs: …`).
+- [release-please](https://github.com/googleapis/release-please) keeps a
+  release PR that bumps the version and writes the changelog. Merging it
+  tags `vX.Y.Z` and publishes the GitHub release; release binaries and
+  packages come later.
 
 ## Roadmap
 
-| Phase | Goal |
-|---|---|
-| 1 | Play with accompaniment: styles, chords, sampler, sound map |
-| 2 | Stage ready: library browser, registrations, setlists, pedals and controllers |
-| 3 | MIDI song player with lyrics |
-| 4 | Better sound: CLAP plugins, insert effects, articulations, streaming |
-| 5 | Musicality: full-keyboard chords, style presets, harmony, pads |
-| 6 | Record and connect: recording, microphone effects, MIDI out |
-| 7 | Advanced: VST3, score, drawbar organ and arpeggiator, style editor |
+| Phase | Content | Status |
+|---|---|---|
+| 1. Play with accompaniment | Styles, chords, sampler, sound map, the main screen | done |
+| 2. Stage ready | Library browser, registrations, setlists and stage mode, pedals and controllers | done |
+| 3. MIDI songs | The song player with lyrics, in the library, registrations and setlists | done |
+| 4. Better sound | CLAP plugins, insert effects, SFZ articulations, disk streaming | done |
+| 5. Musicality | Full-keyboard chords, style presets, Right 3, harmony and echo, phrase pads, stage text | done |
+| 6. Record and connect | Audio and MIDI recording, microphone with a voice chain, MIDI output | done |
+| 7. Advanced | VST3, the score, the drawbar organ and the arpeggiator, the style editor | in progress |
 
-## Building
+## Documentation
 
-```sh
-cargo test --workspace
-cargo build --release --workspace # the app and the plugin helper next to it
-cargo run --release -p fk-app     # the app
-```
+- [User guide](docs/user/README.md) (the source of the
+  [online guide](https://sanchezfauste.com/fauste-keys/guide/), which is
+  also available in Spanish, translated with AI; its screenshots are
+  taken from a scripted scene in every language)
+- [Technical documentation](docs/technical/README.md)
+- [Design spec](docs/superpowers/specs/2026-12-08-fauste-keys-design.md)
+  and [implementation plans](docs/superpowers/plans)
 
-The [user guide](docs/user/README.md) starts with
-[getting started](docs/user/getting-started.md). The app ships no
-sounds: [finding better sounds](docs/user/sounds.md) explains what
-libraries to look for and where they are published.
+## Working with AI agents
 
-The [technical documentation](docs/technical/README.md) describes how it
-works.
+The project is developed with Claude Code and the **superpowers** skills.
+[`CLAUDE.md`](CLAUDE.md) is the canonical guide for agents (rules,
+commands, invariants, workflow). [`AGENTS.md`](AGENTS.md) points other
+agents to it.
+
+The repository's `.claude/` folder adds hooks (bash and `jq`: Rust files
+are formatted on edit, release-managed files are protected, and the names
+of other products are kept out of commits) and two read-only review
+agents (real-time safety, documentation in step with the diff); see
+"Hooks and project agents" in `CLAUDE.md`.
+
+Install the skills from the official plugin marketplace inside Claude
+Code (`/plugin` → *superpowers*). Use them as follows:
+
+| Situation | Skill | How |
+|---|---|---|
+| A new feature or phase | `superpowers:brainstorming` | Explore the idea, agree the design, update the spec |
+| A spec is agreed | `superpowers:writing-plans` | Write `docs/superpowers/plans/<date>-<phase>-<plan>.md` with tasks, interfaces and a review focus |
+| Implementing a plan | `superpowers:executing-plans` (inline) or `superpowers:subagent-driven-development` | Task by task, with a ledger in `.superpowers/sdd/` |
+| Writing any code | `superpowers:test-driven-development` | Red, green, refactor; never skip the failing run |
+| A bug or a failing test | `superpowers:systematic-debugging` | Find the cause before changing code |
+| Before claiming done | `superpowers:verification-before-completion` | Run the checks and read the output |
+| After a plan | `superpowers:requesting-code-review` | A fresh reviewer on the most capable model reviews the whole branch |
+| Handling review findings | `superpowers:receiving-code-review` | Verify each finding, then fix it test-first |
+| Finishing | `superpowers:finishing-a-development-branch` | Green suite, then a pull request |
+
+## Disclaimer
+
+Fauste Keys, its documentation and all its interface texts and
+translations (English included) were developed with substantial help from
+AI tools and may contain errors.
+
+The program is provided "AS IS", without warranty of any kind, express
+or implied, including the warranties of merchantability, fitness for a
+particular purpose and non-infringement. You use it entirely at your own
+risk. To the maximum extent permitted by applicable law, the author and
+the contributors are not liable for any damages of any kind, whether
+direct, indirect, incidental or consequential, including interrupted or
+failed performances, loss of data, and damage to equipment or hearing
+caused by audio levels.
+
+You are solely responsible for checking that the program is fit for your
+use, and for holding the rights and licences for the styles, songs,
+sound libraries and plugins you use with it.
+
+This notice summarises, and does not replace, sections 15 and 16 of the
+[GNU General Public License](LICENSE) (disclaimer of warranty and
+limitation of liability).
 
 ## Licence
 
-GPL-3.0-or-later with an attribution term; see [`LICENSE`](LICENSE) and
-[`NOTICE`](NOTICE).
+Fauste Keys is free software, released under the
+[GNU General Public License](LICENSE) version 3 or (at your option) any
+later version (`GPL-3.0-or-later`). Copyright (C) 2026 Marc Sánchez
+Fauste.
+
+[`NOTICE`](NOTICE) adds one term, under section 7(b) of the licence:
+anyone who conveys the program, modified or not, must keep this
+attribution, with its link, in the program's About window (or the
+equivalent screen that shows credits to users):
+
+> [Fauste Keys](https://github.com/sanchezfauste/fauste-keys) by Marc Sánchez Fauste
+
+A modified version may present it as "Based on Fauste Keys by Marc
+Sánchez Fauste".
+
+The name and the logo may be used freely.
+
+Bundled third-party components keep their own licences:
+
+- the Inter font: SIL Open Font License 1.1,
+  [`OFL.txt`](crates/fk-app/assets/fonts/OFL.txt);
+- the Noto Music font: SIL Open Font License 1.1,
+  [`NotoMusic-OFL.txt`](crates/fk-app/assets/fonts/NotoMusic-OFL.txt);
+- the Phosphor icons: MIT,
+  [`Phosphor-MIT.txt`](crates/fk-app/assets/licenses/Phosphor-MIT.txt).
+
+The About window (the info button in the top bar) shows the version, the
+author attribution with the project link, the copyright, the licence, the
+disclaimer and the bundled notices.
