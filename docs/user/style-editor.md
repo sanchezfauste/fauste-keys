@@ -62,6 +62,8 @@ record in the chord you set there.
 
 ## Editing notes
 
+![The style editor: the sections of My Ballad, the parts of Main A with their note counts, record and clear buttons, and the note grid of the drum part](../images/guide/style-editor.png)
+
 Choose a part by its name in the parts list: below the list, its notes
 in the chosen section show on a **grid**, keys from bottom to top and
 time from left to right (on Rhythm 1 and 2 each row is a drum, named

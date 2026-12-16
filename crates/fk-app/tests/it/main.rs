@@ -4,6 +4,8 @@ mod fake;
 mod first_start;
 mod i18n;
 mod logging;
+#[cfg(feature = "screenshots")]
+mod screenshots;
 mod session;
 mod support;
 mod ui_controls;

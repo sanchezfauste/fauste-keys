@@ -13,6 +13,8 @@ the maximum number of voices.
 
 ## Audio
 
+![Settings, Audio: the audio host and device, the sample rate and buffer size that apply at the next start, Apply and restart audio, the status, latency, real-time priority and xruns, and the microphone](../images/guide/settings-audio.png)
+
 - **Audio host** and **Audio device**: the system's audio layer and the
   output to play on. "Default" follows the system's choice. The lists are
   read when the tab opens; **Refresh** reads them again (after plugging in
@@ -36,6 +38,8 @@ the maximum number of voices.
   [Singing through the app](microphone.md).
 
 ## MIDI
+
+![Settings, MIDI: the input ports, the touch response and its curve, the MIDI output port, what is sent to it, and local echo](../images/guide/settings-midi.png)
 
 - **Input ports**: every port, or only the ones ticked. A port that is
   not plugged in stays in the list, marked "(not connected)", and opens
@@ -65,6 +69,8 @@ Pedals, controls and computer keys are set in **Controls**.
 
 ## Controls
 
+![Settings, Controls: the switch threshold, hysteresis and debounce, Restore all defaults, and each action with its MIDI control and computer key, the buttons to learn, remove and reset them](../images/guide/settings-controls.png)
+
 - **Switch threshold**, **Switch hysteresis**, **Debounce (ms)**: how a
   pedal or controller used as a switch counts a press. It turns on at the
   threshold, off below the threshold minus the hysteresis, and a press
@@ -89,6 +95,8 @@ Pedals, controls and computer keys are set in **Controls**.
   drawbar (0–8) on every part playing the drawbar organ.
 
 ## Arranger
+
+![Settings, Arranger: the chord mode and window, the split point, the harmony type and volume, the four pads, the late fill point, taps for tap tempo, slots per bank and the arranger switches](../images/guide/settings-arranger.png)
 
 - **Chord mode**: *Single finger*, the default (one key plays a major
   chord; a white key to its left makes it a seventh, a black key minor,
@@ -135,6 +143,8 @@ Pedals, controls and computer keys are set in **Controls**.
 
 ## Sound
 
+![Settings, Sound: the sound libraries, plugin instruments, substituted style sounds, voices and effects](../images/guide/settings-sound.png)
+
 - **Where to find sounds** opens [the guide to finding better
   sounds](sounds.md) in your browser.
 - **Sound libraries**: each loaded file with its number of sounds, the
@@ -165,6 +175,8 @@ Pedals, controls and computer keys are set in **Controls**.
 
 ## Library
 
+![Settings, Library: the library folders, Add a folder…, Rescan and the count of files indexed](../images/guide/settings-library.png)
+
 - The **folders** the library indexes (styles and MIDI songs), each with a button to
   remove it, and **Add a folder…**. Subfolders are included.
 - **Rescan** reads the folders again now (the library also does it when
@@ -173,6 +185,8 @@ Pedals, controls and computer keys are set in **Controls**.
   could not be read. See [the library](library.md).
 
 ## Interface
+
+![Settings, Interface: the language, the interface scale, stage mode, the lyrics size on stage, the shortest note in a score and the live staff's bars](../images/guide/settings-interface.png)
 
 - **Language**: the system's, or one of the translations. The screen
   changes at once.
