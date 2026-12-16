@@ -1150,3 +1150,41 @@ fn pressure_presses_a_held_key_into_the_felt() {
     let back = depth_after(1.15, true, 100, 0, 500.0);
     assert_eq!(back, 1.0, "easing off lets it rise to the keybed");
 }
+
+fn shadow(black: f32, white: f32) -> (egui::Rect, u8) {
+    use egui::{Rect, pos2, vec2};
+    let board = Rect::from_min_size(pos2(0.0, 0.0), vec2(1040.0, 110.0));
+    fk_app::ui::keyboard::black_key_shadow(board, 61, black, white).unwrap()
+}
+
+#[test]
+fn a_black_key_casts_a_longer_darker_shadow_on_a_white_key_gone_down() {
+    let (rest, a) = shadow(0.0, 0.0);
+    let (down, b) = shadow(0.0, 1.0);
+    assert!(down.bottom() > rest.bottom() + 2.0, "{rest:?} {down:?}");
+    assert!(down.right() > rest.right(), "{rest:?} {down:?}");
+    assert!(b > a + 30, "{a} {b}");
+}
+
+#[test]
+fn a_black_key_gone_down_casts_a_tighter_lighter_shadow() {
+    let (rest, a) = shadow(0.0, 0.0);
+    let (down, b) = shadow(1.0, 0.0);
+    assert!(down.bottom() < rest.bottom(), "{rest:?} {down:?}");
+    assert!(down.width() < rest.width());
+    assert!(b < a, "{a} {b}");
+}
+
+#[test]
+fn a_black_key_casts_no_shadow_outside_the_keys() {
+    use egui::{Rect, pos2, vec2};
+    let board = Rect::from_min_size(pos2(0.0, 0.0), vec2(1040.0, 110.0));
+    assert!(
+        fk_app::ui::keyboard::black_key_shadow(board, 60, 0.0, 0.0).is_none(),
+        "a white key"
+    );
+    assert!(
+        fk_app::ui::keyboard::black_key_shadow(board, 10, 0.0, 0.0).is_none(),
+        "off the 88 keys"
+    );
+}
