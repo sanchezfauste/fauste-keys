@@ -10,6 +10,7 @@ mod config;
 mod control;
 mod harmony;
 mod insert;
+mod mixer;
 mod organ;
 mod pads;
 mod recognize;

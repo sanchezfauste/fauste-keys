@@ -110,6 +110,7 @@ fields, unknown fields are ignored with a warning, and then
 | `library.folders` | none | at most 64; the rest dropped with a warning (schema 2: `library.style_folders`) |
 | `library.max_results` | 500 | 10..=5000 |
 | `registration.slots_per_bank` | 8 | 1..=16 |
+| `mixer.remembered_files` | 1000 | 0..=100 000; style and song files whose part mixer overrides `mixes.json` keeps (least recently used dropped first; 0 keeps none) |
 | `registration.freeze` | none | any of `Style`, `Sounds`, `Split`, `Transpose`, `Effects`; a group listed twice is kept once, with a warning |
 | `setlists.active` | empty | the name of the setlist in use; empty or unknown = the first |
 | `limits.max_style_file_bytes` | 8 MiB | 64 KiB..=64 MiB |
@@ -137,6 +138,7 @@ fields, unknown fields are ignored with a warning, and then
 | `tuning.plugin_deadline_ratio` | 0.5 | 0.1..=0.9; the share of a block the render waits for a plugin |
 | `tuning.plugin_events_per_block` | 1024 | 64..=65 536; events one block of a plugin part holds, and those kept while the plugin is busy |
 | `tuning.plugin_scan_timeout_ms` | 10 000 | 1000..=120 000; how long one plugin file has to answer a scan |
+| `tuning.mix_save_delay_ms` | 1000 | 100..=10 000; how long the part mixer's faders rest before `mixes.json` is saved |
 | `tuning.plugin_misses_to_drop` | 50 | 1..=10 000; blocks a plugin may miss in a row before its part falls back to the sampler |
 
 ## The sound map file

@@ -49,6 +49,7 @@ pub struct Config {
     pub score: ScoreConfig,
     pub arpeggiator: ArpeggiatorConfig,
     pub editor: EditorConfig,
+    pub mixer: MixerConfig,
 }
 
 /// Which input channel the microphone is read from (Phase 6, R48).
@@ -366,6 +367,7 @@ impl Default for Config {
             score: ScoreConfig::default(),
             arpeggiator: ArpeggiatorConfig::default(),
             editor: EditorConfig::default(),
+            mixer: MixerConfig::default(),
         }
     }
 }
@@ -686,6 +688,23 @@ pub struct PluginsConfig {
     pub folders: Vec<String>,
 }
 
+/// The part mixer (part mixer design).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MixerConfig {
+    /// Style and song files whose volume overrides are remembered; 0 keeps
+    /// none. Default 1000; 0..=100 000.
+    pub remembered_files: u32,
+}
+
+impl Default for MixerConfig {
+    fn default() -> Self {
+        Self {
+            remembered_files: 1000,
+        }
+    }
+}
+
 /// Registration banks (Phase 2 design §2.2).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -834,6 +853,9 @@ pub struct Tuning {
     /// How long one plugin file has to answer a scan. Default 10 000;
     /// 1000..=120 000 ms.
     pub plugin_scan_timeout_ms: u32,
+    /// How long the part mixer's faders rest before their memory is
+    /// saved. Default 1000; 100..=10 000 ms.
+    pub mix_save_delay_ms: u32,
 }
 
 impl Default for Tuning {
@@ -855,6 +877,7 @@ impl Default for Tuning {
             plugin_misses_to_drop: 50,
             plugin_events_per_block: 1024,
             plugin_scan_timeout_ms: 10_000,
+            mix_save_delay_ms: 1000,
         }
     }
 }
@@ -1175,6 +1198,20 @@ impl Config {
             100,
             60_000,
             "tuning.release_tail_limit_ms",
+            &mut w,
+        );
+        clamp_to(
+            &mut t.mix_save_delay_ms,
+            100,
+            10_000,
+            "tuning.mix_save_delay_ms",
+            &mut w,
+        );
+        clamp_to(
+            &mut self.mixer.remembered_files,
+            0,
+            100_000,
+            "mixer.remembered_files",
             &mut w,
         );
         clamp_to(
