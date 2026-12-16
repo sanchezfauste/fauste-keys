@@ -743,3 +743,82 @@ fn r59_a_drawbar_controller_moves_that_drawbar_on_every_organ_part() {
         assert_eq!(snap.organs[1], None);
     }
 }
+
+mod mix {
+    use super::*;
+    use fk_model::mixer::MixTarget;
+    use fk_model::registration::Registration;
+
+    fn set(rig: &mut Rig, p: u8, value: Option<u8>) {
+        rig.send(Command::SetMixVolume {
+            target: MixTarget::Style(p),
+            value,
+        });
+        rig.tick(10);
+    }
+
+    #[test]
+    fn r71_a_registration_restores_the_mix() {
+        let (mut rig, r) = rig_with(Config::default());
+        set(&mut rig, 2, Some(40));
+        store(&mut rig, 0, "Mix");
+        rig.send(Command::ResetMix { song: false });
+        rig.tick(10);
+        assert_eq!(rig.snap().style_overrides[2], None);
+        act(&mut rig, ControlAction::Registration(0));
+        assert_eq!(rig.snap().style_overrides[2], Some(40));
+        assert_eq!(rig.h.telemetry.style_volume(2), 40);
+        let snap = rig.snap();
+        let e = snap
+            .mixes
+            .entries()
+            .iter()
+            .find(|e| e.path == r.to_string_lossy());
+        assert_eq!(
+            e.map(|e| e.volumes.get(2).copied().flatten()),
+            Some(Some(40))
+        );
+    }
+
+    #[test]
+    fn r71_a_registration_brings_its_mix_with_its_style() {
+        let (mut rig, _) = rig_with(Config::default());
+        set(&mut rig, 2, Some(40));
+        store(&mut rig, 0, "Mix");
+        set(&mut rig, 2, Some(70));
+        let other = rig.file("O.sty", &style_file());
+        rig.send(Command::OpenStyle(other));
+        rig.tick(10);
+        rig.tick(10);
+        act(&mut rig, ControlAction::Registration(0));
+        rig.tick(10);
+        assert_eq!(rig.snap().style_overrides[2], Some(40));
+    }
+
+    #[test]
+    fn an_old_registration_keeps_the_remembered_mix() {
+        let (mut rig, r) = rig_with(Config::default());
+        let mut bank = Bank::new("Old");
+        bank.slots = vec![Some(Registration {
+            name: "Old".into(),
+            style: Some(r.to_string_lossy().into_owned()),
+            ..Registration::default()
+        })];
+        rig.send(Command::SetBanks(vec![bank]));
+        rig.tick(10);
+        set(&mut rig, 2, Some(40));
+        act(&mut rig, ControlAction::Registration(0));
+        assert_eq!(rig.snap().style_overrides[2], Some(40));
+    }
+
+    #[test]
+    fn r71_a_frozen_style_group_leaves_the_mix() {
+        let mut cfg = Config::default();
+        cfg.registration.freeze = vec![FreezeGroup::Style];
+        let (mut rig, _) = rig_with(cfg);
+        store(&mut rig, 0, "Plain");
+        set(&mut rig, 2, Some(40));
+        act(&mut rig, ControlAction::Registration(0));
+        assert_eq!(rig.snap().style_overrides[2], Some(40));
+    }
+}

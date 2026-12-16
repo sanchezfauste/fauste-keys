@@ -113,6 +113,11 @@ pub struct Registration {
     /// Bit c: song channel c muted / soloed.
     pub song_mutes: u16,
     pub song_solos: u16,
+    /// The part mixer's overrides of the style's parts and the song's
+    /// channels (R71); `None` (a registration stored before the mixer)
+    /// leaves the remembered mix alone.
+    pub style_volumes: Option<[Option<u8>; 8]>,
+    pub song_volumes: Option<[Option<u8>; 16]>,
 }
 
 impl Default for Registration {
@@ -143,6 +148,8 @@ impl Default for Registration {
             song_tempo_ratio: 100,
             song_mutes: 0,
             song_solos: 0,
+            style_volumes: None,
+            song_volumes: None,
         }
     }
 }
@@ -162,6 +169,10 @@ impl Registration {
                 o.sanitize();
             }
             p.arp.sanitize();
+        }
+        let volumes = self.style_volumes.iter_mut().flatten();
+        for v in volumes.chain(self.song_volumes.iter_mut().flatten()) {
+            *v = v.map(|v| v.min(127));
         }
         for db in [
             &mut self.eq_low_db,

@@ -59,12 +59,6 @@ impl ChannelMix {
             .or_else(|| self.file.get(i).copied())
             .unwrap_or(FILE_DEFAULT_VOLUME)
     }
-
-    /// A new file: every file volume back to the default; the overrides
-    /// stay until the conductor sends the new file's.
-    pub fn new_file(&mut self) {
-        self.file = [FILE_DEFAULT_VOLUME; CHANNELS];
-    }
 }
 
 /// A fader of the part mixer.

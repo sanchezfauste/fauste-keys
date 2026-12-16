@@ -28,10 +28,7 @@ fn r69_shown_starts_at_the_general_midi_default() {
     let mut m = ChannelMix::default();
     assert_eq!(m.shown(3), 100);
     m.file_volume(3, 70);
-    m.set_override(4, Some(20));
-    m.new_file();
-    assert_eq!(m.shown(3), 100);
-    assert_eq!(m.shown(4), 20, "overrides are the conductor's to change");
+    assert_eq!(m.shown(3), 70);
 }
 
 #[test]
@@ -49,7 +46,6 @@ fn r69_no_allocation() {
     assert_no_alloc::assert_no_alloc(|| {
         m.set_override(1, Some(3));
         m.file_volume(1, 9);
-        m.new_file();
         m.shown(1);
     });
 }

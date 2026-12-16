@@ -410,6 +410,8 @@ pub struct Conductor {
     shown_mixes: Arc<fk_model::mixer::MixMemory>,
     mixes_revision: u64,
     mix_dirty_at: Option<Instant>,
+    /// Changed where no time is at hand (a recall): the next round dates it.
+    mix_unsaved: bool,
     /// The bank name and slot last recalled.
     recalled: Option<(String, u8)>,
     setlists: Vec<Setlist>,
@@ -555,6 +557,7 @@ impl Conductor {
             shown_mixes: Arc::default(),
             mixes_revision: 0,
             mix_dirty_at: None,
+            mix_unsaved: false,
             recalled: None,
             setlists: Vec::new(),
             shown_setlists: Arc::new(Vec::new()),
@@ -1792,9 +1795,46 @@ impl Conductor {
         self.mix_dirty_at = Some(now);
     }
 
+    /// R71: a registration's mix becomes the remembered mix of its style
+    /// and song (the loaded ones when it keeps them), and applies at once
+    /// to a file already loaded; the load applies it otherwise.
+    fn recall_mix(&mut self, reg: &Registration) {
+        let limit = self.config.mixer.remembered_files as usize;
+        let sets = [
+            (
+                false,
+                reg.style_volumes.as_ref().map(<[Option<u8>; 8]>::as_slice),
+                reg.style.clone(),
+            ),
+            (
+                true,
+                reg.song_volumes.as_ref().map(<[Option<u8>; 16]>::as_slice),
+                reg.song.clone(),
+            ),
+        ];
+        for (song, volumes, path) in sets {
+            let Some(volumes) = volumes else {
+                continue;
+            };
+            let loaded = self.mix_path(song);
+            let Some(path) = path.or_else(|| loaded.clone()) else {
+                continue;
+            };
+            self.mixes.remember(&path, volumes, limit);
+            self.mix_unsaved = true;
+            if loaded.as_deref() == Some(path.as_str()) {
+                self.apply_mix(song);
+            }
+        }
+        self.shown_mixes = Arc::new(self.mixes.clone());
+    }
+
     /// Saves the mixes once the faders have rested for the configured
     /// delay: one write per gesture, from the mouse or a controller.
     fn save_mixes_when_rested(&mut self, now: Instant) {
+        if std::mem::take(&mut self.mix_unsaved) {
+            self.mix_dirty_at = Some(now);
+        }
         let delay = Duration::from_millis(u64::from(self.config.tuning.mix_save_delay_ms));
         if let Some(at) = self.mix_dirty_at
             && now.saturating_duration_since(at) >= delay
@@ -1924,6 +1964,8 @@ impl Conductor {
             song_tempo_ratio: if song_front { self.song_ratio } else { 100 },
             song_mutes: if song_front { self.song_mutes } else { 0 },
             song_solos: if song_front { self.song_solos } else { 0 },
+            style_volumes: Some(self.style_overrides),
+            song_volumes: song_front.then_some(self.song_overrides),
         }
     }
 
@@ -2100,6 +2142,7 @@ impl Conductor {
         self.request(Request::SetSyncStop(reg.sync_stop));
         self.request(Request::Accompaniment(reg.accompaniment));
         if style {
+            self.recall_mix(&reg);
             // Absolute: a second recall in the same round must not undo
             // this one (the transport view lags the requests sent).
             self.request(Request::SetMutes(reg.mutes));
