@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "crates/fk-plugins/test-sine"]
-exclude = ["fuzz", "vendor"]
+exclude = ["fuzz"]
 
 [workspace.package]
 version = "0.1.0"
@@ -26,28 +26,28 @@ directories = "6.0.0"
 tracing = "0.1.44"
 proptest = "1.11.0"
 tempfile = "3.27.0"
-jiff = "0.2"
+jiff = "1"
 clap-sys = "0.6.0"
 vst3 = "0.3"
 libloading = "0.9.1"
 memmap2 = "0.9.12"
-base64 = "0.22"
+base64 = "0.23"
 assert_no_alloc = "1.1.2"
 rtrb = "0.4.1"
 crossbeam-channel = "0.5.17"
 arc-swap = "1.9.5"
-rusqlite = { version = "0.43.0", features = ["bundled"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 midir = "0.11.2"
 thread-priority = "3.1.1"
 fk-control = { path = "crates/fk-control" }
 cpal = { version = "0.18.2", features = ["realtime"] }
 fk-plugins = { path = "crates/fk-plugins" }
 fk-app = { path = "crates/fk-app" }
-eframe = { version = "0.37.0", default-features = false, features = ["accesskit", "default_fonts", "glow", "links", "wayland", "x11", "persistence"] }
-egui = "0.37.0"
-egui_extras = "0.37.0"
-egui-phosphor = { version = "0.14.0", features = ["regular", "fill"] }
-egui_kittest = "0.37.0"
+eframe = { version = "0.38.0", default-features = false, features = ["accesskit", "default_fonts", "glow", "links", "wayland", "x11", "persistence"] }
+egui = "0.38.0"
+egui_extras = "0.38.0"
+egui-phosphor = { version = "0.15.0", features = ["regular", "fill"] }
+egui_kittest = "0.38.0"
 rfd = "0.18.0"
 pollster = "1.0.1"
 fluent-bundle = "0.16.0"
@@ -80,7 +80,3 @@ debug = false
 [profile.release]
 panic = "unwind"
 
-# `egui-phosphor` 0.14.0 targets egui 0.36. The vendored copy only raises the
-# egui requirement to 0.37 (see vendor/egui-phosphor/VENDORED.md).
-[patch.crates-io]
-egui-phosphor = { path = "vendor/egui-phosphor" }
