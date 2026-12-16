@@ -108,6 +108,7 @@ pub struct EditorView {
     pub dirty: bool,
     pub tempo: u32,
     pub meter: (u8, u8),
+    pub ticks_per_quarter: u16,
     pub sections: Vec<SectionView>,
     pub setups: [PartSetup; PARTS as usize],
     pub source: Option<SourceView>,
@@ -474,6 +475,7 @@ impl Editor {
             dirty: self.dirty,
             tempo: s.tempo,
             meter: s.time_signature,
+            ticks_per_quarter: s.ticks_per_quarter,
             sections: s
                 .sections
                 .iter()

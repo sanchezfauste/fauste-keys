@@ -88,10 +88,18 @@ pub fn harness() -> (Harness<'static, AppUi>, Arc<FakeController>) {
 }
 
 pub fn harness_in(lang: &str) -> (Harness<'static, AppUi>, Arc<FakeController>) {
+    harness_sized(lang, egui::vec2(1280.0, 800.0))
+}
+
+/// A harness with a window of `size` (the style editor needs a tall one).
+pub fn harness_sized(
+    lang: &str,
+    size: egui::Vec2,
+) -> (Harness<'static, AppUi>, Arc<FakeController>) {
     let fake = Arc::new(FakeController::default());
     let app = AppUi::new(fake.clone(), I18n::new(Some(lang)));
     let mut h = Harness::builder()
-        .with_size(egui::vec2(1280.0, 800.0))
+        .with_size(size)
         .with_step_dt(0.02)
         .build_ui_state(|ui, app: &mut AppUi| app.ui(ui), app);
     h.run_steps(2);

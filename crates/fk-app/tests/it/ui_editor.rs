@@ -16,7 +16,7 @@ use fk_model::section::{Section, Variation};
 use egui_kittest::Harness;
 use fk_app::ui::app::AppUi;
 
-use crate::fake::{FakeController, harness};
+use crate::fake::FakeController;
 
 const MAIN_A: Section = Section::Main(Variation::A);
 const MAIN_B: Section = Section::Main(Variation::B);
@@ -46,6 +46,7 @@ fn view() -> EditorView {
         dirty: true,
         tempo: 12_000,
         meter: (4, 4),
+        ticks_per_quarter: 480,
         sections: vec![a, section(MAIN_B, 2)],
         setups: [PartSetup::default(); 8],
         source: None,
@@ -57,7 +58,7 @@ fn view() -> EditorView {
 }
 
 fn editor_harness(v: Option<EditorView>) -> (Harness<'static, AppUi>, Arc<FakeController>) {
-    let (mut h, fake) = harness();
+    let (mut h, fake) = crate::fake::harness_sized("en-US", egui::vec2(1280.0, 1600.0));
     fake.set(|s| s.editor = v.map(Arc::new));
     h.run_steps(2);
     h.get_by_role_and_label(Role::Button, "Style editor")
@@ -99,6 +100,9 @@ fn edits(fake: &FakeController) -> Vec<Command> {
                     | Command::EditorClose
                     | Command::EditorRecord(_)
                     | Command::EditorSave(_)
+                    | Command::EditorUndo
+                    | Command::EditorRedo
+                    | Command::EditorPlay(_)
             )
         })
         .collect()
@@ -250,5 +254,209 @@ fn r64_a_parts_sound_is_set() {
             ..*setup
         },
         PartSetup::default()
+    );
+}
+
+// The grid's geometry (ui/grid.rs): a 110-point key column, rows 14
+// points high, 25 rows from the lowest shown key up, 48 points a quarter.
+const LABEL_W: f32 = 110.0;
+const ROW_H: f32 = 14.0;
+const ROWS: u8 = 25;
+const QUARTER: f32 = 48.0;
+/// The fixture's Bass note is key 40: the grid starts four keys below.
+const LOW: u8 = 36;
+
+fn grid_at(h: &Harness<'static, AppUi>, tick: u32, key: u8) -> egui::Pos2 {
+    let r = h.get_by_label("Note grid of Bass").rect();
+    let row = f32::from(LOW + ROWS - 1 - key);
+    egui::pos2(
+        r.left() + LABEL_W + tick as f32 / 480.0 * QUARTER,
+        r.top() + row * ROW_H + ROW_H / 2.0,
+    )
+}
+
+fn bass_grid() -> (Harness<'static, AppUi>, Arc<FakeController>) {
+    let (mut h, fake) = editor_harness(Some(view()));
+    h.get_by_label("Bass").click();
+    h.run_steps(2);
+    (h, fake)
+}
+
+fn notes_sent(fake: &FakeController) -> Vec<Vec<RecordedNote>> {
+    edits(fake)
+        .into_iter()
+        .filter_map(|c| match c {
+            Command::Editor(EditorEdit::SetNotes {
+                section: MAIN_A,
+                part: 2,
+                notes,
+            }) => Some(notes),
+            _ => None,
+        })
+        .collect()
+}
+
+fn n(start: u32, end: u32, key: u8, vel: u8) -> RecordedNote {
+    RecordedNote {
+        start,
+        end,
+        key,
+        vel,
+    }
+}
+
+/// A press and release at one point.
+fn click_at(h: &mut Harness<'static, AppUi>, at: egui::Pos2) {
+    h.hover_at(at);
+    h.run_steps(1);
+    h.drag_at(at);
+    h.run_steps(1);
+    h.drop_at(at);
+    h.run_steps(1);
+}
+
+fn drag(h: &mut Harness<'static, AppUi>, from: egui::Pos2, by: egui::Vec2) {
+    h.drag_at(from);
+    h.run_steps(1);
+    for k in 1..=3 {
+        h.hover_at(from + by * (k as f32 / 3.0));
+        h.run_steps(1);
+    }
+    h.drop_at(from + by);
+    h.run_steps(2);
+}
+
+#[test]
+fn r66_a_click_on_the_grid_adds_a_note_one_grid_step_long() {
+    let (mut h, fake) = bass_grid();
+    let at = grid_at(&h, 960, 43) + egui::vec2(2.0, 0.0);
+    click_at(&mut h, at);
+    h.run_steps(2);
+    assert_eq!(
+        notes_sent(&fake),
+        vec![vec![n(0, 480, 40, 100), n(960, 1080, 43, 100)]]
+    );
+}
+
+#[test]
+fn r66_a_selected_note_is_deleted() {
+    let (mut h, fake) = bass_grid();
+    let at = grid_at(&h, 100, 40);
+    click_at(&mut h, at);
+    h.run_steps(2);
+    h.key_press(egui::Key::Delete);
+    h.run_steps(2);
+    assert_eq!(notes_sent(&fake), vec![Vec::<RecordedNote>::new()]);
+}
+
+#[test]
+fn r66_a_note_is_moved_and_lengthened_by_dragging() {
+    let (mut h, fake) = bass_grid();
+    let body = grid_at(&h, 240, 40);
+    drag(&mut h, body, egui::vec2(QUARTER, -2.0 * ROW_H));
+    assert_eq!(notes_sent(&fake), vec![vec![n(480, 960, 42, 100)]]);
+    let edge = grid_at(&h, 470, 40);
+    drag(&mut h, edge, egui::vec2(QUARTER, 0.0));
+    assert_eq!(notes_sent(&fake).get(1), Some(&vec![n(0, 960, 40, 100)]));
+}
+
+#[test]
+fn r66_the_selections_velocity_is_set() {
+    let (mut h, fake) = bass_grid();
+    let at = grid_at(&h, 100, 40);
+    click_at(&mut h, at);
+    h.run_steps(2);
+    drag_up(&mut h, "Velocity of the selected notes");
+    let sent = notes_sent(&fake);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert!(sent[0][0].vel > 100);
+}
+
+#[test]
+fn r66_a_section_plays_on_its_own_and_stops() {
+    let (mut h, fake) = editor_harness(Some(view()));
+    h.get_by_role_and_label(Role::Button, "Play Main A").click();
+    h.run_steps(2);
+    fake.set(|s| {
+        let mut v = view();
+        v.playing = Some(MAIN_A);
+        s.editor = Some(Arc::new(v));
+    });
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, "Stop playing")
+        .click();
+    h.run_steps(2);
+    let sent: Vec<String> = text(
+        fake.commands()
+            .iter()
+            .filter(|c| matches!(c, Command::EditorPlay(_))),
+    );
+    assert_eq!(
+        sent,
+        text(&[Command::EditorPlay(Some(MAIN_A)), Command::EditorPlay(None)])
+    );
+}
+
+#[test]
+fn r68_undo_and_redo_by_button_and_key() {
+    let mut v = view();
+    v.can_undo = true;
+    v.can_redo = true;
+    let (mut h, fake) = editor_harness(Some(v));
+    h.get_by_role_and_label(Role::Button, "Undo").click();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, "Redo").click();
+    h.run_steps(2);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    h.run_steps(2);
+    h.key_press_modifiers(
+        egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+        egui::Key::Z,
+    );
+    h.run_steps(2);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Y);
+    h.run_steps(2);
+    let sent: Vec<String> = text(
+        fake.commands()
+            .iter()
+            .filter(|c| matches!(c, Command::EditorUndo | Command::EditorRedo)),
+    );
+    assert_eq!(
+        sent,
+        text(&[
+            Command::EditorUndo,
+            Command::EditorRedo,
+            Command::EditorUndo,
+            Command::EditorRedo,
+            Command::EditorRedo
+        ])
+    );
+}
+
+#[test]
+fn r67_a_parts_rules_are_edited() {
+    let (mut h, fake) = bass_grid();
+    h.get_by_label("Transposition rules of Bass").click();
+    h.run_steps(2);
+    h.get_by_label("Middle range: note table").click();
+    h.run_steps(2);
+    h.get_by_label("Bypass").click();
+    h.run_steps(2);
+    let rules: Vec<_> = edits(&fake)
+        .into_iter()
+        .filter_map(|c| match c {
+            Command::Editor(EditorEdit::SetRules {
+                section: MAIN_A,
+                part: 2,
+                rules,
+            }) => Some(rules),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rules.len(), 1);
+    assert_eq!(rules[0].rules[1].ntt, fk_model::transpose::Ntt::Bypass);
+    assert_eq!(
+        rules[0].rules[0],
+        fk_model::transpose::ChannelRules::default_for_part(2).rules[0]
     );
 }
