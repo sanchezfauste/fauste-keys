@@ -815,6 +815,10 @@ the synth up to the message's frame, so style events are sample-accurate.
   a block, events dropped, garbage waiting, retire overflows, style SysEx
   ignored, style events on foreign channels; and the song's state
   (`SongState`), tick, bar, beat and tempo (BPM × 100, ratio applied);
+  each held input key's note-on velocity and pressure (`key_velocity`,
+  `key_pressure`, 0 for a key that is up; the pressure is the stronger of
+  its polyphonic and the channel aftertouch), which move the on-screen
+  keyboard's keys (`ui::keyboard::key_depth`);
   the volume each part mixer fader shows, a byte per channel
   (`style_volumes`, `song_volumes_low`, `song_volumes_high`);
   and, from the streaming reader, `stream_frames` and

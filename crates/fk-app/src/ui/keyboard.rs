@@ -77,18 +77,58 @@ const WHITE_SINK: f32 = 0.035;
 /// How much of the board's height a held black key's front tilts away.
 const BLACK_SINK: f32 = 0.04;
 
-/// The visible face of `note` while held: as on a piano the key tilts
-/// down, so its front shows less (at least a point, on a key at least
-/// two points long; never past the key).
-/// `None` outside the 88 keys.
-pub fn held_face(board: Rect, note: u8) -> Option<Rect> {
+/// How long a released key takes to rise from the keybed, as a piano's
+/// key returns under its own weight.
+pub const RISE_SECONDS: f32 = 0.08;
+/// How long a key takes to reach the keybed: the softest note's and the
+/// hardest's. A piano's key always goes down to the keybed for the hammer
+/// to fly; how hard it is struck is how fast it gets there.
+const SLOWEST_SECONDS: f32 = 0.12;
+const FASTEST_SECONDS: f32 = 0.012;
+/// How much further than the keybed full pressure (aftertouch) presses a
+/// key into the felt, in depths.
+pub const PRESSURE_DEPTH: f32 = 0.15;
+/// The velocity a held key moves at while its own is not known yet.
+const UNKNOWN_VELOCITY: u8 = 100;
+
+/// One step of a key's motion: its depth (0 up, 1 at the keybed, past 1
+/// pressed into the felt) after `dt` seconds, moving towards the keybed
+/// at the speed its `velocity` gives while `held` (and on into the felt
+/// with its `pressure`), and rising when let go.
+pub fn key_depth(depth: f32, held: bool, velocity: u8, pressure: u8, dt: f32) -> f32 {
+    let target = if held {
+        1.0 + PRESSURE_DEPTH * f32::from(pressure.min(127)) / 127.0
+    } else {
+        0.0
+    };
+    let dt = dt.max(0.0);
+    if depth < target {
+        let v = if velocity == 0 {
+            UNKNOWN_VELOCITY
+        } else {
+            velocity.min(127)
+        };
+        let hardness = f32::from(v - 1) / 126.0;
+        let seconds = SLOWEST_SECONDS - (SLOWEST_SECONDS - FASTEST_SECONDS) * hardness;
+        (depth + dt / seconds).min(target)
+    } else {
+        (depth - dt / RISE_SECONDS).max(target)
+    }
+}
+
+/// The visible face of `note` at `depth` (0 up, 1 at the keybed, past 1
+/// pressed into the felt): as on a piano the key tilts down, so its front
+/// shows less (at least a point at the keybed, on a key at least two
+/// points long; never past the key). `None` outside the 88 keys.
+pub fn held_face(board: Rect, note: u8, depth: f32) -> Option<Rect> {
     let r = key_rect(board, note)?;
     let sink = if is_black(note) {
         BLACK_SINK
     } else {
         WHITE_SINK
     };
-    let bottom = (r.bottom() - (board.height() * sink).max(1.0))
+    let depth = depth.max(0.0);
+    let bottom = (r.bottom() - (board.height() * sink * depth).max(depth.min(1.0)))
         .max(r.top() + 1.0)
         .min(r.bottom());
     Some(Rect::from_min_max(r.min, pos2(r.right(), bottom)))
@@ -100,6 +140,11 @@ const EBONY_TOP: Color32 = Color32::from_rgb(26, 26, 29);
 const EBONY_SHEEN: Color32 = Color32::from_rgb(58, 58, 63);
 const CASE: Color32 = Color32::from_rgb(40, 38, 38);
 const FELT: Color32 = Color32::from_rgb(112, 24, 32);
+
+/// An alpha from a value in 0–255.
+fn alpha(v: f32) -> u8 {
+    v.round().clamp(0.0, 255.0) as u8
+}
 
 /// A corner radius in whole points, as egui stores them.
 fn corner(r: f32) -> u8 {
@@ -189,9 +234,30 @@ pub struct KeyboardView {
     lit: Vec<u8>,
     /// The key the mouse holds down.
     pressed: Option<u8>,
+    /// Each key's depth as last drawn (see [`key_depth`]); empty until
+    /// the first frame.
+    depth: Vec<f32>,
 }
 
 impl KeyboardView {
+    /// Moves every key one frame towards where the input holds it (see
+    /// [`key_depth`]), and asks for the next frame while one moves.
+    fn move_keys(&mut self, ui: &Ui, keys: [u64; 2], t: &fk_engine::Telemetry) {
+        let dt = ui.input(|i| i.stable_dt).clamp(0.0, 0.1);
+        self.depth.resize(128, 0.0);
+        let mut moving = false;
+        for (note, d) in (0u8..).zip(self.depth.iter_mut()) {
+            let on = held(keys, note);
+            let next = key_depth(*d, on, t.key_velocity(note), t.key_pressure(note), dt);
+            let rest = key_depth(next, on, t.key_velocity(note), t.key_pressure(note), 1.0);
+            moving |= (next - rest).abs() > f32::EPSILON;
+            *d = next;
+        }
+        if moving {
+            ui.ctx().request_repaint();
+        }
+    }
+
     pub fn lit_keys(&self) -> Vec<u8> {
         self.lit.clone()
     }
@@ -235,7 +301,7 @@ impl KeyboardView {
     pub fn show(
         &mut self,
         ui: &mut Ui,
-        keys: [u64; 2],
+        telemetry: &fk_engine::Telemetry,
         split: u8,
         chord_zone: bool,
         names: (&str, &str),
@@ -249,6 +315,10 @@ impl KeyboardView {
         self.mouse(&response, board, play);
         let shown = self.drag.unwrap_or(split);
         self.lit.clear();
+        let keys = telemetry.keys();
+        self.move_keys(ui, keys, telemetry);
+        let depth_of =
+            |depth: &[f32], note: u8| depth.get(usize::from(note)).copied().unwrap_or(0.0);
         let painter = ui.painter_at(board.expand(1.0));
         let w = board.width() / WHITE_KEYS;
         let h = board.height();
@@ -270,28 +340,34 @@ impl KeyboardView {
             let Some(r) = key_rect(board, note) else {
                 continue;
             };
-            let down = held(keys, note);
-            if down {
+            if held(keys, note) {
                 self.lit.push(note);
             }
+            // How far down the key is: 0 up, 1 at the keybed.
+            let d = depth_of(&self.depth, note);
+            let k = d.min(1.0);
             let r = r.shrink2(vec2(0.5, 0.0));
-            // A held key tilts down: its face is shorter, and the case
+            // A key going down tilts: its face is shorter, and the case
             // shows in the gap it leaves at the front.
-            let face = if down {
-                held_face(board, note).map_or(r, |f| f.shrink2(vec2(0.5, 0.0)))
+            let face = if d > 0.0 {
+                held_face(board, note, d).map_or(r, |f| f.shrink2(vec2(0.5, 0.0)))
             } else {
                 r
             };
-            let fill = if down {
-                tint(note, IVORY).lerp_to_gamma(theme::ACCENT, 0.6)
-            } else {
-                tint(note, IVORY)
-            };
+            let fill = tint(note, IVORY).lerp_to_gamma(theme::ACCENT, 0.6 * k);
             painter.rect_filled(face, round, fill);
-            if down {
+            // The front edge, a little darker, as the key rounds off; it
+            // turns away as the key goes down.
+            gradient(
+                &painter,
+                Rect::from_min_max(pos2(face.left(), face.bottom() - h * 0.035), face.max),
+                Color32::TRANSPARENT,
+                Color32::from_black_alpha(alpha(45.0 * (1.0 - k))),
+            );
+            if d > 0.0 {
                 // The keys beside it stand higher and shade its sides.
                 let side = w * 0.12;
-                let shade = Color32::from_black_alpha(70);
+                let shade = Color32::from_black_alpha(alpha(70.0 * k));
                 hgradient(
                     &painter,
                     Rect::from_min_size(face.min, vec2(side, face.height())),
@@ -304,21 +380,12 @@ impl KeyboardView {
                     Color32::TRANSPARENT,
                     shade,
                 );
-            } else {
-                // The front edge, a little darker, as the key rounds off.
-                gradient(
-                    &painter,
-                    Rect::from_min_max(pos2(face.left(), face.bottom() - h * 0.035), face.max),
-                    Color32::TRANSPARENT,
-                    Color32::from_black_alpha(45),
-                );
             }
-            // The shade under the fallboard, deeper on a held key.
-            let (depth, alpha) = if down { (0.3, 110) } else { (0.18, 60) };
+            // The shade under the fallboard, deeper as the key goes down.
             gradient(
                 &painter,
-                Rect::from_min_size(face.min, vec2(face.width(), h * depth)),
-                Color32::from_black_alpha(alpha),
+                Rect::from_min_size(face.min, vec2(face.width(), h * (0.18 + 0.12 * k))),
+                Color32::from_black_alpha(alpha(60.0 + 50.0 * k)),
                 Color32::TRANSPARENT,
             );
             if note == 60 {
@@ -333,20 +400,22 @@ impl KeyboardView {
             let Some(r) = key_rect(board, note) else {
                 continue;
             };
-            let down = held(keys, note);
-            if down {
+            if held(keys, note) {
                 self.lit.push(note);
             }
-            // The key's shadow on the white keys, cast down and to the right.
+            let d = depth_of(&self.depth, note);
+            let k = d.min(1.0);
+            // The key's shadow on the white keys, cast down and to the
+            // right; shorter as the key goes down.
             painter.rect_filled(
                 r.translate(vec2(w * 0.08, h * 0.015)).expand(w * 0.04),
                 corner(w * 0.15),
-                Color32::from_black_alpha(if down { 40 } else { 80 }),
+                Color32::from_black_alpha(alpha(80.0 - 40.0 * k)),
             );
-            // A held key tilts down: its face is shorter, and the gap it
+            // A key going down tilts: its face is shorter, and the gap it
             // leaves at the front is in its own shadow.
-            let r = if down {
-                let face = held_face(board, note).unwrap_or(r);
+            let r = if d > 0.0 {
+                let face = held_face(board, note, d).unwrap_or(r);
                 painter.rect_filled(
                     Rect::from_min_max(pos2(r.left(), face.bottom() - 1.0), r.max),
                     round,
@@ -356,27 +425,19 @@ impl KeyboardView {
             } else {
                 r
             };
-            let body = if down {
-                tint(note, EBONY).lerp_to_gamma(theme::ACCENT, 0.55)
-            } else {
-                tint(note, EBONY)
-            };
+            let body = tint(note, EBONY).lerp_to_gamma(theme::ACCENT, 0.55 * k);
             painter.rect_filled(r, round, body);
             // The top face, lit from above and fading to its front slope;
-            // a held key sinks, so its slope shows less.
-            let slope = if down { 0.06 } else { 0.11 };
+            // a key going down shows less of its slope.
+            let slope = 0.11 - 0.05 * k;
             let face = Rect::from_min_max(
                 pos2(r.left() + w * 0.07, r.top()),
                 pos2(r.right() - w * 0.07, r.bottom() - r.height() * slope),
             );
-            let (top, bottom) = if down {
-                (
-                    tint(note, EBONY_TOP).lerp_to_gamma(theme::ACCENT, 0.45),
-                    tint(note, EBONY_SHEEN).lerp_to_gamma(theme::ACCENT, 0.65),
-                )
-            } else {
-                (tint(note, EBONY_TOP), tint(note, EBONY_SHEEN))
-            };
+            let (top, bottom) = (
+                tint(note, EBONY_TOP).lerp_to_gamma(theme::ACCENT, 0.45 * k),
+                tint(note, EBONY_SHEEN).lerp_to_gamma(theme::ACCENT, 0.65 * k),
+            );
             gradient(&painter, face, top, bottom);
         }
         self.lit.sort_unstable();
