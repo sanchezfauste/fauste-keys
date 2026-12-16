@@ -285,3 +285,17 @@ fn r60_stepping_never_allocates() {
     });
     assert!(n > 0);
 }
+
+#[test]
+fn r60_a_huge_advance_plays_a_bounded_number_of_steps_then_goes_on() {
+    let (mut arp, s) = held(ArpPattern::Up, 1, &[60, 64]);
+    let mut n = 0;
+    arp.advance(&s, 1.0e9, &mut |_, _| n += 1);
+    assert!(
+        n <= 2 * fk_model::arpeggio::MAX_STEPS_PER_CALL as usize + 2,
+        "{n}"
+    );
+    // It keeps stepping normally afterwards.
+    let got = ons(&mut arp, &s, 2);
+    assert_eq!(got.len(), 2, "{got:?}");
+}

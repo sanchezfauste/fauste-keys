@@ -5,6 +5,10 @@
 
 use serde::{Deserialize, Serialize};
 
+/// The most steps one `advance` plays; time past them is skipped (a
+/// broken tempo must not flood the render).
+pub const MAX_STEPS_PER_CALL: u32 = 64;
+
 /// The order the notes are played in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ArpPattern {
@@ -237,7 +241,13 @@ impl Arp {
     /// the same time).
     pub fn advance(&mut self, s: &ArpSettings, steps: f64, out: &mut impl FnMut(f64, ArpNote)) {
         let start = self.pos;
-        let end = self.pos + steps.max(0.0);
+        let end = self.pos
+            + if steps.is_finite() {
+                steps.max(0.0)
+            } else {
+                0.0
+            };
+        let mut played = 0u32;
         loop {
             let off = (!self.sounding.is_empty()).then_some(self.off_at);
             let on = (!self.held.is_empty()).then(|| self.time_of(self.step, s));
@@ -258,6 +268,15 @@ impl Arp {
             if is_off {
                 continue;
             }
+            if played >= MAX_STEPS_PER_CALL {
+                // Skip to the first step at or after the end.
+                let behind = (end - self.time_of(self.step, s)).ceil();
+                if behind > 0.0 {
+                    self.step = self.step.saturating_add(behind as u64);
+                }
+                break;
+            }
+            played += 1;
             self.play_step(s, at, out);
             let k = self.step;
             let next = self.time_of(k + 1, s);

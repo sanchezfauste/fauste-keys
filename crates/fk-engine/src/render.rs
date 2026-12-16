@@ -692,8 +692,13 @@ impl Render {
         } else {
             self.transport.tempo()
         };
-        // BPM × 100.
-        f64::from(self.rate) * 6000.0 / f64::from(tempo.max(100))
+        // BPM × 100, in the transport's range: a broken file's tempo must
+        // not make the arpeggiators step thousands of times a pass.
+        let tempo = tempo.clamp(
+            fk_model::transport::TEMPO_MIN,
+            fk_model::transport::TEMPO_MAX,
+        );
+        f64::from(self.rate) * 6000.0 / f64::from(tempo)
     }
 
     fn echo_frames(&self) -> u32 {
