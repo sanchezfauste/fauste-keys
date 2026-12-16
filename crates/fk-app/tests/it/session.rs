@@ -427,3 +427,31 @@ fn midi_output_lists_ports_echoes_the_keyboard_and_is_silenced_on_quit() {
     s.shutdown();
     assert!(lock(&w).out_sent.contains(&vec![0xB0, 123, 0]));
 }
+
+#[test]
+fn r65_save_as_asks_where_and_writes_the_edited_style() {
+    let dir = tempfile::tempdir().unwrap();
+    fast_config(dir.path(), |_| {});
+    let target = dir.path().join("Mine.sty");
+    let w = world();
+    lock(&w).style_to_save = Some(target.clone());
+    let s = Session::start(paths(&dir), devices(&w));
+    assert!(s.handle.send(fk_engine::conductor::Command::EditorNew {
+        tempo: 12_000,
+        meter: (4, 4),
+        sections: vec![(
+            fk_model::section::Section::Main(fk_model::section::Variation::A),
+            2
+        )],
+    }));
+    assert!(wait_for(&s.handle.snapshot, |x| x.editor.is_some()));
+    assert!(s.request(ServiceRequest::EditorSaveAs("Mine".into())));
+    assert!(wait_for(&s.handle.snapshot, |x| x
+        .editor
+        .as_ref()
+        .is_some_and(|e| e.path.as_deref() == Some(target.as_path()))));
+    let bytes = std::fs::read(&target).unwrap();
+    assert!(bytes.starts_with(b"MThd"));
+    assert!(bytes.windows(4).any(|w| w == b"CASM"));
+    s.shutdown();
+}

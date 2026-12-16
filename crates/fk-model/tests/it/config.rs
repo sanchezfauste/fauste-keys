@@ -408,3 +408,19 @@ fn arpeggiator_notes_are_clamped() {
     assert_eq!(c.validate().len(), 1);
     assert_eq!(c.arpeggiator.max_notes, 64);
 }
+
+#[test]
+fn editor_defaults_and_ranges() {
+    use fk_model::config::Grid;
+    let mut c = fk_model::config::Config::default();
+    assert_eq!(
+        (c.editor.quantise, c.editor.count_in_bars),
+        (Grid::Sixteenth, 1)
+    );
+    assert_eq!(Grid::Sixteenth.ticks(1920), 480);
+    assert_eq!(Grid::EighthTriplet.ticks(1920), 640);
+    assert_eq!(Grid::Off.ticks(1920), 0);
+    c.editor.count_in_bars = 9;
+    assert_eq!(c.validate().len(), 1);
+    assert_eq!(c.editor.count_in_bars, 4);
+}

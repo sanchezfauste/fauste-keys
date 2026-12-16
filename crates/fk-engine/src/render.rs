@@ -15,16 +15,16 @@ use fk_synth::fx::{EffectSettings, Effects};
 use fk_synth::{Buses, Synth, SynthSettings};
 use rtrb::{Consumer, Producer, RingBuffer};
 
-use crate::GROUPS;
 use crate::command::{Garbage, InputEvent, LoggedEvent, RenderCommand, RenderEvent};
 use crate::keyboard::{self, Context, KeyNews, Keyboard};
 use crate::output::Output;
-use crate::parts::Feel;
+use crate::parts::{FIRST_CHANNEL, Feel};
 use crate::sequencer::Sequencer;
 use crate::snapshot::TransportView;
 use crate::song::{SongSequencer, SongState};
 use crate::stream::StreamReader;
 use crate::telemetry::{Telemetry, set};
+use crate::{ACCOMPANIMENT, GROUPS};
 use fk_model::zones::KeyboardPart;
 
 const ALL_SOUND_OFF: u8 = 120;
@@ -185,6 +185,10 @@ pub struct Render {
     held: Option<RenderCommand>,
     /// The keys held on the input, for the screen's keyboard.
     held_keys: HeldKeys,
+    /// The accompaniment part the style editor records, and the keys it
+    /// holds there.
+    editor_part: Option<u8>,
+    editor_keys: HeldKeys,
     touch: Box<VelocityCurve>,
     arranger: ArrangerConfig,
     keyboard: Keyboard,
@@ -193,11 +197,39 @@ pub struct Render {
     plugin_misses_to_drop: u32,
 }
 
+/// A note-on or note-off of the input moved to the accompaniment part
+/// the style editor records.
+fn editor_note(msg: MidiMessage, part: u8) -> Option<MidiMessage> {
+    let ch = FIRST_CHANNEL + (part & 7);
+    match msg {
+        MidiMessage::NoteOn { key, vel, .. } => Some(MidiMessage::NoteOn { ch, key, vel }),
+        MidiMessage::NoteOff { key, vel, .. } => Some(MidiMessage::NoteOff { ch, key, vel }),
+        _ => None,
+    }
+}
+
+fn is_note_on(msg: MidiMessage) -> bool {
+    matches!(msg, MidiMessage::NoteOn { vel, .. } if vel > 0)
+}
+
+fn note_key(msg: MidiMessage) -> u8 {
+    match msg {
+        MidiMessage::NoteOn { key, .. } | MidiMessage::NoteOff { key, .. } => key,
+        _ => 0,
+    }
+}
+
 /// One bit per key held on the input.
 #[derive(Clone, Copy, Debug, Default)]
 struct HeldKeys([u64; 2]);
 
 impl HeldKeys {
+    fn held(self, key: u8) -> bool {
+        self.0
+            .get(usize::from(key / 64))
+            .is_some_and(|w| w & (1u64 << (key % 64)) != 0)
+    }
+
     fn note(&mut self, msg: MidiMessage) {
         let (key, on) = match msg {
             MidiMessage::NoteOn { key, vel, .. } => (key, vel > 0),
@@ -273,6 +305,8 @@ impl Render {
             style_ran: false,
             held: None,
             held_keys: HeldKeys::default(),
+            editor_part: None,
+            editor_keys: HeldKeys::default(),
             touch: Box::new(s.touch.clone()),
             arranger: s.arranger.clone(),
             keyboard: Keyboard::new(&s.arranger, s.input_transpose, s.arp_notes),
@@ -548,6 +582,27 @@ impl Render {
             }
             RenderCommand::SetArranger(a) => self.arranger = a,
             RenderCommand::Record(tap) => self.out.set_tap(tap),
+            RenderCommand::SetEditorTap(part) => {
+                // Keys still held on the old part end there.
+                if let Some(old) = self.editor_part {
+                    let ch = FIRST_CHANNEL + (old & 7);
+                    for key in 0..128u8 {
+                        if self.editor_keys.held(key) {
+                            let off = MidiMessage::NoteOff { ch, key, vel: 0 };
+                            self.out.emit(0, ACCOMPANIMENT, off);
+                        }
+                    }
+                }
+                if self.editor_part.is_some() && part.is_none() {
+                    let at = match self.sequencer.tick() {
+                        Some((Section::Main(_), tick, lap)) => Some((tick, lap)),
+                        _ => None,
+                    };
+                    self.out.event(RenderEvent::EditorTapEnded(at));
+                }
+                self.editor_keys = HeldKeys::default();
+                self.editor_part = part;
+            }
             RenderCommand::SetMidiOut(routes) => self.out.set_routes(routes),
             RenderCommand::SetMicInput(m) => {
                 self.mic_primed = false;
@@ -765,6 +820,19 @@ impl Render {
                 quarter_frames,
             };
             self.held_keys.note(e.message);
+            // A key the part does not hold (pressed before the
+            // recording began) is released where it sounds.
+            if let Some(part) = self.editor_part
+                && let Some(msg) = editor_note(e.message, part)
+                && (is_note_on(msg) || self.editor_keys.held(note_key(msg)))
+            {
+                self.editor_keys.note(msg);
+                self.out.emit(0, ACCOMPANIMENT, msg);
+                if let Some((Section::Main(_), tick, lap)) = self.sequencer.tick() {
+                    self.out.event(RenderEvent::EditorNote { tick, lap, msg });
+                }
+                continue;
+            }
             let n = self.keyboard.input(e.message, 0, &mut ctx);
             if n.chord_changed {
                 self.chord_news(0);

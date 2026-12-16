@@ -61,6 +61,9 @@ pub struct Style {
     pub chord_tables: Vec<ChordTableGroup>,
     /// The keyboard presets of the `OTSc` chunk, at most four.
     pub presets: Vec<crate::presets::StylePreset>,
+    /// Every chunk after the track but the chord tables, as stored and in
+    /// order: the writer keeps them (R65).
+    pub extra_chunks: Vec<([u8; 4], Vec<u8>)>,
     pub warnings: Vec<StyleWarning>,
 }
 
@@ -183,7 +186,14 @@ pub fn parse_style(bytes: &[u8], max_bytes: usize) -> Result<Style, StyleError> 
             warnings.push(StyleWarning::NotWholeBars(s.section));
         }
     }
-    let chord_tables = read_chord_tables(bytes, available, &mut warnings);
+    let mut extra_chunks = Vec::new();
+    let chord_tables = read_chord_tables(bytes, available, &mut warnings, &mut extra_chunks);
+    // Presets found by searching past a damaged chunk are kept too.
+    if !extra_chunks.iter().any(|c| &c.0 == b"OTSc")
+        && let Some(body) = crate::presets::body(bytes)
+    {
+        extra_chunks.push((*b"OTSc", body.to_vec()));
+    }
     route(&mut sections, &chord_tables, &mut warnings);
     Ok(Style {
         generation,
@@ -195,6 +205,7 @@ pub fn parse_style(bytes: &[u8], max_bytes: usize) -> Result<Style, StyleError> 
         available,
         chord_tables,
         presets: crate::presets::parse_presets(bytes),
+        extra_chunks,
         warnings,
     })
 }

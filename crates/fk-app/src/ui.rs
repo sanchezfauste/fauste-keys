@@ -5,6 +5,7 @@ pub mod about;
 pub mod app;
 pub mod computer_keys;
 pub mod controller;
+mod editor;
 pub mod fonts;
 pub mod format;
 mod header;

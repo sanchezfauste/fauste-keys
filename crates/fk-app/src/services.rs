@@ -390,6 +390,16 @@ fn spawn_dialogs(
                         .map(Command::AddPluginFolder)
                         .into_iter()
                         .collect(),
+                    ServiceRequest::EditorSaveAs(name) => dialogs
+                        .save_style(&name)
+                        .map(Command::EditorSave)
+                        .into_iter()
+                        .collect(),
+                    ServiceRequest::EditorOpenSource => dialogs
+                        .open_style()
+                        .map(Command::EditorOpenSource)
+                        .into_iter()
+                        .collect(),
                     ServiceRequest::AddSources => dialogs
                         .add_sources()
                         .into_iter()

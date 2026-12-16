@@ -23,7 +23,7 @@ use fk_model::control::{
 };
 use fk_model::note::PitchClass;
 use fk_model::registration::{Bank, FreezeGroup, PartSettings, Registration, bank_file_name};
-use fk_model::section::Variation;
+use fk_model::section::{Section, Variation};
 use fk_model::setlist::{Setlist, SetlistEntry, setlist_file_name};
 use fk_model::soundmap::{Fallback, MapEntry, SoundMap, SoundRequest};
 use fk_model::tap::TapTempo;
@@ -47,6 +47,9 @@ use crate::song::{SONG_RATIO_MAX, SONG_RATIO_MIN, SongRequest, SongSound, SongSo
 use crate::sounds::{Resolution, Sources, resolve_sound};
 use crate::telemetry::Telemetry;
 use crate::{ACCOMPANIMENT, KEYBOARD, SONG};
+use fk_style::Style;
+
+mod editing;
 
 /// The General MIDI program each keyboard part starts with when no sound
 /// was chosen: Right 1 piano, Right 2 strings, Right 3 piano, Left pad.
@@ -62,6 +65,24 @@ const PREVIEW_CHORD: Chord = Chord {
 #[derive(Clone, Debug)]
 pub enum Command {
     Control(ControlAction),
+    /// Opens the style editor on a new style (Phase 7, R61): tempo in
+    /// BPM × 100, the meter, and the sections with their bars.
+    EditorNew {
+        tempo: u32,
+        meter: (u8, u8),
+        sections: Vec<(Section, u32)>,
+    },
+    /// Opens the style editor on a copy of the loaded style (R61, R65).
+    EditorCopy,
+    /// Closes the editor; the library style from before comes back.
+    EditorClose,
+    Editor(crate::editor::EditorEdit),
+    /// Loads the style parts and sections are copied from (R63).
+    EditorOpenSource(PathBuf),
+    /// Starts recording a part, or ends the recording (R62).
+    EditorRecord(Option<crate::editor::RecordTarget>),
+    /// Writes the edited style to a file (R65).
+    EditorSave(PathBuf),
     Transport(Request),
     OpenStyle(PathBuf),
     /// Loads a MIDI song, stopped at its start, and puts it in front.
@@ -407,6 +428,11 @@ pub struct Conductor {
     song_solos: u16,
     front: Front,
     rotary_fast: bool,
+    /// The style editor, while open (Phase 7).
+    editor: Option<crate::editor::Editor>,
+    editor_view: Option<Arc<crate::editor::EditorView>>,
+    /// The loaded style, for the editor to copy.
+    loaded_style: Option<Arc<Style>>,
     /// An insert previewed during a drag and not saved yet.
     insert_unsaved: bool,
     plugins: Plugins,
@@ -527,6 +553,9 @@ impl Conductor {
             song_solos: 0,
             front: Front::Style,
             rotary_fast: false,
+            editor: None,
+            editor_view: None,
+            loaded_style: None,
             insert_unsaved: false,
             plugins: Plugins::new(link_rate, link_block),
             plugin_list: Arc::new(Vec::new()),
@@ -665,6 +694,17 @@ impl Conductor {
         self.changed = true;
         match cmd {
             Command::Control(a) => self.action(a, now),
+            Command::EditorNew {
+                tempo,
+                meter,
+                sections,
+            } => self.editor_new(tempo, meter, &sections),
+            Command::EditorCopy => self.editor_copy(),
+            Command::EditorClose => self.editor_close(),
+            Command::Editor(e) => self.editor_edit(e),
+            Command::EditorOpenSource(p) => self.editor_open_source(p),
+            Command::EditorRecord(t) => self.editor_record(t),
+            Command::EditorSave(p) => self.editor_save(p),
             Command::Transport(r) => {
                 if r == Request::StartStop || (is_section_request(r) && !self.song_playing()) {
                     self.front = Front::Style;
@@ -1978,6 +2018,13 @@ impl Conductor {
     }
 
     fn open_song(&mut self, path: PathBuf) {
+        if self.editor.as_ref().is_some_and(|e| e.recording.is_some()) {
+            tracing::info!(
+                "{}: not opened while the style editor records",
+                path.display()
+            );
+            return;
+        }
         // A song and a style preview never play together.
         self.end_preview(true);
         if self.wanted_song.as_ref() == Some(&path) && self.loading.contains(&path) {
@@ -2035,6 +2082,14 @@ impl Conductor {
     }
 
     fn open_style(&mut self, path: PathBuf) {
+        if self.editor.is_some() {
+            // The editor owns the style until it closes (R61).
+            tracing::info!(
+                "{}: not opened while the style editor is open",
+                path.display()
+            );
+            return;
+        }
         self.wanted_style = Some(path.clone());
         self.loading.push(path.clone());
         self.loader.submit(Job::Style {
@@ -2048,6 +2103,13 @@ impl Conductor {
     }
 
     fn start_preview(&mut self, path: PathBuf) {
+        if self.editor.is_some() {
+            tracing::info!(
+                "preview of {} refused: the style editor is open",
+                path.display()
+            );
+            return;
+        }
         let running = self.link.telemetry.section() != u32::MAX;
         if running && !self.previewing() {
             tracing::info!(
@@ -2099,6 +2161,9 @@ impl Conductor {
         self.changed = true;
         match l {
             Loaded::Style { path, result } => {
+                let Some((path, result)) = self.editor_source_loaded(path, result) else {
+                    return;
+                };
                 self.loading.retain(|p| *p != path);
                 match result {
                     Ok(_) if self.wanted_style.as_ref().is_some_and(|w| *w != path) => {
@@ -2117,6 +2182,7 @@ impl Conductor {
                             presets: u8::try_from(style.presets.len()).unwrap_or(u8::MAX),
                         });
                         self.presets.clone_from(&style.presets);
+                        self.loaded_style = Some(Arc::clone(&style));
                         self.style_sounds.clear();
                         self.substitutions.clear();
                         self.reported.clear();
@@ -2323,6 +2389,14 @@ impl Conductor {
     }
 
     fn render_event(&mut self, e: RenderEvent) {
+        if let RenderEvent::EditorNote { tick, lap, msg } = e {
+            self.editor_note(tick, lap, msg);
+            return;
+        }
+        if let RenderEvent::EditorTapEnded(at) = e {
+            self.editor_recorded(at);
+            return;
+        }
         if let RenderEvent::PluginDropped(part) = e {
             // Only the plugin the render plays now: one chosen since the
             // render dropped the old one is not live yet.
@@ -2751,6 +2825,7 @@ impl Conductor {
             song_solos: self.song_solos,
             front: self.front,
             rotary_fast: self.rotary_fast,
+            editor: self.editor_view.clone(),
             plugins: Arc::clone(&self.plugin_list),
             plugins_revision: self.plugins_revision,
             plugin_scan_running: self.plugins.scanning(),

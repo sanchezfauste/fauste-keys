@@ -78,7 +78,7 @@ pub fn parse_presets(bytes: &[u8]) -> Vec<StylePreset> {
 
 /// The body of the `OTSc` chunk: by walking the chunks after the track,
 /// else by looking for its tag.
-fn body(bytes: &[u8]) -> Option<&[u8]> {
+pub(crate) fn body(bytes: &[u8]) -> Option<&[u8]> {
     let start = track_end(bytes).unwrap_or(0);
     let mut pos = start;
     while let Some((tag, body, next)) = chunk_at(bytes, pos) {

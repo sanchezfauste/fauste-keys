@@ -7,6 +7,7 @@
 pub mod audio;
 mod command;
 pub mod conductor;
+pub mod editor;
 mod keyboard;
 pub mod loader;
 pub mod mic;

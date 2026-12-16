@@ -67,7 +67,7 @@ cargo test --workspace                          # no audio device, MIDI port or 
 cargo test -p <crate> --test it <file>::<name>  # focused run (one integration binary per crate)
 cargo deny check                                # after dependency changes
 cargo build --workspace && cargo run -p fk-app  # run the app (FAUSTE_KEYS_HOME=<dir> for a scratch state); the build puts the plugin helper next to it
-cargo test --release -p fk-style --test it corpus:: -- --ignored --nocapture   # parse a style collection (FK_TEST_STYLES=<dir>)
+cargo test --release -p fk-style --test it corpus:: -- --ignored --nocapture   # parse a style collection and round-trip it through the writer (FK_TEST_STYLES=<dir>)
 cargo test --release -p fk-library --test it corpus:: -- --ignored --nocapture # index and search a style collection (FK_TEST_STYLES=<dir>)
 cargo test --release -p fk-midi --test it corpus:: -- --ignored --nocapture    # parse a MIDI collection (FK_TEST_MIDI=<dir>)
 cargo test --release -p fk-synth --test it sf2_corpus -- --ignored --nocapture # load SoundFonts (FK_TEST_SF2=<dir>)
@@ -181,7 +181,7 @@ locale file.
 |---|---|
 | `crates/fk-model` | Config, domain types, pure arranger logic (chords, sections, transposition, zones, velocity curves), the sound map and its resolution |
 | `crates/fk-midi` | MIDI messages, Standard MIDI File reading, the `Song` a file plays as (tempo and meter maps, chase state) and its `Lyrics` |
-| `crates/fk-style` | Style file parsing (SMF + `CASM` chord tables) into an immutable `Style` |
+| `crates/fk-style` | Style file parsing (SMF + `CASM` chord tables) into a `Style`, the style writer, and the style editor's edits |
 | `crates/fk-synth` | Sampler: SF2/SF3 and SFZ loaders, instrument model, voices, effects |
 | `crates/fk-engine` | The render (sequencers + synth), the audio device and virtual clock, conductor, loader, sound sources, snapshots, telemetry |
 | `crates/fk-backends` | `AudioCallback` trait, cpal, Null, Offline |

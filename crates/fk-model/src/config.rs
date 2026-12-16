@@ -48,6 +48,7 @@ pub struct Config {
     pub mic: MicConfig,
     pub score: ScoreConfig,
     pub arpeggiator: ArpeggiatorConfig,
+    pub editor: EditorConfig,
 }
 
 /// Which input channel the microphone is read from (Phase 6, R48).
@@ -114,6 +115,70 @@ pub enum Quantum {
     #[default]
     Sixteenth,
     ThirtySecond,
+}
+
+/// A note grid: what recorded notes snap to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Grid {
+    Off,
+    Quarter,
+    QuarterTriplet,
+    Eighth,
+    EighthTriplet,
+    #[default]
+    Sixteenth,
+    SixteenthTriplet,
+    ThirtySecond,
+    ThirtySecondTriplet,
+}
+
+impl Grid {
+    pub const ALL: [Grid; 9] = [
+        Grid::Off,
+        Grid::Quarter,
+        Grid::QuarterTriplet,
+        Grid::Eighth,
+        Grid::EighthTriplet,
+        Grid::Sixteenth,
+        Grid::SixteenthTriplet,
+        Grid::ThirtySecond,
+        Grid::ThirtySecondTriplet,
+    ];
+
+    /// The grid's step at `ticks_per_quarter`; 0 when off.
+    pub fn ticks(self, ticks_per_quarter: u16) -> u32 {
+        let q = u32::from(ticks_per_quarter);
+        match self {
+            Grid::Off => 0,
+            Grid::Quarter => q,
+            Grid::QuarterTriplet => q * 2 / 3,
+            Grid::Eighth => q / 2,
+            Grid::EighthTriplet => q / 3,
+            Grid::Sixteenth => q / 4,
+            Grid::SixteenthTriplet => q / 6,
+            Grid::ThirtySecond => q / 8,
+            Grid::ThirtySecondTriplet => q / 12,
+        }
+    }
+}
+
+/// The style editor (Phase 7 design §7.4).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EditorConfig {
+    /// What recorded notes snap to. Default sixteenths.
+    pub quantise: Grid,
+    /// Bars of clicks before recording starts. Default 1; 0..=4.
+    pub count_in_bars: u32,
+}
+
+impl Default for EditorConfig {
+    fn default() -> Self {
+        Self {
+            quantise: Grid::Sixteenth,
+            count_in_bars: 1,
+        }
+    }
 }
 
 /// The arpeggiators (Phase 7 design §7.3).
@@ -297,6 +362,7 @@ impl Default for Config {
             mic: MicConfig::default(),
             score: ScoreConfig::default(),
             arpeggiator: ArpeggiatorConfig::default(),
+            editor: EditorConfig::default(),
         }
     }
 }
@@ -1243,6 +1309,13 @@ impl Config {
             4,
             64,
             "arpeggiator.max_notes",
+            &mut w,
+        );
+        clamp_to(
+            &mut self.editor.count_in_bars,
+            0,
+            4,
+            "editor.count_in_bars",
             &mut w,
         );
 

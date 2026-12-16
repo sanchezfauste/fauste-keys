@@ -14,6 +14,21 @@ pub const SONG_EXTENSIONS: [&str; 6] = ["mid", "midi", "kar", "MID", "MIDI", "KA
 /// Sound library extensions.
 pub const SOUND_EXTENSIONS: [&str; 6] = ["sf2", "sf3", "sfz", "SF2", "SF3", "SFZ"];
 
+/// `path`, ending in `.sty` unless it has a style extension already.
+pub fn with_style_extension(path: PathBuf) -> PathBuf {
+    let has = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| STYLE_EXTENSIONS.contains(&e));
+    if has {
+        path
+    } else {
+        let mut s = path.into_os_string();
+        s.push(".sty");
+        PathBuf::from(s)
+    }
+}
+
 /// `rfd`'s dialogs, with the filter names in the interface language.
 pub struct RfdDialogs {
     pub style_filter: String,
@@ -70,6 +85,16 @@ impl Dialogs for RfdDialogs {
             .unwrap_or_default();
         self.remember(paths.first());
         paths
+    }
+
+    fn save_style(&mut self, name: &str) -> Option<PathBuf> {
+        let d = self
+            .dialog(&self.style_filter, &["sty"])
+            .set_file_name(format!("{name}.sty"));
+        let path =
+            pollster::block_on(d.save_file()).map(|f| with_style_extension(f.path().to_path_buf()));
+        self.remember(path.as_ref());
+        path
     }
 
     fn pick_folder(&mut self) -> Option<PathBuf> {

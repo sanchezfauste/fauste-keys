@@ -29,6 +29,8 @@ struct Playing {
     next: usize,
     /// The section's length rounded to whole bars, in ticks.
     len: f64,
+    /// Times the section came round to its start.
+    laps: u32,
 }
 
 pub(crate) struct Sequencer {
@@ -242,6 +244,13 @@ impl Sequencer {
         Some((p.section, bar_no as u32 + 1, beat_no as u32 + 1))
     }
 
+    /// The playing section, the tick reached in it and how many times it
+    /// came round to its start.
+    pub fn tick(&self) -> Option<(Section, u32, u32)> {
+        let p = self.playing?;
+        Some((p.section, p.pos.max(0.0) as u32, p.laps))
+    }
+
     /// Carries out what the transport decided, at `frame` of the chunk.
     pub fn act(&mut self, action: Action, frame: usize, out: &mut Output) {
         match action {
@@ -289,6 +298,7 @@ impl Sequencer {
             pos,
             next,
             len,
+            laps: 0,
         });
         out.event(RenderEvent::SectionChanged(Some(section)));
     }
@@ -357,6 +367,7 @@ impl Sequencer {
                 if ended {
                     p.pos = past;
                     p.next = 0;
+                    p.laps = p.laps.wrapping_add(1);
                 }
                 self.playing = Some(p);
             }
@@ -364,6 +375,13 @@ impl Sequencer {
                 self.sounding.release_all(frame, out);
                 self.swap_in(frame, out);
                 self.begin(s, past, 0.0, out);
+                // The same section again from its start: one more lap.
+                if ended
+                    && s == p.section
+                    && let Some(q) = &mut self.playing
+                {
+                    q.laps = p.laps.wrapping_add(1);
+                }
             }
             BarLine::Stop => self.stop(frame, out),
         }
