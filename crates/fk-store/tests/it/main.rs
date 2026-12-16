@@ -3,5 +3,6 @@ mod atomic;
 mod banks;
 mod config_io;
 mod favourites_io;
+mod mixes_io;
 mod setlists;
 mod soundmap_io;

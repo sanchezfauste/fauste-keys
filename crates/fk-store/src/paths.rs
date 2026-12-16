@@ -51,6 +51,11 @@ impl AppPaths {
         self.data.join("favourites.json")
     }
 
+    /// The part mixer's volume overrides per style and song file.
+    pub fn mixes_file(&self) -> PathBuf {
+        self.data.join("mixes.json")
+    }
+
     /// The setlists, one file each.
     pub fn setlists_dir(&self) -> PathBuf {
         self.data.join("setlists")
