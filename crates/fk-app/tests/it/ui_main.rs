@@ -1038,3 +1038,41 @@ fn the_mic_button_switches_the_voice() {
             .any(|c| matches!(c, Command::Control(ControlAction::Mic)))
     );
 }
+
+#[test]
+fn a_held_white_key_shows_a_shorter_face() {
+    use egui::{Rect, pos2, vec2};
+    use fk_app::ui::keyboard;
+    let board = Rect::from_min_size(pos2(0.0, 0.0), vec2(1040.0, 110.0));
+    let up = keyboard::key_rect(board, 60).unwrap();
+    let down = keyboard::held_face(board, 60).unwrap();
+    assert_eq!(down.top(), up.top());
+    assert_eq!((down.left(), down.right()), (up.left(), up.right()));
+    assert!(up.bottom() - down.bottom() >= 2.0, "{up:?} {down:?}");
+}
+
+#[test]
+fn a_held_black_key_drops_and_shortens() {
+    use egui::{Rect, pos2, vec2};
+    use fk_app::ui::keyboard;
+    let board = Rect::from_min_size(pos2(0.0, 0.0), vec2(1040.0, 110.0));
+    let up = keyboard::key_rect(board, 61).unwrap();
+    let down = keyboard::held_face(board, 61).unwrap();
+    assert!(down.top() > up.top());
+    assert!(down.height() < up.height());
+    assert!(down.height() > 0.0);
+}
+
+#[test]
+fn the_sink_shows_on_the_smallest_board() {
+    use egui::{Rect, pos2, vec2};
+    use fk_app::ui::keyboard;
+    let board = Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 60.0));
+    for note in [60, 61] {
+        let up = keyboard::key_rect(board, note).unwrap();
+        let down = keyboard::held_face(board, note).unwrap();
+        assert!(up.bottom() - down.bottom() >= 1.0, "{note}");
+        assert!(down.height() > 0.0, "{note}");
+    }
+    assert_eq!(keyboard::held_face(board, 20), None);
+}

@@ -61,7 +61,8 @@ no sound library either:
 - The **left** of the split point plays chords for the accompaniment
   (and the **Left** sound when it is on); the **right** plays **Right 1**,
   and **Right 2** when it is on. Drag the marker under the on-screen
-  keyboard to move the split point.
+  keyboard to move the split point. The keys you hold sink on the
+  on-screen keyboard, as on a piano, and light up in orange.
 - **START/STOP** starts or stops the style; while it plays, the button
   flashes on every beat, in orange on the first beat of the bar. With
   **SYNC START** on, the style waits for the first chord you play and
