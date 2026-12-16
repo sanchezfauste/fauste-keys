@@ -395,7 +395,73 @@ fn note_rules(
     }
 }
 
+/// The generation-2 NTT byte of `ntt` (bass in bit 7).
+fn ctb2_ntt_byte(ntt: Ntt, bass: bool) -> u8 {
+    let v = match ntt {
+        Ntt::Bypass | Ntt::GuitarAllPurpose => 0,
+        Ntt::Melody | Ntt::GuitarStroke => 1,
+        Ntt::Chord | Ntt::GuitarArpeggio => 2,
+        Ntt::MelodicMinor => 3,
+        Ntt::MelodicMinor5 => 4,
+        Ntt::HarmonicMinor => 5,
+        Ntt::HarmonicMinor5 => 6,
+        Ntt::NaturalMinor => 7,
+        Ntt::NaturalMinor5 => 8,
+        Ntt::Dorian => 9,
+        Ntt::Dorian5 => 10,
+    };
+    v | if bass { 0x80 } else { 0 }
+}
+
 impl RawChordTable {
+    /// A generation-2 record for source channel `channel` holding `rules`
+    /// (the editor's tables, R62–R63).
+    pub fn encode(channel: u8, name: [u8; 8], rules: &ChannelRules) -> RawChordTable {
+        let mut body = Vec::with_capacity(CTB2_LEN);
+        body.push(channel & 0x0F);
+        body.extend_from_slice(&name);
+        let [n1, n2] = (rules.note_mute & 0x0FFF).to_be_bytes();
+        let c = rules.chord_mute.to_be_bytes();
+        let kind = ChordType::ALL
+            .iter()
+            .position(|k| *k == rules.source_chord.kind)
+            .unwrap_or(2) as u8;
+        body.extend([8 + (rules.part & 7), 0, n1, n2]);
+        body.extend(c.get(3..).unwrap_or(&[0; 5]));
+        body.extend([rules.source_chord.root.get(), kind]);
+        body.extend([rules.middle.0 & 0x7F, rules.middle.1 & 0x7F]);
+        for r in &rules.rules {
+            let ntr = match r.ntr {
+                Ntr::RootTransposition => 0,
+                Ntr::RootFixed => 1,
+                Ntr::Guitar => 2,
+            };
+            let rtr = match r.rtr {
+                Rtr::Stop => 0,
+                Rtr::PitchShift => 1,
+                Rtr::PitchShiftToRoot => 2,
+                Rtr::Retrigger => 3,
+                Rtr::RetriggerToRoot => 4,
+                Rtr::NoteGenerator => 5,
+            };
+            body.extend([
+                ntr,
+                ctb2_ntt_byte(r.ntt, r.bass_on),
+                r.high_key.get(),
+                r.low & 0x7F,
+                r.high & 0x7F,
+                rtr,
+            ]);
+        }
+        RawChordTable {
+            kind: TableKind::Ctb2,
+            source_channel: channel & 0x0F,
+            name,
+            body,
+            cntt: None,
+        }
+    }
+
     /// The record's rules; `None` when it is too short or sends its channel
     /// outside the parts. Values the format does not define fall back with
     /// a warning.

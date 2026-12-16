@@ -4,6 +4,7 @@
 #![deny(clippy::indexing_slicing)]
 
 mod casm;
+pub mod edit;
 mod error;
 mod mdb;
 mod presets;
