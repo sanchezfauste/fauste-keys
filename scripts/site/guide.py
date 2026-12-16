@@ -312,6 +312,8 @@ def images(site, shots):
             fail(f"{src}: {lang} is not a translation in docs/i18n")
         shutil.copytree(src, os.path.join(pictures, lang), dirs_exist_ok=True)
         rewritten += own_images(site, lang, "guide")
+        # main-screen.png and any other image at the top of images/.
+        rewritten += own_images(site, lang, "")
     print(f"screenshots in {len(os.listdir(shots))} language(s); "
           f"{rewritten} translated page(s) use their own")
 
@@ -320,14 +322,17 @@ def own_images(site, lang, folder):
     """Points the translated book <lang> at its own copies of the images in
     <site>/images/<lang>/<folder>: a link ../../images/<folder>/<name> is
     rewritten only when that copy exists, so a missing one keeps the
-    English image. Returns the number of pages rewritten."""
+    English image. An empty <folder> is the top of images/ (the links
+    ../../images/<name>, with no folder in the name). Returns the number
+    of pages rewritten."""
     pictures = os.path.join(site, "images")
-    link = re.compile(r'((?:\.\./)+)images/' + re.escape(folder) + r'/([^"\'#?)\s]+)')
+    prefix = re.escape(folder) + "/" if folder else ""
+    link = re.compile(r'((?:\.\./)+)images/' + prefix + r'([^"\'#?)\s/]+)')
 
     def own(m):
         name = m.group(2)
         if os.path.isfile(os.path.join(pictures, lang, folder, name)):
-            return f"{m.group(1)}images/{lang}/{folder}/{name}"
+            return f"{m.group(1)}images/{lang}/{prefix}{name}"
         return m.group(0)
 
     rewritten = 0

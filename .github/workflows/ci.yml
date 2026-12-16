@@ -77,6 +77,10 @@ jobs:
         if: env.CODE == 'true'
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
         if: env.CODE == 'true'
+      # Compiles the screenshot scene (it is only built with this feature), so
+      # a UI change that breaks it fails here rather than on master.
+      - run: cargo clippy -p fk-app --all-targets --features screenshots --locked -- -D warnings
+        if: env.CODE == 'true' && runner.os == 'Linux'
       - run: cargo test --workspace --locked --no-fail-fast
         if: env.CODE == 'true'
 

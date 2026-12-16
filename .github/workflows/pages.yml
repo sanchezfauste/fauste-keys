@@ -33,6 +33,7 @@ on:
       - docs/images/**
       - docs/book.toml
       - scripts/site/**
+      - crates/fk-app/src/ui/**
       - crates/fk-app/locales/**
       - crates/fk-app/tests/it/screenshots.rs
       - .github/workflows/pages.yml
@@ -64,7 +65,7 @@ jobs:
       - name: Test the site scripts
         run: |
           python3 -m unittest discover -s scripts/site/tests -p 'test_*.py'
-          node --test 'scripts/site/tests/*.test.js'
+          node --test scripts/site/tests/site-language.test.js
       # The screenshots are rendered off screen with wgpu; Mesa's lavapipe
       # is the Vulkan driver on a runner without a GPU.
       - name: Install the screenshot tools

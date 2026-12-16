@@ -81,8 +81,8 @@ while IFS= read -r rel; do
             draw+=(-draw "rectangle $mx,$my $((mx + mw - 1)),$((my + mh - 1))")
         done < <(grep -v '^[[:space:]]*#' "$masks")
     fi
-    convert "$new/$rel" -fill black "${draw[@]}" "PNG32:$tmp/new.png"
-    convert "$ref/$rel" -fill black "${draw[@]}" "PNG32:$tmp/ref.png"
+    convert "$new/$rel" -fill black ${draw[@]+"${draw[@]}"} "PNG32:$tmp/new.png"
+    convert "$ref/$rel" -fill black ${draw[@]+"${draw[@]}"} "PNG32:$tmp/ref.png"
     diff=$(compare -metric AE -fuzz "${fuzz}%" "$tmp/new.png" "$tmp/ref.png" null: 2>&1 || true)
     diff=${diff%% *}
     if [[ ! $diff =~ ^[0-9]+$ ]] || (( diff > threshold )); then

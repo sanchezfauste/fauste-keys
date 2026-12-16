@@ -61,6 +61,17 @@ class ImagesTest(unittest.TestCase):
             '<img src="../../images/main-screen.png">',
         )
 
+    def test_a_translation_links_its_own_main_screen(self):
+        write(os.path.join(self.shots, "es", "main-screen.png"), "png")
+        with contextlib.redirect_stdout(io.StringIO()):
+            guide.images(self.site, self.shots)
+        self.assertEqual(
+            self.page(),
+            '<img src="../../images/guide/library.png">'
+            '<img src="../../images/guide/organ.png">'
+            '<img src="../../images/es/main-screen.png">',
+        )
+
     def test_english_shots_replace_the_committed_images(self):
         write(os.path.join(self.site, "images", "guide", "organ.png"), "old")
         write(os.path.join(self.shots, "en", "guide", "organ.png"), "new")

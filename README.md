@@ -103,9 +103,9 @@ The user guide is in English, with an AI translation into Español.
 
 | OS | Audio | MIDI |
 |---|---|---|
-| Linux (x86-64, ARM64) | ALSA (PipeWire and PulseAudio desktops through their ALSA plugin) | ALSA sequencer |
+| Linux (x86-64) | ALSA (PipeWire and PulseAudio desktops through their ALSA plugin) | ALSA sequencer |
 | Windows 10/11 (x86-64) | WASAPI | Windows MIDI |
-| macOS (Intel, Apple silicon) | Core Audio | Core MIDI |
+| macOS (Apple silicon) | Core Audio | Core MIDI |
 
 MIDI ports are found as they are plugged in. With no audio device the
 app keeps running on a virtual clock and picks the device up when it

@@ -31,6 +31,8 @@ on:
       - crates/fk-app/locales/**
       - crates/fk-app/assets/**
       - crates/fk-app/tests/it/screenshots.rs
+      # The About window shows the version, which release-please bumps here.
+      - Cargo.toml
       - scripts/site/screenshots.sh
       - scripts/site/compare-screenshots.sh
       - .github/workflows/screenshots.yml

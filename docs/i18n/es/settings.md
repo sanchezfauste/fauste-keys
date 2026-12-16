@@ -137,7 +137,7 @@ Los pedales, los controles y las teclas del ordenador se configuran en
   repeticiones (1–8, 3 por defecto) y a qué distancia (negra, corchea,
   tresillo de corcheas o semicorchea; una corchea por defecto).
 - **Pad 1–4**: el archivo MIDI de cada pad de frases (**Elegir…**,
-  **Quitar**), si se **Repite**, y si **Sigue el acorde** (activado por
+  **Quitar**), si está activado **Repetir** y si lo está **Seguir el acorde** (activado por
   defecto; desactívalo para una frase que deba sonar como está escrita).
   Un pad toca el primer canal de su archivo que tiene notas, con el
   sonido de ese canal.

@@ -33,10 +33,11 @@ by `scripts/site/mdbook.sh`, which downloads the release for the host into
 any `src` or relative `href` that does not resolve inside the site, and on
 a missing `#anchor`.
 
-`pages.yml` builds on pull requests that touch the guide, the locales or
-the site scripts (build, links and translations checked, nothing
-deployed), and builds and deploys on pushes to `master` that touch them or
-the interface. One-time setup: Settings → Pages → Source: GitHub Actions.
+`pages.yml` builds on pull requests that touch the guide, the interface,
+the locales or the site scripts (build, links and translations checked,
+nothing deployed), and builds and deploys on pushes to `master` that touch
+them. `ci.yml` also runs clippy with the `screenshots` feature on Linux, so
+any change that stops the scene compiling fails its pull request. One-time setup: Settings → Pages → Source: GitHub Actions.
 The site is served at <https://sanchezfauste.com/fauste-keys/>.
 
 ## The screenshots
@@ -73,7 +74,8 @@ driver (Mesa's lavapipe, `mesa-vulkan-drivers`, on CI).
 
 `screenshots.yml` keeps `docs/images` in step with the interface. On a
 push to `master` that touches `crates/fk-app/src/ui`, the locales, the
-assets, the scene or the screenshot scripts (and on `workflow_dispatch`),
+assets, the scene, the screenshot scripts or the workspace `Cargo.toml`
+(the About window shows the version), and on `workflow_dispatch`,
 it takes the English set and runs `scripts/site/compare-screenshots.sh`,
 which compares each PNG with ImageMagick (`compare -metric AE -fuzz 5%`,
 tolerating 50 pixels) and lists the images that changed, were added or
@@ -134,7 +136,7 @@ building.
   decides. Choosing a language in the menu, or the notice's link to
   English, stores the choice. Translated pages never redirect, and nothing
   moves without JavaScript. The decision is unit-tested with
-  `node --test 'scripts/site/tests/*.test.js'`.
+  `node --test scripts/site/tests/site-language.test.js`.
 - **The build:** `scripts/site/guide.py build` copies `docs/` to a staging
   folder, writes `book-assets/languages.js` for each book, and runs mdBook
   with `src`, `language` and `title` overridden (`MDBOOK_BOOK__…`

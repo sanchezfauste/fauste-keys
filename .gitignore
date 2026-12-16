@@ -22,3 +22,4 @@
 /fuzz/artifacts
 /fuzz/coverage
 _site/
+__pycache__/
