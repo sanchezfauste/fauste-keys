@@ -9,6 +9,6 @@
 | [MIDI songs](songs.md) | Opening a song, play, pause, bar seek, tempo ratio, transpose, mute and solo per channel, lyrics, the score and the live staff, the song and the style |
 | [Singing through the app](microphone.md) | Choosing a microphone, the MIC switch, the voice chain (gain, low cut, compressor, echo, reverb and chorus), latency |
 | [Recording](recording.md) | Recording a performance to a WAV of the sound and a MIDI file of what was played, where recordings go |
-| [The style editor](style-editor.md) | Making a style: new or a copy, sections and their lengths, recording a part with count-in, click and quantise, source chords, copying parts and sections from another style, each part's sound, saving |
+| [The style editor](style-editor.md) | Making a style: new or a copy, sections and their lengths, recording a part with count-in, click and quantise, editing notes on a grid, playing a section while editing, transposition rules, undo and redo, source chords, copying parts and sections from another style, each part's sound, saving |
 | [Finding better sounds](sounds.md) | General MIDI SoundFonts and SFZ instruments, what makes a good library, licences, where free libraries are published, adding them, a suggested set-up |
 | [Settings](settings.md) | Audio device and restart, MIDI inputs, touch response, the MIDI output and local echo, pedals, MIDI controls and computer keys (learn, remove, reset), arranger options, sound libraries and the sound map, library folders, language, scale, stage mode, the lyrics size on stage and the score |

@@ -45,3 +45,10 @@
 - [ ] A rules panel per part: NTR, NTT (with bass), high key, low and high note, RTR, for the three ranges, and the middle range; changes send `SetRules`.
 - [ ] Undo / Redo buttons and Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y; a Play / Stop button for the chosen section.
 - [ ] UI tests for each; docs (user guide, architecture, persistence row, spec as-built). Commit.
+
+## As built
+
+- Ruling: `render.rs` has no separate `replace_style_keeps_the_position_and_ends_sounding_notes` test; the engine test `r66_an_edit_while_playing_goes_on_from_the_position_and_ends_sounding_notes` drives the same path through the conductor — one path to keep in step — cost if wrong: none.
+- Ruling: Play starts on the C major seventh preview chord — the accompaniment needs a chord to sound before the left hand plays one — cost if wrong: the first bar plays in C.
+- Ruling: the editor's UI tests use a 1600-point-tall window (`fake::harness_sized`) — the grid lies below the parts list and kittest clicks by position — cost if wrong: none.
+
