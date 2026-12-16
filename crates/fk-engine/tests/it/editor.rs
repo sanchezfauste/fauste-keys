@@ -420,3 +420,267 @@ fn r62_no_song_opens_while_recording() {
             .is_some_and(|e| e.recording.is_some())
     );
 }
+
+fn bars_of(rig: &Rig) -> Vec<(Section, u32)> {
+    rig.snap()
+        .editor
+        .as_ref()
+        .map(|e| e.sections.iter().map(|s| (s.section, s.bars)).collect())
+        .unwrap_or_default()
+}
+
+fn flags(rig: &Rig) -> (bool, bool) {
+    rig.snap()
+        .editor
+        .as_ref()
+        .map_or((false, false), |e| (e.can_undo, e.can_redo))
+}
+
+#[test]
+fn r68_undo_and_redo_walk_every_change() {
+    let mut rig = rig();
+    new(&mut rig);
+    assert_eq!(flags(&rig), (false, false));
+    rig.send(Command::Editor(EditorEdit::SetBars {
+        section: MAIN_A,
+        bars: 3,
+    }));
+    rig.send(Command::Editor(EditorEdit::DeleteSection(MAIN_B)));
+    steps(&mut rig, 2);
+    assert_eq!(bars_of(&rig), vec![(MAIN_A, 3)]);
+    rig.send(Command::EditorUndo);
+    steps(&mut rig, 2);
+    assert_eq!(bars_of(&rig), vec![(MAIN_A, 3), (MAIN_B, 2)]);
+    rig.send(Command::EditorUndo);
+    steps(&mut rig, 2);
+    assert_eq!(bars_of(&rig), vec![(MAIN_A, 1), (MAIN_B, 2)]);
+    assert_eq!(flags(&rig), (false, true));
+    rig.send(Command::EditorRedo);
+    steps(&mut rig, 2);
+    assert_eq!(bars_of(&rig), vec![(MAIN_A, 3), (MAIN_B, 2)]);
+    assert_eq!(flags(&rig), (true, true));
+    // A new change drops what could be redone.
+    rig.send(Command::Editor(EditorEdit::SetBars {
+        section: MAIN_B,
+        bars: 4,
+    }));
+    steps(&mut rig, 2);
+    assert_eq!(flags(&rig), (true, false));
+}
+
+#[test]
+fn r68_a_recording_is_undone() {
+    let mut rig = rig();
+    new(&mut rig);
+    rig.send(Command::EditorRecord(Some(RecordTarget {
+        section: MAIN_A,
+        part: 2,
+        mode: RecordMode::Replace,
+    })));
+    steps(&mut rig, 2);
+    key(&mut rig, 40, true);
+    steps(&mut rig, 50);
+    key(&mut rig, 40, false);
+    steps(&mut rig, 2);
+    rig.send(Command::EditorRecord(None));
+    steps(&mut rig, 3);
+    let has = |rig: &Rig| {
+        rig.snap()
+            .editor
+            .as_ref()
+            .is_some_and(|e| !e.sections[0].notes[2].is_empty())
+    };
+    assert!(has(&rig));
+    rig.send(Command::EditorUndo);
+    steps(&mut rig, 2);
+    assert!(!has(&rig));
+}
+
+#[test]
+fn r68_the_history_is_bounded() {
+    let mut cfg = Config::default();
+    cfg.editor.count_in_bars = 0;
+    cfg.editor.undo_steps = 10;
+    let mut rig = Rig::new(cfg);
+    new(&mut rig);
+    for i in 0..15 {
+        rig.send(Command::Editor(EditorEdit::SetBars {
+            section: MAIN_A,
+            bars: 2 + i,
+        }));
+    }
+    steps(&mut rig, 2);
+    for _ in 0..20 {
+        rig.send(Command::EditorUndo);
+    }
+    steps(&mut rig, 2);
+    assert_eq!(flags(&rig), (false, true));
+    // Ten steps back from 16 bars.
+    assert_eq!(bars_of(&rig)[0], (MAIN_A, 6));
+}
+
+fn note_ons(rig: &Rig, ch: u8) -> Vec<u8> {
+    rig.r
+        .event_log()
+        .iter()
+        .filter(|e| usize::from(e.group) == ACCOMPANIMENT)
+        .filter_map(|e| match e.msg {
+            MidiMessage::NoteOn { ch: c, key, vel } if c == ch && vel > 0 => Some(key),
+            _ => None,
+        })
+        .collect()
+}
+
+fn four_beats(key: u8) -> Vec<fk_engine::editor::RecordedNote> {
+    (0..4)
+        .map(|b| fk_engine::editor::RecordedNote {
+            start: b * 1920,
+            end: b * 1920 + 960,
+            key,
+            vel: 100,
+        })
+        .collect()
+}
+
+#[test]
+fn r66_an_edit_is_heard_while_the_section_plays() {
+    let mut rig = rig();
+    new(&mut rig);
+    rig.send(Command::Editor(EditorEdit::SetNotes {
+        section: MAIN_A,
+        part: 3,
+        notes: four_beats(64),
+    }));
+    rig.send(Command::EditorPlay(Some(MAIN_A)));
+    steps(&mut rig, 400);
+    assert!(
+        rig.snap()
+            .editor
+            .as_ref()
+            .is_some_and(|e| e.playing == Some(MAIN_A))
+    );
+    assert!(note_ons(&rig, 11).contains(&64));
+    rig.send(Command::Editor(EditorEdit::SetNotes {
+        section: MAIN_A,
+        part: 3,
+        notes: four_beats(67),
+    }));
+    steps(&mut rig, 2);
+    rig.r.clear_event_log();
+    steps(&mut rig, 400);
+    let heard = note_ons(&rig, 11);
+    assert!(heard.contains(&67), "{heard:?}");
+    assert!(!heard.contains(&64), "{heard:?}");
+    rig.send(Command::EditorPlay(None));
+    steps(&mut rig, 3);
+    assert!(
+        rig.snap()
+            .editor
+            .as_ref()
+            .is_some_and(|e| e.playing.is_none())
+    );
+    assert!(!crate::conductor::running(&rig));
+}
+
+#[test]
+fn r67_edited_rules_play_at_once() {
+    let mut rig = rig();
+    new(&mut rig);
+    rig.send(Command::Editor(EditorEdit::SetNotes {
+        section: MAIN_A,
+        part: 3,
+        notes: four_beats(64),
+    }));
+    rig.send(Command::EditorPlay(Some(MAIN_A)));
+    steps(&mut rig, 400);
+    assert!(note_ons(&rig, 11).contains(&64));
+    let snap = rig.snap();
+    let mut rules = snap
+        .editor
+        .as_ref()
+        .and_then(|e| e.sections[0].rules[3])
+        .expect("rules");
+    // Written in D: played over the C major seventh held, it moves.
+    rules.source_chord.root = fk_model::note::PitchClass::new(2);
+    rig.send(Command::Editor(EditorEdit::SetRules {
+        section: MAIN_A,
+        part: 3,
+        rules,
+    }));
+    steps(&mut rig, 2);
+    rig.r.clear_event_log();
+    steps(&mut rig, 400);
+    let heard = note_ons(&rig, 11);
+    assert!(!heard.is_empty() && !heard.contains(&64), "{heard:?}");
+}
+
+/// A note on each beat of the bar, each lasting almost the beat.
+fn beat_notes(keys: [u8; 4]) -> Vec<fk_engine::editor::RecordedNote> {
+    (0..4u32)
+        .zip(keys)
+        .map(|(b, key)| fk_engine::editor::RecordedNote {
+            start: b * 1920,
+            end: b * 1920 + 1900,
+            key,
+            vel: 100,
+        })
+        .collect()
+}
+
+#[test]
+fn r66_an_edit_while_playing_goes_on_from_the_position_and_ends_sounding_notes() {
+    let mut rig = rig();
+    new(&mut rig);
+    rig.send(Command::Editor(EditorEdit::SetNotes {
+        section: MAIN_A,
+        part: 3,
+        notes: beat_notes([60, 62, 64, 65]),
+    }));
+    rig.send(Command::EditorPlay(Some(MAIN_A)));
+    // Into the third beat (a bar is about 750 steps): 64 sounds.
+    steps(&mut rig, 470);
+    rig.r.clear_event_log();
+    rig.send(Command::Editor(EditorEdit::SetNotes {
+        section: MAIN_A,
+        part: 3,
+        notes: beat_notes([72, 74, 76, 77]),
+    }));
+    steps(&mut rig, 40);
+    let log = rig.r.event_log();
+    assert!(log.iter().any(|e| usize::from(e.group) == ACCOMPANIMENT
+        && matches!(
+            e.msg,
+            MidiMessage::NoteOff {
+                ch: 11,
+                key: 64,
+                ..
+            } | MidiMessage::NoteOn {
+                ch: 11,
+                key: 64,
+                vel: 0
+            }
+        )));
+    let early = note_ons(&rig, 11);
+    assert!(
+        early.is_empty(),
+        "notes before the position replayed: {early:?}"
+    );
+    steps(&mut rig, 200);
+    assert!(note_ons(&rig, 11).contains(&77));
+}
+
+#[test]
+fn r66_play_stopped_from_the_main_transport_ends_and_edits_reach_the_whole_style() {
+    let mut rig = rig();
+    new(&mut rig);
+    rig.send(Command::EditorPlay(Some(MAIN_B)));
+    steps(&mut rig, 50);
+    assert!(crate::conductor::running(&rig));
+    rig.send(Command::Transport(fk_model::transport::Request::StopNow));
+    steps(&mut rig, 5);
+    let snap = rig.snap();
+    assert!(snap.editor.as_ref().is_some_and(|e| e.playing.is_none()));
+    // The whole edited style is loaded again, both sections.
+    assert_eq!(snap.style.as_ref().map(|s| s.sections.len()), Some(2));
+    assert_eq!(rig.h.telemetry.chord(), 0);
+}

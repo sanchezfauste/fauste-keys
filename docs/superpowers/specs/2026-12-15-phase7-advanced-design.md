@@ -255,6 +255,26 @@ allocation-free render code sized from configuration.
 - **R68** Undo and redo cover every editor change since the editor
   opened.
 
+### As built (plan 7.5)
+
+- `fk_style::edit` gains `set_part_notes`, `part_rules` and `set_rules`;
+  a section whose rules change gets a chord table of its own.
+- The editor keeps the style before each change, up to
+  `editor.undo_steps`; undo and redo cover notes, rules, sounds,
+  sections, copies and recordings (a recording is one step).
+- Hearing edits (R66, R67): **Play** loops the chosen section on its own
+  with the keyboard playing as usual, starting on a C major seventh;
+  each change while it plays swaps the style in at once
+  (`RenderCommand::ReplaceStyle`), from the position reached, ending
+  the notes that were sounding.
+- The grid snaps moves and new notes to `editor.quantise` (a sixteenth
+  when off); a gesture sends the part's whole note list. Drum lanes are
+  labelled with the General MIDI percussion names.
+- The rules panel edits the middle range and each range's root rule,
+  note table (the guitar tables under the guitar rule), bass note, high
+  key, note range and chord-change rule; note and chord mutes are kept
+  as read.
+
 ## Configuration
 
 | Field | Default | Range |

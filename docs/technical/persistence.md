@@ -97,6 +97,7 @@ fields, unknown fields are ignored with a warning, and then
 | `arpeggiator.max_notes` | 16 | 4..=64 (keys an arpeggiator holds; more are ignored) |
 | `editor.quantise` | `Sixteenth` | `Off`, `Quarter`, `QuarterTriplet`, `Eighth`, `EighthTriplet`, `Sixteenth`, `SixteenthTriplet`, `ThirtySecond`, `ThirtySecondTriplet` (what the style editor snaps recorded notes to) |
 | `editor.count_in_bars` | 1 | 0..=4 (bars of clicks before the style editor records) |
+| `editor.undo_steps` | 200 | 10..=10000 (style editor changes kept for undo) |
 | `ui.stage_mode` | off | on or off |
 | `ui.lyrics_scale` | 2.0 | 1.0..=4.0 |
 | `ui.computer_keyboard_notes` | off | on, off |

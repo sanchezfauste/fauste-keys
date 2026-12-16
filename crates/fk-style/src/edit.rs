@@ -340,6 +340,41 @@ fn put_table(style: &mut Style, section: Section, table: RawChordTable) {
     reroute(style);
 }
 
+/// The notes of `part` of `section` become exactly `notes` (R66): kept
+/// inside the section, each at least a tick long; its other events stay.
+pub fn set_part_notes(style: &mut Style, section: Section, part: u8, notes: &[RecordedNote]) {
+    record(style, section, part, notes, RecordMode::Replace);
+}
+
+/// The rules `part` of `section` plays with.
+pub fn part_rules(style: &Style, section: Section, part: u8) -> Option<ChannelRules> {
+    style
+        .section(section)?
+        .channels
+        .get(usize::from(channel_of(part)))
+        .copied()
+        .flatten()
+}
+
+/// `part` of `section` plays with `rules` (R67), in a chord table of the
+/// section's own.
+pub fn set_rules(style: &mut Style, section: Section, part: u8, rules: ChannelRules) {
+    if style.section(section).is_none() {
+        return;
+    }
+    let ch = channel_of(part);
+    let rules = ChannelRules {
+        part: part & 7,
+        source_chord: Chord {
+            bass: None,
+            ..rules.source_chord
+        },
+        ..rules
+    };
+    let name = table_name(style, section, ch);
+    put_table(style, section, RawChordTable::encode(ch, name, &rules));
+}
+
 /// The chord the player records `part` of `section` in (R62).
 pub fn set_source_chord(style: &mut Style, section: Section, part: u8, chord: Chord) {
     let ch = channel_of(part);

@@ -60,7 +60,8 @@ impl Conductor {
                 .map(|s| s.path.clone())
                 .filter(|p| !p.as_os_str().is_empty()),
         };
-        self.editor = Some(Editor::new(style.clone(), name, restore));
+        let undo = self.config.editor.undo_steps as usize;
+        self.editor = Some(Editor::new(style.clone(), name, restore, undo));
         self.play_edited(style);
         self.refresh_editor();
     }
@@ -109,8 +110,100 @@ impl Conductor {
         if e.recording.is_some() || !e.apply(edit) {
             return;
         }
+        self.show_edits();
+    }
+
+    /// The render takes the edited style: the section playing on its own
+    /// goes on with the change at once (R66), else the style loads.
+    fn show_edits(&mut self) {
+        let Some(e) = &mut self.editor else {
+            return;
+        };
+        match e.playing {
+            Some(section) => match e.loop_style(section, None, 0) {
+                Some(l) => {
+                    let l = Arc::new(l);
+                    self.loaded_style = Some(Arc::clone(&l));
+                    self.send(RenderCommand::ReplaceStyle(l));
+                }
+                // Its section was deleted: it stops.
+                None => {
+                    e.playing = None;
+                    let style = e.style.clone();
+                    self.request(Request::StopNow);
+                    self.send(RenderCommand::SetChord(None));
+                    self.play_edited(style);
+                }
+            },
+            None => {
+                let style = e.style.clone();
+                self.play_edited(style);
+            }
+        }
+        self.refresh_editor();
+    }
+
+    /// The section the editor plays on its own was stopped another way
+    /// (Start/Stop, a pedal, a song): Play ends and the whole edited style
+    /// loads again, so later edits reach it.
+    pub(super) fn editor_follow_transport(&mut self) {
+        let running = self.link.telemetry.section() != u32::MAX;
+        let Some(e) = &mut self.editor else {
+            return;
+        };
+        if e.playing.is_none() || e.recording.is_some() {
+            return;
+        }
+        if running {
+            e.play_seen_running = true;
+            return;
+        }
+        if !e.play_seen_running {
+            return;
+        }
+        e.playing = None;
+        e.play_seen_running = false;
         let style = e.style.clone();
+        self.send(RenderCommand::SetChord(None));
         self.play_edited(style);
+        self.refresh_editor();
+    }
+
+    pub(super) fn editor_undo(&mut self, redo: bool) {
+        let Some(e) = &mut self.editor else {
+            return;
+        };
+        if e.recording.is_some() || !(if redo { e.redo() } else { e.undo() }) {
+            return;
+        }
+        self.show_edits();
+    }
+
+    /// Plays `section` of the edited style on its own, in a loop, or
+    /// stops it (R66): the keyboard plays chords as usual.
+    pub(super) fn editor_play(&mut self, section: Option<Section>) {
+        let Some(e) = &mut self.editor else {
+            return;
+        };
+        if e.recording.is_some() {
+            return;
+        }
+        let looped = section.and_then(|s| e.loop_style(s, None, 0).map(|l| (s, l)));
+        e.playing = looped.as_ref().map(|(s, _)| *s);
+        e.play_seen_running = false;
+        let style = e.style.clone();
+        self.request(Request::StopNow);
+        match looped {
+            Some((_, l)) => {
+                self.play_edited(l);
+                self.send(RenderCommand::SetChord(Some(super::PREVIEW_CHORD)));
+                self.request(Request::StartStop);
+            }
+            None => {
+                self.send(RenderCommand::SetChord(None));
+                self.play_edited(style);
+            }
+        }
         self.refresh_editor();
     }
 
@@ -163,7 +256,8 @@ impl Conductor {
                     return;
                 }
                 let count_in = self.config.editor.count_in_bars;
-                let Some(style) = e.loop_style(target, count_in) else {
+                e.playing = None;
+                let Some(style) = e.loop_style(target.section, Some(target.part), count_in) else {
                     return;
                 };
                 let grid = self.config.editor.quantise.ticks(style.ticks_per_quarter);

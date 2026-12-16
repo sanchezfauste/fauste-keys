@@ -424,3 +424,12 @@ fn editor_defaults_and_ranges() {
     assert_eq!(c.validate().len(), 1);
     assert_eq!(c.editor.count_in_bars, 4);
 }
+
+#[test]
+fn editor_undo_steps_default_and_range() {
+    let mut c = fk_model::config::Config::default();
+    assert_eq!(c.editor.undo_steps, 200);
+    c.editor.undo_steps = 5;
+    assert_eq!(c.validate().len(), 1);
+    assert_eq!(c.editor.undo_steps, 10);
+}

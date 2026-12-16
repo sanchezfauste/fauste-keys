@@ -83,6 +83,11 @@ pub enum Command {
     EditorRecord(Option<crate::editor::RecordTarget>),
     /// Writes the edited style to a file (R65).
     EditorSave(PathBuf),
+    /// Undoes or redoes the last editor change (R68).
+    EditorUndo,
+    EditorRedo,
+    /// Plays a section of the edited style on its own, or stops (R66).
+    EditorPlay(Option<Section>),
     Transport(Request),
     OpenStyle(PathBuf),
     /// Loads a MIDI song, stopped at its start, and puts it in front.
@@ -615,6 +620,7 @@ impl Conductor {
         while let Ok(e) = self.link.events.pop() {
             self.render_event(e);
         }
+        self.editor_follow_transport();
         self.poll_plugins();
         if self
             .recording
@@ -705,6 +711,9 @@ impl Conductor {
             Command::EditorOpenSource(p) => self.editor_open_source(p),
             Command::EditorRecord(t) => self.editor_record(t),
             Command::EditorSave(p) => self.editor_save(p),
+            Command::EditorUndo => self.editor_undo(false),
+            Command::EditorRedo => self.editor_undo(true),
+            Command::EditorPlay(s) => self.editor_play(s),
             Command::Transport(r) => {
                 if r == Request::StartStop || (is_section_request(r) && !self.song_playing()) {
                     self.front = Front::Style;

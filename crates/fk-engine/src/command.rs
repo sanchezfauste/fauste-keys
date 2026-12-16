@@ -44,6 +44,10 @@ pub enum RenderCommand {
     /// keys sound on that part's channel instead of the keyboard parts,
     /// and come back as [`RenderEvent::EditorNote`]; `None` ends it.
     SetEditorTap(Option<u8>),
+    /// The style editor's edit of the playing style: it plays at once,
+    /// from the position reached (Phase 7, R66); the one it replaces
+    /// leaves through the garbage queue.
+    ReplaceStyle(Arc<Style>),
     /// Each channel group's MIDI output route (Phase 6, R44): keyboard,
     /// accompaniment, song.
     SetMidiOut([fk_model::config::MidiOutRoute; 3]),

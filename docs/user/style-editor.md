@@ -60,6 +60,66 @@ record in the chord you set there.
 
 **Clear** empties a part of the section.
 
+## Editing notes
+
+Choose a part by its name in the parts list: below the list, its notes
+in the chosen section show on a **grid**, keys from bottom to top and
+time from left to right (on Rhythm 1 and 2 each row is a drum, named
+as in General MIDI).
+
+- Click an empty place to add a note one **Quantise** step long (a
+  sixteenth when quantise is off).
+- Click a note to select it; Shift-click adds notes to the selection or
+  takes them out of it.
+- Drag a note to move the selection in time (in grid steps) and pitch;
+  drag the last points of a note to make the selection longer or
+  shorter. Notes stay inside the section.
+- **Delete** (or Backspace) removes the selection; **Velocity of the
+  selected notes** sets how hard they play.
+- **Zoom** widens the grid; **Lower keys** and **Higher keys** move it an
+  octave.
+
+**Play Main A** (or the chosen section) plays the section on its own, in
+a loop, while you play chords with the left hand as usual. Every change
+you make is heard at once, from where the loop has reached. **Stop
+playing** ends it.
+
+## Transposition rules
+
+**Transposition rules of …** below the grid opens the chosen part's
+rules: how its notes follow the chords you play. The part's notes are
+split in three ranges by **Middle range from** and **to**; for each:
+
+- **root rule**: *Root transposition* moves every note by the distance
+  from the source chord's root to the played one, keeping the voicing;
+  *Root fixed* keeps each note as close as it can to where it was
+  written; *Guitar* turns the notes into a guitar's chord shapes.
+- **note table**: *Bypass* (not transposed: drums, effects), *Melody*
+  (scale steps follow the chord's scale), *Chord* (chord tones become
+  the played chord's tones), and the minor tables (melodic, harmonic,
+  natural, Dorian; each also with the fifth following the chord). Under
+  the guitar rule the tables are all-purpose, stroke and arpeggio.
+- **bass note**: the source root plays the chord's bass note when you
+  play a chord over a bass (C/E).
+- **high key**: with root transposition, roots above it move down
+  instead of up.
+- **lowest note** and **highest note**: notes outside are folded in by
+  octaves.
+- **on a chord change**: what a note still sounding does — stop, slide
+  to its new pitch (or to the new root), or play again there. *Note
+  generator* comes from styles made elsewhere and plays again here.
+
+The section plays with the new rules at once.
+
+## Undo and redo
+
+**Undo** and **Redo** (Ctrl+Z, and Ctrl+Shift+Z or Ctrl+Y; Cmd on
+macOS) go back and
+forward through every change since the editor opened: notes, rules,
+sounds, sections, copies and whole recordings. Up to 200 changes are
+kept (`editor.undo_steps`); a new change after undoing drops what could
+be redone.
+
 ## Copying from another style
 
 **Open a style to copy from…** loads a second style. Choose one of its
@@ -81,5 +141,6 @@ MSB 127 (or another of the drum banks set in `sound.drum_bank_msbs`).
 
 ## Where the settings live
 
-The quantise grid and the count-in are `editor.quantise` and
-`editor.count_in_bars` in `config.json`.
+The quantise grid, the count-in and the changes kept for undo are
+`editor.quantise`, `editor.count_in_bars` and `editor.undo_steps` in
+`config.json`.

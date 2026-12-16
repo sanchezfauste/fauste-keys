@@ -498,6 +498,8 @@ impl Render {
                 let (room, wait) = self.sequencer.load_needs(self.transport.running());
                 (usize::from(room), wait)
             }
+            // The style it replaces; never while a spare waits.
+            RenderCommand::ReplaceStyle(_) => (1, self.sequencer.load_needs(false).1),
             RenderCommand::LoadSong { .. } => (self.song.load_room(), false),
             RenderCommand::SetSongSounds(_) => (self.song.sounds_room(), false),
             // The old phrase or, when it is the same, the new one.
@@ -576,6 +578,7 @@ impl Render {
                 self.sequencer
                     .load(style, &mut self.transport, &self.arranger, &mut self.out);
             }
+            RenderCommand::ReplaceStyle(style) => self.sequencer.replace(style, &mut self.out),
             RenderCommand::SetTouch(touch) => {
                 let old = std::mem::replace(&mut self.touch, touch);
                 self.out.discard(Garbage::Touch(old));

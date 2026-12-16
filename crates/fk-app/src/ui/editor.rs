@@ -65,6 +65,9 @@ pub(crate) struct EditorState {
     from: Option<Section>,
     /// Number fields mid-gesture, by name.
     held: HashMap<String, Option<u32>>,
+    /// The part the grid and the rules panel show.
+    part: u8,
+    grid: super::grid::GridState,
 }
 
 /// Every section a style may hold, in the order the screen lists them.
@@ -90,6 +93,7 @@ pub(crate) fn show(ui: &mut Ui, f: &Frame<'_>, st: &mut EditorState) {
         return;
     };
     header(ui, f, &view);
+    history(ui, f, st, &view);
     ui.separator();
     let sections: Vec<Section> = view.sections.iter().map(|s| s.section).collect();
     if st.section.is_none_or(|s| !sections.contains(&s)) {
@@ -100,15 +104,108 @@ pub(crate) fn show(ui: &mut Ui, f: &Frame<'_>, st: &mut EditorState) {
         ui.separator();
         recording(ui, f, st, &view);
         ui.separator();
-        source(ui, f, st, &view);
-        ui.separator();
         if let Some(sv) = st
             .section
             .and_then(|s| view.sections.iter().find(|v| v.section == s))
         {
             parts(ui, f, st, &view, sv);
+            ui.separator();
+            part_detail(ui, f, st, &view, sv);
+        }
+        ui.separator();
+        source(ui, f, st, &view);
+    });
+}
+
+/// Undo, Redo (also Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y) and playing the chosen
+/// section on its own (R66, R68).
+fn history(ui: &mut Ui, f: &Frame<'_>, st: &EditorState, view: &EditorView) {
+    let t = f.t;
+    let busy = view.recording.is_some();
+    let mut undo = false;
+    let mut redo = false;
+    ui.horizontal(|ui| {
+        undo |= ui
+            .add_enabled(
+                view.can_undo && !busy,
+                egui::Button::new(t.tr("editor-undo")),
+            )
+            .clicked();
+        redo |= ui
+            .add_enabled(
+                view.can_redo && !busy,
+                egui::Button::new(t.tr("editor-redo")),
+            )
+            .clicked();
+        ui.separator();
+        match view.playing {
+            Some(_) => {
+                if ui.button(t.tr("editor-stop-playing")).clicked() {
+                    f.send(Command::EditorPlay(None));
+                }
+            }
+            None => {
+                if let Some(s) = st.section {
+                    let play =
+                        t.tr_args("editor-play", &[("section", Arg::from(label(s).as_str()))]);
+                    if ui.add_enabled(!busy, egui::Button::new(play)).clicked() {
+                        f.send(Command::EditorPlay(Some(s)));
+                    }
+                }
+            }
         }
     });
+    if !busy && !ui.ctx().egui_wants_keyboard_input() {
+        ui.input_mut(|i| {
+            let shift = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
+            if i.consume_key(shift, egui::Key::Z)
+                || i.consume_key(egui::Modifiers::COMMAND, egui::Key::Y)
+            {
+                redo = true;
+            } else if i.consume_key(egui::Modifiers::COMMAND, egui::Key::Z) {
+                undo = true;
+            }
+        });
+    }
+    if undo {
+        f.send(Command::EditorUndo);
+    }
+    if redo {
+        f.send(Command::EditorRedo);
+    }
+}
+
+/// The chosen part's note grid and transposition rules (R66, R67).
+fn part_detail(
+    ui: &mut Ui,
+    f: &Frame<'_>,
+    st: &mut EditorState,
+    view: &EditorView,
+    sv: &SectionView,
+) {
+    let p = usize::from(st.part);
+    let name = f.t.tr(PARTS.get(p).copied().unwrap_or("acc-rhythm1"));
+    if view.recording.is_some() {
+        return;
+    }
+    let notes = sv.notes.get(p).cloned().unwrap_or_default();
+    super::grid::show(
+        ui,
+        f,
+        &mut st.grid,
+        &super::grid::GridPart {
+            section: sv.section,
+            part: st.part,
+            name: &name,
+            notes: &notes,
+            ticks_per_quarter: view.ticks_per_quarter,
+            len: sv.length_ticks,
+            drums: p < 2,
+        },
+    );
+    if let Some(rules) = sv.rules.get(p).copied().flatten() {
+        super::rules::show(ui, f, &mut st.held, sv.section, st.part, &name, rules);
+    }
 }
 
 fn start(ui: &mut Ui, f: &Frame<'_>) {
@@ -374,7 +471,15 @@ fn parts(ui: &mut Ui, f: &Frame<'_>, st: &mut EditorState, view: &EditorView, sv
                 let part = p as u8;
                 let name = t.tr(key);
                 let arg = |n: &str| ("part", Arg::from(n.to_owned()));
-                ui.label(RichText::new(&name).font(fonts::semibold(13.0)));
+                if ui
+                    .selectable_label(
+                        st.part == part,
+                        RichText::new(&name).font(fonts::semibold(13.0)),
+                    )
+                    .clicked()
+                {
+                    st.part = part;
+                }
                 let count = sv.notes.get(p).map_or(0, Vec::len);
                 ui.label(t.tr_args("editor-has-notes", &[("n", Arg::from(count))]));
                 ui.add_enabled_ui(!busy, |ui| {

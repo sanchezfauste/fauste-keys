@@ -2,12 +2,14 @@
 //! R61–R65): the style being edited, what the screen shows of it, and a
 //! recording in progress. The edits themselves are `fk_style::edit`'s.
 
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use fk_midi::MidiMessage;
 use fk_model::chord::Chord;
 use fk_model::section::{Section, Variation};
+use fk_model::transpose::ChannelRules;
 use fk_style::edit::{self, bar_ticks, part_notes, part_setup};
 pub use fk_style::edit::{PartSetup, RecordMode, RecordedNote};
 use fk_style::{SectionData, Style, StyleEvent, StyleEventKind};
@@ -60,6 +62,18 @@ pub enum EditorEdit {
         part: u8,
         chord: Chord,
     },
+    /// The part's notes become exactly these (R66).
+    SetNotes {
+        section: Section,
+        part: u8,
+        notes: Vec<RecordedNote>,
+    },
+    /// The part's transposition rules (R67).
+    SetRules {
+        section: Section,
+        part: u8,
+        rules: ChannelRules,
+    },
 }
 
 /// A section as the editor shows it.
@@ -67,11 +81,15 @@ pub enum EditorEdit {
 pub struct SectionView {
     pub section: Section,
     pub bars: u32,
+    /// The section's length as written, in ticks (may end inside a bar).
+    pub length_ticks: u32,
     /// Whether each part has notes.
     pub parts: [bool; PARTS as usize],
     pub notes: [Vec<RecordedNote>; PARTS as usize],
     /// Each part's source chord.
     pub chords: [Option<Chord>; PARTS as usize],
+    /// Each part's transposition rules.
+    pub rules: [Option<ChannelRules>; PARTS as usize],
 }
 
 /// The other style parts and sections are copied from.
@@ -92,10 +110,15 @@ pub struct EditorView {
     pub dirty: bool,
     pub tempo: u32,
     pub meter: (u8, u8),
+    pub ticks_per_quarter: u16,
     pub sections: Vec<SectionView>,
     pub setups: [PartSetup; PARTS as usize],
     pub source: Option<SourceView>,
     pub recording: Option<RecordTarget>,
+    /// The section playing on its own, to hear the edits (R66).
+    pub playing: Option<Section>,
+    pub can_undo: bool,
+    pub can_redo: bool,
 }
 
 /// A recording in progress: the notes played on the looping section.
@@ -214,10 +237,20 @@ pub(crate) struct Editor {
     pub recording: Option<Recording>,
     /// The recording ends: waiting for the render to say where.
     pub stopping: bool,
+    /// The section playing on its own, and whether the render has run it
+    /// yet (a stop after that ends it).
+    pub playing: Option<Section>,
+    pub play_seen_running: bool,
+    /// The styles before each change, oldest first, and those undone, as
+    /// the writer writes them (a step takes what its file takes; reading
+    /// it back gives the same style).
+    undo: VecDeque<Vec<u8>>,
+    redo: Vec<Vec<u8>>,
+    undo_limit: usize,
 }
 
 impl Editor {
-    pub fn new(style: Style, name: String, restore: Option<PathBuf>) -> Editor {
+    pub fn new(style: Style, name: String, restore: Option<PathBuf>, undo_limit: usize) -> Editor {
         Editor {
             style,
             name,
@@ -228,11 +261,71 @@ impl Editor {
             restore,
             recording: None,
             stopping: false,
+            playing: None,
+            play_seen_running: false,
+            undo: VecDeque::new(),
+            redo: Vec::new(),
+            undo_limit: undo_limit.max(1),
         }
+    }
+
+    /// Keeps `before` as the step to undo a change back to; what was
+    /// undone can no longer be redone (R68).
+    fn remember(&mut self, before: Vec<u8>) {
+        if self.undo.len() >= self.undo_limit {
+            self.undo.pop_front();
+        }
+        self.undo.push_back(before);
+        self.redo.clear();
+    }
+
+    /// The bytes the history keeps.
+    #[cfg(test)]
+    pub fn history_bytes(&self) -> usize {
+        self.undo.iter().chain(&self.redo).map(Vec::len).sum()
+    }
+
+    /// The style a history step holds.
+    fn read(step: &[u8]) -> Option<Style> {
+        match fk_style::parse_style(step, usize::MAX) {
+            Ok(mut s) => {
+                s.warnings.clear();
+                Some(s)
+            }
+            Err(e) => {
+                tracing::warn!("an editor history step did not read back: {e}");
+                None
+            }
+        }
+    }
+
+    /// Goes back one change; whether there was one.
+    pub fn undo(&mut self) -> bool {
+        let Some(before) = self.undo.pop_back().as_deref().and_then(Self::read) else {
+            return false;
+        };
+        let now = fk_style::write_style(&self.style);
+        self.style = before;
+        self.redo.push(now);
+        self.dirty = true;
+        true
+    }
+
+    /// Does again the last change undone; whether there was one.
+    pub fn redo(&mut self) -> bool {
+        let Some(after) = self.redo.pop().as_deref().and_then(Self::read) else {
+            return false;
+        };
+        let now = fk_style::write_style(&self.style);
+        self.style = after;
+        self.undo.push_back(now);
+        self.dirty = true;
+        true
     }
 
     /// Applies an edit; whether the style changed.
     pub fn apply(&mut self, e: EditorEdit) -> bool {
+        let before = fk_style::write_style(&self.style);
         let s = &mut self.style;
         let changed = match e {
             EditorEdit::AddSection { section, bars } => {
@@ -291,7 +384,27 @@ impl Editor {
                 edit::set_source_chord(s, section, part, chord);
                 true
             }
+            EditorEdit::SetNotes {
+                section,
+                part,
+                notes,
+            } => {
+                edit::set_part_notes(s, section, part, &notes);
+                s.available.contains(section)
+            }
+            EditorEdit::SetRules {
+                section,
+                part,
+                rules,
+            } => {
+                edit::set_rules(s, section, part, rules);
+                s.available.contains(section)
+            }
         };
+        let changed = changed && fk_style::write_style(&self.style) != before;
+        if changed {
+            self.remember(before);
+        }
         self.dirty |= changed;
         changed
     }
@@ -312,6 +425,7 @@ impl Editor {
             return false;
         };
         let (target, notes) = r.finish(stop);
+        self.remember(fk_style::write_style(&self.style));
         edit::record(
             &mut self.style,
             target.section,
@@ -337,11 +451,10 @@ impl Editor {
     /// The style the recording plays: the target section alone as Main A
     /// (which loops), after `count_in` bars as Intro A, with a click on
     /// every beat (on Rhythm 2, or Rhythm 1 while Rhythm 2 records).
-    pub fn loop_style(&self, target: RecordTarget, count_in: u32) -> Option<Style> {
+    pub fn loop_style(&self, section: Section, click: Option<u8>, count_in: u32) -> Option<Style> {
         let main = Section::Main(Variation::A);
         let mut l = self.style.clone();
-        if target.section != main && !edit::copy_section(&mut l, &self.style, target.section, main)
-        {
+        if section != main && !edit::copy_section(&mut l, &self.style, section, main) {
             return None;
         }
         let others: Vec<Section> = l
@@ -353,13 +466,15 @@ impl Editor {
         for s in others {
             edit::delete_section(&mut l, s);
         }
-        let click_ch = if target.part == 1 { 8 } else { 9 };
+        let click_ch = click.map(|part| if part == 1 { 8 } else { 9 });
         let bar = bar_ticks(&l);
         let beats = u32::from(l.time_signature.0.max(1));
         let data = l.sections.iter_mut().find(|d| d.section == main)?;
         let len = data.length_ticks;
-        data.events
-            .extend(clicks(len.div_ceil(bar.max(1)), beats, bar, click_ch, len));
+        if let Some(ch) = click_ch {
+            data.events
+                .extend(clicks(len.div_ceil(bar.max(1)), beats, bar, ch, len));
+        }
         data.events.sort_by_key(|e| {
             let on = matches!(e.kind, StyleEventKind::Channel(MidiMessage::NoteOn { vel, .. }) if vel > 0);
             (e.tick, on)
@@ -373,7 +488,7 @@ impl Editor {
                 SectionData {
                     section: intro,
                     length_ticks: len,
-                    events: clicks(count_in, beats, bar, click_ch, len),
+                    events: clicks(count_in, beats, bar, click_ch.unwrap_or(9), len),
                     channels: fk_style::default_channels(),
                 },
             );
@@ -390,6 +505,7 @@ impl Editor {
             dirty: self.dirty,
             tempo: s.tempo,
             meter: s.time_signature,
+            ticks_per_quarter: s.ticks_per_quarter,
             sections: s
                 .sections
                 .iter()
@@ -399,6 +515,7 @@ impl Editor {
                     SectionView {
                         section: d.section,
                         bars: d.length_ticks.div_ceil(bar),
+                        length_ticks: d.length_ticks,
                         parts: std::array::from_fn(|p| {
                             let ch = 8 + p as u8;
                             d.events.iter().any(|e| {
@@ -406,6 +523,7 @@ impl Editor {
                             })
                         }),
                         notes,
+                        rules: std::array::from_fn(|p| d.channels.get(8 + p).copied().flatten()),
                         chords: std::array::from_fn(|p| {
                             d.channels
                                 .get(8 + p)
@@ -426,6 +544,9 @@ impl Editor {
                 sections: st.sections.iter().map(|d| d.section).collect(),
             }),
             recording: self.recording.as_ref().map(|r| r.target),
+            playing: self.playing,
+            can_undo: !self.undo.is_empty(),
+            can_redo: !self.redo.is_empty(),
         }
     }
 }
@@ -484,6 +605,71 @@ mod tests {
         r.note(1900, 1, off(43));
         let (_, notes) = r.finish(None);
         assert_eq!(spans(&notes), vec![(40, 960, LEN), (43, 1440, 1920)]);
+    }
+
+    #[test]
+    fn r68_undo_gives_back_the_style_exactly() {
+        let mut style = edit::new_style(
+            12_000,
+            (4, 4),
+            &[
+                (Section::Main(Variation::A), 2),
+                (Section::Main(Variation::B), 1),
+            ],
+        );
+        style.warnings.clear();
+        let mut e = Editor::new(style.clone(), "S".into(), None, 10);
+        let notes = vec![RecordedNote {
+            start: 0,
+            end: 480,
+            key: 40,
+            vel: 90,
+        }];
+        assert!(e.apply(EditorEdit::SetNotes {
+            section: Section::Main(Variation::A),
+            part: 2,
+            notes,
+        }));
+        let edited = e.style.clone();
+        assert!(e.apply(EditorEdit::DeleteSection(Section::Main(Variation::B))));
+        assert!(e.undo());
+        assert_eq!(e.style, edited);
+        assert!(e.undo());
+        assert_eq!(e.style, style);
+        assert!(!e.undo());
+        assert!(e.redo());
+        assert_eq!(e.style, edited);
+    }
+
+    #[test]
+    fn r68_a_step_takes_about_what_the_file_takes() {
+        let mut style = edit::new_style(12_000, (4, 4), &[(Section::Main(Variation::A), 8)]);
+        let notes: Vec<RecordedNote> = (0..2000)
+            .map(|i| RecordedNote {
+                start: i * 7,
+                end: i * 7 + 5,
+                key: (i % 60 + 30) as u8,
+                vel: 90,
+            })
+            .collect();
+        edit::record(
+            &mut style,
+            Section::Main(Variation::A),
+            2,
+            &notes,
+            RecordMode::Replace,
+        );
+        let file = fk_style::write_style(&style).len();
+        let mut e = Editor::new(style, "S".into(), None, 10);
+        assert!(e.apply(EditorEdit::SetBars {
+            section: Section::Main(Variation::A),
+            bars: 4,
+        }));
+        assert!(
+            e.history_bytes() <= file + 64,
+            "{} > {file}",
+            e.history_bytes()
+        );
     }
 
     #[test]
