@@ -827,3 +827,53 @@ fn r35_full_keyboard_harmonizes_only_above_the_split() {
     run(&mut r, BLOCK);
     assert_eq!(played(&mut r), vec![on(76, 100), on(64, 80)]);
 }
+
+#[test]
+fn each_held_key_shows_its_velocity_and_pressure() {
+    let (mut r, mut h) = render();
+    input(
+        &mut h,
+        MidiMessage::NoteOn {
+            ch: 0,
+            key: 60,
+            vel: 30,
+        },
+    );
+    input(
+        &mut h,
+        MidiMessage::NoteOn {
+            ch: 0,
+            key: 64,
+            vel: 120,
+        },
+    );
+    run(&mut r, BLOCK);
+    let t = std::sync::Arc::clone(&h.telemetry);
+    assert_eq!(t.key_velocity(60), 30);
+    assert_eq!(t.key_velocity(64), 120);
+    assert_eq!(t.key_pressure(60), 0);
+    input(&mut h, MidiMessage::ChannelPressure { ch: 0, value: 80 });
+    input(
+        &mut h,
+        MidiMessage::PolyPressure {
+            ch: 0,
+            key: 64,
+            value: 100,
+        },
+    );
+    run(&mut r, BLOCK);
+    assert_eq!(t.key_pressure(60), 80, "channel pressure presses every key");
+    assert_eq!(t.key_pressure(64), 100, "the stronger of the two");
+    input(
+        &mut h,
+        MidiMessage::NoteOff {
+            ch: 0,
+            key: 60,
+            vel: 0,
+        },
+    );
+    run(&mut r, BLOCK);
+    assert_eq!(t.key_velocity(60), 0);
+    assert_eq!(t.key_pressure(60), 0, "a key let go is pressed no more");
+    assert_eq!(t.key_velocity(200), 0);
+}

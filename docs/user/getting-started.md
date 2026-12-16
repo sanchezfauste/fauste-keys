@@ -62,7 +62,10 @@ no sound library either:
   (and the **Left** sound when it is on); the **right** plays **Right 1**,
   and **Right 2** when it is on. Drag the marker under the on-screen
   keyboard to move the split point. The keys you hold sink on the
-  on-screen keyboard, as on a piano, and light up in orange.
+  on-screen keyboard, as on a piano, and light up in orange: a key you
+  strike hard goes down at once, a soft one more slowly, and pressing
+  harder on a held key (aftertouch, on keyboards that send it) pushes it
+  a little further into the felt.
 - **START/STOP** starts or stops the style; while it plays, the button
   flashes on every beat, in orange on the first beat of the bar. With
   **SYNC START** on, the style waits for the first chord you play and

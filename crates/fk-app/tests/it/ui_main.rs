@@ -1045,7 +1045,7 @@ fn a_held_white_key_shows_a_shorter_face() {
     use fk_app::ui::keyboard;
     let board = Rect::from_min_size(pos2(0.0, 0.0), vec2(1040.0, 110.0));
     let up = keyboard::key_rect(board, 60).unwrap();
-    let down = keyboard::held_face(board, 60).unwrap();
+    let down = keyboard::held_face(board, 60, 1.0).unwrap();
     assert_eq!(down.top(), up.top());
     assert_eq!((down.left(), down.right()), (up.left(), up.right()));
     assert!(up.bottom() - down.bottom() >= 2.0, "{up:?} {down:?}");
@@ -1057,7 +1057,7 @@ fn a_held_black_key_shows_a_shorter_face() {
     use fk_app::ui::keyboard;
     let board = Rect::from_min_size(pos2(0.0, 0.0), vec2(1040.0, 110.0));
     let up = keyboard::key_rect(board, 61).unwrap();
-    let down = keyboard::held_face(board, 61).unwrap();
+    let down = keyboard::held_face(board, 61, 1.0).unwrap();
     assert_eq!(down.top(), up.top());
     assert_eq!((down.left(), down.right()), (up.left(), up.right()));
     assert!(up.bottom() - down.bottom() >= 2.0, "{up:?} {down:?}");
@@ -1070,11 +1070,11 @@ fn the_sink_shows_on_the_smallest_board() {
     let board = Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 60.0));
     for note in [60, 61] {
         let up = keyboard::key_rect(board, note).unwrap();
-        let down = keyboard::held_face(board, note).unwrap();
+        let down = keyboard::held_face(board, note, 1.0).unwrap();
         assert!(up.bottom() - down.bottom() >= 1.0, "{note}");
         assert!(down.height() > 0.0, "{note}");
     }
-    assert_eq!(keyboard::held_face(board, 20), None);
+    assert_eq!(keyboard::held_face(board, 20, 1.0), None);
 }
 
 #[test]
@@ -1085,7 +1085,7 @@ fn a_tiny_board_still_sinks_a_point_and_never_inverts() {
         let board = Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, height));
         for note in [60, 61] {
             let up = keyboard::key_rect(board, note).unwrap();
-            let down = keyboard::held_face(board, note).unwrap();
+            let down = keyboard::held_face(board, note, 1.0).unwrap();
             assert!(down.bottom() <= up.bottom(), "{height} {note}");
             assert!(down.bottom() > down.top(), "{height} {note}");
             if up.height() >= 2.0 {
@@ -1093,4 +1093,60 @@ fn a_tiny_board_still_sinks_a_point_and_never_inverts() {
             }
         }
     }
+}
+
+#[test]
+fn a_key_sinks_with_its_depth() {
+    use egui::{Rect, pos2, vec2};
+    use fk_app::ui::keyboard;
+    let board = Rect::from_min_size(pos2(0.0, 0.0), vec2(1040.0, 110.0));
+    let up = keyboard::key_rect(board, 60).unwrap();
+    assert_eq!(keyboard::held_face(board, 60, 0.0).unwrap(), up);
+    let full = up.bottom() - keyboard::held_face(board, 60, 1.0).unwrap().bottom();
+    let half = up.bottom() - keyboard::held_face(board, 60, 0.5).unwrap().bottom();
+    assert!((half - full / 2.0).abs() < 0.01, "{half} {full}");
+    let pressed = up.bottom() - keyboard::held_face(board, 60, 1.15).unwrap().bottom();
+    assert!(pressed > full, "pressure presses into the felt");
+}
+
+/// The depth after `ms` of steps of a frame (16 ms or less) from `from`.
+fn depth_after(from: f32, held: bool, velocity: u8, pressure: u8, ms: f32) -> f32 {
+    use fk_app::ui::keyboard::key_depth;
+    let mut d = from;
+    let mut t = 0.0;
+    while t < ms {
+        let dt = (ms - t).min(16.0);
+        d = key_depth(d, held, velocity, pressure, dt / 1000.0);
+        t += dt;
+    }
+    d
+}
+
+#[test]
+fn a_hard_note_reaches_the_bottom_at_once_and_a_soft_one_slowly() {
+    assert_eq!(depth_after(0.0, true, 127, 0, 13.0), 1.0);
+    let soft = depth_after(0.0, true, 20, 0, 16.0);
+    assert!(soft > 0.0 && soft < 0.25, "{soft}");
+    assert_eq!(depth_after(0.0, true, 20, 0, 130.0), 1.0);
+    assert_eq!(
+        depth_after(0.0, true, 1, 0, 121.0),
+        1.0,
+        "even the softest bottoms out"
+    );
+}
+
+#[test]
+fn a_released_key_rises_in_eighty_milliseconds() {
+    let half = depth_after(1.0, false, 0, 0, 40.0);
+    assert!((half - 0.5).abs() < 0.05, "{half}");
+    assert_eq!(depth_after(1.0, false, 0, 0, 81.0), 0.0);
+}
+
+#[test]
+fn pressure_presses_a_held_key_into_the_felt() {
+    let d = depth_after(0.0, true, 100, 127, 500.0);
+    assert!((d - 1.15).abs() < 1e-4, "{d}");
+    assert_eq!(depth_after(0.0, true, 100, 0, 500.0), 1.0);
+    let back = depth_after(1.15, true, 100, 0, 500.0);
+    assert_eq!(back, 1.0, "easing off lets it rise to the keybed");
 }

@@ -1,7 +1,7 @@
 //! Live values the render publishes every block (spec §2.3), read by the
 //! conductor and the UI without locks.
 
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering};
 
 macro_rules! telemetry {
     (@init) => { Default::default() };
@@ -11,6 +11,7 @@ macro_rules! telemetry {
         #[derive(Debug)]
         pub struct Telemetry {
             $($name: $atomic,)*
+            touch: KeyTouch,
         }
 
         /// Before the first block: stopped, nothing pending.
@@ -18,6 +19,7 @@ macro_rules! telemetry {
             fn default() -> Self {
                 Telemetry {
                     $($name: $atomic::new(telemetry!(@init $($init)?)),)*
+                    touch: KeyTouch::default(),
                 }
             }
         }
@@ -41,6 +43,16 @@ macro_rules! telemetry {
                     t.$name.store(v, Ordering::Relaxed);
                 }
             )*
+
+            /// How key `key` (0–127) was struck and is pressed; both 0
+            /// when it is up.
+            pub fn key_touch(t: &Telemetry, key: u8, velocity: u8, pressure: u8) {
+                let i = usize::from(key);
+                if let (Some(v), Some(p)) = (t.touch.velocity.get(i), t.touch.pressure.get(i)) {
+                    v.store(velocity, Ordering::Relaxed);
+                    p.store(pressure, Ordering::Relaxed);
+                }
+            }
         }
     };
 }
@@ -118,7 +130,40 @@ telemetry! {
     song_volumes_high: AtomicU64 => u64,
 }
 
+/// Each input key's note-on velocity and pressure (polyphonic or
+/// channel, the stronger), 0 for a key that is up.
+#[derive(Debug)]
+struct KeyTouch {
+    velocity: [AtomicU8; 128],
+    pressure: [AtomicU8; 128],
+}
+
+impl Default for KeyTouch {
+    fn default() -> Self {
+        Self {
+            velocity: std::array::from_fn(|_| AtomicU8::new(0)),
+            pressure: std::array::from_fn(|_| AtomicU8::new(0)),
+        }
+    }
+}
+
 impl Telemetry {
+    /// The note-on velocity of input key `key`; 0 when it is up.
+    pub fn key_velocity(&self, key: u8) -> u8 {
+        self.touch
+            .velocity
+            .get(usize::from(key))
+            .map_or(0, |v| v.load(Ordering::Relaxed))
+    }
+
+    /// The pressure on input key `key` (aftertouch); 0 when it is up.
+    pub fn key_pressure(&self, key: u8) -> u8 {
+        self.touch
+            .pressure
+            .get(usize::from(key))
+            .map_or(0, |v| v.load(Ordering::Relaxed))
+    }
+
     /// The keys held on the input: key k is bit `k % 64` of `keys()[k / 64]`.
     pub fn keys(&self) -> [u64; 2] {
         [self.keys_low(), self.keys_high()]

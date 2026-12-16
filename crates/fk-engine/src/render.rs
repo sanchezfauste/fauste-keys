@@ -185,6 +185,7 @@ pub struct Render {
     held: Option<RenderCommand>,
     /// The keys held on the input, for the screen's keyboard.
     held_keys: HeldKeys,
+    key_touch: KeyTouch,
     /// The accompaniment part the style editor records, and the keys it
     /// holds there.
     editor_part: Option<u8>,
@@ -222,6 +223,68 @@ fn note_key(msg: MidiMessage) -> u8 {
 /// One bit per key held on the input.
 #[derive(Clone, Copy, Debug, Default)]
 struct HeldKeys([u64; 2]);
+
+/// How each key held on the input was struck and is pressed: its
+/// note-on velocity, its polyphonic pressure and the channel pressure,
+/// for the on-screen keyboard's key motion.
+#[derive(Clone, Copy, Debug)]
+struct KeyTouch {
+    velocity: [u8; 128],
+    poly: [u8; 128],
+    channel: u8,
+}
+
+impl Default for KeyTouch {
+    fn default() -> Self {
+        Self {
+            velocity: [0; 128],
+            poly: [0; 128],
+            channel: 0,
+        }
+    }
+}
+
+impl KeyTouch {
+    fn note(&mut self, msg: MidiMessage) {
+        match msg {
+            MidiMessage::NoteOn { key, vel, .. } => {
+                if let Some(v) = self.velocity.get_mut(usize::from(key)) {
+                    *v = vel;
+                }
+                if vel == 0
+                    && let Some(p) = self.poly.get_mut(usize::from(key))
+                {
+                    *p = 0;
+                }
+            }
+            MidiMessage::NoteOff { key, .. } => {
+                if let Some(v) = self.velocity.get_mut(usize::from(key)) {
+                    *v = 0;
+                }
+                if let Some(p) = self.poly.get_mut(usize::from(key)) {
+                    *p = 0;
+                }
+            }
+            MidiMessage::PolyPressure { key, value, .. } => {
+                if let Some(p) = self.poly.get_mut(usize::from(key)) {
+                    *p = value;
+                }
+            }
+            MidiMessage::ChannelPressure { value, .. } => self.channel = value,
+            _ => {}
+        }
+    }
+
+    /// The velocity and pressure of `key`; nothing for a key let go.
+    fn of(&self, key: usize) -> (u8, u8) {
+        let v = self.velocity.get(key).copied().unwrap_or(0);
+        if v == 0 {
+            return (0, 0);
+        }
+        let poly = self.poly.get(key).copied().unwrap_or(0);
+        (v, poly.max(self.channel))
+    }
+}
 
 impl HeldKeys {
     fn held(self, key: u8) -> bool {
@@ -305,6 +368,7 @@ impl Render {
             style_ran: false,
             held: None,
             held_keys: HeldKeys::default(),
+            key_touch: KeyTouch::default(),
             editor_part: None,
             editor_keys: HeldKeys::default(),
             touch: Box::new(s.touch.clone()),
@@ -719,6 +783,7 @@ impl Render {
     /// pedals reset, the held keys and the chord forgotten. Settings stay.
     fn panic(&mut self) {
         self.held_keys = HeldKeys::default();
+        self.key_touch = KeyTouch::default();
         self.keyboard.release_all(0, &mut self.out);
         self.sequencer.release_parts(u8::MAX, 0, &mut self.out);
         self.pads.stop_all(0, &mut self.out);
@@ -828,6 +893,7 @@ impl Render {
                 quarter_frames,
             };
             self.held_keys.note(e.message);
+            self.key_touch.note(e.message);
             // A key the part does not hold (pressed before the
             // recording began) is released where it sounds.
             if let Some(part) = self.editor_part
@@ -903,6 +969,10 @@ impl Render {
         );
         set::keys_low(t, self.held_keys.0[0]);
         set::keys_high(t, self.held_keys.0[1]);
+        for key in 0..128 {
+            let (velocity, pressure) = self.key_touch.of(key);
+            set::key_touch(t, key as u8, velocity, pressure);
+        }
         set::bar(t, bar);
         set::beat(t, beat);
         set::song_state(t, self.song.state() as u32);

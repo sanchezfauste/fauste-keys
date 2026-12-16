@@ -410,7 +410,7 @@ impl AppUi {
         let mut play = |m| c.play(m);
         if let Some(split) = self.keyboard.show(
             ui,
-            f.c.telemetry().keys(),
+            f.c.telemetry(),
             zones.split_point,
             chord_zone,
             (&names.0, &names.1),
