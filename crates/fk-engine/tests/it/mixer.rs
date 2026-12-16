@@ -228,3 +228,35 @@ fn the_render_applies_overrides_without_allocating() {
     }
     assert_eq!(h.telemetry.style_volume(PART), 40);
 }
+
+#[test]
+fn the_style_editor_plays_the_files_volumes_and_remembers_nothing() {
+    let mut rig = Rig::new(Config::default());
+    let a = rig.file("A.sty", &style(90, 110));
+    rig.send(Command::OpenStyle(a.clone()));
+    steps(&mut rig, 3);
+    set(&rig, MixTarget::Style(PART), Some(40));
+    steps(&mut rig, 2);
+    rig.send(Command::EditorCopy);
+    steps(&mut rig, 3);
+    assert_eq!(rig.snap().style_overrides, [None; 8]);
+    assert_eq!(rig.h.telemetry.style_volume(PART), 90);
+    set(&rig, MixTarget::Style(PART), Some(20));
+    steps(&mut rig, 2);
+    let paths: Vec<String> = rig
+        .snap()
+        .mixes
+        .entries()
+        .iter()
+        .map(|e| e.path.clone())
+        .collect();
+    assert_eq!(
+        paths,
+        [a.to_string_lossy().into_owned()],
+        "nothing under the editor's style"
+    );
+    rig.send(Command::EditorClose);
+    steps(&mut rig, 3);
+    assert_eq!(rig.snap().style_overrides[usize::from(PART)], Some(40));
+    assert_eq!(rig.h.telemetry.style_volume(PART), 40);
+}

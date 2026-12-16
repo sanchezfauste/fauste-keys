@@ -1691,14 +1691,18 @@ impl Conductor {
         }
     }
 
-    /// The path whose mix the style (or song) faders change.
+    /// The path whose mix the style (or song) faders change; none for the
+    /// style editor's style, which plays its own volumes.
     fn mix_path(&self, song: bool) -> Option<String> {
         let path = if song {
             self.song.as_ref().map(|s| &s.path)
+        } else if self.editor.is_some() {
+            None
         } else {
             self.style.as_ref().map(|s| &s.path)
         };
-        path.map(|p| p.to_string_lossy().into_owned())
+        path.filter(|p| !p.as_os_str().is_empty())
+            .map(|p| p.to_string_lossy().into_owned())
     }
 
     /// The render group and first channel of the style (or song) faders.
@@ -1712,7 +1716,7 @@ impl Conductor {
 
     /// A style or song was loaded: its remembered overrides apply, and
     /// the previous file's are cleared (R70).
-    fn apply_mix(&mut self, song: bool) {
+    pub(crate) fn apply_mix(&mut self, song: bool) {
         let recalled = self
             .mix_path(song)
             .and_then(|p| self.mixes.recall(&p))
@@ -1964,7 +1968,8 @@ impl Conductor {
             song_tempo_ratio: if song_front { self.song_ratio } else { 100 },
             song_mutes: if song_front { self.song_mutes } else { 0 },
             song_solos: if song_front { self.song_solos } else { 0 },
-            style_volumes: Some(self.style_overrides),
+            // Without a style there is no mix to keep (R71).
+            style_volumes: self.style.is_some().then_some(self.style_overrides),
             song_volumes: song_front.then_some(self.song_overrides),
         }
     }

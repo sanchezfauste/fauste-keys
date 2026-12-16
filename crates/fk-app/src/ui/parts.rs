@@ -530,14 +530,14 @@ pub fn mix_fader(
     overridden: bool,
     label: &str,
 ) {
+    // A double click always gives the part back: its first click may not
+    // have reached the snapshot yet.
     let r = fader_u8(ui, value, Axis::Vertical, STYLE_FADER, overridden, label);
     if r.double_clicked() {
-        if overridden {
-            f.send(Command::SetMixVolume {
-                target,
-                value: None,
-            });
-        }
+        f.send(Command::SetMixVolume {
+            target,
+            value: None,
+        });
     } else if r.changed() {
         f.send(Command::SetMixVolume {
             target,

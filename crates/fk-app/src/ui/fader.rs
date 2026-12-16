@@ -49,10 +49,24 @@ pub fn fader(
     let before = value.clamp(0.0, 1.0);
     let mut v = before;
     let travel = Travel::new(rect, axis);
-    if (r.dragged() || r.is_pointer_button_down_on())
-        && let Some(p) = r.interact_pointer_pos()
-    {
-        v = travel.value_at(p);
+    // A press on the cap grabs it where it is: the fader then moves by
+    // the drag, never jumps; a press on the slot moves the cap there.
+    let grab_id = r.id.with("grab");
+    let held = r.dragged() || r.is_pointer_button_down_on();
+    if held && let Some(p) = r.interact_pointer_pos() {
+        let grab = ui.data_mut(|d| {
+            *d.get_temp_mut_or_insert_with(grab_id, || {
+                let cap = travel.rect_at(travel.at(before), CAP_ALONG, CAP_ACROSS);
+                if cap.expand(1.0).contains(p) {
+                    before - travel.value_at(p)
+                } else {
+                    0.0
+                }
+            })
+        });
+        v = travel.value_at(p) + grab;
+    } else {
+        ui.data_mut(|d| d.remove::<f32>(grab_id));
     }
     if r.has_focus() {
         ui.memory_mut(|m| {

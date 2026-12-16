@@ -812,6 +812,28 @@ mod mix {
     }
 
     #[test]
+    fn a_registration_stored_without_a_style_leaves_the_mix() {
+        let mut rig = Rig::new(Config::default());
+        rig.send(Command::SetBanks(Vec::new()));
+        rig.tick(10);
+        store(&mut rig, 0, "Piano");
+        let r = rig.file("R.sty", &two_mains_file());
+        rig.send(Command::OpenStyle(r.clone()));
+        rig.tick(10);
+        rig.tick(10);
+        set(&mut rig, 2, Some(60));
+        act(&mut rig, ControlAction::Registration(0));
+        assert_eq!(rig.snap().style_overrides[2], Some(60));
+        let snap = rig.snap();
+        assert!(
+            snap.mixes
+                .entries()
+                .iter()
+                .any(|e| e.path == r.to_string_lossy())
+        );
+    }
+
+    #[test]
     fn r71_a_frozen_style_group_leaves_the_mix() {
         let mut cfg = Config::default();
         cfg.registration.freeze = vec![FreezeGroup::Style];

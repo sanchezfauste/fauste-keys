@@ -93,3 +93,47 @@ fn a_fader_stays_in_range() {
     }
     assert_eq!(h.state().value, 127);
 }
+
+#[test]
+fn a_click_on_the_cap_does_not_move_the_fader() {
+    let mut h = harness(64);
+    let rect = h.get_by_label("Bass volume").rect();
+    // The cap sits half way; click a little off its centre.
+    h.get_by_label("Bass volume").hover();
+    let at = egui::pos2(rect.center().x, rect.center().y + 4.0);
+    h.drag_at(at);
+    h.run_steps(1);
+    h.drop_at(at);
+    h.run_steps(1);
+    assert_eq!(h.state().value, 64);
+    assert_eq!(h.state().changes, 0);
+}
+
+#[test]
+fn a_cap_grabbed_off_centre_moves_by_the_drag() {
+    let mut h = harness(64);
+    let rect = h.get_by_label("Bass volume").rect();
+    let from = egui::pos2(rect.center().x, rect.center().y + 4.0);
+    h.drag_at(from);
+    h.run_steps(1);
+    let to = egui::pos2(from.x, from.y - 10.0);
+    h.hover_at(to);
+    h.run_steps(1);
+    h.drop_at(to);
+    h.run_steps(1);
+    let v = h.state().value;
+    // 10 points up of a travel about 86 points long: about 15 steps.
+    assert!((74..=84).contains(&v), "{v}");
+}
+
+#[test]
+fn a_click_on_the_slot_jumps_there() {
+    let mut h = harness(64);
+    let rect = h.get_by_label("Bass volume").rect();
+    let at = egui::pos2(rect.center().x, rect.top() + 7.0);
+    h.drag_at(at);
+    h.run_steps(1);
+    h.drop_at(at);
+    h.run_steps(1);
+    assert_eq!(h.state().value, 127);
+}

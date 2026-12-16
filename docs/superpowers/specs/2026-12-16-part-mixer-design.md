@@ -84,6 +84,10 @@ own value, as an arranger's mixer does.
   overrides are applied; a file with none follows its own volumes. A
   style previewed from the library uses its own memory too; ending the
   preview restores the previous style's overrides.
+- **The style editor.** While it is open the style plays its own
+  volumes: the overrides are cleared and nothing is remembered for the
+  edited style; closing the editor reloads the style it came from with
+  its remembered mix.
 - **Memory writes.** Once per gesture: the memory is written when the
   faders have rested for `tuning.mix_save_delay_ms` (default 1000,
   100..=10 000), whether the mouse, a key or a MIDI controller moved
