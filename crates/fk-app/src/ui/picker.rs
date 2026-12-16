@@ -169,6 +169,17 @@ impl Picker {
                 {
                     f.send(Command::SetKeyboardPlugin { part, plugin: None });
                 }
+                // So does one chosen for an organ part.
+                if f.snap
+                    .organs
+                    .get(part_index(part))
+                    .is_some_and(Option::is_some)
+                {
+                    f.send(Command::SetOrgan {
+                        part,
+                        settings: None,
+                    });
+                }
                 f.send(Command::SetKeyboardSound {
                     part,
                     sound: SoundChoice {
@@ -260,6 +271,20 @@ impl Picker {
                     ui.label(t.tr("picker-no-match"));
                 }
                 ScrollArea::vertical().show(ui, |ui| {
+                    // The drawbar organ needs no sound library (Phase 7).
+                    if let PickFor::Part(part) = self.target {
+                        let current = f.snap.organs.get(part_index(part)).copied().flatten();
+                        if ui
+                            .selectable_label(current.is_some(), t.tr("picker-organ"))
+                            .clicked()
+                        {
+                            f.send(Command::SetOrgan {
+                                part,
+                                settings: Some(current.unwrap_or_default()),
+                            });
+                            chosen = true;
+                        }
+                    }
                     if let (PickFor::Part(part), false) = (self.target, plugins.is_empty()) {
                         egui::CollapsingHeader::new(
                             RichText::new(t.tr("picker-plugins")).font(fonts::medium(13.0)),
@@ -272,6 +297,10 @@ impl Picker {
                                     .selectable_label(false, &p.name)
                                     .on_hover_text(format!("{} · {}", p.vendor, p.path));
                                 if r.clicked() {
+                                    f.send(Command::SetOrgan {
+                                        part,
+                                        settings: None,
+                                    });
                                     f.send(Command::SetKeyboardPlugin {
                                         part,
                                         plugin: Some(PluginSound {

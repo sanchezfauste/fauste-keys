@@ -329,3 +329,10 @@ fn rotary_speed_is_bound_to_r() {
     assert_eq!(shortcut_schema(ControlAction::RotarySpeed), 4);
     assert_eq!(fk_model::config::Config::SCHEMA_VERSION, 4);
 }
+
+#[test]
+fn r59_drawbars_are_the_continuous_actions() {
+    use fk_model::control::ControlAction;
+    assert!(ControlAction::Drawbar(3).is_continuous());
+    assert!(!ControlAction::StartStop.is_continuous());
+}

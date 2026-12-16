@@ -1457,3 +1457,110 @@ mod inserts {
         );
     }
 }
+
+fn with_inserts(n: usize) -> SynthSettings {
+    SynthSettings {
+        insert_channels: n,
+        ..settings(8)
+    }
+}
+
+fn block_rms(s: &mut Synth, blocks: usize) -> f32 {
+    let mut buses = Buses::new(BLOCK);
+    let mut all = Vec::new();
+    for _ in 0..blocks {
+        buses.clear(BLOCK);
+        s.render(&mut buses, 0, BLOCK);
+        all.extend_from_slice(&buses.dry[0][..BLOCK]);
+    }
+    rms(&all)
+}
+
+#[test]
+fn r59_a_channel_playing_the_organ_takes_its_notes_from_the_sampler() {
+    let inst = instrument(0.0, |_| {});
+    let mut s = Synth::new(&with_inserts(4));
+    s.set_instrument(0, 1, Some(inst));
+    s.set_organ(1, Some(&fk_model::organ::OrganSettings::default()));
+    s.handle(
+        0,
+        &MidiMessage::NoteOn {
+            ch: 1,
+            key: 60,
+            vel: 100,
+        },
+    );
+    assert_eq!(s.active_voices(), 0);
+    let loud = block_rms(&mut s, 40);
+    assert!(loud > 0.01, "{loud}");
+    // The channel's volume applies.
+    s.handle(
+        0,
+        &MidiMessage::ControlChange {
+            ch: 1,
+            cc: 7,
+            value: 20,
+        },
+    );
+    let soft = block_rms(&mut s, 40);
+    assert!(soft < loud / 4.0, "{loud} → {soft}");
+    // Back to the sampler: the organ's note ends, the sampler plays again.
+    s.set_organ(1, None);
+    block_rms(&mut s, 10);
+    assert!(block_rms(&mut s, 10) < 1e-6);
+    s.handle(
+        0,
+        &MidiMessage::NoteOn {
+            ch: 1,
+            key: 60,
+            vel: 100,
+        },
+    );
+    assert_eq!(s.active_voices(), 1);
+}
+
+#[test]
+fn r59_the_organ_goes_through_the_parts_insert_and_ends_on_all_notes_off() {
+    let mut s = Synth::new(&with_inserts(4));
+    s.set_organ(0, Some(&fk_model::organ::OrganSettings::default()));
+    s.set_insert(
+        0,
+        &fk_model::insert::InsertSettings {
+            kind: fk_model::insert::InsertKind::Rotary,
+            params: [0.5; 4],
+            mix: 1.0,
+        },
+    );
+    s.handle(
+        0,
+        &MidiMessage::NoteOn {
+            ch: 0,
+            key: 64,
+            vel: 100,
+        },
+    );
+    assert!(block_rms(&mut s, 40) > 0.005);
+    s.handle(
+        0,
+        &MidiMessage::ControlChange {
+            ch: 0,
+            cc: 123,
+            value: 0,
+        },
+    );
+    block_rms(&mut s, 10);
+    let mut buses = Buses::new(BLOCK);
+    let mut n = 0.0;
+    assert_no_alloc(|| {
+        for _ in 0..200 {
+            buses.clear(BLOCK);
+            s.render(&mut buses, 0, BLOCK);
+            n += buses.dry[0][..BLOCK].iter().map(|x| x.abs()).sum::<f32>();
+        }
+    });
+    // Only the rotary's own tail is left, dying away.
+    let mut last = Buses::new(BLOCK);
+    s.render(&mut last, 0, BLOCK);
+    assert!(n.is_finite());
+    assert!(last.dry[0][..BLOCK].iter().all(|x| x.abs() < 0.01));
+}

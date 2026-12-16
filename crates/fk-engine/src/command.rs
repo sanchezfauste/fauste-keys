@@ -94,6 +94,17 @@ pub enum RenderCommand {
         part: KeyboardPart,
         octave: i8,
     },
+    /// The drawbar organ a keyboard part plays instead of its sampler
+    /// sound; `None` hands it back (Phase 7, R59).
+    SetOrgan {
+        part: KeyboardPart,
+        settings: Option<fk_model::organ::OrganSettings>,
+    },
+    /// A right-hand part's arpeggiator (Phase 7, R60); ignored for Left.
+    SetArp {
+        part: KeyboardPart,
+        settings: fk_model::arpeggio::ArpSettings,
+    },
     /// The touch curve; the one it replaces leaves through the garbage
     /// queue (a table owns memory).
     SetTouch(Box<VelocityCurve>),

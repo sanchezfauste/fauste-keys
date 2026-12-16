@@ -67,6 +67,8 @@ pub struct RenderSettings {
     pub midi_out_queue: usize,
     /// The microphone's voice chain at start (Phase 6).
     pub voice: fk_synth::fx::VoiceSettings,
+    /// Keys each arpeggiator holds (Phase 7).
+    pub arp_notes: usize,
 }
 
 impl RenderSettings {
@@ -91,6 +93,7 @@ impl RenderSettings {
             plugin_events: cfg.tuning.plugin_events_per_block as usize,
             midi_out_queue: cfg.midi_out.queue as usize,
             voice: fk_synth::fx::VoiceSettings::from(&cfg.mic),
+            arp_notes: cfg.arpeggiator.max_notes as usize,
         }
     }
 }
@@ -272,7 +275,7 @@ impl Render {
             held_keys: HeldKeys::default(),
             touch: Box::new(s.touch.clone()),
             arranger: s.arranger.clone(),
-            keyboard: Keyboard::new(&s.arranger, s.input_transpose),
+            keyboard: Keyboard::new(&s.arranger, s.input_transpose, s.arp_notes),
             transport: Transport::new(SectionSet::default(), DEFAULT_TEMPO, &s.arranger),
             plugin_deadline_ratio: s.plugin_deadline_ratio.clamp(0.0, 1.0),
             plugin_misses_to_drop: s.plugin_misses_to_drop.max(1),
@@ -597,6 +600,14 @@ impl Render {
                 self.sync_zones();
             }
             RenderCommand::SetOctave { part, octave } => self.keyboard.set_octave(part, octave),
+            RenderCommand::SetOrgan { part, settings } => {
+                self.out
+                    .synth
+                    .set_organ(keyboard::channel(part), settings.as_ref());
+            }
+            RenderCommand::SetArp { part, settings } => {
+                self.keyboard.set_arp(part, settings, 0, &mut self.out);
+            }
             RenderCommand::Transport(r) => {
                 let (mutes, accompaniment) =
                     (self.transport.mutes(), self.transport.accompaniment());
@@ -668,6 +679,23 @@ impl Render {
     }
 
     /// Frames between echo repeats at the style's tempo (R36).
+    /// Frames in a quarter note: at the song's tempo while it plays, else
+    /// at the style's (the arpeggiators', Phase 7).
+    fn quarter_frames(&self) -> f64 {
+        let song = if self.song.playing() {
+            self.song.tempo()
+        } else {
+            0
+        };
+        let tempo = if song > 0 {
+            song
+        } else {
+            self.transport.tempo()
+        };
+        // BPM × 100.
+        f64::from(self.rate) * 6000.0 / f64::from(tempo.max(100))
+    }
+
     fn echo_frames(&self) -> u32 {
         fk_model::harmony::echo_frames(
             self.rate,
@@ -680,6 +708,7 @@ impl Render {
     fn chord_window(&mut self, len: usize) {
         let window_frames = self.window_frames();
         let echo_frames = self.echo_frames();
+        let quarter_frames = self.quarter_frames();
         let mut ctx = Context {
             out: &mut self.out,
             touch: &self.touch,
@@ -687,6 +716,7 @@ impl Render {
             transpose: self.transport.transpose(),
             window_frames,
             echo_frames,
+            quarter_frames,
         };
         let n = self.keyboard.tick(len as u32, &mut ctx);
         if n.chord_changed {
@@ -712,6 +742,7 @@ impl Render {
             };
             let window_frames = self.window_frames();
             let echo_frames = self.echo_frames();
+            let quarter_frames = self.quarter_frames();
             let mut ctx = Context {
                 out: &mut self.out,
                 touch: &self.touch,
@@ -719,6 +750,7 @@ impl Render {
                 transpose: self.transport.transpose(),
                 window_frames,
                 echo_frames,
+                quarter_frames,
             };
             self.held_keys.note(e.message);
             let n = self.keyboard.input(e.message, 0, &mut ctx);

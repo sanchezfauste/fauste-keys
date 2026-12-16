@@ -164,6 +164,10 @@ pub struct Synth {
     /// One streaming ring per voice slot, when streaming is on.
     rings: Option<Arc<Rings>>,
     inserts: Vec<InsertSlot>,
+    /// The drawbar organ of each insert channel, whether the channel
+    /// plays it, and the buffer it renders into (Phase 7).
+    organs: Vec<(crate::organ::Organ, bool)>,
+    organ_buf: Vec<f32>,
     rotary_fast: bool,
     /// Scratch for finding a free ring.
     ring_busy: Vec<bool>,
@@ -206,6 +210,10 @@ impl Synth {
             inserts: (0..s.insert_channels.min(CHANNELS))
                 .map(|_| InsertSlot::new(s.sample_rate, s.max_block))
                 .collect(),
+            organs: (0..s.insert_channels.min(CHANNELS))
+                .map(|_| (crate::organ::Organ::new(s.sample_rate, s.max_block), false))
+                .collect(),
+            organ_buf: vec![0.0; s.max_block],
             rotary_fast: false,
             rings: (s.stream_buffer_frames > 0)
                 .then(|| Rings::new(voices, s.stream_buffer_frames))
@@ -228,6 +236,40 @@ impl Synth {
         if let Some(slot) = self.inserts.get_mut(usize::from(channel)) {
             slot.fx.set(s);
         }
+    }
+
+    /// Group 0's `channel` plays the drawbar organ with `s` (`None`: its
+    /// sampler sound). The sampler's notes on it end when the organ takes
+    /// over; the organ's notes end when it hands back.
+    pub fn set_organ(&mut self, channel: u8, s: Option<&fk_model::organ::OrganSettings>) {
+        let Some((organ, on)) = self.organs.get_mut(usize::from(channel)) else {
+            return;
+        };
+        match s {
+            Some(s) => {
+                organ.set(s);
+                let starts = !*on;
+                *on = true;
+                if starts {
+                    let fade = self.steal_fade;
+                    for v in self
+                        .voices
+                        .iter_mut()
+                        .filter(|v| v.group == 0 && v.channel == channel)
+                    {
+                        v.fade_out(fade);
+                    }
+                }
+            }
+            None => {
+                organ.all_off();
+                *on = false;
+            }
+        }
+    }
+
+    fn plays_organ(&self, group: usize, ch: u8) -> bool {
+        group == 0 && self.organs.get(usize::from(ch)).is_some_and(|o| o.1)
     }
 
     /// The rotary inserts' shared speed switch (the modulation wheel at
@@ -468,6 +510,23 @@ impl Synth {
     pub fn handle(&mut self, group: usize, msg: &MidiMessage) -> Option<SynthEvent> {
         let ch = msg_channel(msg);
         let i = self.index(group, ch)?;
+        if self.plays_organ(group, ch)
+            && let Some((organ, _)) = self.organs.get_mut(usize::from(ch))
+        {
+            match *msg {
+                MidiMessage::NoteOn { key, vel, .. } if vel > 0 => {
+                    organ.note_on(key);
+                    return None;
+                }
+                MidiMessage::NoteOn { key, .. } | MidiMessage::NoteOff { key, .. } => {
+                    organ.note_off(key);
+                    return None;
+                }
+                MidiMessage::ControlChange { cc: 123, .. } => organ.all_off(),
+                MidiMessage::ControlChange { cc: 120, .. } => organ.silence(),
+                _ => {}
+            }
+        }
         match *msg {
             MidiMessage::NoteOn { key, vel, .. } if vel > 0 => {
                 self.note_on(group, ch, i, key, vel);
@@ -925,6 +984,8 @@ impl Synth {
             tail_limit,
             rings,
             inserts,
+            organs,
+            organ_buf,
             rotary_fast,
             ..
         } = self;
@@ -962,6 +1023,50 @@ impl Synth {
                 && let Some(old) = v.take_instrument()
             {
                 retire(retired, retire_overflows, old);
+            }
+        }
+        // The organs, at their channels' levels, into the insert or the
+        // buses as the voices go.
+        for (ch, (organ, _)) in organs.iter_mut().enumerate() {
+            if !organ.is_active() {
+                continue;
+            }
+            let Some(buf) = organ_buf.get_mut(..frames) else {
+                continue;
+            };
+            organ.render(buf);
+            let mut mods = channels.get(ch).map(ChannelState::mods).unwrap_or_default();
+            mods.gain *= group_gain.first().copied().unwrap_or(1.0)
+                * channel_gain.get(ch).copied().unwrap_or(1.0);
+            let angle = (mods.pan.clamp(-1.0, 1.0) + 1.0) * std::f32::consts::FRAC_PI_4;
+            let (gl, gr) = (angle.cos() * mods.gain, angle.sin() * mods.gain);
+            let slot = inserts.get_mut(ch).filter(|s| s.fx.is_active());
+            let sends: [([&mut [f32]; 2], f32); 3] = match slot {
+                Some(slot) => {
+                    let [sl, sr] = &mut slot.dry;
+                    let (Some(sl), Some(sr)) = (sl.get_mut(..frames), sr.get_mut(..frames)) else {
+                        continue;
+                    };
+                    [
+                        ([sl, sr], 1.0),
+                        ([&mut [], &mut []], 0.0),
+                        ([&mut [], &mut []], 0.0),
+                    ]
+                }
+                None => [
+                    ([&mut *dl, &mut *dr], 1.0),
+                    ([&mut *rl, &mut *rr], mods.reverb),
+                    ([&mut *cl, &mut *cr], mods.chorus),
+                ],
+            };
+            for ([bl, br], send) in sends {
+                if send <= 0.0 {
+                    continue;
+                }
+                for ((l, r), x) in bl.iter_mut().zip(br.iter_mut()).zip(buf.iter()) {
+                    *l += x * gl * send;
+                    *r += x * gr * send;
+                }
             }
         }
         for (ch, slot) in inserts.iter_mut().enumerate() {

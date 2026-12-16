@@ -77,6 +77,10 @@ pub struct AppSnapshot {
     pub open_library: u64,
     /// The octave of each keyboard part (Right 1, Right 2, Right 3, Left).
     pub octaves: [i8; 4],
+    /// Each keyboard part's organ, when it plays one (Phase 7).
+    pub organs: [Option<fk_model::organ::OrganSettings>; 4],
+    /// Each keyboard part's arpeggiator (Left's is never on).
+    pub arps: [fk_model::arpeggio::ArpSettings; 4],
     /// The registration banks (never empty once the session set them).
     pub banks: Arc<Vec<Bank>>,
     /// The selected bank.
@@ -184,6 +188,8 @@ impl Default for AppSnapshot {
             open_library: 0,
             open_songs: 0,
             octaves: [0; 4],
+            organs: [None; 4],
+            arps: [fk_model::arpeggio::ArpSettings::default(); 4],
             banks: Arc::new(Vec::new()),
             bank: 0,
             memory: false,

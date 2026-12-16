@@ -13,6 +13,7 @@ mod dsp;
 mod fx;
 mod instrument;
 mod mic;
+mod organ;
 mod sf2_corpus;
 mod sf2_load;
 mod sf2_read;

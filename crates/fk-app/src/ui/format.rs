@@ -167,6 +167,13 @@ pub fn action_name(t: &crate::i18n::I18n, a: fk_model::control::ControlAction) -
         A::PadsStop => "action-pads-stop",
         A::Record => "action-record",
         A::Mic => "action-mic",
+        A::Drawbar(d) => {
+            let foot = fk_model::organ::FOOTAGES
+                .get(usize::from(d))
+                .copied()
+                .unwrap_or("?");
+            return t.tr_args("action-drawbar", &[("foot", Arg::from(foot))]);
+        }
         A::Pad(n) => {
             return t.tr_args("action-pad", &[("n", Arg::from(u32::from(n) + 1))]);
         }
@@ -243,6 +250,7 @@ pub fn bindable_actions() -> Vec<fk_model::control::ControlAction> {
     all.push(A::PadsStop);
     all.push(A::Record);
     all.push(A::Mic);
+    all.extend((0..9).map(A::Drawbar));
     all
 }
 

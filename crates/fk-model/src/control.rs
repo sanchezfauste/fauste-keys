@@ -69,6 +69,9 @@ pub enum ControlAction {
     Record,
     /// Switches the microphone's voice on or off (Phase 6).
     Mic,
+    /// Drawbar 0–8 (16′ to 1′) of the parts playing the organ (Phase 7):
+    /// a continuous target, set from the controller's value.
+    Drawbar(u8),
 }
 
 /// The state the toggles and steps start from.
@@ -85,6 +88,11 @@ pub struct ActionState {
 const TEMPO_STEP: u32 = 100;
 
 impl ControlAction {
+    /// Whether the action takes a controller's value rather than a press.
+    pub fn is_continuous(&self) -> bool {
+        matches!(self, Self::Drawbar(_))
+    }
+
     /// The transport request this action makes from `s`; `None` for
     /// `TapTempo`, which the conductor times, and the library and
     /// registration actions, which are not transport requests.
@@ -122,7 +130,8 @@ impl ControlAction {
             | Self::Pad(_)
             | Self::PadsStop
             | Self::Record
-            | Self::Mic => return None,
+            | Self::Mic
+            | Self::Drawbar(_) => return None,
             Self::TempoUp => Request::SetTempo(
                 s.tempo
                     .saturating_add(TEMPO_STEP)
@@ -235,6 +244,8 @@ pub struct Shortcut {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ControlEvent {
     Action(ControlAction),
+    /// A continuous action's controller moved to this value (0–127).
+    Value(ControlAction, u8),
     /// The control pressed while learning.
     Learned(ControlSource),
     PortLost(String),

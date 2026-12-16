@@ -176,6 +176,17 @@ pub enum Command {
         part: KeyboardPart,
         octave: i8,
     },
+    /// The drawbar organ a keyboard part plays instead of its sound;
+    /// `None` gives it its sound back (Phase 7, R59).
+    SetOrgan {
+        part: KeyboardPart,
+        settings: Option<fk_model::organ::OrganSettings>,
+    },
+    /// A right-hand part's arpeggiator (Phase 7, R60).
+    SetArp {
+        part: KeyboardPart,
+        settings: fk_model::arpeggio::ArpSettings,
+    },
     /// A keyboard part's insert effect.
     SetInsert {
         part: KeyboardPart,
@@ -340,6 +351,10 @@ pub struct Conductor {
     /// later is not used (the last choice wins).
     wanted_style: Option<PathBuf>,
     octaves: [i8; 4],
+    /// Each keyboard part's organ and arpeggiator (Phase 7): kept with
+    /// registrations, off at start.
+    organs: [Option<fk_model::organ::OrganSettings>; 4],
+    arps: [fk_model::arpeggio::ArpSettings; 4],
     banks: Vec<Bank>,
     /// The banks as the snapshot shows them; replaced on every change.
     shown_banks: Arc<Vec<Bank>>,
@@ -473,6 +488,8 @@ impl Conductor {
             open_songs: 0,
             wanted_style: None,
             octaves: [0; 4],
+            organs: [None; 4],
+            arps: [fk_model::arpeggio::ArpSettings::default(); 4],
             banks: vec![Bank::new("Bank 1")],
             shown_banks: Arc::new(vec![Bank::new("Bank 1")]),
             bank: 0,
@@ -890,6 +907,8 @@ impl Conductor {
                 self.banks_changed();
             }
             Command::SetOctave { part, octave } => self.set_octave(part, octave),
+            Command::SetOrgan { part, settings } => self.set_organ(part, settings),
+            Command::SetArp { part, settings } => self.set_arp(part, settings),
             Command::SetPartVolume { part, value } => self.set_part_volume(part, value),
             Command::SetInsert { part, settings } => self.set_insert(part, settings),
             Command::PreviewInsert { part, settings } => self.preview_insert(part, settings),
@@ -956,6 +975,8 @@ impl Conductor {
         self.changed = true;
         match e {
             ControlEvent::Action(a) => self.action(a, now),
+            ControlEvent::Value(ControlAction::Drawbar(d), v) => self.drawbar(d, v),
+            ControlEvent::Value(..) => {}
             ControlEvent::Learned(source) => {
                 let Some(action) = self.learn.take() else {
                     return;
@@ -1497,6 +1518,50 @@ impl Conductor {
         self.send(RenderCommand::SetOctave { part, octave });
     }
 
+    fn set_organ(&mut self, part: KeyboardPart, settings: Option<fk_model::organ::OrganSettings>) {
+        let settings = settings.map(|mut s| {
+            s.sanitize();
+            s
+        });
+        if let Some(o) = self.organs.get_mut(part_index(part)) {
+            if *o == settings {
+                return;
+            }
+            *o = settings;
+        }
+        self.send(RenderCommand::SetOrgan { part, settings });
+    }
+
+    fn set_arp(&mut self, part: KeyboardPart, settings: fk_model::arpeggio::ArpSettings) {
+        if part == KeyboardPart::Left {
+            return;
+        }
+        let mut settings = settings;
+        settings.sanitize();
+        if let Some(a) = self.arps.get_mut(part_index(part)) {
+            if *a == settings {
+                return;
+            }
+            *a = settings;
+        }
+        self.send(RenderCommand::SetArp { part, settings });
+    }
+
+    /// A drawbar controller moved: drawbar `d` of every part playing the
+    /// organ follows it (R59).
+    fn drawbar(&mut self, d: u8, value: u8) {
+        let level = ((u32::from(value.min(127)) * 8 + 63) / 127) as u8;
+        for part in KeyboardPart::ALL {
+            let Some(Some(mut o)) = self.organs.get(part_index(part)).copied() else {
+                continue;
+            };
+            if let Some(bar) = o.drawbars.get_mut(usize::from(d)) {
+                *bar = level;
+            }
+            self.set_organ(part, Some(o));
+        }
+    }
+
     fn set_insert(&mut self, part: KeyboardPart, settings: InsertSettings) {
         let changed = self.apply_insert(part, settings);
         // A gesture's previews already changed it: save now.
@@ -1606,6 +1671,8 @@ impl Conductor {
                 .copied()
                 .unwrap_or_default(),
             plugin: plugins.get(i).cloned().flatten(),
+            organ: self.organs.get(i).copied().flatten(),
+            arp: self.arps.get(i).copied().unwrap_or_default(),
         });
         let s = &self.config.sound;
         Registration {
@@ -1867,6 +1934,8 @@ impl Conductor {
                 self.set_part_volume(part, p.volume);
                 self.set_octave(part, p.octave);
                 self.set_insert(part, p.insert);
+                self.set_organ(part, p.organ);
+                self.set_arp(part, p.arp);
                 if p.on {
                     zones.enabled.insert(part);
                 } else {
@@ -2665,6 +2734,8 @@ impl Conductor {
             open_library: self.open_library,
             open_songs: self.open_songs,
             octaves: self.octaves,
+            organs: self.organs,
+            arps: self.arps,
             banks: Arc::clone(&self.shown_banks),
             bank: self.bank,
             memory: self.memory,

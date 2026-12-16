@@ -8,6 +8,7 @@ pub mod dsp;
 pub mod fx;
 mod instrument;
 mod options;
+pub mod organ;
 pub mod sf2;
 pub mod sfz;
 pub mod stream;

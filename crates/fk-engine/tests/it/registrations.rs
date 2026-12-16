@@ -663,3 +663,83 @@ fn registrations_keep_the_pad_files() {
         Some("/pads/riff.mid")
     );
 }
+
+#[test]
+fn r59_r60_registrations_keep_the_organ_and_the_arpeggiator() {
+    use fk_model::arpeggio::{ArpPattern, ArpSettings};
+    use fk_model::organ::OrganSettings;
+    let (mut rig, _) = rig_with(Config::default());
+    let organ = OrganSettings {
+        drawbars: [8, 8, 8, 8, 0, 0, 0, 0, 3],
+        ..OrganSettings::default()
+    };
+    let arp = ArpSettings {
+        on: true,
+        pattern: ArpPattern::DownUp,
+        ..ArpSettings::default()
+    };
+    rig.send(Command::SetOrgan {
+        part: KeyboardPart::Right2,
+        settings: Some(organ),
+    });
+    rig.send(Command::SetArp {
+        part: KeyboardPart::Right1,
+        settings: arp,
+    });
+    // Left has no arpeggiator.
+    rig.send(Command::SetArp {
+        part: KeyboardPart::Left,
+        settings: arp,
+    });
+    rig.tick(10);
+    let snap = rig.snap();
+    assert_eq!(
+        (snap.organs[1], snap.arps[0], snap.arps[3].on),
+        (Some(organ), arp, false)
+    );
+    store(&mut rig, 0, "Organ");
+    rig.send(Command::SetOrgan {
+        part: KeyboardPart::Right2,
+        settings: None,
+    });
+    rig.send(Command::SetArp {
+        part: KeyboardPart::Right1,
+        settings: ArpSettings::default(),
+    });
+    rig.tick(10);
+    assert_eq!(rig.snap().organs[1], None);
+    act(&mut rig, ControlAction::Registration(0));
+    let snap = rig.snap();
+    assert_eq!((snap.organs[1], snap.arps[0]), (Some(organ), arp));
+}
+
+#[test]
+fn r59_a_drawbar_controller_moves_that_drawbar_on_every_organ_part() {
+    use fk_model::control::ControlEvent;
+    use fk_model::organ::OrganSettings;
+    let (mut rig, _) = rig_with(Config::default());
+    for part in [KeyboardPart::Right1, KeyboardPart::Left] {
+        rig.send(Command::SetOrgan {
+            part,
+            settings: Some(OrganSettings::default()),
+        });
+    }
+    rig.tick(10);
+    for (value, level) in [(127, 8), (0, 0), (64, 4), (72, 5), (16, 1)] {
+        assert!(
+            rig.h
+                .control
+                .try_send(ControlEvent::Value(ControlAction::Drawbar(4), value))
+                .is_ok()
+        );
+        rig.tick(10);
+        let snap = rig.snap();
+        assert_eq!(
+            snap.organs[0].map(|o| o.drawbars[4]),
+            Some(level),
+            "{value}"
+        );
+        assert_eq!(snap.organs[3].map(|o| o.drawbars[4]), Some(level));
+        assert_eq!(snap.organs[1], None);
+    }
+}
