@@ -265,6 +265,16 @@ pub struct KeyboardView {
     /// Each key's depth as last drawn (see [`key_depth`]); empty until
     /// the first frame.
     depth: Vec<f32>,
+    /// The pitch wheel at the keyboard's left.
+    wheel: super::wheel::PitchWheel,
+}
+
+/// The room between the pitch wheel and the keys.
+const WHEEL_GAP: f32 = 10.0;
+
+/// The pitch wheel's width beside a keyboard `height` points tall.
+fn wheel_width(height: f32) -> f32 {
+    (height * 0.24).clamp(16.0, 30.0)
 }
 
 impl KeyboardView {
@@ -332,13 +342,22 @@ impl KeyboardView {
         telemetry: &fk_engine::Telemetry,
         split: u8,
         chord_zone: bool,
-        names: (&str, &str),
+        names: (&str, &str, &str),
         play: &mut dyn FnMut(MidiMessage),
     ) -> Option<u8> {
-        let (board_name, handle_name) = names;
-        let width = ui.available_width();
+        let (board_name, handle_name, wheel_name) = names;
+        let full = ui.available_width();
+        // The wheel at the left, as on a keyboard; the keys take the rest.
+        let guess = board_height(full, ui.available_height() - HANDLE_HEIGHT);
+        let side = wheel_width(guess) + WHEEL_GAP;
+        let width = full - side;
         let height = board_height(width, ui.available_height() - HANDLE_HEIGHT);
-        let (board, response) = ui.allocate_exact_size(vec2(width, height), Sense::drag());
+        let (area, _) = ui.allocate_exact_size(vec2(full, height), Sense::hover());
+        let wheel = Rect::from_min_size(area.min, vec2(side - WHEEL_GAP, height));
+        let board = Rect::from_min_max(pos2(area.left() + side, area.top()), area.max);
+        self.wheel
+            .show(ui, wheel, telemetry.input_bend(), wheel_name, play);
+        let response = ui.interact(board, ui.scope_id().with("keyboard-board"), Sense::drag());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Group, true, board_name));
         self.mouse(&response, board, play);
         let shown = self.drag.unwrap_or(split);

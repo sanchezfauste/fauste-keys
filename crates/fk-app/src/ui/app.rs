@@ -399,6 +399,7 @@ impl AppUi {
         let names = (
             self.i18n.tr("keyboard-name"),
             self.i18n.tr("keyboard-split"),
+            self.i18n.tr("keyboard-pitch-wheel"),
         );
         let zones = f.snap.zones;
         let chord_zone = zones.accompaniment && f.snap.transport.accompaniment;
@@ -413,7 +414,7 @@ impl AppUi {
             f.c.telemetry(),
             zones.split_point,
             chord_zone,
-            (&names.0, &names.1),
+            (&names.0, &names.1, &names.2),
             &mut play,
         ) {
             f.send(Command::SetZones(fk_model::zones::ZoneSettings {

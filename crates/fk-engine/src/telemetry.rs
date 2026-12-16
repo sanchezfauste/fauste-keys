@@ -83,6 +83,9 @@ telemetry! {
     keys_low: AtomicU64 => u64,
     /// Keys held on the input, 64–127.
     keys_high: AtomicU64 => u64,
+    /// The input's last pitch bend plus 8192 (0–16383), for the
+    /// on-screen pitch wheel; see [`Telemetry::input_bend`].
+    input_bend_raw: AtomicU32 => u32 = 8192,
     /// The chord: root · 64 + type index + 1, or 0 for none.
     chord: AtomicU32 => u32,
     /// Commands left in the queue past the per-block budget, summed.
@@ -148,6 +151,12 @@ impl Default for KeyTouch {
 }
 
 impl Telemetry {
+    /// The input's last pitch bend, −8192..=8191, 0 at the centre.
+    pub fn input_bend(&self) -> i16 {
+        let raw = self.input_bend_raw().min(16_383);
+        i16::try_from(i64::from(raw) - 8192).unwrap_or(0)
+    }
+
     /// The note-on velocity of input key `key`; 0 when it is up.
     pub fn key_velocity(&self, key: u8) -> u8 {
         self.touch

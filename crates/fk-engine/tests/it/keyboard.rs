@@ -877,3 +877,26 @@ fn each_held_key_shows_its_velocity_and_pressure() {
     assert_eq!(t.key_pressure(60), 0, "a key let go is pressed no more");
     assert_eq!(t.key_velocity(200), 0);
 }
+
+#[test]
+fn the_inputs_pitch_bend_shows_for_the_wheel() {
+    let (mut r, mut h) = render();
+    let t = std::sync::Arc::clone(&h.telemetry);
+    run(&mut r, BLOCK);
+    assert_eq!(t.input_bend(), 0, "centred before any bend");
+    input(&mut h, MidiMessage::PitchBend { ch: 0, value: 4000 });
+    run(&mut r, BLOCK);
+    assert_eq!(t.input_bend(), 4000);
+    input(
+        &mut h,
+        MidiMessage::PitchBend {
+            ch: 0,
+            value: -8192,
+        },
+    );
+    run(&mut r, BLOCK);
+    assert_eq!(t.input_bend(), -8192);
+    send(&mut h, RenderCommand::Transport(Request::Panic));
+    run(&mut r, BLOCK);
+    assert_eq!(t.input_bend(), 0, "a panic centres it");
+}

@@ -117,6 +117,7 @@ keyboard-computer = Computer keyboard
 keyboard-computer-help = Play with the letters: A S D F G H J K L ; ' are the white keys, W E T Y U O P the black ones; Z and X change the octave
 keyboard-computer-octave = Octave { $octave }
 keyboard-split = Split point
+keyboard-pitch-wheel = Pitch bend
 
 ## Status bar and sound picker.
 

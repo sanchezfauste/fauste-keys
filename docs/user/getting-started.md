@@ -66,6 +66,10 @@ no sound library either:
   strike hard goes down at once, a soft one more slowly, and pressing
   harder on a held key (aftertouch, on keyboards that send it) pushes it
   a little further into the felt.
+- The **pitch wheel** at the left of the on-screen keyboard bends the
+  pitch of what you play: roll it up or down with the mouse, and it
+  springs back to the centre when you let go. It also follows your MIDI
+  keyboard's own wheel.
 - **START/STOP** starts or stops the style; while it plays, the button
   flashes on every beat, in orange on the first beat of the bar. With
   **SYNC START** on, the style waits for the first chord you play and
