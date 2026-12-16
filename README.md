@@ -35,7 +35,7 @@ echo. Phase 7 has added VST3 instrument plugins, a score of the song and of what
 | 4 | Better sound: CLAP plugins, insert effects, articulations, streaming |
 | 5 | Musicality: full-keyboard chords, style presets, harmony, pads |
 | 6 | Record and connect: recording, microphone effects, MIDI out |
-| 7 | Advanced: VST3, score, arpeggiator, style editor |
+| 7 | Advanced: VST3, score, drawbar organ and arpeggiator, style editor |
 
 ## Building
 
