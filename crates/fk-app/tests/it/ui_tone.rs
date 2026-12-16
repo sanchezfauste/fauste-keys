@@ -96,3 +96,31 @@ fn r60_the_arpeggiator_panel_switches_and_shapes_it() {
     let last = sent.last().expect("a SetArp");
     assert_eq!((last.1.on, last.1.pattern), (true, ArpPattern::Down));
 }
+
+#[test]
+fn r59_choosing_the_organ_for_a_plugin_part_ends_the_plugin() {
+    let (mut h, fake) = harness();
+    fake.set(|s| {
+        let mut cfg = (*s.config).clone();
+        cfg.sound.keyboard_plugins[0] = Some(fk_model::control::PluginSound {
+            id: "x".into(),
+            path: "/p/x.clap".into(),
+            name: "Synth X".into(),
+            state: None,
+        });
+        s.config = std::sync::Arc::new(cfg);
+    });
+    h.run_steps(2);
+    h.get_by_label("Right 1 sound: Synth X (starting)").click();
+    h.run_steps(2);
+    h.get_by_label("Drawbar organ").click();
+    h.run_steps(2);
+    assert!(fake.commands().iter().any(|c| matches!(
+        c,
+        Command::SetKeyboardPlugin {
+            part: KeyboardPart::Right1,
+            plugin: None
+        }
+    )));
+    assert_eq!(organs_sent(&fake).len(), 1);
+}

@@ -596,14 +596,21 @@ impl Render {
                 }
             }
             RenderCommand::SetZones(z) => {
+                // A part switched off stops its arpeggio (a latched one
+                // would play on with no key to reach it).
+                for part in KeyboardPart::ALL {
+                    if self.keyboard.zones.enabled.contains(part) && !z.enabled.contains(part) {
+                        self.keyboard.stop_arp(part, 0, &mut self.out);
+                    }
+                }
                 self.keyboard.zones = z;
                 self.sync_zones();
             }
             RenderCommand::SetOctave { part, octave } => self.keyboard.set_octave(part, octave),
             RenderCommand::SetOrgan { part, settings } => {
-                self.out
-                    .synth
-                    .set_organ(keyboard::channel(part), settings.as_ref());
+                let ch = keyboard::channel(part);
+                self.out.synth.set_organ(ch, settings.as_ref());
+                self.out.set_organ_channel(ch, settings.is_some());
             }
             RenderCommand::SetArp { part, settings } => {
                 self.keyboard.set_arp(part, settings, 0, &mut self.out);
@@ -678,7 +685,6 @@ impl Render {
         (u64::from(self.arranger.chord_window_ms) * u64::from(self.rate) / 1000) as u32
     }
 
-    /// Frames between echo repeats at the style's tempo (R36).
     /// Frames in a quarter note: at the song's tempo while it plays, else
     /// at the style's (the arpeggiators', Phase 7).
     fn quarter_frames(&self) -> f64 {
@@ -701,6 +707,7 @@ impl Render {
         f64::from(self.rate) * 6000.0 / f64::from(tempo)
     }
 
+    /// Frames between echo repeats at the style's tempo (R36).
     fn echo_frames(&self) -> u32 {
         fk_model::harmony::echo_frames(
             self.rate,

@@ -278,6 +278,16 @@ impl Picker {
                             .selectable_label(current.is_some(), t.tr("picker-organ"))
                             .clicked()
                         {
+                            // The organ plays instead of a plugin.
+                            if f.snap
+                                .config
+                                .sound
+                                .keyboard_plugins
+                                .get(part_index(part))
+                                .is_some_and(Option::is_some)
+                            {
+                                f.send(Command::SetKeyboardPlugin { part, plugin: None });
+                            }
                             f.send(Command::SetOrgan {
                                 part,
                                 settings: Some(current.unwrap_or_default()),

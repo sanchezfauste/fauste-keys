@@ -119,7 +119,8 @@ no sound library either:
   octaves, **Gate** sets how long each note lasts, **Swing** delays every
   second step, and **Latch** keeps it playing after you let go until you
   press new keys. Velocity is as you played or fixed. Right 1 plays no
-  harmony while its arpeggiator is on. The button is lit when it is on.
+  harmony while its arpeggiator is on. Switching the part off stops it.
+  The button is lit when it is on.
   Registrations keep the organ and the arpeggiator; both are off when
   the app starts.
 - **PANIC** silences everything at once (and stops a latched

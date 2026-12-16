@@ -276,3 +276,101 @@ fn r60_a_note_shorter_than_a_pass_ends_a_pass_later_not_where_it_starts() {
         "{ev:?}"
     );
 }
+
+fn zones_with(parts: &[KeyboardPart]) -> RenderCommand {
+    let mut enabled = fk_model::zones::PartsMask::default();
+    for p in parts {
+        enabled.insert(*p);
+    }
+    RenderCommand::SetZones(fk_model::zones::ZoneSettings {
+        split_point: 54,
+        accompaniment: true,
+        enabled,
+    })
+}
+
+#[test]
+fn r60_switching_a_part_off_stops_its_latched_arpeggio() {
+    let (mut r, mut h) = render();
+    send(
+        &mut h,
+        zones_with(&[KeyboardPart::Right1, KeyboardPart::Right2]),
+    );
+    let mut s = arp(true);
+    s.latch = true;
+    s.gate = 100;
+    set_arp(&mut h, KeyboardPart::Right2, s);
+    down(&mut h, 60);
+    run(&mut r, BLOCK);
+    up(&mut h, 60);
+    run(&mut r, 2 * STEP as usize);
+    assert!(ons(&played(&mut r)).iter().any(|o| o.1 == 1));
+    send(&mut h, zones_with(&[KeyboardPart::Right1]));
+    run(&mut r, BLOCK);
+    let ev = played(&mut r);
+    assert!(
+        ev.iter()
+            .any(|(_, m)| matches!(m, MidiMessage::NoteOff { ch: 1, key: 60, .. })),
+        "{ev:?}"
+    );
+    run(&mut r, 3 * STEP as usize);
+    assert!(ons(&played(&mut r)).is_empty());
+}
+
+#[test]
+fn r59_the_organ_plays_past_the_previous_sounds_map_adjustments() {
+    let (mut r, mut h) = render();
+    let mut adjust = fk_engine::SoundAdjust::NEUTRAL;
+    adjust.transpose = -12;
+    adjust.keys = (0, 50);
+    send(
+        &mut h,
+        RenderCommand::SetInstrument {
+            group: KEYBOARD as u8,
+            channel: 0,
+            instrument: None,
+            adjust,
+        },
+    );
+    send(
+        &mut h,
+        RenderCommand::SetOrgan {
+            part: KeyboardPart::Right1,
+            settings: Some(OrganSettings::default()),
+        },
+    );
+    down(&mut h, 60);
+    run(&mut r, BLOCK);
+    let keys: Vec<(u8, u8)> = ons(&played(&mut r)).iter().map(|o| (o.1, o.2)).collect();
+    assert_eq!(keys, vec![(0, 60)]);
+}
+
+#[test]
+fn r60_a_key_played_right_after_the_arpeggiator_goes_off_is_not_cut() {
+    let (mut r, mut h) = render();
+    send(
+        &mut h,
+        RenderCommand::Transport(Request::SetTempo(fk_model::transport::TEMPO_MAX)),
+    );
+    let mut s = arp(true);
+    s.rate = ArpRate::ThirtySecondTriplet;
+    s.gate = 10;
+    set_arp(&mut h, KeyboardPart::Right1, s);
+    down(&mut h, 60);
+    run(&mut r, BLOCK);
+    // Its note-off waits for the next pass; the arpeggiator goes off and a
+    // key is played in that pass.
+    up(&mut h, 60);
+    set_arp(&mut h, KeyboardPart::Right1, arp(false));
+    down(&mut h, 60);
+    run(&mut r, BLOCK);
+    run(&mut r, BLOCK);
+    let ev = played(&mut r);
+    let last_on = ev
+        .iter()
+        .rposition(|(_, m)| matches!(m, MidiMessage::NoteOn { key: 60, vel, .. } if *vel > 0));
+    let last_off = ev
+        .iter()
+        .rposition(|(_, m)| matches!(m, MidiMessage::NoteOff { key: 60, .. }));
+    assert!(last_on > last_off, "{ev:?}");
+}

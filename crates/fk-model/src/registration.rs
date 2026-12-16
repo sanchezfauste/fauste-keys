@@ -158,6 +158,10 @@ impl Registration {
             p.octave = p.octave.clamp(-2, 2);
             p.volume = p.volume.min(127);
             p.insert.sanitize();
+            if let Some(o) = &mut p.organ {
+                o.sanitize();
+            }
+            p.arp.sanitize();
         }
         for db in [
             &mut self.eq_low_db,

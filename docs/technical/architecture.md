@@ -726,8 +726,11 @@ the synth up to the message's frame, so style events are sample-accurate.
   plays, else the transport's), and play at the pass's first frame; a
   note-off falling in the pass its note-on started in waits, in a list
   sized from `arpeggiator.max_notes`, for the next pass. Switching an
-  arpeggiator off, and Panic, end its notes. `RenderCommand::SetOrgan`
-  calls `Synth::set_organ` on the part's channel (R59).
+  arpeggiator off, Panic, and the part leaving the zones end its notes
+  and the note-offs it left waiting. `RenderCommand::SetOrgan` calls
+  `Synth::set_organ` on the part's channel (R59) and marks it in
+  `Output`, so the sound map's adjustments of the part's sampler sound
+  (transpose, key range, velocity zones) do not apply to the organ.
 - **Panic (R27).** Reset-controllers, all-notes-off and all-sound-off on
   every channel of every group; the keyboard and the accompaniment
   release what sounds; the held keys and the chord are forgotten;

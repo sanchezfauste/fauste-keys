@@ -124,21 +124,36 @@ impl Keyboard {
         let i = part_index(part);
         let mut s = s;
         s.sanitize();
-        let ch = channel(part);
         let (Some(arp), Some(old)) = (self.arps.get_mut(i), self.arp_settings.get_mut(i)) else {
             return;
         };
         let was = *old;
         *old = s;
         if was.on && !s.on {
-            arp.stop(&mut |n| {
-                if let ArpNote::Off { key } = n {
-                    out.emit(frame, KEYBOARD, MidiMessage::NoteOff { ch, key, vel: 0 });
-                }
-            });
+            self.stop_arp(part, frame, out);
         } else if was.latch && !s.latch {
             arp.unlatch(&s);
         }
+    }
+
+    /// Ends a part's arpeggio: what sounds, the note-offs waiting for the
+    /// next pass (a key played now must not meet them) and the held keys.
+    pub fn stop_arp(&mut self, part: KeyboardPart, frame: usize, out: &mut Output) {
+        let ch = channel(part);
+        let Some(arp) = self.arps.get_mut(part_index(part)) else {
+            return;
+        };
+        arp.stop(&mut |n| {
+            if let ArpNote::Off { key } = n {
+                out.emit(frame, KEYBOARD, MidiMessage::NoteOff { ch, key, vel: 0 });
+            }
+        });
+        self.deferred.retain(|&(c, key)| {
+            if c == ch {
+                out.emit(frame, KEYBOARD, MidiMessage::NoteOff { ch, key, vel: 0 });
+            }
+            c != ch
+        });
     }
 
     /// Steps the arpeggiators through a pass of `frames`, every note at

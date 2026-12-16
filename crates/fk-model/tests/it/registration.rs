@@ -140,3 +140,16 @@ fn r59_r60_a_part_keeps_its_organ_and_arpeggiator_and_old_files_load() {
     let back: PartSettings = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
     assert_eq!(back, p);
 }
+
+#[test]
+fn r59_r60_sanitize_brings_the_organ_and_arpeggiator_into_range() {
+    let mut r = Registration::default();
+    r.parts[0].organ = Some(fk_model::organ::OrganSettings {
+        drawbars: [20; 9],
+        ..fk_model::organ::OrganSettings::default()
+    });
+    r.parts[1].arp.octaves = 9;
+    r.sanitize();
+    assert_eq!(r.parts[0].organ.map(|o| o.drawbars), Some([8; 9]));
+    assert_eq!(r.parts[1].arp.octaves, 4);
+}
