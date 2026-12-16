@@ -120,3 +120,37 @@ fn corpus_parses_without_panic() {
     }
     assert!(panics.is_empty(), "panics: {panics:?}");
 }
+
+/// R65: every style of the collection that parses is written and read
+/// back as the same style (but warnings).
+#[test]
+#[ignore = "reads a local corpus; run with --ignored"]
+fn corpus_round_trips_through_the_writer() {
+    let dir = corpus_dir();
+    let mut files = Vec::new();
+    collect(&dir, &mut files);
+    let (mut checked, mut differ) = (0usize, 0usize);
+    for f in &files {
+        let Ok(bytes) = std::fs::read(f) else {
+            continue;
+        };
+        let Ok(mut first) = parse_style(&bytes, 1 << 24) else {
+            continue;
+        };
+        first.warnings.clear();
+        let written = fk_style::write_style(&first);
+        let back = parse_style(&written, 1 << 24).map(|mut s| {
+            s.warnings.clear();
+            s
+        });
+        checked += 1;
+        if back.as_ref() != Ok(&first) {
+            differ += 1;
+            if differ <= 5 {
+                println!("differs: {}", f.display());
+            }
+        }
+    }
+    println!("{checked} styles written and read back, {differ} differ");
+    assert_eq!(differ, 0);
+}

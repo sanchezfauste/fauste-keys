@@ -77,6 +77,7 @@ pub(crate) fn read_chord_tables(
     bytes: &[u8],
     available: SectionSet,
     warnings: &mut Vec<StyleWarning>,
+    extra: &mut Vec<([u8; 4], Vec<u8>)>,
 ) -> Vec<ChordTableGroup> {
     let mut groups = Vec::new();
     let mut found_casm = false;
@@ -87,6 +88,8 @@ pub(crate) fn read_chord_tables(
             if &tag == b"CASM" {
                 found_casm = true;
                 read_casm(body, available, &mut groups, warnings);
+            } else {
+                extra.push((tag, body.to_vec()));
             }
             pos = next;
             continue;
@@ -109,6 +112,7 @@ pub(crate) fn read_chord_tables(
         }
         if tag.iter().all(|b| b.is_ascii_graphic() || *b == b' ') {
             warnings.push(StyleWarning::UnknownChunk(tag));
+            extra.push((tag, body.to_vec()));
             pos = next;
             continue;
         }
