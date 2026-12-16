@@ -46,6 +46,8 @@ pub(crate) enum View {
     #[default]
     Main,
     Settings,
+    /// The style editor (Phase 7).
+    Editor,
 }
 
 pub struct AppUi {
@@ -72,6 +74,7 @@ pub struct AppUi {
     status: StatusList,
     score: super::score::ScoreView,
     live: super::score::LiveStaff,
+    editor: super::editor::EditorState,
     #[cfg(feature = "test-hooks")]
     fail_next_frame: bool,
 }
@@ -98,6 +101,7 @@ impl AppUi {
             status: StatusList::None,
             score: super::score::ScoreView::default(),
             live: super::score::LiveStaff::default(),
+            editor: super::editor::EditorState::default(),
             #[cfg(feature = "test-hooks")]
             fail_next_frame: false,
         }
@@ -303,7 +307,7 @@ impl AppUi {
                 }
             }
         }
-        if stage || self.view == View::Settings {
+        if stage || self.view != View::Main {
             // The board is not drawn: a key the mouse holds lets go.
             if let Some(key) = self.keyboard.release() {
                 f.c.play(fk_midi::MidiMessage::NoteOff { ch: 0, key, vel: 0 });
@@ -322,6 +326,16 @@ impl AppUi {
         if std::mem::take(&mut self.leave_settings) {
             settings::leave(&f, &mut self.settings);
             self.view = View::Main;
+        }
+        if self.view == View::Editor {
+            super::editor::show(ui, &f, &mut self.editor);
+            ctx.request_repaint_after(std::time::Duration::from_millis(u64::from(
+                f.snap.config.ui.refresh_ms,
+            )));
+            if self.about_open && !about::show(&ctx, &self.i18n) {
+                self.about_open = false;
+            }
+            return;
         }
         if self.view == View::Settings {
             if settings::show(ui, &f, &mut self.settings) == Outcome::Leave {
@@ -442,9 +456,20 @@ impl AppUi {
                     .add(egui::Button::new(egui_phosphor::regular::GEAR_SIX))
                     .on_hover_text(&name);
                 gear.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
+                let name = self.i18n.tr("editor-open");
+                let pencil = ui
+                    .add(egui::Button::new(egui_phosphor::regular::PENCIL_SIMPLE))
+                    .on_hover_text(&name);
+                pencil.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
+                if pencil.clicked() {
+                    self.view = match self.view {
+                        View::Editor => View::Main,
+                        _ => View::Editor,
+                    };
+                }
                 if gear.clicked() {
                     match self.view {
-                        View::Main => self.view = View::Settings,
+                        View::Main | View::Editor => self.view = View::Settings,
                         // Left once the frame's snapshot is read.
                         View::Settings => self.leave_settings = true,
                     }

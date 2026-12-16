@@ -33,6 +33,8 @@ pub trait Dialogs: Send {
     fn add_sources(&mut self) -> Vec<PathBuf>;
     /// A folder to add to the style library.
     fn pick_folder(&mut self) -> Option<PathBuf>;
+    /// Where to save an edited style, offered as `name`.
+    fn save_style(&mut self, name: &str) -> Option<PathBuf>;
 }
 
 /// What the interface asks of the services thread.
@@ -52,6 +54,11 @@ pub enum ServiceRequest {
     PickPad(u8),
     /// Marks a style path as a favourite, or unmarks it, and saves the list.
     ToggleFavourite(String),
+    /// Asks where to save the edited style (offered as the name), then
+    /// saves it there (Phase 7).
+    EditorSaveAs(String),
+    /// Asks for a style for the editor to copy parts and sections from.
+    EditorOpenSource,
 }
 
 /// Lists the audio hosts and their output devices. It may take a while

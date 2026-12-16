@@ -8,9 +8,8 @@ use std::sync::Arc;
 use fk_midi::MidiMessage;
 use fk_model::chord::Chord;
 use fk_model::section::{Section, Variation};
-use fk_style::edit::{
-    self, PartSetup, RecordMode, RecordedNote, bar_ticks, part_notes, part_setup, quantise,
-};
+use fk_style::edit::{self, bar_ticks, part_notes, part_setup, quantise};
+pub use fk_style::edit::{PartSetup, RecordMode, RecordedNote};
 use fk_style::{SectionData, Style, StyleEvent, StyleEventKind};
 
 /// The accompaniment parts.

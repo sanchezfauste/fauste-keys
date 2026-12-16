@@ -31,6 +31,7 @@ pub struct World {
     pub style_to_open: Option<PathBuf>,
     pub song_to_open: Option<PathBuf>,
     pub folder_to_pick: Option<PathBuf>,
+    pub style_to_save: Option<PathBuf>,
     /// While set, a dialog stays open until a message arrives on it.
     pub hold: Option<crossbeam_channel::Receiver<()>>,
     /// Dialogs opened so far.
@@ -169,6 +170,9 @@ impl Dialogs for FakeDialogs {
     }
     fn pick_folder(&mut self) -> Option<PathBuf> {
         lock(&self.0).folder_to_pick.clone()
+    }
+    fn save_style(&mut self, _name: &str) -> Option<PathBuf> {
+        lock(&self.0).style_to_save.clone()
     }
 }
 
