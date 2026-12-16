@@ -1,0 +1,15 @@
+# Spanish translation of the user guide, generated with AI from the English
+# guide in docs/user. Regenerated before each release; see
+# docs/technical/user-guide.md.
+language = "es"
+name = "Español"
+title = "Fauste Keys — Guía del usuario"
+label = "Idioma"
+# The commit of master whose docs/user this translation was made from, and
+# its `git describe --tags --always`.
+source-commit = "595f734b81e111bc15664b6830b2c82858d21fa5"
+source-version = "595f734"
+# The notice on every page; {version} and {commit} are replaced with the
+# fields above, and english-link links to the same page in English.
+notice = "Esta página se ha traducido con IA a partir de la guía en inglés ({version}, commit {commit}) y puede contener errores. Ante cualquier diferencia, vale la versión en inglés."
+english-link = "Leer el original en inglés"
