@@ -79,7 +79,8 @@ cargo +nightly fuzz run --fuzz-dir fuzz style                                  #
 cargo +nightly fuzz run --fuzz-dir fuzz sf2                                    # fuzz the SoundFont reader and loader
 cargo +nightly fuzz run --fuzz-dir fuzz sfz                                    # fuzz the SFZ parser, loader and articulation rules
 scripts/check-commits.sh origin/master                                         # commit subjects vs Conventional Commits
-scripts/site/screenshots.sh                                                    # retake the README and guide screenshots in docs/images (needs a GPU or Mesa's lavapipe)
+scripts/site/screenshots.sh --out /tmp/shots                                   # take the README and guide screenshots to look at a change (needs a GPU or Mesa's lavapipe); docs/images is the workflow's
+scripts/site/compare-screenshots.sh /tmp/shots                                 # which screenshots really changed against docs/images
 scripts/site/build.sh && scripts/site/check-links.sh target/site && scripts/site/check-translations.sh target/site   # build and check the website (the guide in every language)
 python3 scripts/site/guide.py changed                                          # English guide pages changed since each translation
 ```
@@ -157,10 +158,9 @@ locally.
 ### Documentation is part of every change
 
 A change is not done until everything that describes it says the same:
-`README.md`, the user guide in `docs/user/` (with its screenshots in
-`docs/images/`, retaken by `scripts/site/screenshots.sh` when a screen it
-shows changes; the translations in `docs/i18n/` are regenerated before a
-release, see `docs/technical/user-guide.md`), the technical docs in
+`README.md`, the user guide in `docs/user/` (the translations in
+`docs/i18n/` are regenerated before a release, see
+`docs/technical/user-guide.md`), the technical docs in
 `docs/technical/`, the spec when behaviour changes, the plan, this file
 when the workflow, commands or layout change, and UI strings in every
 locale file.
@@ -206,6 +206,19 @@ locale file.
 | `scripts/` | `check-commits.sh`; `site/`: the screenshots, the website build and its checks (see `docs/technical/user-guide.md`) |
 
 ## Testing notes
+
+- Screenshots: nobody retakes `docs/images` by hand, and a feature pull
+  request never carries them. After a merge to `master` that touches the
+  interface, its strings, the scene or the screenshot scripts, the
+  `screenshots` workflow (`.github/workflows/screenshots.yml`) takes the
+  English set, keeps only the images that really differ
+  (`scripts/site/compare-screenshots.sh`, ImageMagick with a fuzz) and
+  opens or updates one pull request from `docs/retake-screenshots` (it
+  closes it when nothing differs any more). Review those images before
+  merging it; with `GITHUB_TOKEN` it starts no CI (close and reopen it).
+  To look at a change before merging, take a set with
+  `scripts/site/screenshots.sh --out <dir>`. The translated guides'
+  screenshots are taken at publish time and never committed.
 
 - Integration tests: one binary per crate. A new test file goes into
   `crates/<crate>/tests/it/` with a `mod` line in `tests/it/main.rs`.
