@@ -325,7 +325,8 @@ egui/eframe like Fauste Player, with its dark theme as the starting point (the s
 │ RIGHT 2  Strings   [on] ▮▮▯▯ │              [■] [■] [■]  [■] [□] [■] [■] [■]│
 │ LEFT     Pad      [off] ▮▯▯▯ │               ┃   ┃   ┃    ┃   ┃   ┃   ┃   ┃ │
 │ [Reset]                      │              ▐█▌ ▐█▌ ▐█▌  ▐█▌ ▐█▌ ▐█▌ ▐█▌ ▐█▌│
-│                              │ VOLUME  Keyboard ▮▮▮▯  Style ▮▮▮▯  Master ▮▮▮▯│
+│                              │ VOLUME  Keyboard        Style           Master│
+│                              │         ▮▮▮▮▮▯          ▮▮▮▮▮▯          ▮▮▮▮▮▯│
 ├──────────────────────────────┴────────────────────────────────────────────┤
 │  ▕▏▏▕▏▏▏▕▏▏▕▏▏▏▕▏▏▕▏▏▏▕▏▏▕▏▏▏▕▏▏▕▏▏▏▕▏▏▕▏▏▏  (88 keys, held keys lit,    │
 │              ▲ split point (drag)                 chord zone tinted)        │
