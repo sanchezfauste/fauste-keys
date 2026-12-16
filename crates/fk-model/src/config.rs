@@ -47,6 +47,7 @@ pub struct Config {
     pub midi_out: MidiOutConfig,
     pub mic: MicConfig,
     pub score: ScoreConfig,
+    pub arpeggiator: ArpeggiatorConfig,
 }
 
 /// Which input channel the microphone is read from (Phase 6, R48).
@@ -113,6 +114,20 @@ pub enum Quantum {
     #[default]
     Sixteenth,
     ThirtySecond,
+}
+
+/// The arpeggiators (Phase 7 design §7.3).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ArpeggiatorConfig {
+    /// Keys an arpeggiator holds; more are ignored. Default 16; 4..=64.
+    pub max_notes: u32,
+}
+
+impl Default for ArpeggiatorConfig {
+    fn default() -> Self {
+        Self { max_notes: 16 }
+    }
 }
 
 /// The score views (Phase 7 design §7.2).
@@ -281,6 +296,7 @@ impl Default for Config {
             midi_out: MidiOutConfig::default(),
             mic: MicConfig::default(),
             score: ScoreConfig::default(),
+            arpeggiator: ArpeggiatorConfig::default(),
         }
     }
 }
@@ -1220,6 +1236,13 @@ impl Config {
             100,
             100_000,
             "score.max_bars",
+            &mut w,
+        );
+        clamp_to(
+            &mut self.arpeggiator.max_notes,
+            4,
+            64,
+            "arpeggiator.max_notes",
             &mut w,
         );
 

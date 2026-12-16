@@ -24,4 +24,5 @@ mod song;
 mod stage;
 mod status;
 pub mod theme;
+mod tone;
 mod widgets;

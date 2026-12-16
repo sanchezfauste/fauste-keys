@@ -159,6 +159,41 @@ allocation-free render code sized from configuration.
 - Both switch off at every start except as recalled by a registration
   (rule 10 holds: a latched pattern never resumes by itself).
 
+### As built (plan 7.3)
+
+- `fk_model::organ` holds `OrganSettings` (drawbars, `Percussion`,
+  `click`, `Scanner`), `FOOTAGES`, `FOOTAGE_RATIOS` and `drawbar_gain`
+  (3 dB a step). `fk_model::arpeggio` holds `ArpSettings`, `ArpPattern`,
+  `ArpRate` and `Arp`, which takes key presses and releases and is
+  advanced by a number of steps, giving each note on and off with its
+  time; its random pattern is a fixed xorshift sequence.
+  `PartSettings` gains `organ: Option<OrganSettings>` and
+  `arp: ArpSettings` (missing in older files: none and off).
+- `fk_synth::organ::Organ` renders one part's organ: nine sines per key
+  (pitches above 5.9 kHz fold down by octaves), a 3 ms ramp at key down
+  and up, a 1 ms noise burst for the click, percussion struck when no
+  other key is down and decaying over 0.3 s or 1.5 s, and a 6.9 Hz swept
+  delay line for vibrato (wet only) or chorus (wet and dry).
+  `Synth::set_organ(channel, settings)` gives a part's channel its organ:
+  the channel's notes go there, its sampler voices fade, and the organ
+  renders at the channel's volume, pan and sends, or into its insert.
+- The render's `Keyboard` keeps an `Arp` per right-hand part. A key on a
+  part with its arpeggiator on goes to the arpeggiator instead of
+  sounding, and its release follows it there even if the arpeggiator was
+  switched since; an arpeggiated Right 1 takes no harmony or echo. Each
+  pass steps the arpeggiators at the song's tempo while it plays, else
+  the style's, and plays their notes at the pass's first frame, as the
+  echo does; a note-off due in the pass its note starts in waits for the
+  next pass. Panic and switching the arpeggiator off end its notes.
+- The conductor keeps the parts' organs and arpeggiators (snapshot
+  `organs`, `arps`), captures and recalls them with the Sounds group, and
+  starts with both off. `ControlAction::Drawbar(n)` is continuous: a
+  binding to it sends `ControlEvent::Value` with every controller value,
+  rounded to 0–8 on every part playing the organ.
+- The parts band shows an **ARP** button on Right 1 and Right 2; the
+  sound picker lists the drawbar organ first, and the sound button of a
+  part playing it opens its drawbar panel (with a way back to the picker).
+
 ## 7.4 Style editor: recording, combining and saving (`fk-style`, `fk-engine`, `fk-app`)
 
 - **R61** A Style editor screen opens a new style (empty, with a tempo,

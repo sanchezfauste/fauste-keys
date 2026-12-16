@@ -118,3 +118,38 @@ fn old_registration_has_no_plugin() {
     let back: Registration = serde_json::from_str(&serde_json::to_string(&r).unwrap()).unwrap();
     assert_eq!(back, r);
 }
+
+#[test]
+fn r59_r60_a_part_keeps_its_organ_and_arpeggiator_and_old_files_load() {
+    use fk_model::arpeggio::{ArpPattern, ArpSettings};
+    use fk_model::organ::OrganSettings;
+    use fk_model::registration::PartSettings;
+    let old: PartSettings = serde_json::from_str(r#"{"volume": 90}"#).unwrap();
+    assert_eq!(old.organ, None);
+    assert_eq!(old.arp, ArpSettings::default());
+    assert!(!old.arp.on);
+    let p = PartSettings {
+        organ: Some(OrganSettings::default()),
+        arp: ArpSettings {
+            on: true,
+            pattern: ArpPattern::DownUp,
+            ..ArpSettings::default()
+        },
+        ..PartSettings::default()
+    };
+    let back: PartSettings = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+    assert_eq!(back, p);
+}
+
+#[test]
+fn r59_r60_sanitize_brings_the_organ_and_arpeggiator_into_range() {
+    let mut r = Registration::default();
+    r.parts[0].organ = Some(fk_model::organ::OrganSettings {
+        drawbars: [20; 9],
+        ..fk_model::organ::OrganSettings::default()
+    });
+    r.parts[1].arp.octaves = 9;
+    r.sanitize();
+    assert_eq!(r.parts[0].organ.map(|o| o.drawbars), Some([8; 9]));
+    assert_eq!(r.parts[1].arp.octaves, 4);
+}

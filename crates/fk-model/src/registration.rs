@@ -49,6 +49,12 @@ pub struct PartSettings {
     /// A CLAP instrument played instead of `sound` (kept with the Sounds
     /// group).
     pub plugin: Option<crate::control::PluginSound>,
+    /// The drawbar organ, played instead of `sound` (Phase 7; kept with
+    /// the Sounds group). A plugin, when set, wins over it.
+    pub organ: Option<crate::organ::OrganSettings>,
+    /// The arpeggiator (right-hand parts only; kept with the Sounds
+    /// group).
+    pub arp: crate::arpeggio::ArpSettings,
 }
 
 impl Default for PartSettings {
@@ -60,6 +66,8 @@ impl Default for PartSettings {
             on: true,
             insert: InsertSettings::default(),
             plugin: None,
+            organ: None,
+            arp: crate::arpeggio::ArpSettings::default(),
         }
     }
 }
@@ -150,6 +158,10 @@ impl Registration {
             p.octave = p.octave.clamp(-2, 2);
             p.volume = p.volume.min(127);
             p.insert.sanitize();
+            if let Some(o) = &mut p.organ {
+                o.sanitize();
+            }
+            p.arp.sanitize();
         }
         for db in [
             &mut self.eq_low_db,

@@ -2,6 +2,7 @@
 //! transpose, pedals, and chord recognition. Allocation-free.
 
 use fk_midi::MidiMessage;
+use fk_model::arpeggio::{Arp, ArpNote, ArpSettings};
 use fk_model::chord::Chord;
 use fk_model::config::{ArrangerConfig, ChordMode};
 use fk_model::harmony::{HarmonyType, echo_velocity, harmony_notes, harmony_velocity};
@@ -68,6 +69,15 @@ pub(crate) struct Keyboard {
     /// pressed within a chord window is voiced again when the chord the
     /// hands struck with it is read (R35).
     melody: [(u8, u32); 128],
+    /// The right-hand parts' arpeggiators and their settings (R60).
+    arps: [Arp; 3],
+    arp_settings: [ArpSettings; 3],
+    /// The held keys each right-hand part gave its arpeggiator, by the key
+    /// they sound: their release goes to it too.
+    via_arp: [u128; 3],
+    /// Note-offs held back a pass: an arpeggiated note that starts and
+    /// ends within one pass would otherwise end where it starts.
+    deferred: Vec<(u8, u8)>,
 }
 
 /// The repeats a held key has left (R36).
@@ -80,7 +90,8 @@ struct Echo {
 }
 
 impl Keyboard {
-    pub fn new(arranger: &ArrangerConfig, input_transpose: i8) -> Keyboard {
+    pub fn new(arranger: &ArrangerConfig, input_transpose: i8, arp_notes: usize) -> Keyboard {
+        let arp_notes = arp_notes.max(1);
         Keyboard {
             router: KeyboardRouter::default(),
             zones: ZoneSettings::new(arranger.split_point),
@@ -93,6 +104,90 @@ impl Keyboard {
             harmony: [[NONE; 3]; 128],
             echo: [Echo::default(); 128],
             melody: [(0, u32::MAX); 128],
+            arps: std::array::from_fn(|_| Arp::new(arp_notes)),
+            arp_settings: [ArpSettings::default(); 3],
+            via_arp: [0; 3],
+            deferred: Vec::with_capacity(3 * arp_notes),
+        }
+    }
+
+    /// The arpeggiator settings of a right-hand part, if it has one on.
+    fn arp_on(&self, part: KeyboardPart) -> bool {
+        self.arp_settings
+            .get(part_index(part))
+            .is_some_and(|s| s.on)
+    }
+
+    /// A right-hand part's arpeggiator (R60). Switched off, its sounding
+    /// notes end; latch switched off lets go of the keys no longer held.
+    pub fn set_arp(&mut self, part: KeyboardPart, s: ArpSettings, frame: usize, out: &mut Output) {
+        let i = part_index(part);
+        let mut s = s;
+        s.sanitize();
+        let (Some(arp), Some(old)) = (self.arps.get_mut(i), self.arp_settings.get_mut(i)) else {
+            return;
+        };
+        let was = *old;
+        *old = s;
+        if was.on && !s.on {
+            self.stop_arp(part, frame, out);
+        } else if was.latch && !s.latch {
+            arp.unlatch(&s);
+        }
+    }
+
+    /// Ends a part's arpeggio: what sounds, the note-offs waiting for the
+    /// next pass (a key played now must not meet them) and the held keys.
+    pub fn stop_arp(&mut self, part: KeyboardPart, frame: usize, out: &mut Output) {
+        let ch = channel(part);
+        let Some(arp) = self.arps.get_mut(part_index(part)) else {
+            return;
+        };
+        arp.stop(&mut |n| {
+            if let ArpNote::Off { key } = n {
+                out.emit(frame, KEYBOARD, MidiMessage::NoteOff { ch, key, vel: 0 });
+            }
+        });
+        self.deferred.retain(|&(c, key)| {
+            if c == ch {
+                out.emit(frame, KEYBOARD, MidiMessage::NoteOff { ch, key, vel: 0 });
+            }
+            c != ch
+        });
+    }
+
+    /// Steps the arpeggiators through a pass of `frames`, every note at
+    /// the pass's first frame (as the echo).
+    fn arpeggiate(&mut self, frames: u32, ctx: &mut Context<'_>) {
+        for (ch, key) in self.deferred.drain(..) {
+            ctx.out
+                .emit(0, KEYBOARD, MidiMessage::NoteOff { ch, key, vel: 0 });
+        }
+        let deferred = &mut self.deferred;
+        for (i, (arp, s)) in self.arps.iter_mut().zip(self.arp_settings).enumerate() {
+            if !s.on && arp.is_idle() {
+                continue;
+            }
+            let ch = i as u8;
+            let step = ctx.quarter_frames / s.rate.steps_per_quarter();
+            if !(step.is_finite() && step > 0.0) {
+                continue;
+            }
+            let mut started = 0u128;
+            let out = &mut *ctx.out;
+            arp.advance(&s, f64::from(frames) / step, &mut |_, n| match n {
+                ArpNote::On { key, vel } => {
+                    started |= 1 << (key & 127);
+                    out.emit(0, KEYBOARD, MidiMessage::NoteOn { ch, key, vel });
+                }
+                ArpNote::Off { key } => {
+                    if started & (1 << (key & 127)) != 0 && deferred.len() < deferred.capacity() {
+                        deferred.push((ch, key));
+                    } else {
+                        out.emit(0, KEYBOARD, MidiMessage::NoteOff { ch, key, vel: 0 });
+                    }
+                }
+            });
         }
     }
 
@@ -171,14 +266,22 @@ impl Keyboard {
             let ch = channel(part);
             let octave = self.octave.get(part_index(part)).copied().unwrap_or(0);
             let out = offset(key, ctx.transpose.saturating_add(octave.saturating_mul(12)));
+            let i = part_index(part);
+            let arp_on = self.arp_on(part);
             let Some(slot) = self
                 .sounding
-                .get_mut(part_index(part))
+                .get_mut(i)
                 .and_then(|s| s.get_mut(usize::from(key)))
             else {
                 continue;
             };
-            if *slot != NONE {
+            let via = self.via_arp.get_mut(i);
+            let was_arp = via.as_ref().is_some_and(|v| **v & (1 << key) != 0);
+            if *slot != NONE && was_arp {
+                if let (Some(arp), Some(s)) = (self.arps.get_mut(i), self.arp_settings.get(i)) {
+                    arp.release(*slot, s);
+                }
+            } else if *slot != NONE {
                 let old = *slot;
                 ctx.out.emit(
                     frame,
@@ -191,12 +294,29 @@ impl Keyboard {
                 );
             }
             *slot = out;
+            if let Some(v) = self.via_arp.get_mut(i) {
+                if arp_on {
+                    *v |= 1 << key;
+                } else {
+                    *v &= !(1 << key);
+                }
+            }
+            if arp_on {
+                if let (Some(arp), Some(s)) = (self.arps.get_mut(i), self.arp_settings.get(i)) {
+                    arp.press(out, vel, s);
+                }
+                continue;
+            }
             ctx.out
                 .emit(frame, KEYBOARD, MidiMessage::NoteOn { ch, key: out, vel });
         }
         // In full-keyboard mode the keys below the split make the chord:
         // they get no harmony.
-        if parts.contains(KeyboardPart::Right1) && !(full && key < self.zones.split_point) {
+        // An arpeggiated melody takes no harmony.
+        if parts.contains(KeyboardPart::Right1)
+            && !self.arp_on(KeyboardPart::Right1)
+            && !(full && key < self.zones.split_point)
+        {
             if let Some(m) = self.melody.get_mut(usize::from(key)) {
                 *m = (vel, 0);
             }
@@ -375,13 +495,26 @@ impl Keyboard {
         let parts = self.router.note_off(key);
         for part in parts.iter() {
             let ch = channel(part);
+            let i = part_index(part);
             let Some(slot) = self
                 .sounding
-                .get_mut(part_index(part))
+                .get_mut(i)
                 .and_then(|s| s.get_mut(usize::from(key)))
             else {
                 continue;
             };
+            if let Some(v) = self.via_arp.get_mut(i)
+                && *v & (1 << key) != 0
+            {
+                *v &= !(1 << key);
+                let out = std::mem::replace(slot, NONE);
+                if out != NONE
+                    && let (Some(arp), Some(s)) = (self.arps.get_mut(i), self.arp_settings.get(i))
+                {
+                    arp.release(out, s);
+                }
+                continue;
+            }
             if *slot != NONE {
                 let out = std::mem::replace(slot, NONE);
                 // A note another key's harmony still sounds goes on (R37).
@@ -457,6 +590,7 @@ impl Keyboard {
     /// window ends (R9).
     pub fn tick(&mut self, frames: u32, ctx: &mut Context<'_>) -> KeyNews {
         self.echo_repeats(frames, ctx);
+        self.arpeggiate(frames, ctx);
         for m in &mut self.melody {
             m.1 = m.1.saturating_add(frames);
         }
@@ -507,6 +641,18 @@ impl Keyboard {
         for key in 0..=127u8 {
             self.end_harmony(key, frame, out);
         }
+        for (ch, key) in self.deferred.drain(..) {
+            out.emit(frame, KEYBOARD, MidiMessage::NoteOff { ch, key, vel: 0 });
+        }
+        for (ch, arp) in self.arps.iter_mut().enumerate() {
+            let ch = ch as u8;
+            arp.stop(&mut |n| {
+                if let ArpNote::Off { key } = n {
+                    out.emit(frame, KEYBOARD, MidiMessage::NoteOff { ch, key, vel: 0 });
+                }
+            });
+        }
+        self.via_arp = [0; 3];
         for part in KeyboardPart::ALL {
             let ch = channel(part);
             if let Some(keys) = self.sounding.get_mut(part_index(part)) {
@@ -533,6 +679,8 @@ pub(crate) struct Context<'a> {
     pub window_frames: u32,
     /// Frames between echo repeats at the style's tempo (R36).
     pub echo_frames: u32,
+    /// Frames in a quarter note, for the arpeggiators (R60).
+    pub quarter_frames: f64,
 }
 
 fn offset(key: u8, by: i8) -> u8 {

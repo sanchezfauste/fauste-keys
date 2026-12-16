@@ -22,7 +22,7 @@ plugins on the keyboard parts, with their own windows. Phase 5 added
 full-keyboard chords, style presets, Right 3, harmony and echo, phrase
 pads and stage text. Phase 6 added audio and MIDI recording, singing
 through a microphone with a voice chain, and MIDI output with local
-echo. Phase 7 has added VST3 instrument plugins and a score of the song and of what you play. See the
+echo. Phase 7 has added VST3 instrument plugins, a score of the song and of what you play, a drawbar organ and an arpeggiator. See the
 [design spec](docs/superpowers/specs/2026-12-08-fauste-keys-design.md).
 
 ## Roadmap
@@ -35,7 +35,7 @@ echo. Phase 7 has added VST3 instrument plugins and a score of the song and of w
 | 4 | Better sound: CLAP plugins, insert effects, articulations, streaming |
 | 5 | Musicality: full-keyboard chords, style presets, harmony, pads |
 | 6 | Record and connect: recording, microphone effects, MIDI out |
-| 7 | Advanced: VST3, score, arpeggiator, style editor |
+| 7 | Advanced: VST3, score, drawbar organ and arpeggiator, style editor |
 
 ## Building
 

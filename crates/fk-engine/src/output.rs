@@ -48,6 +48,9 @@ pub(crate) struct Output {
     pub counters: Counters,
     /// Per (group, channel): the sound map's adjustment.
     adjusts: Vec<SoundAdjust>,
+    /// The keyboard channels playing the drawbar organ: the sound map's
+    /// adjustments of their sampler sound do not apply (R59).
+    organ_channels: u16,
     /// Per (group, channel, key): the key its note-on played, plus one
     /// (0 = none, [`DROPPED`] = dropped by a velocity zone).
     played: Vec<[u8; 128]>,
@@ -84,6 +87,7 @@ impl Output {
             garbage,
             counters: Counters::default(),
             adjusts: vec![SoundAdjust::NEUTRAL; crate::GROUPS * fk_synth::CHANNELS],
+            organ_channels: 0,
             played: vec![[0; 128]; crate::GROUPS * fk_synth::CHANNELS],
             plugins: (0..KeyboardPart::ALL.len())
                 .map(|_| PluginSlot::new(max_block, plugin_events))
@@ -436,9 +440,15 @@ impl Output {
     /// whatever the adjustment is by then.
     fn adjust(&mut self, group: usize, msg: MidiMessage) -> Option<MidiMessage> {
         let i = group * fk_synth::CHANNELS + usize::from(msg.channel());
+        let organ =
+            group == crate::KEYBOARD && self.organ_channels & (1 << (msg.channel() & 15)) != 0;
         match msg {
             MidiMessage::NoteOn { ch, key, vel } if vel > 0 => {
-                let a = self.adjusts.get(i)?;
+                let a = if organ {
+                    &SoundAdjust::NEUTRAL
+                } else {
+                    self.adjusts.get(i)?
+                };
                 let vel = if a.plays_key(key) {
                     a.velocity.get(usize::from(vel)).copied().unwrap_or(0)
                 } else {
@@ -511,6 +521,16 @@ impl Output {
 
     /// Replaces a channel's instrument; the old one goes to the garbage
     /// queue. The caller checked there is room.
+    /// Whether keyboard channel `ch` plays the drawbar organ.
+    pub fn set_organ_channel(&mut self, ch: u8, on: bool) {
+        let bit = 1u16 << (ch & 15);
+        if on {
+            self.organ_channels |= bit;
+        } else {
+            self.organ_channels &= !bit;
+        }
+    }
+
     pub fn set_instrument(
         &mut self,
         group: usize,

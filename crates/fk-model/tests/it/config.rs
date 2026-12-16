@@ -399,3 +399,12 @@ fn score_bars_are_clamped() {
     assert_eq!((c.score.max_bars, c.score.live_bars), (100, 16));
     assert_eq!(w.len(), 2);
 }
+
+#[test]
+fn arpeggiator_notes_are_clamped() {
+    let mut c = fk_model::config::Config::default();
+    assert_eq!(c.arpeggiator.max_notes, 16);
+    c.arpeggiator.max_notes = 1000;
+    assert_eq!(c.validate().len(), 1);
+    assert_eq!(c.arpeggiator.max_notes, 64);
+}

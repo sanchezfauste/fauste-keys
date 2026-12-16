@@ -414,3 +414,29 @@ fn r47_echo_carries_the_hubs_own_releases_and_stops_cleanly() {
         "{got:?}"
     );
 }
+
+#[test]
+fn r59_a_controller_bound_to_a_drawbar_sends_every_value() {
+    let r = rig_with(
+        vec![Binding {
+            source: ControlSource::Cc {
+                channel: None,
+                controller: 12,
+            },
+            action: ControlAction::Drawbar(2),
+        }],
+        usize::MAX,
+    );
+    for v in [0, 50, 127] {
+        r.hub.receive(0, &[0xB0, 12, v], 1);
+    }
+    assert!(r.got().is_empty());
+    assert_eq!(
+        r.events(),
+        vec![
+            ControlEvent::Value(ControlAction::Drawbar(2), 0),
+            ControlEvent::Value(ControlAction::Drawbar(2), 50),
+            ControlEvent::Value(ControlAction::Drawbar(2), 127),
+        ]
+    );
+}

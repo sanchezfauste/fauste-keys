@@ -145,6 +145,7 @@ system without a display, gives a notice instead.
 - One good **General MIDI SoundFont** for the styles, added first: a
   mid-sized one (100–500 MB) is a fair balance.
 - One **SFZ piano** for Right 1.
-- Optionally, an **SFZ organ or strings** for Right 2 or Left. Use an
-  insert effect (**FX**: rotary speaker on an organ, for example) to
-  finish the sound.
+- Optionally, an **SFZ organ or strings** for Right 2 or Left, or the
+  built-in **Drawbar organ**, which needs no library. Use an insert
+  effect (**FX**: rotary speaker on an organ, for example) to finish the
+  sound.

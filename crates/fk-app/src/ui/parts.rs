@@ -60,6 +60,8 @@ pub struct PartsState {
     /// The insert settings of a slider being dragged: previewed every
     /// frame, saved once when the drag ends.
     fx_drag: Option<InsertSettings>,
+    /// The organ and arpeggiator panels (Phase 7).
+    tone: super::tone::ToneState,
 }
 
 /// Sends a slider's insert change: a preview while it is dragged, the
@@ -302,9 +304,11 @@ fn keyboard_parts(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState) {
                 .get(index)
                 .cloned()
                 .flatten();
+            let organ = super::tone::organ_of(f, part).is_some();
             let shown = match plugin {
                 Some(p) if f.snap.keyboard_plugins_live.get(index) == Some(&true) => p.name,
                 Some(p) => t.tr_args("part-plugin-starting", &[("name", p.name.as_str().into())]),
+                None if organ => t.tr("part-organ"),
                 None => f
                     .snap
                     .keyboard
@@ -330,7 +334,11 @@ fn keyboard_parts(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState) {
             )
             .clicked()
             {
-                state.picker = Some(part);
+                if organ && plugin_none(f, index) {
+                    state.tone.organ = Some(part);
+                } else {
+                    state.picker = Some(part);
+                }
             }
             let has_plugin = f
                 .snap
@@ -383,6 +391,37 @@ fn keyboard_parts(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState) {
                 .clicked()
                 {
                     state.fx = Some(part);
+                }
+            }
+            if part == KeyboardPart::Left {
+                // Left plays chords: it has no arpeggiator.
+                ui.add_space(36.0 + ui.spacing().item_spacing.x);
+            } else {
+                let on = super::tone::arp_of(f, part).on;
+                let state_text = if on {
+                    t.tr("arp-state-on")
+                } else {
+                    t.tr("arp-state-off")
+                };
+                let label = t.tr_args(
+                    "arp-of",
+                    &[
+                        ("part", name.as_str().into()),
+                        ("state", state_text.as_str().into()),
+                    ],
+                );
+                let look = if on { Look::On } else { Look::Plain };
+                if button(
+                    ui,
+                    &t.tr("arp-button"),
+                    &label,
+                    true,
+                    look,
+                    vec2(36.0, 24.0),
+                )
+                .clicked()
+                {
+                    state.tone.arp = Some(part);
                 }
             }
             if part == KeyboardPart::Right1 {
@@ -494,4 +533,27 @@ pub fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState) {
     {
         state.fx = None;
     }
+    if let Some(part) = state.tone.organ {
+        let mut pick = false;
+        if !super::tone::organ_panel(ui.ctx(), f, part, &mut pick) {
+            state.tone.organ = None;
+        }
+        if pick {
+            state.picker = Some(part);
+        }
+    }
+    if let Some(part) = state.tone.arp
+        && !super::tone::arp_panel(ui.ctx(), f, part)
+    {
+        state.tone.arp = None;
+    }
+}
+
+fn plugin_none(f: &Frame<'_>, index: usize) -> bool {
+    f.snap
+        .config
+        .sound
+        .keyboard_plugins
+        .get(index)
+        .is_none_or(Option::is_none)
 }

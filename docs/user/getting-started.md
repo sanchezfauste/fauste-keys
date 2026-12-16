@@ -102,7 +102,29 @@ no sound library either:
   instead of the plugin. A part playing a plugin has no FX: the plugin
   brings its own effects, and **View** in that place opens the plugin's
   own window (see [Plugin instruments](sounds.md#plugin-instruments)).
-- **PANIC** silences everything at once.
+- The sound picker also offers the **Drawbar organ**, which needs no
+  sound library. A part playing it shows *Drawbar organ* on its sound
+  button, which then opens the organ: nine **drawbars** from 16′ to 1′
+  (0–8 each), **Percussion** (2nd or 3rd harmonic, fast or slow, soft),
+  struck only on the first note of a legato phrase, **Key click**, and
+  **Vibrato and chorus** at three depths. **Choose another sound…**
+  goes back to the picker. Pair it with the rotary speaker under FX.
+  MIDI controllers can move the drawbars (Settings › Controls, *Organ
+  drawbar*).
+- **ARP** on Right 1 and Right 2 opens the part's **arpeggiator**: when
+  on, the keys you hold on that part play one after another (up, down,
+  up-down, down-up, as played, random, or the whole chord) at the chosen
+  **rate**, from 1/4 to 1/32 with triplets, following the style's tempo,
+  or the song's while one plays. **Octaves** spreads it over 1–4
+  octaves, **Gate** sets how long each note lasts, **Swing** delays every
+  second step, and **Latch** keeps it playing after you let go until you
+  press new keys. Velocity is as you played or fixed. Right 1 plays no
+  harmony while its arpeggiator is on. Switching the part off stops it.
+  The button is lit when it is on.
+  Registrations keep the organ and the arpeggiator; both are off when
+  the app starts.
+- **PANIC** silences everything at once (and stops a latched
+  arpeggiator).
 
 ## Playing without a MIDI keyboard
 

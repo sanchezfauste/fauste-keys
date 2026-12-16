@@ -189,7 +189,17 @@ impl InputHub {
             }
             let bindings = self.bindings.load();
             if let Some(b) = bindings.iter().find(|b| b.source.matches(&input)) {
-                if pressed {
+                // A continuous action follows the controller's value; a
+                // key or program sets it full.
+                if b.action.is_continuous() {
+                    match input {
+                        ControlInput::Cc { value, .. } => {
+                            self.emit(ControlEvent::Value(b.action, value));
+                        }
+                        _ if pressed => self.emit(ControlEvent::Value(b.action, 127)),
+                        _ => {}
+                    }
+                } else if pressed {
                     self.emit(ControlEvent::Action(b.action));
                 }
                 return;
