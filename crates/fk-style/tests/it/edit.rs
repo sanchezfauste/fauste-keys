@@ -287,3 +287,16 @@ fn r62_a_parts_notes_are_read_back_as_recorded() {
     assert_eq!(fk_style::edit::part_notes(&s, MAIN_A, 2), played.to_vec());
     assert!(fk_style::edit::part_notes(&s, MAIN_A, 3).is_empty());
 }
+
+#[test]
+fn r64_a_new_style_starts_with_drum_kits_on_the_rhythm_parts() {
+    let s = fresh();
+    for part in 0..2 {
+        assert_eq!(part_setup(&s, part).bank_msb, 127);
+    }
+    for part in 2..8 {
+        assert_eq!(part_setup(&s, part).bank_msb, 0);
+    }
+    assert_eq!(part_setup(&s, 2).program, 33);
+    kept(&s).unwrap();
+}

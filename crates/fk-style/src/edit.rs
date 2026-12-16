@@ -27,6 +27,20 @@ const PART_NAMES: [&[u8; 8]; 8] = [
     b"Phrase 2",
 ];
 
+/// A new style's sounds (bank MSB, program): drum kits on the rhythm
+/// parts, then General MIDI finger bass, piano, nylon guitar, strings,
+/// brass and trumpet.
+const NEW_SOUNDS: [(u8, u8); 8] = [
+    (127, 0),
+    (127, 0),
+    (0, 33),
+    (0, 0),
+    (0, 24),
+    (0, 48),
+    (0, 61),
+    (0, 56),
+];
+
 /// A note played while recording, in ticks from the section's start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RecordedNote {
@@ -133,6 +147,17 @@ pub fn new_style(tempo: u32, meter: (u8, u8), sections: &[(Section, u32)]) -> St
             .collect(),
     });
     reroute(&mut style);
+    for (part, (bank_msb, program)) in NEW_SOUNDS.into_iter().enumerate() {
+        set_part_setup(
+            &mut style,
+            part as u8,
+            PartSetup {
+                bank_msb,
+                program,
+                ..PartSetup::default()
+            },
+        );
+    }
     style
 }
 

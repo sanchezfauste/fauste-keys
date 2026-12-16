@@ -188,6 +188,29 @@ impl Recording {
     }
 }
 
+/// A click on every beat of `bars` bars on channel `ch` (the first beat
+/// of a bar higher), none past `len`.
+fn clicks(bars: u32, beats: u32, bar: u32, ch: u8, len: u32) -> Vec<StyleEvent> {
+    let beat = bar / beats.max(1);
+    let mut events = Vec::new();
+    for i in 0..bars.saturating_mul(beats) {
+        let at = i * beat;
+        if at >= len {
+            break;
+        }
+        let key = if i % beats == 0 { 76 } else { 77 };
+        events.push(StyleEvent {
+            tick: at,
+            kind: StyleEventKind::Channel(MidiMessage::NoteOn { ch, key, vel: 100 }),
+        });
+        events.push(StyleEvent {
+            tick: at + beat / 4,
+            kind: StyleEventKind::Channel(MidiMessage::NoteOff { ch, key, vel: 0 }),
+        });
+    }
+    events
+}
+
 /// The style being edited.
 pub(crate) struct Editor {
     pub style: Style,
@@ -319,7 +342,8 @@ impl Editor {
     }
 
     /// The style the recording plays: the target section alone as Main A
-    /// (which loops), after `count_in` bars of clicks as Intro A.
+    /// (which loops), after `count_in` bars as Intro A, with a click on
+    /// every beat (on Rhythm 2, or Rhythm 1 while Rhythm 2 records).
     pub fn loop_style(&self, target: RecordTarget, count_in: u32) -> Option<Style> {
         let main = Section::Main(Variation::A);
         let mut l = self.style.clone();
@@ -336,36 +360,27 @@ impl Editor {
         for s in others {
             edit::delete_section(&mut l, s);
         }
-        l.section(main)?;
+        let click_ch = if target.part == 1 { 8 } else { 9 };
+        let bar = bar_ticks(&l);
+        let beats = u32::from(l.time_signature.0.max(1));
+        let data = l.sections.iter_mut().find(|d| d.section == main)?;
+        let len = data.length_ticks;
+        data.events
+            .extend(clicks(len.div_ceil(bar.max(1)), beats, bar, click_ch, len));
+        data.events.sort_by_key(|e| {
+            let on = matches!(e.kind, StyleEventKind::Channel(MidiMessage::NoteOn { vel, .. }) if vel > 0);
+            (e.tick, on)
+        });
         if count_in > 0 {
             let intro = Section::Intro(Variation::A);
-            let bar = bar_ticks(&l);
-            let beats = u32::from(l.time_signature.0.max(1));
-            let beat = bar / beats;
-            let mut events = Vec::new();
-            for i in 0..count_in.saturating_mul(beats) {
-                let key = if i % beats == 0 { 76 } else { 77 };
-                let at = i * beat;
-                events.push(StyleEvent {
-                    tick: at,
-                    kind: StyleEventKind::Channel(MidiMessage::NoteOn {
-                        ch: 8,
-                        key,
-                        vel: 100,
-                    }),
-                });
-                events.push(StyleEvent {
-                    tick: at + beat / 4,
-                    kind: StyleEventKind::Channel(MidiMessage::NoteOff { ch: 8, key, vel: 0 }),
-                });
-            }
+            let len = bar.saturating_mul(count_in);
             l.available.insert(intro);
             l.sections.insert(
                 0,
                 SectionData {
                     section: intro,
-                    length_ticks: bar.saturating_mul(count_in),
-                    events,
+                    length_ticks: len,
+                    events: clicks(count_in, beats, bar, click_ch, len),
                     channels: fk_style::default_channels(),
                 },
             );

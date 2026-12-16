@@ -266,3 +266,30 @@ fn r62_a_note_held_over_the_loops_end_ends_with_the_section() {
     assert_eq!(n[0].end, 4 * 1920);
     assert!(n[0].start > 6 * 1920 / 2);
 }
+
+#[test]
+fn r62_the_click_goes_on_while_the_section_loops() {
+    let mut rig = rig();
+    new(&mut rig);
+    rig.r.clear_event_log();
+    rig.send(Command::EditorRecord(Some(RecordTarget {
+        section: MAIN_A,
+        part: 1,
+        mode: RecordMode::Replace,
+    })));
+    // A bar and a half: the loop came round once.
+    steps(&mut rig, 1100);
+    let clicks: Vec<u8> = rig
+        .r
+        .event_log()
+        .iter()
+        .filter(|e| usize::from(e.group) == ACCOMPANIMENT)
+        .filter_map(|e| match e.msg {
+            MidiMessage::NoteOn { ch, key, vel } if vel > 0 && (key == 76 || key == 77) => Some(ch),
+            _ => None,
+        })
+        .collect();
+    // Six beats, on Rhythm 1: Rhythm 2 is being recorded.
+    assert!(clicks.len() >= 6, "{clicks:?}");
+    assert!(clicks.iter().all(|ch| *ch == 8), "{clicks:?}");
+}
