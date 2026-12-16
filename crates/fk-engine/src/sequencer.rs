@@ -92,6 +92,31 @@ impl Sequencer {
         }
     }
 
+    /// The style editor's edit of the playing style (R66, R67): it takes
+    /// the place of the style at once, from where the section has reached;
+    /// the notes sounding end. The caller checked [`Self::load_needs`].
+    pub fn replace(&mut self, style: Arc<Style>, out: &mut Output) {
+        self.sounding.release_all(0, out);
+        if let Some(old) = self.style.replace(style) {
+            out.discard(Garbage::Style(old));
+        }
+        if let (Some(mut p), Some(style)) = (self.playing, self.style.as_deref()) {
+            let bar = bar_ticks(style);
+            p.data = style.sections.iter().position(|d| d.section == p.section);
+            let data = p.data.and_then(|i| style.sections.get(i));
+            let written = data.map_or(0.0, |d| f64::from(d.length_ticks));
+            p.len = (written / bar).round().max(1.0) * bar;
+            if p.pos >= p.len {
+                p.pos = 0.0;
+            }
+            p.next = data.map_or(0, |d| {
+                d.events.partition_point(|e| f64::from(e.tick) < p.pos)
+            });
+            self.playing = Some(p);
+        }
+        self.setup(0, out);
+    }
+
     /// Sends the style's setup bar to the accompaniment channels (R33):
     /// bank and program changes and controllers, each source channel to
     /// the part the first section that routes it names (channels 9–16

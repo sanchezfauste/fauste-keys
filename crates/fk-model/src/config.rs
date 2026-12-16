@@ -170,6 +170,8 @@ pub struct EditorConfig {
     pub quantise: Grid,
     /// Bars of clicks before recording starts. Default 1; 0..=4.
     pub count_in_bars: u32,
+    /// Changes the editor can undo. Default 200; 10..=10000.
+    pub undo_steps: u32,
 }
 
 impl Default for EditorConfig {
@@ -177,6 +179,7 @@ impl Default for EditorConfig {
         Self {
             quantise: Grid::Sixteenth,
             count_in_bars: 1,
+            undo_steps: 200,
         }
     }
 }
@@ -1316,6 +1319,13 @@ impl Config {
             0,
             4,
             "editor.count_in_bars",
+            &mut w,
+        );
+        clamp_to(
+            &mut self.editor.undo_steps,
+            10,
+            10_000,
+            "editor.undo_steps",
             &mut w,
         );
 

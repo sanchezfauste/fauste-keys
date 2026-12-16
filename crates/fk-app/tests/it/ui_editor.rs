@@ -28,6 +28,9 @@ fn view() -> EditorView {
         parts: [false; 8],
         notes: Default::default(),
         chords: [None; 8],
+        rules: std::array::from_fn(|p| {
+            Some(fk_model::transpose::ChannelRules::default_for_part(p as u8))
+        }),
     };
     let mut a = section(MAIN_A, 4);
     a.parts[2] = true;
@@ -47,6 +50,9 @@ fn view() -> EditorView {
         setups: [PartSetup::default(); 8],
         source: None,
         recording: None,
+        playing: None,
+        can_undo: false,
+        can_redo: false,
     }
 }
 
