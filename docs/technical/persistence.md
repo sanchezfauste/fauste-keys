@@ -94,6 +94,7 @@ fields, unknown fields are ignored with a warning, and then
 | `score.quantum` | `Sixteenth` | `Eighth`, `Sixteenth`, `ThirtySecond` |
 | `score.max_bars` | 5000 | 100..=100 000 (a longer song's score stops there, with a log line) |
 | `score.show_song`, `score.show_live` | `false` | whether the song's score and the live staff are shown |
+| `arpeggiator.max_notes` | 16 | 4..=64 (keys an arpeggiator holds; more are ignored) |
 | `ui.stage_mode` | off | on or off |
 | `ui.lyrics_scale` | 2.0 | 1.0..=4.0 |
 | `ui.computer_keyboard_notes` | off | on, off |

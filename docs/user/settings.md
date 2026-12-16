@@ -84,6 +84,9 @@ Pedals, controls and computer keys are set in **Controls**.
   reset belongs to another action, a window asks whether to **Move** it
   or **Keep** things as they are. Leaving the tab or the settings stops
   any learning.
+- The nine **Organ drawbar** actions follow a controller's value rather
+  than a press: bind a slider or knob to each, and moving it sets that
+  drawbar (0–8) on every part playing the drawbar organ.
 
 ## Arranger
 
