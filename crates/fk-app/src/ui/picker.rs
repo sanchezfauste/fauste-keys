@@ -235,6 +235,8 @@ impl Picker {
             .open(&mut open)
             .collapsible(false)
             .default_size([360.0, 480.0])
+            .pivot(egui::Align2::CENTER_CENTER)
+            .default_pos(ctx.content_rect().center())
             .show(ctx, |ui| {
                 let search_name = t.tr("picker-search");
                 let r = ui

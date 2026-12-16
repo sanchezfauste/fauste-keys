@@ -237,6 +237,20 @@ impl AppUi {
     }
 
     pub fn ui(&mut self, ui: &mut Ui) {
+        // Every view keeps clear of the window's edges; the stage view,
+        // read from a distance on a full screen, more so.
+        let stage = self.view == View::Main && self.controller.snapshot().config.ui.stage_mode;
+        let margin = if stage {
+            egui::Margin::symmetric(theme::MARGIN_X * 2, theme::MARGIN_Y * 2)
+        } else {
+            egui::Margin::symmetric(theme::MARGIN_X, theme::MARGIN_Y)
+        };
+        egui::Frame::new()
+            .inner_margin(margin)
+            .show(ui, |ui| self.body(ui));
+    }
+
+    fn body(&mut self, ui: &mut Ui) {
         #[cfg(feature = "test-hooks")]
         if std::mem::take(&mut self.fail_next_frame) {
             #[allow(clippy::panic)]

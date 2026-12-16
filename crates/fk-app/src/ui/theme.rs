@@ -31,6 +31,10 @@ pub const ON: Color32 = ACCENT;
 /// Errors and the recovery banner.
 pub const DANGER: Color32 = Color32::from_rgb(0xd8, 0x4f, 0x4f);
 
+/// The space between the window's edges and what the app draws.
+pub const MARGIN_X: i8 = 16;
+pub const MARGIN_Y: i8 = 12;
+
 /// Dark visuals with square corners.
 pub fn apply(ctx: &egui::Context) {
     ctx.set_theme(Theme::Dark);
@@ -71,7 +75,9 @@ pub fn apply(ctx: &egui::Context) {
         w.active.bg_fill = NEUTRAL_700;
         w.active.weak_bg_fill = NEUTRAL_700;
         w.active.fg_stroke = Stroke::new(1.0, NEUTRAL_100);
-        style.spacing.item_spacing = egui::vec2(6.0, 4.0);
-        style.spacing.button_padding = egui::vec2(8.0, 4.0);
+        style.spacing.item_spacing = egui::vec2(8.0, 6.0);
+        style.spacing.button_padding = egui::vec2(10.0, 5.0);
+        style.spacing.window_margin = egui::Margin::same(14);
+        style.spacing.menu_margin = egui::Margin::same(8);
     });
 }

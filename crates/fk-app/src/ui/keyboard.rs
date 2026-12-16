@@ -3,7 +3,7 @@
 //! It plays with the mouse: press a key, drag across to glide, and the
 //! lower on the key, the louder.
 
-use egui::{Color32, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
+use egui::{Color32, CornerRadius, Mesh, Painter, Pos2, Rect, Sense, Shape, Ui, pos2, vec2};
 use fk_midi::MidiMessage;
 
 use super::theme;
@@ -11,9 +11,36 @@ use super::theme;
 pub const LOWEST: u8 = 21;
 pub const HIGHEST: u8 = 108;
 const WHITE_KEYS: f32 = 52.0;
-const BLACK_WIDTH: f32 = 0.6;
-const BLACK_HEIGHT: f32 = 0.62;
+const BLACK_WIDTH: f32 = 0.58;
+const BLACK_HEIGHT: f32 = 0.63;
 const HANDLE_HEIGHT: f32 = 16.0;
+/// How many times its width a white key is long, as on a piano.
+const KEY_LENGTH: f32 = 5.5;
+const MIN_HEIGHT: f32 = 60.0;
+const MAX_HEIGHT: f32 = 200.0;
+
+/// The board's height for `width`: a white key about five and a half
+/// times as long as it is wide, kept between 60 and 200 points and within
+/// `room` (never below 60).
+pub fn board_height(width: f32, room: f32) -> f32 {
+    (width / WHITE_KEYS * KEY_LENGTH)
+        .min(MAX_HEIGHT)
+        .min(room)
+        .max(MIN_HEIGHT)
+}
+
+/// How far a black key sits from the gap between its two white keys, in
+/// white-key widths: as on a piano, the black keys of each group spread
+/// apart (C# and F# lean down, D# and A# up, G# stays centred).
+fn black_offset(note: u8) -> f32 {
+    match note % 12 {
+        1 => -0.12,
+        3 => 0.12,
+        6 => -0.15,
+        10 => 0.15,
+        _ => 0.0,
+    }
+}
 
 fn is_black(note: u8) -> bool {
     matches!(note % 12, 1 | 3 | 6 | 8 | 10)
@@ -33,12 +60,39 @@ pub fn key_rect(board: Rect, note: u8) -> Option<Rect> {
     let x = board.left() + whites_below(note) * w;
     Some(if is_black(note) {
         Rect::from_min_size(
-            pos2(x - w * BLACK_WIDTH / 2.0, board.top()),
+            pos2(
+                x + w * (black_offset(note) - BLACK_WIDTH / 2.0),
+                board.top(),
+            ),
             vec2(w * BLACK_WIDTH, board.height() * BLACK_HEIGHT),
         )
     } else {
         Rect::from_min_size(pos2(x, board.top()), vec2(w, board.height()))
     })
+}
+
+const IVORY: Color32 = Color32::from_rgb(247, 245, 238);
+const EBONY: Color32 = Color32::from_rgb(14, 14, 16);
+const EBONY_TOP: Color32 = Color32::from_rgb(26, 26, 29);
+const EBONY_SHEEN: Color32 = Color32::from_rgb(58, 58, 63);
+const CASE: Color32 = Color32::from_rgb(40, 38, 38);
+const FELT: Color32 = Color32::from_rgb(112, 24, 32);
+
+/// A corner radius in whole points, as egui stores them.
+fn corner(r: f32) -> u8 {
+    r.round().clamp(0.0, 255.0) as u8
+}
+
+/// Fills `rect` with a vertical gradient from `top` to `bottom`.
+fn gradient(painter: &Painter, rect: Rect, top: Color32, bottom: Color32) {
+    let mut mesh = Mesh::default();
+    mesh.colored_vertex(rect.left_top(), top);
+    mesh.colored_vertex(rect.right_top(), top);
+    mesh.colored_vertex(rect.right_bottom(), bottom);
+    mesh.colored_vertex(rect.left_bottom(), bottom);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    painter.add(Shape::mesh(mesh));
 }
 
 pub fn key_center_x(board: Rect, note: u8) -> f32 {
@@ -154,7 +208,7 @@ impl KeyboardView {
     ) -> Option<u8> {
         let (board_name, handle_name) = names;
         let width = ui.available_width();
-        let height = (ui.available_height() - HANDLE_HEIGHT).clamp(60.0, 120.0);
+        let height = board_height(width, ui.available_height() - HANDLE_HEIGHT);
         let (board, response) = ui.allocate_exact_size(vec2(width, height), Sense::drag());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Group, true, board_name));
         self.mouse(&response, board, play);
@@ -162,41 +216,109 @@ impl KeyboardView {
         self.lit.clear();
         let painter = ui.painter_at(board.expand(1.0));
         let w = board.width() / WHITE_KEYS;
-        let colour = |note: u8, base: Color32, lit: &mut Vec<u8>| {
-            if held(keys, note) {
-                lit.push(note);
-                theme::ACCENT
-            } else if chord_zone && note < shown {
+        let h = board.height();
+        let tint = |note: u8, base: Color32| {
+            if chord_zone && note < shown {
                 base.lerp_to_gamma(theme::LIT, 0.25)
             } else {
                 base
             }
         };
+        // The case shows through the gaps between the keys.
+        painter.rect_filled(board, 0.0, CASE);
+        let round = CornerRadius {
+            sw: corner(w * 0.12),
+            se: corner(w * 0.12),
+            ..CornerRadius::ZERO
+        };
         for note in (LOWEST..=HIGHEST).filter(|n| !is_black(*n)) {
-            if let Some(r) = key_rect(board, note) {
-                let fill = colour(note, Color32::from_gray(236), &mut self.lit);
-                painter.rect_filled(r.shrink2(vec2(0.5, 0.0)), 1.0, fill);
-                if note == 60 {
-                    painter.circle_filled(
-                        Pos2::new(r.center().x, r.bottom() - w * 0.6),
-                        w * 0.12,
-                        theme::NEUTRAL_500,
-                    );
-                }
+            let Some(r) = key_rect(board, note) else {
+                continue;
+            };
+            let down = held(keys, note);
+            if down {
+                self.lit.push(note);
+            }
+            let r = r.shrink2(vec2(0.5, 0.0));
+            let fill = if down {
+                theme::ACCENT
+            } else {
+                tint(note, IVORY)
+            };
+            painter.rect_filled(r, round, fill);
+            // The front edge, a little darker, as the key rounds off; a
+            // held key sinks and shows less of it.
+            let lip = if down { 0.015 } else { 0.035 };
+            gradient(
+                &painter,
+                Rect::from_min_max(pos2(r.left(), r.bottom() - h * lip), r.max),
+                Color32::TRANSPARENT,
+                Color32::from_black_alpha(45),
+            );
+            // The shade under the fallboard, deeper on a held key.
+            let (depth, alpha) = if down { (0.3, 110) } else { (0.18, 60) };
+            gradient(
+                &painter,
+                Rect::from_min_size(r.min, vec2(r.width(), h * depth)),
+                Color32::from_black_alpha(alpha),
+                Color32::TRANSPARENT,
+            );
+            if note == 60 {
+                painter.circle_filled(
+                    Pos2::new(r.center().x, r.bottom() - w * 0.6),
+                    w * 0.12,
+                    theme::NEUTRAL_500,
+                );
             }
         }
         for note in (LOWEST..=HIGHEST).filter(|n| is_black(*n)) {
-            if let Some(r) = key_rect(board, note) {
-                let fill = colour(note, Color32::from_gray(28), &mut self.lit);
-                painter.rect_filled(r, 1.0, fill);
+            let Some(r) = key_rect(board, note) else {
+                continue;
+            };
+            let down = held(keys, note);
+            if down {
+                self.lit.push(note);
             }
+            // The key's shadow on the white keys, cast down and to the right.
+            painter.rect_filled(
+                r.translate(vec2(w * 0.08, h * 0.015)).expand(w * 0.04),
+                corner(w * 0.15),
+                Color32::from_black_alpha(if down { 40 } else { 80 }),
+            );
+            let body = if down {
+                theme::ACCENT.gamma_multiply(0.55)
+            } else {
+                tint(note, EBONY)
+            };
+            painter.rect_filled(r, round, body);
+            // The top face, lit from above and fading to its front slope;
+            // a held key sinks, so its slope shows less.
+            let slope = if down { 0.06 } else { 0.11 };
+            let face = Rect::from_min_max(
+                pos2(r.left() + w * 0.07, r.top()),
+                pos2(r.right() - w * 0.07, r.bottom() - r.height() * slope),
+            );
+            let (top, bottom) = if down {
+                (theme::ACCENT.gamma_multiply(0.7), theme::ACCENT)
+            } else {
+                (tint(note, EBONY_TOP), tint(note, EBONY_SHEEN))
+            };
+            gradient(&painter, face, top, bottom);
         }
         self.lit.sort_unstable();
-        painter.rect_stroke(
-            board,
+        // The felt strip under the fallboard, over the back of the keys.
+        painter.rect_filled(
+            Rect::from_min_size(board.min, vec2(board.width(), (h * 0.035).max(3.0))),
             0.0,
-            Stroke::new(1.0, theme::NEUTRAL_800),
-            egui::StrokeKind::Inside,
+            FELT,
+        );
+        painter.rect_filled(
+            Rect::from_min_size(
+                pos2(board.left(), board.top() + (h * 0.035).max(3.0)),
+                vec2(board.width(), (h * 0.02).max(2.0)),
+            ),
+            0.0,
+            Color32::from_black_alpha(70),
         );
         // The handle: a marker under the split key, dragged sideways.
         let x = key_center_x(board, shown);
@@ -213,14 +335,14 @@ impl KeyboardView {
         } else {
             theme::ACCENT
         };
-        ui.painter().add(egui::Shape::convex_polygon(
+        ui.painter().add(Shape::convex_polygon(
             vec![
                 pos2(x, handle.top()),
                 pos2(handle.right(), handle.bottom()),
                 pos2(handle.left(), handle.bottom()),
             ],
             color,
-            Stroke::NONE,
+            egui::Stroke::NONE,
         ));
         if r.dragged()
             && let Some(p) = r.interact_pointer_pos()

@@ -144,6 +144,8 @@ fn lists(ctx: &egui::Context, f: &Frame<'_>, list: &mut StatusList) {
         .open(&mut open)
         .collapsible(false)
         .default_size([420.0, 320.0])
+        .pivot(egui::Align2::CENTER_CENTER)
+        .default_pos(ctx.content_rect().center())
         .show(ctx, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
                 for line in lines {

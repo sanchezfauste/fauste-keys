@@ -371,6 +371,40 @@ fn key_positions_cover_the_88_keys() {
     assert_eq!(keyboard::key_at_x(board, -5.0), None);
 }
 
+#[test]
+fn black_keys_sit_off_centre_as_on_a_piano() {
+    use fk_app::ui::keyboard;
+    // 52 white keys of 20 px: C4 (key 60) starts at white key 23.
+    let board = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1040.0, 120.0));
+    let w = 20.0;
+    let gap = |below: u8| {
+        keyboard::key_rect(board, below)
+            .map(|r| r.right())
+            .unwrap_or(0.0)
+    };
+    let centre = |n: u8| keyboard::key_center_x(board, n);
+    // C# and F# lean towards the low side, D# and A# towards the high
+    // side, G# sits on its gap.
+    assert!(centre(61) < gap(60) - 0.05 * w, "C#");
+    assert!(centre(63) > gap(62) + 0.05 * w, "D#");
+    assert!(centre(66) < gap(65) - 0.05 * w, "F#");
+    assert!((centre(68) - gap(67)).abs() < 0.01, "G#");
+    assert!(centre(70) > gap(69) + 0.05 * w, "A#");
+}
+
+#[test]
+fn the_keyboard_takes_a_piano_key_shape_when_there_is_room() {
+    use fk_app::ui::keyboard;
+    // A white key is about five and a half times as long as it is wide,
+    // within a usable range, and never more than the room there is.
+    assert_eq!(keyboard::board_height(1040.0, 400.0), 110.0);
+    assert_eq!(keyboard::board_height(1560.0, 400.0), 165.0);
+    assert_eq!(keyboard::board_height(4000.0, 400.0), 200.0);
+    assert_eq!(keyboard::board_height(400.0, 400.0), 60.0);
+    assert_eq!(keyboard::board_height(1560.0, 90.0), 90.0);
+    assert_eq!(keyboard::board_height(1560.0, 20.0), 60.0);
+}
+
 fn running(fake: &FakeController) {
     use fk_engine::audio::{AudioReport, AudioStatus};
     fake.set(|s| {
