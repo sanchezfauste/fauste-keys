@@ -74,25 +74,24 @@ pub fn key_rect(board: Rect, note: u8) -> Option<Rect> {
 
 /// How much of the board's height a held white key's front tilts away.
 const WHITE_SINK: f32 = 0.035;
-/// How far a held black key drops below its neighbours, and how much its
-/// front tilts away, in board heights.
-const BLACK_DROP: f32 = 0.015;
+/// How much of the board's height a held black key's front tilts away.
 const BLACK_SINK: f32 = 0.04;
 
 /// The visible face of `note` while held: as on a piano the key tilts
-/// down, so its front shows less, and a black key also drops below its
-/// neighbours. `None` outside the 88 keys.
+/// down, so its front shows less (at least a point, on a key at least
+/// two points long; never past the key).
+/// `None` outside the 88 keys.
 pub fn held_face(board: Rect, note: u8) -> Option<Rect> {
     let r = key_rect(board, note)?;
-    let h = board.height();
-    Some(if is_black(note) {
-        let top = r.top() + (h * BLACK_DROP).max(0.5);
-        let bottom = (r.bottom() - (h * BLACK_SINK).max(1.0)).max(top + 1.0);
-        Rect::from_min_max(pos2(r.left(), top), pos2(r.right(), bottom))
+    let sink = if is_black(note) {
+        BLACK_SINK
     } else {
-        let bottom = (r.bottom() - (h * WHITE_SINK).max(1.0)).max(r.top() + 1.0);
-        Rect::from_min_max(r.min, pos2(r.right(), bottom))
-    })
+        WHITE_SINK
+    };
+    let bottom = (r.bottom() - (board.height() * sink).max(1.0))
+        .max(r.top() + 1.0)
+        .min(r.bottom());
+    Some(Rect::from_min_max(r.min, pos2(r.right(), bottom)))
 }
 
 const IVORY: Color32 = Color32::from_rgb(247, 245, 238);
@@ -107,28 +106,28 @@ fn corner(r: f32) -> u8 {
     r.round().clamp(0.0, 255.0) as u8
 }
 
-/// Fills `rect` with a vertical gradient from `top` to `bottom`.
-fn gradient(painter: &Painter, rect: Rect, top: Color32, bottom: Color32) {
+/// Fills `rect` with a gradient between its corners' colours, given
+/// clockwise from the top left.
+fn shade(painter: &Painter, rect: Rect, corners: [Color32; 4]) {
+    let [tl, tr, br, bl] = corners;
     let mut mesh = Mesh::default();
-    mesh.colored_vertex(rect.left_top(), top);
-    mesh.colored_vertex(rect.right_top(), top);
-    mesh.colored_vertex(rect.right_bottom(), bottom);
-    mesh.colored_vertex(rect.left_bottom(), bottom);
+    mesh.colored_vertex(rect.left_top(), tl);
+    mesh.colored_vertex(rect.right_top(), tr);
+    mesh.colored_vertex(rect.right_bottom(), br);
+    mesh.colored_vertex(rect.left_bottom(), bl);
     mesh.add_triangle(0, 1, 2);
     mesh.add_triangle(0, 2, 3);
     painter.add(Shape::mesh(mesh));
 }
 
+/// Fills `rect` with a vertical gradient from `top` to `bottom`.
+fn gradient(painter: &Painter, rect: Rect, top: Color32, bottom: Color32) {
+    shade(painter, rect, [top, top, bottom, bottom]);
+}
+
 /// Fills `rect` with a horizontal gradient from `left` to `right`.
 fn hgradient(painter: &Painter, rect: Rect, left: Color32, right: Color32) {
-    let mut mesh = Mesh::default();
-    mesh.colored_vertex(rect.left_top(), left);
-    mesh.colored_vertex(rect.right_top(), right);
-    mesh.colored_vertex(rect.right_bottom(), right);
-    mesh.colored_vertex(rect.left_bottom(), left);
-    mesh.add_triangle(0, 1, 2);
-    mesh.add_triangle(0, 2, 3);
-    painter.add(Shape::mesh(mesh));
+    shade(painter, rect, [left, right, right, left]);
 }
 
 pub fn key_center_x(board: Rect, note: u8) -> f32 {
@@ -276,10 +275,9 @@ impl KeyboardView {
                 self.lit.push(note);
             }
             let r = r.shrink2(vec2(0.5, 0.0));
-            // A held key tilts down: the gap it leaves at the front shows
-            // the case, and its face is shorter.
+            // A held key tilts down: its face is shorter, and the case
+            // shows in the gap it leaves at the front.
             let face = if down {
-                painter.rect_filled(r, round, CASE);
                 held_face(board, note).map_or(r, |f| f.shrink2(vec2(0.5, 0.0)))
             } else {
                 r
@@ -345,9 +343,16 @@ impl KeyboardView {
                 corner(w * 0.15),
                 Color32::from_black_alpha(if down { 40 } else { 80 }),
             );
-            // A held key drops below its neighbours and shows less front.
+            // A held key tilts down: its face is shorter, and the gap it
+            // leaves at the front is in its own shadow.
             let r = if down {
-                held_face(board, note).unwrap_or(r)
+                let face = held_face(board, note).unwrap_or(r);
+                painter.rect_filled(
+                    Rect::from_min_max(pos2(r.left(), face.bottom() - 1.0), r.max),
+                    round,
+                    CASE,
+                );
+                face
             } else {
                 r
             };

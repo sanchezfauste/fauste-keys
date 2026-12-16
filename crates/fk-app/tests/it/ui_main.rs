@@ -1052,15 +1052,15 @@ fn a_held_white_key_shows_a_shorter_face() {
 }
 
 #[test]
-fn a_held_black_key_drops_and_shortens() {
+fn a_held_black_key_shows_a_shorter_face() {
     use egui::{Rect, pos2, vec2};
     use fk_app::ui::keyboard;
     let board = Rect::from_min_size(pos2(0.0, 0.0), vec2(1040.0, 110.0));
     let up = keyboard::key_rect(board, 61).unwrap();
     let down = keyboard::held_face(board, 61).unwrap();
-    assert!(down.top() > up.top());
-    assert!(down.height() < up.height());
-    assert!(down.height() > 0.0);
+    assert_eq!(down.top(), up.top());
+    assert_eq!((down.left(), down.right()), (up.left(), up.right()));
+    assert!(up.bottom() - down.bottom() >= 2.0, "{up:?} {down:?}");
 }
 
 #[test]
@@ -1075,4 +1075,22 @@ fn the_sink_shows_on_the_smallest_board() {
         assert!(down.height() > 0.0, "{note}");
     }
     assert_eq!(keyboard::held_face(board, 20), None);
+}
+
+#[test]
+fn a_tiny_board_still_sinks_a_point_and_never_inverts() {
+    use egui::{Rect, pos2, vec2};
+    use fk_app::ui::keyboard;
+    for height in [10.0, 1.5] {
+        let board = Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, height));
+        for note in [60, 61] {
+            let up = keyboard::key_rect(board, note).unwrap();
+            let down = keyboard::held_face(board, note).unwrap();
+            assert!(down.bottom() <= up.bottom(), "{height} {note}");
+            assert!(down.bottom() > down.top(), "{height} {note}");
+            if up.height() >= 2.0 {
+                assert!(up.bottom() - down.bottom() >= 1.0, "{height} {note}");
+            }
+        }
+    }
 }

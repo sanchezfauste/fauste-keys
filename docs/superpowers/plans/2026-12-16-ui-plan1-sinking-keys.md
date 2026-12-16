@@ -1,6 +1,6 @@
 # Sinking piano keys Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** A held key on the on-screen keyboard sinks like a real piano key, and stays highlighted in the accent colour.
 
@@ -35,7 +35,7 @@
 **Interfaces:**
 - Produces: `pub fn held_face(board: Rect, note: u8) -> Option<Rect>` — the visible face of `note` while held; `None` outside the 88 keys.
 
-- [ ] **Step 1: Write the failing tests** in `ui_main.rs`:
+- [x] **Step 1: Write the failing tests** in `ui_main.rs`:
 
 ```rust
 #[test]
@@ -71,31 +71,35 @@ fn the_sink_shows_on_the_smallest_board() {
 }
 ```
 
-- [ ] **Step 2: Run them and watch them fail**
+- [x] **Step 2: Run them and watch them fail**
 
 Run: `cargo test -p fk-app --test it ui_main::a_held`
 Expected: compile error, `held_face` not found.
 
-- [ ] **Step 3: Implement `held_face`.** White key: same rect with its bottom raised by `max(h * 0.035, 1.0)` (the front tilts away). Black key: top lowered by `max(h * 0.015, 0.5)` and bottom raised by `max(h * 0.04, 1.0)`. Name the fractions as constants (`WHITE_SINK`, `BLACK_DROP`, `BLACK_SINK`).
+- [x] **Step 3: Implement `held_face`.** White key: same rect with its bottom raised by `max(h * 0.035, 1.0)` (the front tilts away). Black key: top lowered by `max(h * 0.015, 0.5)` and bottom raised by `max(h * 0.04, 1.0)`. Name the fractions as constants (`WHITE_SINK`, `BLACK_DROP`, `BLACK_SINK`).
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 Run: `cargo test -p fk-app --test it ui_main::`
 Expected: PASS.
 
-- [ ] **Step 5: Paint with it.** In `show`:
+- [x] **Step 5: Paint with it.** In `show`:
   - White held key: fill the full `key_rect` with the case-shadow colour first (the gap the key leaves at the front reads as depth), then the `held_face` with `tint(note, IVORY).lerp_to_gamma(theme::ACCENT, 0.6)`; no front lip; the fallboard shade deeper (as now); a side shadow on each edge inside the face (a horizontal gradient `from_black_alpha(70)` → transparent, `w * 0.12` wide) for the neighbours standing above it. Add a horizontal-gradient helper next to `gradient`.
   - Black held key: the cast shadow small (as now), the body drawn on `held_face`, colours `tint(note, EBONY).lerp_to_gamma(theme::ACCENT, 0.55)` for the body and the face from `..0.45` at the top to `..0.65` at the bottom, the front slope shorter (as now).
   - Middle C's dot sits on the face's bottom.
   - Update the module doc line ("held keys lit") to "held keys sink and light".
 
-- [ ] **Step 6: Look at it.** `cargo run -p fk-app` with `FAUSTE_KEYS_HOME` set to a scratch dir; turn on the computer keyboard and hold a chord inside and outside the chord zone. Check the Review Focus points by eye. Run `scripts/site/screenshots.sh` if the guide's screenshots show held keys (`grep -rn "keyboard" scripts/site/screenshots.sh`), otherwise skip.
+- [x] **Step 6: Look at it.** `cargo run -p fk-app` with `FAUSTE_KEYS_HOME` set to a scratch dir; turn on the computer keyboard and hold a chord inside and outside the chord zone. Check the Review Focus points by eye. Run `scripts/site/screenshots.sh` if the guide's screenshots show held keys (`grep -rn "keyboard" scripts/site/screenshots.sh`), otherwise skip.
 
-- [ ] **Step 7: Docs.** Spec §6.2: "a held key sinking (lit in the accent colour)" → "a held key sinking as on a piano: its front tilts away and its face shortens, a black key drops below its neighbours, the keys beside it shade its sides, and it keeps its ivory or ebony blended with the accent colour". The user guide's keyboard paragraph, one matching sentence; its Spanish page in `docs/i18n` is regenerated at release (per `docs/technical/user-guide.md`).
+- [x] **Step 7: Docs.** Spec §6.2: "a held key sinking (lit in the accent colour)" → "a held key sinking as on a piano: its front tilts away and its face shortens, the keys beside it shade its sides, and it keeps its ivory or ebony blended with the accent colour". The user guide's keyboard paragraph, one matching sentence; its Spanish page in `docs/i18n` is regenerated at release (per `docs/technical/user-guide.md`).
 
-- [ ] **Step 8: Verify and commit**
+- [x] **Step 8: Verify and commit**
 
 ```bash
 cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace \
  && git add crates/fk-app docs && git commit -m "feat(app): held keys sink like a piano's and keep a colour highlight"
 ```
+
+## Ledger
+
+- Ruling: no black-key drop — the felt strip covers the top of every key, so a drop of a few points was never visible (review finding); a held black key shortens its front over a dark gap instead, as the white keys do — cost if wrong: a held black key reads a little less "sunk".
