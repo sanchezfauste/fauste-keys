@@ -153,3 +153,20 @@ fn r59_r60_sanitize_brings_the_organ_and_arpeggiator_into_range() {
     assert_eq!(r.parts[0].organ.map(|o| o.drawbars), Some([8; 9]));
     assert_eq!(r.parts[1].arp.octaves, 4);
 }
+
+#[test]
+fn old_registrations_load_without_a_mix() {
+    let r: Registration = serde_json::from_str(r#"{"name": "Old"}"#).unwrap();
+    assert_eq!(r.style_volumes, None);
+    assert_eq!(r.song_volumes, None);
+    let mut loud = Registration {
+        style_volumes: Some([Some(200); 8]),
+        song_volumes: Some([Some(130); 16]),
+        ..Registration::default()
+    };
+    loud.sanitize();
+    assert_eq!(loud.style_volumes, Some([Some(127); 8]));
+    assert_eq!(loud.song_volumes, Some([Some(127); 16]));
+    let back: Registration = serde_json::from_str(&serde_json::to_string(&loud).unwrap()).unwrap();
+    assert_eq!(back, loud);
+}

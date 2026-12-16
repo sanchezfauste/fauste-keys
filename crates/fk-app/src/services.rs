@@ -46,6 +46,12 @@ pub(crate) struct Services {
     failed_revision: Option<u64>,
     failed_map_revision: Option<u64>,
     saved_banks_revision: u64,
+    /// The part mixer's memory revision last saved, and the one that
+    /// last failed.
+    saved_mixes_revision: u64,
+    failed_mixes_revision: Option<u64>,
+    /// The memory as last saved (or loaded at start).
+    saved_mixes: Option<Arc<fk_model::mixer::MixMemory>>,
     saved_plugins_revision: u64,
     /// Each bank file's revision as last saved (or loaded, 0).
     saved_banks: std::collections::HashMap<String, u64>,
@@ -101,6 +107,9 @@ impl Services {
             failed_revision: None,
             failed_map_revision: None,
             saved_banks_revision: snap.banks_revision,
+            saved_mixes_revision: snap.mixes_revision,
+            failed_mixes_revision: None,
+            saved_mixes: Some(Arc::clone(&snap.mixes)),
             saved_plugins_revision: snap.plugins_revision,
             saved_banks: std::collections::HashMap::new(),
             failed_banks: std::collections::HashMap::new(),
@@ -141,6 +150,7 @@ impl Services {
                 self.save();
                 self.save_map();
                 self.save_banks();
+                self.save_mixes(true);
                 self.save_setlists();
                 self.save_plugins();
             })
@@ -212,8 +222,34 @@ impl Services {
         self.save();
         self.save_map();
         self.save_banks();
+        self.save_mixes(false);
         self.save_setlists();
         self.save_plugins();
+    }
+
+    /// Saves the part mixer's memory when the conductor asks (its faders
+    /// rested), or on `quitting` when it changed since the last save; a
+    /// failure is retried next round, logged once per revision.
+    fn save_mixes(&mut self, quitting: bool) {
+        let snap = self.handle.snapshot.load_full();
+        let moved = self.saved_mixes.as_ref().is_none_or(|m| **m != *snap.mixes);
+        if snap.mixes_revision == self.saved_mixes_revision && !(quitting && moved) {
+            return;
+        }
+        let backups = snap.config.limits.backup_count as usize;
+        match fk_store::save_mixes(&self.paths.mixes_file(), &snap.mixes, backups) {
+            Ok(()) => {
+                self.saved_mixes_revision = snap.mixes_revision;
+                self.saved_mixes = Some(Arc::clone(&snap.mixes));
+            }
+            Err(e) => {
+                if self.failed_mixes_revision.replace(snap.mixes_revision)
+                    != Some(snap.mixes_revision)
+                {
+                    tracing::warn!("cannot save the part mixes: {e}");
+                }
+            }
+        }
     }
 
     /// Keeps the plugin list when a scan changed it.

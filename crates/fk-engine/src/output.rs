@@ -11,6 +11,7 @@ use fk_midi::MidiMessage;
 use fk_synth::{Buses, Instrument, Synth, SynthEvent};
 use rtrb::Producer;
 
+use fk_model::mixer::ChannelMix;
 use fk_model::zones::KeyboardPart;
 use fk_plugins::link::Link;
 
@@ -61,6 +62,9 @@ pub(crate) struct Output {
     /// The MIDI output queue and each group's route (R44, R45).
     midi_out: Producer<MidiMessage>,
     routes: [MidiOutRoute; crate::GROUPS],
+    /// Per group: the file's channel volumes and the part mixer's
+    /// overrides (R69); the keyboard group's stays unused.
+    mixes: [ChannelMix; crate::GROUPS],
 }
 
 impl Output {
@@ -95,6 +99,7 @@ impl Output {
             tap: None,
             midi_out,
             routes: [MidiOutRoute::Off; crate::GROUPS],
+            mixes: [ChannelMix::default(); crate::GROUPS],
         }
     }
 
@@ -279,6 +284,54 @@ impl Output {
         if route != MidiOutRoute::Off {
             self.send_out(msg);
         }
+        let msg = self.mixed(group, msg);
+        self.play(frame, group, route, msg);
+    }
+
+    /// R69: a file's channel volume on the style or song group is
+    /// recorded, and replaced while the part mixer overrides it.
+    fn mixed(&mut self, group: usize, msg: MidiMessage) -> MidiMessage {
+        match msg {
+            MidiMessage::ControlChange { ch, cc: 7, value } if group != crate::KEYBOARD => {
+                let value = self
+                    .mixes
+                    .get_mut(group)
+                    .map_or(value, |m| m.file_volume(ch, value));
+                MidiMessage::ControlChange { ch, cc: 7, value }
+            }
+            other => other,
+        }
+    }
+
+    /// Sets or clears the part mixer's override of a style or song
+    /// channel (R69), and plays the volume it gives at `frame`.
+    pub fn set_mix(&mut self, frame: usize, group: usize, ch: u8, value: Option<u8>) {
+        if group == crate::KEYBOARD {
+            return;
+        }
+        let Some(m) = self.mixes.get_mut(group) else {
+            return;
+        };
+        let value = m.set_override(ch, value);
+        let route = self.routes.get(group).copied().unwrap_or_default();
+        self.play(
+            frame,
+            group,
+            route,
+            MidiMessage::ControlChange { ch, cc: 7, value },
+        );
+    }
+
+    /// The volume a style or song channel's fader shows.
+    pub fn shown_volume(&self, group: usize, ch: u8) -> u8 {
+        self.mixes
+            .get(group)
+            .map_or(fk_model::mixer::FILE_DEFAULT_VOLUME, |m| m.shown(ch))
+    }
+
+    /// Plays `msg` on the app's own sounds (and the log, the recording and
+    /// the plugins): [`Self::emit`] past the MIDI output and the mixer.
+    fn play(&mut self, frame: usize, group: usize, route: MidiOutRoute, msg: MidiMessage) {
         let Some(msg) = self.adjust(group, msg) else {
             return;
         };

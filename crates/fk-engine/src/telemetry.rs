@@ -109,11 +109,64 @@ telemetry! {
     mic_level: AtomicU32 => u32,
     /// Passes the microphone's input was late for (Phase 6, R48).
     mic_underruns: AtomicU64 => u64,
+    /// The style parts' volumes as the faders show them (R69): byte p is
+    /// part p's.
+    style_volumes: AtomicU64 => u64,
+    /// The song channels' volumes as the faders show them: byte c is
+    /// channel c's (0–7 low, 8–15 high).
+    song_volumes_low: AtomicU64 => u64,
+    song_volumes_high: AtomicU64 => u64,
 }
 
 impl Telemetry {
     /// The keys held on the input: key k is bit `k % 64` of `keys()[k / 64]`.
     pub fn keys(&self) -> [u64; 2] {
         [self.keys_low(), self.keys_high()]
+    }
+
+    /// Style part `p`'s volume (0–7; 0 past them).
+    pub fn style_volume(&self, p: u8) -> u8 {
+        byte(self.style_volumes(), p)
+    }
+
+    /// Song channel `c`'s volume (0–15; 0 past them).
+    pub fn song_volume(&self, c: u8) -> u8 {
+        if c < 8 {
+            byte(self.song_volumes_low(), c)
+        } else {
+            byte(self.song_volumes_high(), c - 8)
+        }
+    }
+}
+
+/// Byte `i` (0–7) of `word`; 0 past them.
+fn byte(word: u64, i: u8) -> u8 {
+    if i < 8 {
+        (word >> (u32::from(i) * 8)) as u8
+    } else {
+        0
+    }
+}
+
+/// Packs eight volumes, byte i the i-th.
+pub(crate) fn pack(volumes: impl Iterator<Item = u8>) -> u64 {
+    volumes
+        .take(8)
+        .enumerate()
+        .fold(0, |w, (i, v)| w | (u64::from(v) << (i * 8)))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn packed_volumes_come_back() {
+        let t = super::Telemetry::default();
+        super::set::style_volumes(&t, super::pack([1u8, 2, 3, 4, 5, 6, 7, 127].into_iter()));
+        assert_eq!(t.style_volume(7), 127);
+        assert_eq!(t.style_volume(2), 3);
+        assert_eq!(t.style_volume(8), 0);
+        super::set::song_volumes_high(&t, super::pack([9u8; 8].into_iter()));
+        assert_eq!(t.song_volume(15), 9);
+        assert_eq!(t.song_volume(16), 0);
     }
 }

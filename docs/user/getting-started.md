@@ -56,7 +56,7 @@ no sound library either:
 
 ## Playing
 
-![The main screen: the Pop Ballad style playing Main B on a C major seventh, the registration bar with the Friday gig bank, the setlist line, the keyboard parts and the on-screen keyboard with the split point](../images/main-screen.png)
+![The main screen: the Pop Ballad style playing Main B on a C major seventh, the registration bar with the Friday gig bank, the setlist line, the keyboard parts, the style parts with their faders (the bass pulled down) and the on-screen keyboard with the split point](../images/main-screen.png)
 
 - The **left** of the split point plays chords for the accompaniment
   (and the **Left** sound when it is on); the **right** plays **Right 1**,
@@ -90,10 +90,22 @@ no sound library either:
   [Settings › Controls](settings.md#controls).
 - **ACMP** turns chord following on and off. The **style parts**
   (rhythm, bass, chords, pad, phrases) can be muted one by one.
+- Under each style part button, a **fader** shows the part's volume as
+  the style sets it, and follows the style when a section changes it.
+  Move it and your volume takes over for that part: the style's own
+  volume changes no longer reach it, and a line across the fader's cap
+  lights up. Each style remembers its faders, even after a restart, and
+  a [registration](registrations.md) stores them too. Double-click a
+  fader to give that part back to the style; **Reset** gives every part
+  back. Muting a part and moving its fader are separate: a muted part
+  stays muted whatever its fader.
 - **Tempo** `−`/`+` change it by one BPM; **Tap** sets it from your taps.
   **Transpose** `−`/`+` move everything by a semitone.
 - The volumes of the keyboard parts, the style and the whole output are
-  in the middle band.
+  in the middle band. **Reset** under the keyboard parts puts Right 1,
+  Right 2 and Left back to their default volume. A fader also
+  moves from the computer keyboard: select it with Tab, then the arrow
+  keys move it by one step, Page Up and Page Down by an eighth.
 - **FX** on a keyboard part opens its insert effect: a **rotary
   speaker**, an **amp**, a **delay**, a **distortion** or a **phaser**,
   with its own controls and a **mix**. The button is lit when the part
@@ -203,7 +215,8 @@ window, the library or the registration name window is open (Escape closes it), 
 | macOS | `~/Library/Application Support/fauste-keys` |
 
 The folder holds `config.json` (every setting), `soundmap.json` (the
-sound substitutions), `favourites.json` (the favourite styles) and
+sound substitutions), `favourites.json` (the favourite styles), `mixes.json` (each style's
+and song's faders) and
 `registrations/` (one file per registration bank) and `setlists/` (one
 file per setlist), each with a few
 backups, `library.sqlite` (the library's index, rebuilt

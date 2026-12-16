@@ -45,7 +45,8 @@ The user guide is in English, with an AI translation into Español.
   with a `CASM` chord table) play Intro 1–3, Main A–D, fills, Break and
   Ending 1–3, transposed to the chord you hold under the split point.
   Single-finger, fingered and full-keyboard chord modes, sync start and
-  stop, tap tempo, transpose, and the style parts muted one by one. See
+  stop, tap tempo, transpose, and a mixer: every style part muted or
+  set with its own fader, remembered per style. See
   [getting started](docs/user/getting-started.md#playing).
 - **Keyboard parts:** Right 1, Right 2, Right 3 and Left, each with its
   own sound, volume, octave and insert effect (rotary speaker, amp,
@@ -75,7 +76,7 @@ The user guide is in English, with an AI translation into Español.
   gig, with notes, walked through with a pedal, and a full-screen stage
   view with large type. See [setlists](docs/user/setlists.md).
 - **MIDI songs:** play Standard MIDI Files through your libraries with
-  tempo, transpose, mute and solo per channel; their **lyrics** show on
+  tempo, transpose, mute, solo and a fader per channel; their **lyrics** show on
   the main and stage screens, and their **score** is written out, with a
   live staff of what you play. See [MIDI songs](docs/user/songs.md).
 - **Style editor:** make a style from scratch or from a copy: record each

@@ -4,17 +4,17 @@ Fauste Keys is a Cargo workspace (spec §2.1). Implemented so far:
 
 | Crate | Status | Content |
 |---|---|---|
-| `fk-model` | partial | `config` (every user value with default and range), `control` (`ControlAction`, bindings, `Switch`, default shortcuts, the assignment rules `bind_control`/`bind_key`, `control_owner`/`key_owner`, `default_control`/`default_key`), `note` (`KeySet`, `PitchClass`), `chord` (the 34-type chord dictionary, `Chord`), `recognize` (fingered, single-finger and full-keyboard chord recognition, R6–R10, and the full-keyboard `ChordWindow`), `touch` (`VelocityCurve`, R5), `zones` (`KeyboardRouter`, R1–R3), `section` (`Section`, `SectionSet` with the R20/R22 fallbacks), `transport` (the section state machine, R13–R28), `tap` (`TapTempo`, R24), `transpose` (`transpose_note`, `ChannelRules`, `retrigger`, R29–R31), `soundmap` (`SoundMap`, request resolution, velocity zones), `insert` (`InsertKind`, `InsertSettings`), `pads` (`pad_key`, R38; the render's `Pads` in `fk-engine` plays four `Phrase`s, read by the loader's `Job::Pad` from the first channel with notes of a MIDI file, on keyboard channels 5–8, started on the sequencer's next beat (`frames_to_beat`), stopped at the end of the bar, with the style, on Panic and `PadsStop`, R39; replaced phrases leave through the garbage queue; telemetry `pads` bits), `harmony` (`HarmonyType`, `EchoValue`, `harmony_notes`, `harmony_velocity`, `echo_velocity`, `echo_frames`, R35–R36; the render's `Keyboard` keeps each held Right 1 key's harmony keys and echo in fixed arrays, ends them with the key, on Panic and on a repeated press, R37, and plays echo repeats in `tick`), `registration` (`Registration`, `PartSettings` with its `insert`, `organ` and `arp`, `Bank`, `FreezeGroup`), `organ` (`OrganSettings`, `drawbar_gain`, R59), `arpeggio` (`ArpSettings`, `Arp`, R60; see [Organ and arpeggiator](#organ-and-arpeggiator)), `setlist` (`Setlist`, `SetlistEntry`), `score` (`engrave`, `estimate_key`, `melody_channel`; see [Score](#score)) |
+| `fk-model` | partial | `config` (every user value with default and range), `mixer` (the part mixer: `ChannelMix`, the override rule R69; `MixMemory`, the memory per file R70; `MixTarget`), `control` (`ControlAction`, bindings, `Switch`, default shortcuts, the assignment rules `bind_control`/`bind_key`, `control_owner`/`key_owner`, `default_control`/`default_key`), `note` (`KeySet`, `PitchClass`), `chord` (the 34-type chord dictionary, `Chord`), `recognize` (fingered, single-finger and full-keyboard chord recognition, R6–R10, and the full-keyboard `ChordWindow`), `touch` (`VelocityCurve`, R5), `zones` (`KeyboardRouter`, R1–R3), `section` (`Section`, `SectionSet` with the R20/R22 fallbacks), `transport` (the section state machine, R13–R28), `tap` (`TapTempo`, R24), `transpose` (`transpose_note`, `ChannelRules`, `retrigger`, R29–R31), `soundmap` (`SoundMap`, request resolution, velocity zones), `insert` (`InsertKind`, `InsertSettings`), `pads` (`pad_key`, R38; the render's `Pads` in `fk-engine` plays four `Phrase`s, read by the loader's `Job::Pad` from the first channel with notes of a MIDI file, on keyboard channels 5–8, started on the sequencer's next beat (`frames_to_beat`), stopped at the end of the bar, with the style, on Panic and `PadsStop`, R39; replaced phrases leave through the garbage queue; telemetry `pads` bits), `harmony` (`HarmonyType`, `EchoValue`, `harmony_notes`, `harmony_velocity`, `echo_velocity`, `echo_frames`, R35–R36; the render's `Keyboard` keeps each held Right 1 key's harmony keys and echo in fixed arrays, ends them with the key, on Panic and on a repeated press, R37, and plays echo repeats in `tick`), `registration` (`Registration`, `PartSettings` with its `insert`, `organ` and `arp`, `Bank`, `FreezeGroup`), `organ` (`OrganSettings`, `drawbar_gain`, R59), `arpeggio` (`ArpSettings`, `Arp`, R60; see [Organ and arpeggiator](#organ-and-arpeggiator)), `setlist` (`Setlist`, `SetlistEntry`), `score` (`engrave`, `estimate_key`, `melody_channel`; see [Score](#score)) |
 | `fk-midi` | done for Phase 1; Phase 3: songs and lyrics | `MidiMessage` (live input parsing, wire bytes), `parse_smf` (format 0 and 1, total, with warnings for damaged tracks), `trailing_chunks` (the chunks after the tracks, used for style files), `Song` (merged events, tempo, meter and key maps (`KeyChange`), `Chase` with checkpoints), `Lyrics` (with `melody`, the channel the lyrics' track plays; `LyricLine`, `Syllable`, `decode_text`); `testing::SmfWriter` behind the `testing` feature |
 | `fk-library` | Phase 2; Phase 3: songs | `FileKind`, `ScanLimits`, `Index` (SQLite, never fails to open: rebuilt when damaged or of another layout, in memory as the last resort), `scan` (incremental, cancellable, with progress), `search` and `folders`, `fold`; the `fk-library` thread (`spawn_library`, `LibraryRequest`, `LibraryView`) |
-| `fk-store` | partial | `AppPaths` (`FAUSTE_KEYS_HOME`), `write_atomic` with backups, `load_config`/`save_config` (lenient, quarantine, newer-version protection), `load_sound_map`/`save_sound_map`, `load_favourites`/`save_favourites`, `load_banks`/`save_bank`/`bank_file_name`, `load_setlists`/`save_setlist` (both on `named_files`: listing, backups, set-aside, names kept apart), `AppPaths::favourites_file`, `library_file`, `plugins_file`, `registrations_dir` and `setlists_dir` |
+| `fk-store` | partial | `AppPaths` (`FAUSTE_KEYS_HOME`), `write_atomic` with backups, `load_config`/`save_config` (lenient, quarantine, newer-version protection), `load_sound_map`/`save_sound_map`, `load_favourites`/`save_favourites`, `load_mixes`/`save_mixes`, `load_banks`/`save_bank`/`bank_file_name`, `load_setlists`/`save_setlist` (both on `named_files`: listing, backups, set-aside, names kept apart), `AppPaths::favourites_file`, `mixes_file`, `library_file`, `plugins_file`, `registrations_dir` and `setlists_dir` |
 | `fk-style` | done for Phase 1; Phase 2: song titles | `parse_mdb` (total): the song records of the `FNRc` chunk (`SongEntry`: title, genre, keywords, tempo, meter, Latin-1 text). `parse_style` (total): the track split into sections, the setup events, tempo, time signature, generation, the `CASM` chord-table records (`RawChordTable`, `decode` into `ChannelRules`) and each section's routing per source channel (`SectionData::channels`, `default_channels`); Phase 5: `parse_presets` (total), the `OTSc` chunk's keyboard presets (`Style::presets`, `StylePreset`, `PresetPart`: per keyboard part the bank, program, volume, pan, reverb and chorus sends, from channels 0–3 of up to four `MTrk` tracks; system exclusive skipped). The conductor keeps them with the loaded style and applies one on `ControlAction::StylePreset(n)` (`apply_preset`: each part's sound through the sound map, replacing a plugin, unless it resolves to nothing, and its volume; the accompaniment on; which parts are on is left alone; nothing during a style preview); a track without sounds keeps its preset number; the snapshot's `StyleInfo::presets` counts them; Phase 7: `write_style` (the writer, see [Style editor](#style-editor)), `Style::extra_chunks`, `RawChordTable::encode`, and `edit` (the style editor's edits) |
 | `fk-synth` | partial | the instrument model (`Instrument`, `Region`, `Sample` in `f32` or `i16`), DSP units (`dsp`: envelope, low-pass filter, LFO), `Crossfade`, `OffMode`, `stream` (`WavLayout`, `decode_pcm`, `StreamSource`, `Rings`, `serve`), `Voice`, `ChannelState` (with `controller`), `Synth` (voice pool, channel groups, pedals, stealing, retire list), `sf2` (`read_sf2` raw records, total; `load_sf2` into a `SoundBank`, SF3 included), `decode` (WAV, FLAC, Ogg Vorbis), `sfz` (`parse_sfz`, `load_sfz` through a `FileSource`), `fx` (reverb, chorus, master EQ, compressor, limiter, the `Effects` rack, the keyboard parts' `Insert`; `Synth::set_insert`, `set_rotary_fast`), `organ` (`Organ`; `Synth::set_organ`), `LoadOptions`; `testing::{Sf2Writer, WavWriter, MemFiles}` behind the `testing` feature |
-| `fk-engine` | done for Phases 1 and 2: preview, registrations (banks, capture and recall, `SetBanks`, `StoreRegistration`, `AddBank`), setlists (`SetSetlists`, `AddSetlist`, `SelectSetlist`, the edits by file, navigation), stage mode, the bindings editor's `SetShortcuts`, `ConfirmLearn` and `learn_offer` | the render (`Render`, `RenderSettings`, `RenderHandle`, `RenderLink`): the command, input, event and garbage queues (`RenderCommand`, `InputEvent`, `RenderEvent`, `Garbage`), sound-map adjustments per channel (`SoundAdjust`), the keyboard path, the style sequencer with the parts' sounding-note tables and the chord tables' routing, transposition and retrigger rules, Panic, `Telemetry`, the event log; `audio` (`AudioOut` with `restart`, `Device` with `configure`, `DeviceCallback`, `CpalDevice`, the virtual clock); `loader` (`Loader`, `LoadError` with the plugin notices, `SongFile` with its `score`), `score` (`SongScore::from_song`, carried in `SongInfo::score`); `song` (`SongSequencer`, `SongSounds`, `SongRequest`, `SongState`); `sounds` (`Sources`, `resolve_sound`); `editor` (`EditorEdit`, `RecordTarget`, `EditorView`; the conductor's handling is `conductor/editing.rs`, see [Style editor](#style-editor)); `conductor` (`Conductor`, `ConductorHandle`, `Command`, with `SetInsert`, the `RotarySpeed` toggle, `SetPluginWindow`, `SetOrgan`, `SetArp` and the drawbar `ControlEvent::Value`); `stream` (`StreamReader`); `snapshot` (`AppSnapshot` with `rotary_fast`, `keyboard_plugin_windows`, `organs` and `arps`, `Notice`, `AudioHost`, `SongInfo`, `Front`); the `testing` feature re-exports the telemetry setters (`telemetry_set`) for interface tests |
+| `fk-engine` | done for Phases 1 and 2: the part mixer (`Command::SetMixVolume`, `ResetMix`, `SetMixes`; `RenderCommand::SetMixVolume`; the snapshot's `style_overrides`, `song_overrides`, `mixes`, `mixes_revision`; telemetry `style_volumes`, `song_volumes_low`/`_high` read by `style_volume()`/`song_volume()`), preview, registrations (banks, capture and recall, `SetBanks`, `StoreRegistration`, `AddBank`), setlists (`SetSetlists`, `AddSetlist`, `SelectSetlist`, the edits by file, navigation), stage mode, the bindings editor's `SetShortcuts`, `ConfirmLearn` and `learn_offer` | the render (`Render`, `RenderSettings`, `RenderHandle`, `RenderLink`): the command, input, event and garbage queues (`RenderCommand`, `InputEvent`, `RenderEvent`, `Garbage`), sound-map adjustments per channel (`SoundAdjust`), the keyboard path, the style sequencer with the parts' sounding-note tables and the chord tables' routing, transposition and retrigger rules, Panic, `Telemetry`, the event log; `audio` (`AudioOut` with `restart`, `Device` with `configure`, `DeviceCallback`, `CpalDevice`, the virtual clock); `loader` (`Loader`, `LoadError` with the plugin notices, `SongFile` with its `score`), `score` (`SongScore::from_song`, carried in `SongInfo::score`); `song` (`SongSequencer`, `SongSounds`, `SongRequest`, `SongState`); `sounds` (`Sources`, `resolve_sound`); `editor` (`EditorEdit`, `RecordTarget`, `EditorView`; the conductor's handling is `conductor/editing.rs`, see [Style editor](#style-editor)); `conductor` (`Conductor`, `ConductorHandle`, `Command`, with `SetInsert`, the `RotarySpeed` toggle, `SetPluginWindow`, `SetOrgan`, `SetArp` and the drawbar `ControlEvent::Value`); `stream` (`StreamReader`); `snapshot` (`AppSnapshot` with `rotary_fast`, `keyboard_plugin_windows`, `organs` and `arps`, `Notice`, `AudioHost`, `SongInfo`, `Front`); the `testing` feature re-exports the telemetry setters (`telemetry_set`) for interface tests |
 | `fk-plugins` | Phases 4 and 7 | the one crate allowed `unsafe`: `link` (`Link`, `RawEvent`: the shared-memory block protocol), `plugin` (`Instrument`, `Processor`, `scan_file`: either format, by path), `vst3` (`is_vst3`, `scan_file`, `Instance`, `Processor`; `vst3/module.rs` the bundle's library, entry and factory; `vst3/com.rs` the host's objects), `clap` (`scan_file`, `Instance` for main-thread calls and its `Processor` for the audio thread, `WindowParent`, `WindowKind`, `WindowNews`, `PluginInfo`, `PluginError`; `clap/host.rs` holds the host services: the CLAP host side, used only by the helper), `client` (`HostProcess`, `HostStatus`, `WindowNews`, `PluginEntry`, `scan`, `find_plugin_files`, `system_folders`, `read_list`/`write_list`), the `fauste-keys-plugin-host` binary (with its `window` module); `testing::{build_test_artifacts, vst3_bundle}` behind the `testing` feature; `test-sine/` is the Test Sine plugin (CLAP, and VST3 through `test-sine/src/vst3.rs`) |
 | `fk-backends` | done for Phase 1 | `AudioCallback`, `Offline` (renders into memory, for tests), `Null` (a thread that keeps time without a device), `CpalBackend` (`hosts`, `output_devices`, `plan`, `start`), `CpalStream` (errors, xruns, loss, real-time refusal), `classify` |
-| `fk-control` | done for Phase 1 | `InputHub` (bindings, switches, learn, `ControlEvent::Value` for continuous actions (drawbars), held notes, pedals and pitch bend per port, released on port loss; `retry_pending`; `play` and `release_local` for the app's own keyboards), `Ports` (open, rescan, reconnect) over a `MidiSystem`, `MidirSystem` |
-| `fk-app` | done for Phases 1 and 2 | `cli`, `session` (`Session`, `Devices`, `Dialogs`, `AudioList`, `ServiceRequest`, the services thread), `first_start`, `start_app`, `logging` (`RotatingFile`), `crash` (`Reports`, the panic hook), `i18n` (Fluent, `notice_text`), `dialogs` (`RfdDialogs`), `ui` (`Controller`, `Shell`, `AppUi`, the header, sections, parts with their FX panel, `ui/tone.rs` (the drawbar organ and arpeggiator panels; the sound picker offers the organ), the style editor (`ui/editor.rs`, `View::Editor`, with the note grid `ui/grid.rs` and the rules panel `ui/rules.rs`), on-screen keyboard, status bar, sound picker, shortcuts, About, the library browser (`ui/library.rs`), the registration bar (`ui/registrations.rs`), the setlist line and editor (`ui/setlists.rs`), the stage screen (`ui/stage.rs`), the song panel (`ui/song.rs`), lyrics (`ui/lyrics.rs`), the score and the live staff (`ui/score.rs`, with the `fonts::music()` family), `settings` with its seven tabs); the session loads the registration banks and setlists and the services thread saves them |
+| `fk-control` | done for Phase 1 | `InputHub` (bindings, switches, learn, `ControlEvent::Value` for continuous actions (drawbars, the part and channel volumes), held notes, pedals and pitch bend per port, released on port loss; `retry_pending`; `play` and `release_local` for the app's own keyboards), `Ports` (open, rescan, reconnect) over a `MidiSystem`, `MidirSystem` |
+| `fk-app` | done for Phases 1 and 2 | `cli`, `session` (`Session`, `Devices`, `Dialogs`, `AudioList`, `ServiceRequest`, the services thread), `first_start`, `start_app`, `logging` (`RotatingFile`), `crash` (`Reports`, the panic hook), `i18n` (Fluent, `notice_text`), `dialogs` (`RfdDialogs`), `ui` (`Controller`, `Shell`, `AppUi`, the header, sections, parts with their FX panel, `ui/tone.rs` (the drawbar organ and arpeggiator panels; the sound picker offers the organ), the style editor (`ui/editor.rs`, `View::Editor`, with the note grid `ui/grid.rs` and the rules panel `ui/rules.rs`), the mixing-desk fader (`ui/fader.rs`, every volume), on-screen keyboard, status bar, sound picker, shortcuts, About, the library browser (`ui/library.rs`), the registration bar (`ui/registrations.rs`), the setlist line and editor (`ui/setlists.rs`), the stage screen (`ui/stage.rs`), the song panel (`ui/song.rs`), lyrics (`ui/lyrics.rs`), the score and the live staff (`ui/score.rs`, with the `fonts::music()` family), `settings` with its seven tabs); the session loads the registration banks, setlists and part mixes and the services thread saves them |
 
 Dependency direction: `fk-app → every other crate but fk-plugins`; `fk-engine → fk-synth, fk-style, fk-midi, fk-model,
 fk-backends, fk-plugins`; `fk-plugins` depends on nothing internal (only `fk-engine` may depend on it); `fk-backends → fk-model`; `fk-control → fk-midi, fk-model`; `fk-store → fk-model`;
@@ -815,6 +815,8 @@ the synth up to the message's frame, so style events are sample-accurate.
   a block, events dropped, garbage waiting, retire overflows, style SysEx
   ignored, style events on foreign channels; and the song's state
   (`SongState`), tick, bar, beat and tempo (BPM × 100, ratio applied);
+  the volume each part mixer fader shows, a byte per channel
+  (`style_volumes`, `song_volumes_low`, `song_volumes_high`);
   and, from the streaming reader, `stream_frames` and
   `stream_underruns`.
   Queue drops are counted by
@@ -1073,6 +1075,36 @@ and a 128-entry velocity map built from the velocity zones (0 drops the
 note). `Output::emit` applies it to every note-on of the channel and
 records the key it played, so the note-off ends that key even after the
 sound changes; a key sounding twice is ended at the current transpose.
+
+## The part mixer
+
+The faders on the style parts and the song channels (R69–R71,
+`docs/superpowers/specs/2026-12-16-part-mixer-design.md`) work on CC7.
+`Output` keeps a `fk_model::mixer::ChannelMix` per channel group: every
+CC7 the style or song sends through `Output::emit` is recorded as that
+channel's file volume, and replaced by the override while one is set
+(`ChannelMix::file_volume`). `RenderCommand::SetMixVolume` sets or
+clears an override (`Output::set_mix`) and plays the volume it gives at
+once, past the MIDI output, which keeps getting the file as played.
+`Render::publish` packs the volume each fader shows into telemetry, one
+byte per channel (`style_volumes`, `song_volumes_low`, `song_volumes_high`),
+so a fader follows the file without the snapshot. The keyboard group
+keeps its own CC7 path (`SetPartVolume`).
+
+The conductor holds the overrides of the loaded style and song
+(`style_overrides`, `song_overrides` in the snapshot) and the
+`MixMemory` of every file (R70). A style or song that loads gets its
+remembered overrides, or none, sent for every channel, so a preview and
+its end, a registration's style and a library pick all go through the
+same path. A change remembers the file's overrides at once and bumps
+`mixes_revision` once the faders have rested for
+`tuning.mix_save_delay_ms`, so a controller moving a fader writes
+`mixes.json` once; the services thread saves on that revision, and on
+quit when the memory differs from its last save. A registration's
+`style_volumes` and `song_volumes` (`None` in files stored before the
+mixer) become the remembered mix of its files on recall (R71). The
+continuous actions `PartVolume`, `StyleVolume` and `SongVolume` come in
+as `ControlEvent::Value` like the drawbars.
 
 ## The loader and the sound sources
 
@@ -1358,11 +1390,14 @@ and publishes an `AppSnapshot` through `ArcSwap` when something changed.
   past `registration.slots_per_bank` does nothing. `NextBank` and
   `PreviousBank` wrap. Capture reads the conductor's own state (style,
   telemetry tempo, the transport view, keyboard sounds, part volumes,
-  octaves, zones, chord mode, effects). Recall ends a preview, then
+  octaves, zones, chord mode, effects, and the part mixer's overrides of
+  the style and, with the song in front, of the song). Recall ends a preview, then
   sends what each group needs unless `registration.freeze` lists it,
   always as absolute requests (`SetMutes`, `SetTranspose`, so a second
   recall in the same round is not undone by the lagging transport view):
-  Style (`SetMutes`, then the style through `OpenStyle` with `SetTempo`
+  Style (the registration's overrides made the remembered mix of its
+  style and song, applied at once to a file already loaded (R71);
+  `SetMutes`, then the style through `OpenStyle` with `SetTempo`
   and `Variation` once loaded, or at once when it is the loaded one), Sounds (`SetKeyboardSound`, volume, octave, parts on),
   Split (split point, left-hand chords, chord mode), Transpose
   (`SetTranspose`), Effects (through `SetConfig`). Sync
@@ -1429,8 +1464,8 @@ configured sources and installs sounds, and never sends Start.
 
 `fk_control::InputHub` is fed by every MIDI port's callback. A message
 bound in `controls.bindings` becomes a `ControlEvent::Action` for the
-conductor and does not reach the render (a continuous action, a drawbar,
-gets `ControlEvent::Value` with every value of its controller instead); a controller is read as a
+conductor and does not reach the render (a continuous action, a drawbar
+or a part or channel volume, gets `ControlEvent::Value` with every value of its controller instead); a controller is read as a
 switch (on at `controls.switch_threshold`, off below it minus
 `controls.switch_hysteresis`), and a press within
 `controls.switch_debounce_ms` of the last release is a bouncing contact,
@@ -1497,14 +1532,16 @@ through the `AudioList` the session was given), saves `soundmap.json`
 when the snapshot's `sound_map_revision` moved, and saves to
 `registrations/` each bank, and to `setlists/` each setlist, whose
 `revision` moved (each failure logged once per revision, the others
-still saved). A failing save is
+still saved), and saves `mixes.json` when `mixes_revision` moved (the
+faders rested) and on quit when the memory differs from its last save. A failing save is
 retried each round and logged once per revision. `Session::shutdown` sends `Command::Shutdown` (the
 conductor ends after the round that publishes everything sent before
 it), then the services thread saves once more and ends, then the
 `fk-library` thread is told to stop (a scan ends at its next step) and
 joined. The session starts the library thread on `library.sqlite`
 (`library`, a `LibraryHandle`), loads the favourites, and sends the
-banks from `registrations/` (`load_banks`) as `SetBanks` and the
+banks from `registrations/` (`load_banks`) as `SetBanks`, the part
+mixes from `mixes.json` (`load_mixes`) as `SetMixes`, and the
 setlists from `setlists/` (`load_setlists`) as `SetSetlists`. The loader's
 threads are not waited for: a library still loading cannot hold up
 quitting.

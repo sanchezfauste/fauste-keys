@@ -574,6 +574,11 @@ impl Render {
             RenderCommand::SetGroupVolume { group, gain } => {
                 self.out.synth.set_group_gain(usize::from(group), gain);
             }
+            RenderCommand::SetMixVolume {
+                group,
+                channel,
+                value,
+            } => self.out.set_mix(0, usize::from(group), channel, value),
             RenderCommand::LoadStyle(style) => {
                 self.sequencer
                     .load(style, &mut self.transport, &self.arranger, &mut self.out);
@@ -906,6 +911,15 @@ impl Render {
         set::song_bar(t, bar);
         set::song_beat(t, beat);
         set::song_tempo(t, self.song.tempo());
+        let out = &self.out;
+        let shown =
+            |group: usize, first: u8| (first..first + 8).map(move |c| out.shown_volume(group, c));
+        set::style_volumes(
+            t,
+            crate::telemetry::pack(shown(ACCOMPANIMENT, FIRST_CHANNEL)),
+        );
+        set::song_volumes_low(t, crate::telemetry::pack(shown(crate::SONG, 0)));
+        set::song_volumes_high(t, crate::telemetry::pack(shown(crate::SONG, 8)));
         let budget = frames as f64 / f64::from(self.rate);
         if budget > 0.0 {
             let load = started.elapsed().as_secs_f64() / budget * 1000.0;

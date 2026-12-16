@@ -21,7 +21,7 @@ song's sounds at once.
 
 ## The song panel
 
-![A MIDI song in front: the song panel with its transport, bar, tempo, Score and Back to the style, a button pair per channel to mute and solo, and the lyrics](../images/guide/song.png)
+![A MIDI song in front: the song panel with its transport, bar, tempo, Score and Back to the style, a button pair per channel to mute and solo with its volume fader, a Reset for the faders, and the lyrics](../images/guide/song.png)
 
 While the song is **in front** (below), its panel takes the place of the
 section buttons:
@@ -35,6 +35,11 @@ section buttons:
 - One cell per channel that plays notes, with the sound it plays: **M**
   mutes the channel, **S** solos it (with any solo on, only the soloed
   channels sound). These reset when another song loads.
+- Each cell's **fader** shows the channel's volume as the song sets it.
+  Move it and your volume replaces the song's on that channel; each song
+  remembers its faders, even after a restart. Double-click a fader to
+  give the channel back to the song; **Reset**, beside **Back to the
+  style**, gives every channel back.
 - **Back to the style** puts the style in front again.
 
 The app's transpose (the arrows in the header, ← and → by default) moves
@@ -62,7 +67,7 @@ you can add notes in the chord zone.
 ## Songs in registrations and setlists
 
 - A [registration](registrations.md) stored while the song is in front
-  keeps the song, its tempo ratio, mutes and solos. Recalling it loads
+  keeps the song, its tempo ratio, mutes, solos and channel faders. Recalling it loads
   the song stopped and in front, with the registration's sounds: one
   press sets up a song to play along with. If that song is already
   loaded it keeps playing, with the stored ratio, mutes and solos. A

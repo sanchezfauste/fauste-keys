@@ -47,6 +47,9 @@ impl Conductor {
         let style = Arc::new(style);
         self.loaded_style = Some(Arc::clone(&style));
         self.send(RenderCommand::LoadStyle(style));
+        // The editor's volumes are the file's: no override hides them; the
+        // style it came from gets its mix back when the editor closes.
+        self.apply_mix(false);
     }
 
     fn open_editor(&mut self, style: Style, name: String) {

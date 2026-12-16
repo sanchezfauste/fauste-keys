@@ -6,6 +6,7 @@ pub mod app;
 pub mod computer_keys;
 pub mod controller;
 mod editor;
+pub mod fader;
 pub mod fonts;
 pub mod format;
 mod grid;

@@ -176,7 +176,8 @@ Three plans, in this order, each merged before the next:
   the song panel instead: title and file name, position `bar / bars` with
   a seek slider, buttons ⏮ (stop), ◀ (bar back), ▶/⏸, ▶ (bar forward),
   the tempo ratio, and a 16-channel strip (number, sound name, activity,
-  mute, solo) for the channels that hold notes. The style comes back to
+  mute, solo, and since the part mixer a volume fader, R69) for the
+  channels that hold notes. The style comes back to
   the front with any section action or the style button.
 - The header gets a "Song" button: in 3.1 it opens a file dialog (on the
   services thread) for `.mid`, `.midi`, `.kar`; in 3.3 it opens the
@@ -298,7 +299,7 @@ Three plans, in this order, each merged before the next:
 ### Registrations and setlists (`fk-model`, `fk-store`)
 
 - `Registration` gains `song: Option<String>` (path), `song_tempo_ratio`
-  and `song_mutes`/`song_solos`. Storing while a song is in front stores
+  and `song_mutes`/`song_solos` (and, since the part mixer, `song_volumes`, R71). Storing while a song is in front stores
   it (and the style, as now); storing while the style is in front stores
   no song. Recall *(call)*: with a song, the rest of the registration
   applies, then the song loads cued and comes to the front (rule 10:

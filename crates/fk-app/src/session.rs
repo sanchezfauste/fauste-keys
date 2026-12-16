@@ -222,6 +222,17 @@ impl Session {
         if !handle.send(Command::SetBanks(banks)) {
             tracing::warn!("the registration banks could not reach the conductor");
         }
+        let (mixes, warnings) = fk_store::load_mixes(
+            &paths.mixes_file(),
+            config.limits.backup_count as usize,
+            config.mixer.remembered_files as usize,
+        );
+        for w in &warnings {
+            tracing::warn!("{w}");
+        }
+        if !handle.send(Command::SetMixes(mixes)) {
+            tracing::warn!("the part mixes could not reach the conductor");
+        }
         let plugins = fk_engine::plugins::read_list(&paths.plugins_file());
         if !plugins.is_empty() && !handle.send(Command::SetPluginList(plugins)) {
             tracing::warn!("the plugin list could not reach the conductor");

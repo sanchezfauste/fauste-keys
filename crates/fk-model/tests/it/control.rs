@@ -336,3 +336,12 @@ fn r59_drawbars_are_the_continuous_actions() {
     assert!(ControlAction::Drawbar(3).is_continuous());
     assert!(!ControlAction::StartStop.is_continuous());
 }
+
+#[test]
+fn volume_actions_are_continuous() {
+    use fk_model::control::ControlAction as A;
+    for a in [A::PartVolume(0), A::StyleVolume(3), A::SongVolume(15)] {
+        assert!(a.is_continuous(), "{a:?}");
+    }
+    assert!(!A::ToggleMute(3).is_continuous());
+}

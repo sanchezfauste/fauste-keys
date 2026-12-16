@@ -28,7 +28,11 @@
   cancel, progress), the search (words, songs, order, literal wildcards,
   filters, limit) and the thread (only the newest search answered, a
   rescan cancelling the running one). `fk-store` round-trips
-  `favourites.json` and sets a damaged one aside.
+  `favourites.json` and `mixes.json`, sets a damaged one aside, and drops
+  or clamps bad `mixes.json` entries. The part mixer is tested in
+  `fk-model` (`mixer.rs`: R69, R70), `fk-engine` (`mixer.rs`, and the
+  `registrations::mix` tests for R71) and `fk-app` (`ui_fader.rs`,
+  `ui_mixer.rs`, and the session's load and save).
 - **Plugins.** `fk-plugins`' tests build Test Sine
   (`crates/fk-plugins/test-sine`, a sine per key; key 1 makes its next
   block sleep 50 ms, key 2 aborts the process, key 3 hangs it, key 4

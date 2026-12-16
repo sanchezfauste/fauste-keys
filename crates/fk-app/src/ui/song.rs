@@ -8,6 +8,7 @@ use egui_phosphor::regular as icon;
 use fk_engine::conductor::Command;
 use fk_engine::snapshot::SongInfo;
 use fk_engine::{SongRequest, SongState};
+use fk_model::mixer::MixTarget;
 
 use super::app::Frame;
 use super::widgets::{Look, button, caption};
@@ -118,6 +119,13 @@ pub fn show(ui: &mut Ui, f: &Frame<'_>) {
         if button(ui, &back, &back, true, Look::Plain, vec2(0.0, 28.0)).clicked() {
             f.send(Command::ShowStyle);
         }
+        ui.add_space(12.0);
+        let any = f.snap.song_overrides.iter().any(Option::is_some);
+        let label = t.tr("mix-reset-song");
+        let reset = t.tr("mix-reset");
+        if button(ui, &reset, &label, any, Look::Plain, vec2(64.0, 28.0)).clicked() {
+            f.send(Command::ResetMix { song: true });
+        }
     });
     ui.horizontal_wrapped(|ui| {
         for (ch, c) in (0u8..).zip(song.channels.iter()) {
@@ -174,6 +182,19 @@ fn channel(ui: &mut Ui, f: &Frame<'_>, ch: u8, sound: Option<&str>) {
                     .font(fonts::medium(11.0))
                     .color(theme::NEUTRAL_500),
             );
+            let overridden = f
+                .snap
+                .song_overrides
+                .get(usize::from(ch))
+                .copied()
+                .flatten()
+                .is_some();
+            let mut value = f.c.telemetry().song_volume(ch);
+            let label = t.tr_args("song-volume", &[("ch", n.into())]);
+            ui.horizontal(|ui| {
+                ui.add_space(8.0);
+                super::parts::mix_fader(ui, f, MixTarget::Song(ch), &mut value, overridden, &label);
+            });
         });
     });
 }

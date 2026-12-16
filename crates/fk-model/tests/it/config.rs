@@ -433,3 +433,17 @@ fn editor_undo_steps_default_and_range() {
     assert_eq!(c.validate().len(), 1);
     assert_eq!(c.editor.undo_steps, 10);
 }
+
+#[test]
+fn mixer_limits_are_validated() {
+    let mut c = Config::default();
+    assert_eq!(c.mixer.remembered_files, 1000);
+    assert_eq!(c.tuning.mix_save_delay_ms, 1000);
+    c.mixer.remembered_files = 200_000;
+    c.tuning.mix_save_delay_ms = 5;
+    let w = c.validate();
+    assert_eq!(c.mixer.remembered_files, 100_000);
+    assert_eq!(c.tuning.mix_save_delay_ms, 100);
+    assert!(w.iter().any(|w| w.field == "mixer.remembered_files"));
+    assert!(w.iter().any(|w| w.field == "tuning.mix_save_delay_ms"));
+}

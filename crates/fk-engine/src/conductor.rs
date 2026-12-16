@@ -5,6 +5,7 @@
 //! given, so tests drive it; `spawn` runs it on its own thread.
 
 use fk_model::insert::InsertSettings;
+use fk_model::mixer::MixTarget;
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -233,6 +234,19 @@ pub enum Command {
         group: u8,
         gain: f32,
     },
+    /// The part mixer: a style part's or song channel's volume override;
+    /// `None` gives it back to the file (R69).
+    SetMixVolume {
+        target: fk_model::mixer::MixTarget,
+        value: Option<u8>,
+    },
+    /// Clears every override of the style (or, with `song`, of the song)
+    /// and forgets the file's mix.
+    ResetMix {
+        song: bool,
+    },
+    /// The mixes remembered per file, as loaded at start (R70).
+    SetMixes(fk_model::mixer::MixMemory),
     /// A new configuration; what the render can change live is applied.
     /// The fields the conductor owns (the sound sources, the keyboard
     /// sounds and their insert effects, the bindings and the split point)
@@ -387,6 +401,17 @@ pub struct Conductor {
     bank: usize,
     memory: bool,
     banks_revision: u64,
+    /// The part mixer (R69, R70): the overrides of the loaded style and
+    /// song, the memory per file, its copy for the snapshot, and since
+    /// when it waits to be saved.
+    style_overrides: [Option<u8>; 8],
+    song_overrides: [Option<u8>; 16],
+    mixes: fk_model::mixer::MixMemory,
+    shown_mixes: Arc<fk_model::mixer::MixMemory>,
+    mixes_revision: u64,
+    mix_dirty_at: Option<Instant>,
+    /// Changed where no time is at hand (a recall): the next round dates it.
+    mix_unsaved: bool,
     /// The bank name and slot last recalled.
     recalled: Option<(String, u8)>,
     setlists: Vec<Setlist>,
@@ -526,6 +551,13 @@ impl Conductor {
             bank: 0,
             memory: false,
             banks_revision: 0,
+            style_overrides: [None; 8],
+            song_overrides: [None; 16],
+            mixes: fk_model::mixer::MixMemory::default(),
+            shown_mixes: Arc::default(),
+            mixes_revision: 0,
+            mix_dirty_at: None,
+            mix_unsaved: false,
             recalled: None,
             setlists: Vec::new(),
             shown_setlists: Arc::new(Vec::new()),
@@ -621,6 +653,7 @@ impl Conductor {
             self.render_event(e);
         }
         self.editor_follow_transport();
+        self.save_mixes_when_rested(now);
         self.poll_plugins();
         if self
             .recording
@@ -959,6 +992,12 @@ impl Conductor {
             Command::SetOrgan { part, settings } => self.set_organ(part, settings),
             Command::SetArp { part, settings } => self.set_arp(part, settings),
             Command::SetPartVolume { part, value } => self.set_part_volume(part, value),
+            Command::SetMixVolume { target, value } => self.set_mix_volume(target, value, now),
+            Command::ResetMix { song } => self.reset_mix(song, now),
+            Command::SetMixes(m) => {
+                self.mixes = m;
+                self.shown_mixes = Arc::new(self.mixes.clone());
+            }
             Command::SetInsert { part, settings } => self.set_insert(part, settings),
             Command::PreviewInsert { part, settings } => self.preview_insert(part, settings),
             Command::SetGroupVolume { group, gain } => {
@@ -1025,6 +1064,17 @@ impl Conductor {
         match e {
             ControlEvent::Action(a) => self.action(a, now),
             ControlEvent::Value(ControlAction::Drawbar(d), v) => self.drawbar(d, v),
+            ControlEvent::Value(ControlAction::StyleVolume(p), v) => {
+                self.set_mix_volume(MixTarget::Style(p), Some(v), now);
+            }
+            ControlEvent::Value(ControlAction::SongVolume(c), v) => {
+                self.set_mix_volume(MixTarget::Song(c), Some(v), now);
+            }
+            ControlEvent::Value(ControlAction::PartVolume(i), v) => {
+                if let Some(part) = KeyboardPart::ALL.get(usize::from(i)) {
+                    self.set_part_volume(*part, v);
+                }
+            }
             ControlEvent::Value(..) => {}
             ControlEvent::Learned(source) => {
                 let Some(action) = self.learn.take() else {
@@ -1355,6 +1405,7 @@ impl Conductor {
                     song: Arc::clone(&song),
                     sounds,
                 });
+                self.apply_mix(true);
                 self.song_data = Some(song);
                 if let Some((p, ratio, mutes, solos)) = self.on_song_load.take()
                     && self.song.as_ref().is_some_and(|s| s.path == p)
@@ -1640,6 +1691,164 @@ impl Conductor {
         }
     }
 
+    /// The path whose mix the style (or song) faders change; none for the
+    /// style editor's style, which plays its own volumes.
+    fn mix_path(&self, song: bool) -> Option<String> {
+        let path = if song {
+            self.song.as_ref().map(|s| &s.path)
+        } else if self.editor.is_some() {
+            None
+        } else {
+            self.style.as_ref().map(|s| &s.path)
+        };
+        path.filter(|p| !p.as_os_str().is_empty())
+            .map(|p| p.to_string_lossy().into_owned())
+    }
+
+    /// The render group and first channel of the style (or song) faders.
+    fn mix_channels(song: bool) -> (u8, u8) {
+        if song {
+            (crate::SONG as u8, 0)
+        } else {
+            (ACCOMPANIMENT as u8, 8)
+        }
+    }
+
+    /// A style or song was loaded: its remembered overrides apply, and
+    /// the previous file's are cleared (R70).
+    pub(crate) fn apply_mix(&mut self, song: bool) {
+        let recalled = self
+            .mix_path(song)
+            .and_then(|p| self.mixes.recall(&p))
+            .unwrap_or_default();
+        let (group, first) = Self::mix_channels(song);
+        let overrides: &mut [Option<u8>] = if song {
+            &mut self.song_overrides
+        } else {
+            &mut self.style_overrides
+        };
+        let mut sends = Vec::with_capacity(overrides.len());
+        for (i, o) in overrides.iter_mut().enumerate() {
+            *o = recalled.get(i).copied().flatten();
+            sends.push(RenderCommand::SetMixVolume {
+                group,
+                channel: first + i as u8,
+                value: *o,
+            });
+        }
+        for c in sends {
+            self.send(c);
+        }
+        self.shown_mixes = Arc::new(self.mixes.clone());
+    }
+
+    /// A fader moved (R69): the render plays it, and the file's mix is
+    /// remembered and saved once the faders rest.
+    fn set_mix_volume(&mut self, target: MixTarget, value: Option<u8>, now: Instant) {
+        let value = value.map(|v| v.min(127));
+        let (song, index) = match target {
+            MixTarget::Style(p) => (false, p),
+            MixTarget::Song(c) => (true, c),
+        };
+        let slot = if song {
+            self.song_overrides.get_mut(usize::from(index))
+        } else {
+            self.style_overrides.get_mut(usize::from(index))
+        };
+        let Some(slot) = slot else {
+            return;
+        };
+        *slot = value;
+        let (group, first) = Self::mix_channels(song);
+        self.send(RenderCommand::SetMixVolume {
+            group,
+            channel: first + index,
+            value,
+        });
+        self.mix_changed(song, now);
+    }
+
+    /// Clears the style's (or song's) overrides and forgets its mix.
+    fn reset_mix(&mut self, song: bool, now: Instant) {
+        let n = if song { 16u8 } else { 8 };
+        for i in 0..n {
+            let target = if song {
+                MixTarget::Song(i)
+            } else {
+                MixTarget::Style(i)
+            };
+            self.set_mix_volume(target, None, now);
+        }
+        self.mix_changed(song, now);
+    }
+
+    /// The overrides of the loaded style (or song) changed: remember them.
+    fn mix_changed(&mut self, song: bool, now: Instant) {
+        self.changed = true;
+        let Some(path) = self.mix_path(song) else {
+            return;
+        };
+        let limit = self.config.mixer.remembered_files as usize;
+        let overrides: &[Option<u8>] = if song {
+            &self.song_overrides
+        } else {
+            &self.style_overrides
+        };
+        self.mixes.remember(&path, overrides, limit);
+        self.shown_mixes = Arc::new(self.mixes.clone());
+        self.mix_dirty_at = Some(now);
+    }
+
+    /// R71: a registration's mix becomes the remembered mix of its style
+    /// and song (the loaded ones when it keeps them), and applies at once
+    /// to a file already loaded; the load applies it otherwise.
+    fn recall_mix(&mut self, reg: &Registration) {
+        let limit = self.config.mixer.remembered_files as usize;
+        let sets = [
+            (
+                false,
+                reg.style_volumes.as_ref().map(<[Option<u8>; 8]>::as_slice),
+                reg.style.clone(),
+            ),
+            (
+                true,
+                reg.song_volumes.as_ref().map(<[Option<u8>; 16]>::as_slice),
+                reg.song.clone(),
+            ),
+        ];
+        for (song, volumes, path) in sets {
+            let Some(volumes) = volumes else {
+                continue;
+            };
+            let loaded = self.mix_path(song);
+            let Some(path) = path.or_else(|| loaded.clone()) else {
+                continue;
+            };
+            self.mixes.remember(&path, volumes, limit);
+            self.mix_unsaved = true;
+            if loaded.as_deref() == Some(path.as_str()) {
+                self.apply_mix(song);
+            }
+        }
+        self.shown_mixes = Arc::new(self.mixes.clone());
+    }
+
+    /// Saves the mixes once the faders have rested for the configured
+    /// delay: one write per gesture, from the mouse or a controller.
+    fn save_mixes_when_rested(&mut self, now: Instant) {
+        if std::mem::take(&mut self.mix_unsaved) {
+            self.mix_dirty_at = Some(now);
+        }
+        let delay = Duration::from_millis(u64::from(self.config.tuning.mix_save_delay_ms));
+        if let Some(at) = self.mix_dirty_at
+            && now.saturating_duration_since(at) >= delay
+        {
+            self.mix_dirty_at = None;
+            self.mixes_revision += 1;
+            self.changed = true;
+        }
+    }
+
     fn set_part_volume(&mut self, part: KeyboardPart, value: u8) {
         let value = value.min(127);
         if let Some(v) = self.part_volumes.get_mut(part_index(part)) {
@@ -1759,6 +1968,9 @@ impl Conductor {
             song_tempo_ratio: if song_front { self.song_ratio } else { 100 },
             song_mutes: if song_front { self.song_mutes } else { 0 },
             song_solos: if song_front { self.song_solos } else { 0 },
+            // Without a style there is no mix to keep (R71).
+            style_volumes: self.style.is_some().then_some(self.style_overrides),
+            song_volumes: song_front.then_some(self.song_overrides),
         }
     }
 
@@ -1935,6 +2147,7 @@ impl Conductor {
         self.request(Request::SetSyncStop(reg.sync_stop));
         self.request(Request::Accompaniment(reg.accompaniment));
         if style {
+            self.recall_mix(&reg);
             // Absolute: a second recall in the same round must not undo
             // this one (the transport view lags the requests sent).
             self.request(Request::SetMutes(reg.mutes));
@@ -2196,6 +2409,7 @@ impl Conductor {
                         self.substitutions.clear();
                         self.reported.clear();
                         self.send(RenderCommand::LoadStyle(style));
+                        self.apply_mix(false);
                         if let Some((_, requests)) = self.on_load.take_if(|(p, _)| *p == path) {
                             for r in requests {
                                 self.request(r);
@@ -2845,6 +3059,10 @@ impl Conductor {
             messages: self.messages.iter().cloned().collect(),
             zones: self.zones,
             part_volumes: self.part_volumes,
+            style_overrides: self.style_overrides,
+            song_overrides: self.song_overrides,
+            mixes: Arc::clone(&self.shown_mixes),
+            mixes_revision: self.mixes_revision,
             pads: std::array::from_fn(|n| self.phrases.get(n).is_some_and(Option::is_some)),
             group_volumes: self.group_volumes,
             audio_devices: Arc::clone(&self.audio_devices),

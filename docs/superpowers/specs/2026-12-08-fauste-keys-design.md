@@ -209,7 +209,7 @@ The exact meaning of each NTR, NTT and RTR value and the `Ctb2` layout are **for
 
 ### 3.6 Registrations (Phase 2; the model type exists in Phase 1)
 
-A `Registration` captures: style (path) and its tempo, variation, accompaniment and sync settings, transpose, every keyboard part's sound and settings, the split point, chord mode, part mutes and the master effects settings, and a freeze set, one setting for all registrations (`registration.freeze` in `Config`), names the groups recall leaves alone ("frozen"). Recalling a registration while running switches the style per R13 at the next bar line. Banks hold a configurable number of registrations (default 8 per bank); a setlist is an ordered list of (bank, slot) references with a free-text note.
+A `Registration` captures: style (path) and its tempo, variation, accompaniment and sync settings, transpose, every keyboard part's sound and settings, the split point, chord mode, part mutes, the style's and the song's part volume overrides (R71, part mixer design), and the master effects settings, and a freeze set, one setting for all registrations (`registration.freeze` in `Config`), names the groups recall leaves alone ("frozen"). Recalling a registration while running switches the style per R13 at the next bar line. Banks hold a configurable number of registrations (default 8 per bank); a setlist is an ordered list of (bank, slot) references with a free-text note.
 
 ---
 
@@ -240,7 +240,7 @@ The synth exposes **channel groups** of 16 MIDI channels, each with the full con
 | Accompaniment | 9–16 = the eight accompaniment parts | style sequencer |
 | Song | 1–16 | song sequencer (Phase 3) |
 
-Each group has its own volume (UI faders: Keyboard, Style, Song) and every channel can be muted.
+Each group has its own volume (UI faders: Keyboard, Style, Song) and every channel can be muted. Every accompaniment and song channel also has a volume override from the part mixer: while set, it replaces the CC7 the file sends on that channel (R69, `docs/superpowers/specs/2026-12-16-part-mixer-design.md`).
 
 ### 4.3 Sound sources and the sound map
 
@@ -272,7 +272,7 @@ Each group has its own volume (UI faders: Keyboard, Style, Song) and every chann
 ### 4.6 Control input (`fk-control`)
 
 - All MIDI input ports are opened at start (configurable list), hot-plug is polled by the services thread every `midi.rescan_ms` (default 2000), and a reconnected port reopens on its own.
-- **Bindings**: any incoming CC, note, or program change from any port can be bound to a `ControlAction` (start/stop, sync start, variation A–D, fill, break, intro 1–3, ending 1–3, tap tempo, tempo ±, transpose ±, accompaniment, part mutes, next/previous registration bank, registration 1–16, store mode, next/previous setlist song, setlist song 1–16, stage mode, panic, …). A CC used as a switch triggers on crossing a threshold (default 64) with hysteresis; this is how the sostenuto and soft pedals of a plain digital piano become switches. **Learn**: select an action, press the control, done (Fauste Player's learn pattern).
+- **Bindings**: any incoming CC, note, or program change from any port can be bound to a `ControlAction` (start/stop, sync start, variation A–D, fill, break, intro 1–3, ending 1–3, tap tempo, tempo ±, transpose ±, accompaniment, part mutes, next/previous registration bank, registration 1–16, store mode, next/previous setlist song, setlist song 1–16, stage mode, panic, …). A CC used as a switch triggers on crossing a threshold (default 64) with hysteresis; this is how the sostenuto and soft pedals of a plain digital piano become switches. A CC can also drive a continuous target from its value: the organ drawbars, and the part mixer's faders (each keyboard part's volume, each style part's and song channel's volume override). **Learn**: select an action, press the control, done (Fauste Player's learn pattern).
 - Default bindings for the reference user (editable): soft pedal (CC67) → `NextVariation` (A→B→C→D→A, with the fill of R16), sostenuto pedal (CC66) → `StartStop`. Phase 1 ships these two bindings, both stored in config and changeable through Learn.
 - **Computer keyboard shortcuts** for every `ControlAction`, with defaults (space = start/stop, F1–F4 = Main A–D, …), remappable (Phase 2; Phase 1 ships the defaults). While the computer keyboard plays notes (`ui.computer_keyboard_notes`), the shortcuts on its note and octave keys rest.
 - Local echo (Phase 6, with MIDI output): optionally the keyboard input can be forwarded to a MIDI output port, off by default.
@@ -301,7 +301,7 @@ SMF formats 0 and 1, `.mid`/`.midi`/`.kar`, running status, all meta events (tem
 
 ### 5.3 App data (`fk-store`)
 
-In the platform data dir (`directories`), overridable with `FAUSTE_KEYS_HOME`: `config.json`, `soundmap.json`, `registrations/*.json` (Phase 2), `setlists/*.json` (Phase 2), `library.sqlite` (Phase 2, the library's index (styles, and MIDI songs from Phase 3) in `fk-library`, a rebuildable cache), `favourites.json` (Phase 2), `logs/`. Atomic writes (temp + rename), rotating backups, lenient loading, `schema_version` migrations — the Fauste Player store patterns.
+In the platform data dir (`directories`), overridable with `FAUSTE_KEYS_HOME`: `config.json`, `soundmap.json`, `registrations/*.json` (Phase 2), `setlists/*.json` (Phase 2), `library.sqlite` (Phase 2, the library's index (styles, and MIDI songs from Phase 3) in `fk-library`, a rebuildable cache), `favourites.json` (Phase 2), `mixes.json` (the part mixer's volume overrides per style and song file, R70), `logs/`. Atomic writes (temp + rename), rotating backups, lenient loading, `schema_version` migrations — the Fauste Player store patterns.
 
 ---
 
@@ -321,9 +321,11 @@ egui/eframe like Fauste Player, with its dark theme as the starting point (the s
 │  INTRO [1][2][3]   MAIN [A][B][C][D]   [FILL] [BREAK]   ENDING [1][2][3]  │
 │  [ACMP]  [SYNC START]  [SYNC STOP]  [■ START / STOP]                       │
 ├──────────────────────────────┬────────────────────────────────────────────┤
-│ RIGHT 1  Grand Piano    ▮▮▮▯ │ STYLE PARTS  Rh1 Rh2 Bass Ch1 Ch2 Pad Ph1 Ph2│
+│ RIGHT 1  Grand Piano    ▮▮▮▯ │ STYLE PARTS  Rh1 Rh2 Bass Ch1 Ch2 Pad Ph1 Ph2 [Reset]
 │ RIGHT 2  Strings   [on] ▮▮▯▯ │              [■] [■] [■]  [■] [□] [■] [■] [■]│
-│ LEFT     Pad      [off] ▮▯▯▯ │ VOLUME  Keyboard ▮▮▮▯  Style ▮▮▮▯  Master ▮▮▮▯│
+│ LEFT     Pad      [off] ▮▯▯▯ │               ┃   ┃   ┃    ┃   ┃   ┃   ┃   ┃ │
+│ [Reset]                      │              ▐█▌ ▐█▌ ▐█▌  ▐█▌ ▐█▌ ▐█▌ ▐█▌ ▐█▌│
+│                              │ VOLUME  Keyboard ▮▮▮▯  Style ▮▮▮▯  Master ▮▮▮▯│
 ├──────────────────────────────┴────────────────────────────────────────────┤
 │  ▕▏▏▕▏▏▏▕▏▏▕▏▏▏▕▏▏▕▏▏▏▕▏▏▕▏▏▏▕▏▏▕▏▏▏▕▏▏▕▏▏▏  (88 keys, held keys lit,    │
 │              ▲ split point (drag)                 chord zone tinted)        │

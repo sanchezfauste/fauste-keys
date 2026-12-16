@@ -14,6 +14,7 @@ mod keyboard;
 mod loader;
 mod mic;
 mod midi_out;
+mod mixer;
 mod pad_files;
 mod pads;
 mod parts;

@@ -7,6 +7,7 @@ pub mod config;
 pub mod control;
 pub mod harmony;
 pub mod insert;
+pub mod mixer;
 pub mod note;
 pub mod organ;
 pub mod pads;

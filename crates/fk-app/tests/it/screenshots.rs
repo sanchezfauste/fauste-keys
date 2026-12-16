@@ -415,6 +415,8 @@ fn stage_the_scene(fake: &FakeController) {
         s.setlists = Arc::new(setlists());
         s.setlist_entry = Some(1);
         s.song_ratio = 100;
+        // The bass pulled down on the part mixer.
+        s.style_overrides[2] = Some(78);
     });
     let tel = &fake.telemetry;
     set::tempo(tel, 7_600);
@@ -428,6 +430,11 @@ fn stage_the_scene(fake: &FakeController) {
     set::keys_high(tel, (1 << (76 - 64)) | (1 << (79 - 64)));
     set::voices(tel, 41);
     set::load_permille(tel, 140);
+    // The style's own part volumes, the bass overridden.
+    let pack = |v: [u8; 8]| v.iter().rev().fold(0u64, |w, b| (w << 8) | u64::from(*b));
+    set::style_volumes(tel, pack([100, 96, 78, 88, 80, 72, 100, 92]));
+    set::song_volumes_low(tel, pack([100, 90, 84, 100, 76, 100, 100, 100]));
+    set::song_volumes_high(tel, pack([100, 110, 100, 100, 100, 100, 100, 100]));
     with_library(fake);
 }
 

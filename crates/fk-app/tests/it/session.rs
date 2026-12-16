@@ -455,3 +455,64 @@ fn r65_save_as_asks_where_and_writes_the_edited_style() {
     assert!(bytes.windows(4).any(|w| w == b"CASM"));
     s.shutdown();
 }
+
+#[test]
+fn the_mix_memory_is_loaded_and_saved() {
+    use fk_model::mixer::{MixEntry, MixMemory, MixTarget};
+    let dir = tempfile::tempdir().unwrap();
+    fast_config(dir.path(), |c| c.tuning.mix_save_delay_ms = 100);
+    let p = paths(&dir);
+    let old = MixMemory::from_entries(
+        vec![MixEntry {
+            path: "/old.sty".into(),
+            volumes: vec![Some(5)],
+        }],
+        10,
+    );
+    fk_store::save_mixes(&p.mixes_file(), &old, 0).unwrap();
+    let style = dir.path().join("A.sty");
+    std::fs::write(&style, style_file()).unwrap();
+    let w = world();
+    let s = Session::start(p, devices(&w));
+    let snap = || s.handle.snapshot.load_full();
+    assert!(until(|| snap().mixes.entries().len() == 1));
+    assert!(s.handle.send(Command::OpenStyle(style.clone())));
+    assert!(until(|| snap().style.is_some()));
+    assert!(s.handle.send(Command::SetMixVolume {
+        target: MixTarget::Style(2),
+        value: Some(40),
+    }));
+    let file = s.paths.mixes_file();
+    let path = style.to_string_lossy().into_owned();
+    assert!(until(|| {
+        let (m, _) = fk_store::load_mixes(&file, 0, 10);
+        m.entries().iter().any(|e| e.path == path)
+    }));
+    s.shutdown();
+    let (m, _) = fk_store::load_mixes(&file, 0, 10);
+    assert_eq!(m.entries().len(), 2);
+}
+
+#[test]
+fn quitting_saves_a_mix_still_moving() {
+    use fk_model::mixer::MixTarget;
+    let dir = tempfile::tempdir().unwrap();
+    fast_config(dir.path(), |c| c.tuning.mix_save_delay_ms = 10_000);
+    let p = paths(&dir);
+    let style = dir.path().join("A.sty");
+    std::fs::write(&style, style_file()).unwrap();
+    let w = world();
+    let s = Session::start(p, devices(&w));
+    let snap = || s.handle.snapshot.load_full();
+    assert!(s.handle.send(Command::OpenStyle(style.clone())));
+    assert!(until(|| snap().style.is_some()));
+    assert!(s.handle.send(Command::SetMixVolume {
+        target: MixTarget::Style(2),
+        value: Some(40),
+    }));
+    assert!(until(|| !snap().mixes.entries().is_empty()));
+    let file = s.paths.mixes_file();
+    s.shutdown();
+    let (m, _) = fk_store::load_mixes(&file, 0, 10);
+    assert_eq!(m.entries().len(), 1);
+}

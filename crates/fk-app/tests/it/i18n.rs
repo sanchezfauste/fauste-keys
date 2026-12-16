@@ -269,6 +269,9 @@ fn every_action_has_a_name() {
         all.extend([A::Variation(v), A::Intro(v), A::Ending(v)]);
     }
     all.extend((0..8).map(A::ToggleMute));
+    all.extend([0, 1, 3].map(A::PartVolume));
+    all.extend((0..8).map(A::StyleVolume));
+    all.extend((0..16).map(A::SongVolume));
     for lang in ["en-US", "es-ES"] {
         let t = I18n::new(Some(lang));
         let mut seen = std::collections::HashSet::new();
@@ -285,4 +288,15 @@ fn every_action_has_a_name() {
     assert_eq!(action_name(&en, A::Variation(V::B)), "Main B");
     assert_eq!(action_name(&en, A::Intro(V::A)), "Intro 1");
     assert_eq!(action_name(&en, A::ToggleMute(2)), "Mute Bass");
+    assert_eq!(action_name(&en, A::StyleVolume(2)), "Style Bass volume");
+    assert_eq!(action_name(&en, A::PartVolume(3)), "Left volume");
+    assert_eq!(action_name(&en, A::SongVolume(0)), "Song channel 1 volume");
+    let bindable = fk_app::ui::format::bindable_actions();
+    assert!(bindable.contains(&A::StyleVolume(7)));
+    assert!(bindable.contains(&A::SongVolume(15)));
+    assert!(bindable.contains(&A::PartVolume(0)));
+    assert!(
+        !bindable.contains(&A::PartVolume(2)),
+        "Right 3 is not shown"
+    );
 }
