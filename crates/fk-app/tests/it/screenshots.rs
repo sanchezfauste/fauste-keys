@@ -693,7 +693,8 @@ fn style_editor() {
     fake.set(|s| s.editor = Some(Arc::new(editor())));
     h.run_steps(2);
     click_button(&mut h, &tr("editor-open"));
-    click_button(&mut h, &tr_args("section-main", &[("v", Arg::from("A"))]));
+    // The editor names sections as the style file does, in every language.
+    click_button(&mut h, "Main A");
     save(&mut h, "guide/style-editor.png");
 }
 
