@@ -28,6 +28,7 @@ fn rig_with(cfg: Config) -> (Rig, std::path::PathBuf) {
     let mut rig = Rig::new(cfg);
     let r = rig.file("R.sty", &two_mains_file());
     rig.send(Command::SetBanks(Vec::new()));
+    rig.send(Command::SetMixes(fk_model::mixer::MixMemory::default()));
     rig.send(Command::OpenStyle(r.clone()));
     rig.tick(10);
     rig.tick(10);
@@ -757,6 +758,14 @@ mod mix {
         rig.tick(10);
     }
 
+    /// Lets the faders rest past the save delay, when the memory is
+    /// published.
+    fn rest(rig: &mut Rig) {
+        for _ in 0..12 {
+            rig.tick(100);
+        }
+    }
+
     #[test]
     fn r71_a_registration_restores_the_mix() {
         let (mut rig, r) = rig_with(Config::default());
@@ -768,6 +777,7 @@ mod mix {
         act(&mut rig, ControlAction::Registration(0));
         assert_eq!(rig.snap().style_overrides[2], Some(40));
         assert_eq!(rig.h.telemetry.style_volume(2), 40);
+        rest(&mut rig);
         let snap = rig.snap();
         let e = snap
             .mixes
@@ -815,6 +825,7 @@ mod mix {
     fn a_registration_stored_without_a_style_leaves_the_mix() {
         let mut rig = Rig::new(Config::default());
         rig.send(Command::SetBanks(Vec::new()));
+        rig.send(Command::SetMixes(fk_model::mixer::MixMemory::default()));
         rig.tick(10);
         store(&mut rig, 0, "Piano");
         let r = rig.file("R.sty", &two_mains_file());
@@ -824,6 +835,7 @@ mod mix {
         set(&mut rig, 2, Some(60));
         act(&mut rig, ControlAction::Registration(0));
         assert_eq!(rig.snap().style_overrides[2], Some(60));
+        rest(&mut rig);
         let snap = rig.snap();
         assert!(
             snap.mixes

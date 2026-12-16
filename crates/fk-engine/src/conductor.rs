@@ -410,6 +410,10 @@ pub struct Conductor {
     shown_mixes: Arc<fk_model::mixer::MixMemory>,
     mixes_revision: u64,
     mix_dirty_at: Option<Instant>,
+    /// Whether the memory read at start (`SetMixes`) has arrived: until
+    /// then nothing is saved, so the file on disk is never replaced by
+    /// what this session alone remembered.
+    mixes_loaded: bool,
     /// Changed where no time is at hand (a recall): the next round dates it.
     mix_unsaved: bool,
     /// The bank name and slot last recalled.
@@ -557,6 +561,7 @@ impl Conductor {
             shown_mixes: Arc::default(),
             mixes_revision: 0,
             mix_dirty_at: None,
+            mixes_loaded: false,
             mix_unsaved: false,
             recalled: None,
             setlists: Vec::new(),
@@ -996,6 +1001,9 @@ impl Conductor {
             Command::ResetMix { song } => self.reset_mix(song, now),
             Command::SetMixes(m) => {
                 self.mixes = m;
+                self.mixes_loaded = true;
+                self.mixes
+                    .set_limit(self.config.mixer.remembered_files as usize);
                 self.shown_mixes = Arc::new(self.mixes.clone());
             }
             Command::SetInsert { part, settings } => self.set_insert(part, settings),
@@ -1034,6 +1042,12 @@ impl Conductor {
                     if self.plugins.live(i) {
                         self.keep_plugin_state(i);
                     }
+                }
+                // A fader still moving is saved with the rest.
+                if self.mix_dirty_at.is_some() || self.mix_unsaved {
+                    self.mix_unsaved = false;
+                    self.mix_dirty_at = None;
+                    self.publish_mixes();
                 }
                 self.shutdown = true;
             }
@@ -1451,6 +1465,11 @@ impl Conductor {
         for w in cfg.validate() {
             tracing::warn!("{}: {}", w.field, w.message);
         }
+        if cfg.mixer.remembered_files != self.config.mixer.remembered_files
+            && self.mixes.set_limit(cfg.mixer.remembered_files as usize)
+        {
+            self.mix_unsaved = true;
+        }
         if cfg.arranger != self.config.arranger {
             self.send(RenderCommand::SetArranger(cfg.arranger.clone()));
         }
@@ -1739,7 +1758,6 @@ impl Conductor {
         for c in sends {
             self.send(c);
         }
-        self.shown_mixes = Arc::new(self.mixes.clone());
     }
 
     /// A fader moved (R69): the render plays it, and the file's mix is
@@ -1795,7 +1813,6 @@ impl Conductor {
             &self.style_overrides
         };
         self.mixes.remember(&path, overrides, limit);
-        self.shown_mixes = Arc::new(self.mixes.clone());
         self.mix_dirty_at = Some(now);
     }
 
@@ -1830,7 +1847,6 @@ impl Conductor {
                 self.apply_mix(song);
             }
         }
-        self.shown_mixes = Arc::new(self.mixes.clone());
     }
 
     /// Saves the mixes once the faders have rested for the configured
@@ -1844,9 +1860,20 @@ impl Conductor {
             && now.saturating_duration_since(at) >= delay
         {
             self.mix_dirty_at = None;
-            self.mixes_revision += 1;
-            self.changed = true;
+            self.publish_mixes();
         }
+    }
+
+    /// Publishes the memory for the services thread to save: once per
+    /// gesture, as copying a large memory on every fader move would cost;
+    /// never before the memory read at start arrived.
+    fn publish_mixes(&mut self) {
+        if !self.mixes_loaded {
+            return;
+        }
+        self.shown_mixes = Arc::new(self.mixes.clone());
+        self.mixes_revision += 1;
+        self.changed = true;
     }
 
     fn set_part_volume(&mut self, part: KeyboardPart, value: u8) {

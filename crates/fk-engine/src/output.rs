@@ -278,13 +278,14 @@ impl Output {
     /// Sends `msg` to synth group `group` at `frame` of the chunk (clamped
     /// to frames not rendered yet).
     pub fn emit(&mut self, frame: usize, group: usize, msg: MidiMessage) {
-        // The output gets the message as played: the sound map's
-        // adjustments are for the app's own sounds.
+        // The output gets the message as played, the part mixer's volume
+        // included: the sound map's adjustments are for the app's own
+        // sounds.
         let route = self.routes.get(group).copied().unwrap_or_default();
+        let msg = self.mixed(group, msg);
         if route != MidiOutRoute::Off {
             self.send_out(msg);
         }
-        let msg = self.mixed(group, msg);
         self.play(frame, group, route, msg);
     }
 
@@ -314,6 +315,9 @@ impl Output {
         };
         let value = m.set_override(ch, value);
         let route = self.routes.get(group).copied().unwrap_or_default();
+        if route != MidiOutRoute::Off {
+            self.send_out(MidiMessage::ControlChange { ch, cc: 7, value });
+        }
         self.play(
             frame,
             group,

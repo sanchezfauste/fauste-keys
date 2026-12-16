@@ -116,8 +116,42 @@ pub struct Registration {
     /// The part mixer's overrides of the style's parts and the song's
     /// channels (R71); `None` (a registration stored before the mixer)
     /// leaves the remembered mix alone.
+    #[serde(deserialize_with = "lenient_volumes")]
     pub style_volumes: Option<[Option<u8>; 8]>,
+    #[serde(deserialize_with = "lenient_volumes")]
     pub song_volumes: Option<[Option<u8>; 16]>,
+}
+
+/// A part mixer list as a hand-edited file may hold it: a value that is
+/// not a whole number 0–127 follows the file (a larger one is 127),
+/// values past `N` are dropped, and anything but a list is no mix.
+fn lenient_volumes<'de, D, const N: usize>(d: D) -> Result<Option<[Option<u8>; N]>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Value {
+        Number(i64),
+        Other(serde::de::IgnoredAny),
+    }
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum List {
+        Values(Vec<Value>),
+        Other(serde::de::IgnoredAny),
+    }
+    let List::Values(values) = List::deserialize(d)? else {
+        return Ok(None);
+    };
+    let mut out = [None; N];
+    for (slot, v) in out.iter_mut().zip(values) {
+        *slot = match v {
+            Value::Number(n) if n >= 0 => Some(n.min(127) as u8),
+            _ => None,
+        };
+    }
+    Ok(Some(out))
 }
 
 impl Default for Registration {

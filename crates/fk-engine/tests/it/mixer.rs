@@ -119,7 +119,7 @@ fn ending_a_preview_restores_the_overrides() {
 
 #[test]
 fn a_song_channel_override() {
-    let mut rig = Rig::new(Config::default());
+    let mut rig = loaded(Config::default());
     let bytes = song_bytes(&[
         (0, vec![0xB3, 7, 70]),
         (0, vec![0x93, 60, 100]),
@@ -135,6 +135,7 @@ fn a_song_channel_override() {
     steps(&mut rig, 2);
     assert_eq!(rig.h.telemetry.song_volume(3), 20);
     assert_eq!(rig.snap().song_overrides[3], Some(20));
+    rest(&mut rig);
     let snap = rig.snap();
     let e = snap
         .mixes
@@ -146,16 +147,16 @@ fn a_song_channel_override() {
 
 #[test]
 fn reset_forgets_the_file() {
-    let mut rig = Rig::new(Config::default());
+    let mut rig = loaded(Config::default());
     let a = rig.file("A.sty", &style(90, 110));
     rig.send(Command::OpenStyle(a.clone()));
     steps(&mut rig, 3);
     set(&rig, MixTarget::Style(PART), Some(40));
     set(&rig, MixTarget::Style(3), Some(10));
-    steps(&mut rig, 2);
+    rest(&mut rig);
     assert_eq!(rig.snap().mixes.entries().len(), 1);
     rig.send(Command::ResetMix { song: false });
-    steps(&mut rig, 2);
+    rest(&mut rig);
     assert!(rig.snap().mixes.entries().is_empty());
     assert_eq!(rig.snap().style_overrides, [None; 8]);
     assert_eq!(rig.h.telemetry.style_volume(PART), 90);
@@ -163,7 +164,7 @@ fn reset_forgets_the_file() {
 
 #[test]
 fn a_controller_gesture_saves_once() {
-    let mut rig = Rig::new(Config::default());
+    let mut rig = loaded(Config::default());
     let a = rig.file("A.sty", &style(90, 110));
     rig.send(Command::OpenStyle(a));
     steps(&mut rig, 3);
@@ -231,7 +232,7 @@ fn the_render_applies_overrides_without_allocating() {
 
 #[test]
 fn the_style_editor_plays_the_files_volumes_and_remembers_nothing() {
-    let mut rig = Rig::new(Config::default());
+    let mut rig = loaded(Config::default());
     let a = rig.file("A.sty", &style(90, 110));
     rig.send(Command::OpenStyle(a.clone()));
     steps(&mut rig, 3);
@@ -242,7 +243,7 @@ fn the_style_editor_plays_the_files_volumes_and_remembers_nothing() {
     assert_eq!(rig.snap().style_overrides, [None; 8]);
     assert_eq!(rig.h.telemetry.style_volume(PART), 90);
     set(&rig, MixTarget::Style(PART), Some(20));
-    steps(&mut rig, 2);
+    rest(&mut rig);
     let paths: Vec<String> = rig
         .snap()
         .mixes
@@ -259,4 +260,135 @@ fn the_style_editor_plays_the_files_volumes_and_remembers_nothing() {
     steps(&mut rig, 3);
     assert_eq!(rig.snap().style_overrides[usize::from(PART)], Some(40));
     assert_eq!(rig.h.telemetry.style_volume(PART), 40);
+}
+
+/// Lets the faders rest past the save delay.
+fn rest(rig: &mut Rig) {
+    for _ in 0..12 {
+        rig.tick(100);
+    }
+}
+
+fn loaded(cfg: Config) -> Rig {
+    let rig = Rig::new(cfg);
+    rig.send(Command::SetMixes(fk_model::mixer::MixMemory::default()));
+    rig
+}
+
+#[test]
+fn the_memory_is_published_when_the_faders_rest() {
+    let mut rig = loaded(Config::default());
+    let a = rig.file("A.sty", &style(90, 110));
+    rig.send(Command::OpenStyle(a));
+    steps(&mut rig, 3);
+    set(&rig, MixTarget::Style(PART), Some(40));
+    steps(&mut rig, 2);
+    assert!(rig.snap().mixes.entries().is_empty(), "not on every move");
+    rest(&mut rig);
+    assert_eq!(rig.snap().mixes.entries().len(), 1);
+}
+
+#[test]
+fn the_memory_is_not_saved_before_it_is_loaded() {
+    let mut rig = Rig::new(Config::default());
+    let a = rig.file("A.sty", &style(90, 110));
+    rig.send(Command::OpenStyle(a));
+    steps(&mut rig, 3);
+    let before = rig.snap().mixes_revision;
+    set(&rig, MixTarget::Style(PART), Some(40));
+    rest(&mut rig);
+    assert_eq!(
+        rig.snap().mixes_revision,
+        before,
+        "the file on disk is kept"
+    );
+    assert_eq!(
+        rig.h.telemetry.style_volume(PART),
+        40,
+        "the fader still works"
+    );
+}
+
+#[test]
+fn a_shutdown_publishes_a_fader_still_moving() {
+    let mut rig = loaded(Config::default());
+    let a = rig.file("A.sty", &style(90, 110));
+    rig.send(Command::OpenStyle(a));
+    steps(&mut rig, 3);
+    let before = rig.snap().mixes_revision;
+    set(&rig, MixTarget::Style(PART), Some(40));
+    rig.tick(10);
+    rig.send(Command::Shutdown);
+    rig.tick(10);
+    assert_eq!(rig.snap().mixes_revision, before + 1);
+    assert_eq!(rig.snap().mixes.entries().len(), 1);
+}
+
+#[test]
+fn lowering_the_remembered_files_trims_the_memory() {
+    use fk_model::mixer::{MixEntry, MixMemory};
+    let mut rig = Rig::new(Config::default());
+    let entries = (0..3)
+        .map(|i| MixEntry {
+            path: format!("/{i}.sty"),
+            volumes: vec![Some(10)],
+        })
+        .collect();
+    rig.send(Command::SetMixes(MixMemory::from_entries(entries, 10)));
+    rig.tick(10);
+    let before = rig.snap().mixes_revision;
+    let mut cfg = Config::default();
+    cfg.mixer.remembered_files = 1;
+    rig.send(Command::SetConfig(Box::new(cfg)));
+    rest(&mut rig);
+    assert_eq!(rig.snap().mixes_revision, before + 1);
+    let paths: Vec<String> = rig
+        .snap()
+        .mixes
+        .entries()
+        .iter()
+        .map(|e| e.path.clone())
+        .collect();
+    assert_eq!(paths, ["/2.sty"]);
+}
+
+#[test]
+fn the_midi_output_gets_the_faders_volume() {
+    use fk_midi::MidiMessage;
+    use fk_model::config::MidiOutRoute::{Off, OutOnly};
+    let mut cfg = Config::default();
+    cfg.midi_out.groups = [Off, OutOnly, Off];
+    let mut rig = loaded(cfg);
+    let a = rig.file("A.sty", &style(90, 110));
+    rig.send(Command::OpenStyle(a));
+    steps(&mut rig, 3);
+    // What went out as the style loaded, before the fader moved.
+    if let Some(c) = rig.midi_out.as_mut() {
+        while c.pop().is_ok() {}
+    }
+    set(&rig, MixTarget::Style(PART), Some(40));
+    steps(&mut rig, 2);
+    rig.send(Command::Transport(Request::StartStop));
+    for _ in 0..4 {
+        rig.tick(10);
+        run(&mut rig.r, BAR_FRAMES as usize / 2);
+    }
+    let c = rig.midi_out.as_mut().expect("queue");
+    let sent: Vec<MidiMessage> = std::iter::from_fn(|| c.pop().ok()).collect();
+    let volumes: Vec<u8> = sent
+        .iter()
+        .filter_map(|m| match m {
+            MidiMessage::ControlChange {
+                ch: 9,
+                cc: 7,
+                value,
+            } => Some(*value),
+            _ => None,
+        })
+        .collect();
+    assert!(volumes.contains(&40), "the fader goes out: {volumes:?}");
+    assert!(
+        !volumes.contains(&90),
+        "the file's volume does not: {volumes:?}"
+    );
 }

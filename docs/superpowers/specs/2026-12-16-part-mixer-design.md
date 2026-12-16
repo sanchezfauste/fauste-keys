@@ -91,7 +91,10 @@ own value, as an arranger's mixer does.
 - **Memory writes.** Once per gesture: the memory is written when the
   faders have rested for `tuning.mix_save_delay_ms` (default 1000,
   100..=10 000), whether the mouse, a key or a MIDI controller moved
-  them, and on quit when it changed since the last save.
+  them, and on quit when one is still moving. Nothing is written before
+  the memory read at start has arrived, so a session that could not
+  read it never replaces the file. Lowering `mixer.remembered_files`
+  drops the least recent files at once.
 - **Reset.** Style band: all eight overrides dropped, the file's entry
   removed from the memory, and each channel sent the file's last volume
   again. Song band: the same for the sixteen channels. Keyboard band:
@@ -123,12 +126,17 @@ own value, as an arranger's mixer does.
 - **R69** While a channel of the accompaniment or song group has an
   override, every CC7 the file sends on it is replaced by the override;
   the file's value is still recorded as the channel's file volume.
-  Clearing the override sends the recorded file volume.
+  Clearing the override sends the recorded file volume. The MIDI output
+  gets the same volume as the app's own sounds, so a group routed only
+  to the output follows its faders too.
 - **R70** The mix memory keeps, per file path, the overrides that are
   set; a file whose overrides are all cleared is forgotten. Reading or
   writing an entry makes it the most recent; past
   `mixer.remembered_files` entries the least recent is dropped, and at 0
-  nothing is kept.
+  nothing is kept. A registration's list as a hand-edited file may hold
+  it loads leniently: a value that is not a whole number follows the
+  file, a larger one is 127, extra values are dropped, and anything but
+  a list is no mix.
 - **R71** A registration stores the overrides of the style and, when the
   song is in front, of the song. Recalling it under the Style group makes
   them the remembered mix of those files, and applies them at once to a
