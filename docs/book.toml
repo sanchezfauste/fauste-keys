@@ -1,0 +1,16 @@
+# The user guide as a book: the English source in docs/user, and each
+# translation in docs/i18n/<lang>. Built only by scripts/site/build.sh (through
+# scripts/site/guide.py), which builds from a staging copy of docs/, writes the
+# generated book-assets/languages.js (over the English-only stub), passes the output directory
+# (mdbook build -d) and, for a translation, overrides src, language and title.
+[book]
+title = "Fauste Keys — User guide"
+language = "en"
+src = "user"
+
+[output.html]
+git-repository-url = "https://github.com/sanchezfauste/fauste-keys"
+# {path} is relative to docs/ (user/... or i18n/<lang>/...).
+edit-url-template = "https://github.com/sanchezfauste/fauste-keys/edit/master/docs/{path}"
+additional-js = ["book-assets/languages.js", "book-assets/site-language.js", "book-assets/language-menu.js"]
+additional-css = ["book-assets/language-menu.css"]

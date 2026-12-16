@@ -1,0 +1,117 @@
+name: pages
+
+# Builds the website (the user guide in docs/user, with its translations in
+# docs/i18n, as mdBooks) and deploys it to GitHub Pages. The screenshots of
+# the guide are taken in the app, in English and in every guide language,
+# each time the site is built (never committed; the committed English set in
+# docs/images is kept up to date by screenshots.yml).
+#   - push to master touching the guide, the interface or its strings:
+#     build and deploy;
+#   - pull requests touching them: build, check links and translations only;
+#   - workflow_dispatch: a manual rebuild.
+# One-time setup: Settings → Pages → Source: GitHub Actions.
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - docs/user/**
+      - docs/i18n/**
+      - docs/book-assets/**
+      - docs/images/**
+      - docs/book.toml
+      - scripts/site/**
+      - crates/fk-app/src/ui/**
+      - crates/fk-app/locales/**
+      - crates/fk-app/tests/it/screenshots.rs
+      - .github/workflows/pages.yml
+  pull_request:
+    paths:
+      - docs/user/**
+      - docs/i18n/**
+      - docs/book-assets/**
+      - docs/images/**
+      - docs/book.toml
+      - scripts/site/**
+      - crates/fk-app/locales/**
+      - crates/fk-app/tests/it/screenshots.rs
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Deploys queue one after another; pull request checks run on their own so
+# that they never replace a queued deploy, and a newer push cancels them.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('pages-pr-{0}', github.ref) || 'pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The translation check compares each translation with the English
+          # guide at the commit it was translated from.
+          fetch-depth: 0
+      # Unit tests of the site scripts, before the slow screenshots.
+      - name: Test the site scripts
+        run: |
+          python3 -m unittest discover -s scripts/site/tests -p 'test_*.py'
+          node --test 'scripts/site/tests/*.test.js'
+      # The screenshots are rendered off screen with wgpu; Mesa's lavapipe
+      # is the Vulkan driver on a runner without a GPU.
+      - name: Install the screenshot tools
+        uses: ./.github/actions/apt-install
+        with:
+          packages: pkg-config libasound2-dev imagemagick mesa-vulkan-drivers
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: screenshots
+      # The scene is a test file built only with the `screenshots` feature,
+      # so the CI workflow's clippy never sees it.
+      - name: Lint the screenshot scene
+        run: cargo clippy -p fk-app --all-targets --features screenshots -- -D warnings
+      # A pull request takes only the Spanish set, to prove the pipeline
+      # in a translated interface; master takes every language.
+      - name: Take the screenshots
+        run: |
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            scripts/site/localized-screenshots.sh "$RUNNER_TEMP/shots" es
+          else
+            scripts/site/localized-screenshots.sh "$RUNNER_TEMP/shots"
+          fi
+      - name: Build the site
+        run: scripts/site/build.sh _site
+        env:
+          FK_SHOTS_DIR: ${{ runner.temp }}/shots
+      - name: Check links
+        run: scripts/site/check-links.sh _site
+      - name: Check the translations
+        run: scripts/site/check-translations.sh _site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

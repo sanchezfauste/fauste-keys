@@ -1,0 +1,145 @@
+name: screenshots
+
+# Retakes the README and guide screenshots (docs/images, English) and opens
+# or updates a single pull request, from the branch docs/retake-screenshots,
+# with the images that really changed.
+#   - push to master touching the UI, its strings, the theme or the
+#     screenshot scripts: retake and compare;
+#   - workflow_dispatch: a manual retake.
+# The images are compared with ImageMagick and a fuzz, so rendering noise
+# does not count (scripts/site/compare-screenshots.sh). Nothing is
+# opened when no image changed. The translated guides take their own
+# screenshots at publish time (pages.yml) and are never touched here.
+#
+# Two jobs: `shots` builds and runs the app with read-only permissions and
+# no stored credentials; `publish` has the write permissions but runs no
+# build, only the compare, the commit and the pull request.
+#
+# One-time setup: with the default GITHUB_TOKEN, the repository setting
+# Settings -> Actions -> General -> "Allow GitHub Actions to create and
+# approve pull requests" must be on. A pull request opened with GITHUB_TOKEN
+# triggers no workflow, so CI does not run on it by itself: close and reopen
+# it, or run the checks by hand. To get CI automatically (and not need the
+# setting), add a repository secret SCREENSHOTS_TOKEN (a fine-grained token
+# with contents and pull requests write access); it is used when present.
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - crates/fk-app/src/ui/**
+      - crates/fk-app/locales/**
+      - crates/fk-app/assets/**
+      - crates/fk-app/tests/it/screenshots.rs
+      - scripts/site/screenshots.sh
+      - scripts/site/compare-screenshots.sh
+      - .github/workflows/screenshots.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Two runs never race on the branch; a queued run starts after the first.
+concurrency:
+  group: screenshots
+  cancel-in-progress: false
+
+env:
+  BRANCH: docs/retake-screenshots
+
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      changed: ${{ steps.compare.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install the screenshot tools
+        uses: ./.github/actions/apt-install
+        with:
+          packages: pkg-config libasound2-dev imagemagick mesa-vulkan-drivers
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: screenshots
+      - name: Take the screenshots
+        run: scripts/site/screenshots.sh --out "$RUNNER_TEMP/new-shots"
+      - name: Compare with docs/images
+        id: compare
+        shell: bash
+        run: |
+          set -o pipefail
+          scripts/site/compare-screenshots.sh "$RUNNER_TEMP/new-shots" | tee "$RUNNER_TEMP/new-shots/changes.txt"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/new-shots
+          if-no-files-found: error
+
+  publish:
+    needs: shots
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          token: ${{ secrets.SCREENSHOTS_TOKEN || github.token }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/new-shots
+      - name: Close the pull request when nothing changed
+        if: needs.shots.outputs.changed != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.SCREENSHOTS_TOKEN || github.token }}
+        run: |
+          number=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh pr close "$number" --delete-branch \
+              --comment "The screenshots match docs/images again; nothing to retake."
+          fi
+      - name: Install ImageMagick
+        if: needs.shots.outputs.changed == 'true'
+        uses: ./.github/actions/apt-install
+        with:
+          packages: imagemagick
+      - name: Open or update the pull request
+        if: needs.shots.outputs.changed == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.SCREENSHOTS_TOKEN || github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          new="$RUNNER_TEMP/new-shots"
+          scripts/site/compare-screenshots.sh --apply --prune "$new"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git add docs/images
+          git commit -m "docs: retake screenshots" \
+            -m "Retaken by the screenshots workflow from ${SHA}."
+          git push --force origin "$BRANCH"
+          {
+            echo "Screenshots retaken from \`${SHA}\` by the screenshots workflow."
+            echo
+            echo "Images that changed (more than the fuzz and pixel tolerance of \`scripts/site/compare-screenshots.sh\`):"
+            echo
+            sed 's/^\([a-z]*\) \(.*\)$/- \1: `\2`/' "$new/changes.txt"
+            echo
+            echo "Look at the images before merging. If CI did not start on this pull request, close and reopen it."
+          } > "$RUNNER_TEMP/body.md"
+          number=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh pr edit "$number" --title "docs: retake screenshots" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr create --base master --head "$BRANCH" \
+              --title "docs: retake screenshots" --body-file "$RUNNER_TEMP/body.md"
+          fi
