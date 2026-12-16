@@ -242,6 +242,12 @@ impl Sequencer {
         Some((p.section, bar_no as u32 + 1, beat_no as u32 + 1))
     }
 
+    /// The playing section and the tick reached in it.
+    pub fn tick(&self) -> Option<(Section, u32)> {
+        let p = self.playing?;
+        Some((p.section, p.pos.max(0.0) as u32))
+    }
+
     /// Carries out what the transport decided, at `frame` of the chunk.
     pub fn act(&mut self, action: Action, frame: usize, out: &mut Output) {
         match action {

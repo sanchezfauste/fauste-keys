@@ -111,6 +111,8 @@ pub struct AppSnapshot {
     pub front: Front,
     /// The rotary inserts' shared speed switch.
     pub rotary_fast: bool,
+    /// The style editor, while open (Phase 7).
+    pub editor: Option<Arc<crate::editor::EditorView>>,
     /// The CLAP instruments the last scan found.
     pub plugins: Arc<Vec<PluginEntry>>,
     /// Grows when a scan changes `plugins`, so the services thread knows
@@ -205,6 +207,7 @@ impl Default for AppSnapshot {
             song_solos: 0,
             front: Front::Style,
             rotary_fast: false,
+            editor: None,
             plugins: Arc::new(Vec::new()),
             plugins_revision: 0,
             plugin_scan_running: false,

@@ -14,6 +14,7 @@ notice-plugin-failed = { $file }: the plugin did not start ({ $detail }); the pa
 notice-plugin-stopped = { $file }: the plugin stopped or was too slow; the part plays its sampler sound
 notice-plugin-window = { $file }: the plugin's window did not open ({ $detail })
 notice-recording-failed = { $file }: the recording failed ({ $detail }); what was recorded is kept
+notice-style-not-saved = { $file }: the style was not saved ({ $detail })
 notice-permission-denied = { $file }: no permission to read it
 notice-damaged = { $file }: was damaged; a copy was kept and the defaults are used
 

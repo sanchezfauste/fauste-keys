@@ -9,6 +9,7 @@ mod arp;
 mod audio;
 mod bindings;
 mod conductor;
+mod editor;
 mod keyboard;
 mod loader;
 mod mic;

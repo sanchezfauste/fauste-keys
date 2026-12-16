@@ -73,6 +73,8 @@ pub enum LoadError {
     /// A recording could not be made or written (Phase 6), and why; what
     /// was written is kept.
     RecordingFailed(String),
+    /// The edited style could not be written (the system's text).
+    StyleNotSaved(String),
     /// The microphone could not be opened (Phase 6), and why.
     MicFailed(String),
 }
@@ -96,6 +98,7 @@ impl std::fmt::Display for LoadError {
             LoadError::PluginStopped => f.write_str("the plugin stopped or was too slow"),
             LoadError::PluginWindow(e) => write!(f, "the plugin's window did not open: {e}"),
             LoadError::RecordingFailed(e) => write!(f, "the recording failed: {e}"),
+            LoadError::StyleNotSaved(e) => write!(f, "the style was not saved: {e}"),
             LoadError::MicFailed(e) => write!(f, "the microphone did not open: {e}"),
         }
     }

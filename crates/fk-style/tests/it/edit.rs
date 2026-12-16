@@ -278,3 +278,12 @@ fn r64_a_parts_setup_is_set_and_read() {
     assert_eq!(on_bass, 7);
     kept(&s).unwrap();
 }
+
+#[test]
+fn r62_a_parts_notes_are_read_back_as_recorded() {
+    let mut s = fresh();
+    let played = [note(0, 480, 40), note(960, 1440, 43)];
+    record(&mut s, MAIN_A, 2, &played, RecordMode::Replace);
+    assert_eq!(fk_style::edit::part_notes(&s, MAIN_A, 2), played.to_vec());
+    assert!(fk_style::edit::part_notes(&s, MAIN_A, 3).is_empty());
+}

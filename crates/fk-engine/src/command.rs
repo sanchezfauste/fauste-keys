@@ -40,6 +40,10 @@ pub enum RenderCommand {
     /// queues (Phase 6, R41), or stops; the tap it replaces leaves through
     /// the garbage queue.
     Record(Option<Box<crate::recorder::RecordTap>>),
+    /// The style editor records an accompaniment part (Phase 7, R62): the
+    /// keys sound on that part's channel instead of the keyboard parts,
+    /// and come back as [`RenderEvent::EditorNote`]; `None` ends it.
+    SetEditorTap(Option<u8>),
     /// Each channel group's MIDI output route (Phase 6, R44): keyboard,
     /// accompaniment, song.
     SetMidiOut([fk_model::config::MidiOutRoute; 3]),
@@ -152,6 +156,12 @@ pub enum RenderEvent {
     /// A part's plugin missed too many blocks in a row: fall back to the
     /// sampler.
     PluginDropped(KeyboardPart),
+    /// A key played for the style editor, at `tick` of the playing Main
+    /// section (R62).
+    EditorNote {
+        tick: u32,
+        msg: MidiMessage,
+    },
 }
 
 /// Something the render let go of. The conductor drops it, never the

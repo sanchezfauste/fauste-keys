@@ -208,6 +208,53 @@ pub fn record(
     sort_events(&mut data.events);
 }
 
+/// The notes of `part` of `section`, paired (a note-on with the next
+/// note-off of its key), in start order.
+pub fn part_notes(style: &Style, section: Section, part: u8) -> Vec<RecordedNote> {
+    let ch = channel_of(part);
+    let Some(data) = style.section(section) else {
+        return Vec::new();
+    };
+    let mut open: [Option<(u32, u8)>; 128] = [None; 128];
+    let mut out = Vec::new();
+    for e in &data.events {
+        let StyleEventKind::Channel(m) = e.kind else {
+            continue;
+        };
+        let (key, vel) = match m {
+            MidiMessage::NoteOn { ch: c, key, vel } if c == ch => (key, vel),
+            MidiMessage::NoteOff { ch: c, key, .. } if c == ch => (key, 0),
+            _ => continue,
+        };
+        let Some(slot) = open.get_mut(usize::from(key & 127)) else {
+            continue;
+        };
+        if let Some((start, v)) = slot.take() {
+            out.push(RecordedNote {
+                start,
+                end: e.tick,
+                key,
+                vel: v,
+            });
+        }
+        if vel > 0 {
+            *slot = Some((e.tick, vel));
+        }
+    }
+    for (key, slot) in open.iter().enumerate() {
+        if let Some((start, vel)) = slot {
+            out.push(RecordedNote {
+                start: *start,
+                end: data.length_ticks,
+                key: key as u8,
+                vel: *vel,
+            });
+        }
+    }
+    out.sort_by_key(|n| (n.start, n.key));
+    out
+}
+
 /// Gives `section` a chord-table group of its own (a copy of the one it
 /// shares, or of the defaults) and returns its index.
 fn own_group(style: &mut Style, section: Section) -> usize {

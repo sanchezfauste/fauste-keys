@@ -1,0 +1,268 @@
+//! The style editor in the engine (Phase 7 design §7.4, R61–R65).
+
+use fk_engine::ACCOMPANIMENT;
+use fk_engine::conductor::Command;
+use fk_engine::editor::{EditorEdit, RecordTarget};
+use fk_midi::MidiMessage;
+use fk_model::config::{Config, Grid};
+use fk_model::section::{Section, Variation};
+use fk_style::edit::{PartSetup, RecordMode};
+
+use crate::conductor::Rig;
+use crate::support::style_file;
+
+const MAIN_A: Section = Section::Main(Variation::A);
+const MAIN_B: Section = Section::Main(Variation::B);
+
+fn rig() -> Rig {
+    let mut cfg = Config::default();
+    cfg.editor.count_in_bars = 0;
+    cfg.editor.quantise = Grid::Sixteenth;
+    Rig::new(cfg)
+}
+
+fn steps(rig: &mut Rig, n: usize) {
+    for _ in 0..n {
+        rig.tick(3);
+    }
+}
+
+fn new(rig: &mut Rig) {
+    rig.send(Command::EditorNew {
+        tempo: 12_000,
+        meter: (4, 4),
+        sections: vec![(MAIN_A, 1), (MAIN_B, 2)],
+    });
+    steps(rig, 2);
+}
+
+fn key(rig: &mut Rig, key: u8, on: bool) {
+    let message = if on {
+        MidiMessage::NoteOn {
+            ch: 0,
+            key,
+            vel: 100,
+        }
+    } else {
+        MidiMessage::NoteOff { ch: 0, key, vel: 0 }
+    };
+    assert!(
+        rig.input
+            .push(fk_engine::InputEvent {
+                message,
+                arrival_us: 0
+            })
+            .is_ok()
+    );
+}
+
+#[test]
+fn r61_a_new_style_opens_in_the_editor_and_plays() {
+    let mut rig = rig();
+    new(&mut rig);
+    let snap = rig.snap();
+    let e = snap.editor.as_ref().expect("editor open");
+    let bars: Vec<(Section, u32)> = e.sections.iter().map(|s| (s.section, s.bars)).collect();
+    assert_eq!(bars, vec![(MAIN_A, 1), (MAIN_B, 2)]);
+    assert_eq!(e.path, None);
+    assert!(snap.style.is_some());
+}
+
+#[test]
+fn r61_r65_a_copy_is_saved_elsewhere_and_the_original_is_untouched() {
+    let mut rig = rig();
+    let bytes = style_file();
+    let original = rig.file("A.sty", &bytes);
+    rig.send(Command::OpenStyle(original.clone()));
+    steps(&mut rig, 2);
+    rig.send(Command::EditorCopy);
+    steps(&mut rig, 2);
+    let snap = rig.snap();
+    let e = snap.editor.as_ref().expect("editor open");
+    assert_eq!(e.path, None);
+    rig.send(Command::Editor(EditorEdit::SetBars {
+        section: e.sections[0].section,
+        bars: 3,
+    }));
+    let target = original.with_file_name("Copy.sty");
+    rig.send(Command::EditorSave(target.clone()));
+    steps(&mut rig, 3);
+    assert_eq!(std::fs::read(&original).ok(), Some(bytes));
+    let saved = std::fs::read(&target).unwrap_or_default();
+    let back = fk_style::parse_style(&saved, 1 << 24).expect("saved style parses");
+    let first = &back.sections[0];
+    assert_eq!(
+        first.length_ticks,
+        3 * 4 * u32::from(back.ticks_per_quarter)
+    );
+    let snap = rig.snap();
+    let e = snap.editor.as_ref().expect("editor open");
+    assert_eq!(e.path.as_deref(), Some(target.as_path()));
+    assert!(!e.dirty);
+}
+
+#[test]
+fn r62_recording_plays_the_parts_sound_and_writes_quantised_notes() {
+    let mut rig = rig();
+    new(&mut rig);
+    rig.r.clear_event_log();
+    rig.send(Command::EditorRecord(Some(RecordTarget {
+        section: MAIN_A,
+        part: 2,
+        mode: RecordMode::Replace,
+    })));
+    steps(&mut rig, 2);
+    // A key struck near the start and held about an eighth.
+    key(&mut rig, 40, true);
+    steps(&mut rig, 92);
+    key(&mut rig, 40, false);
+    steps(&mut rig, 3);
+    // It sounded on the bass part's channel of the accompaniment.
+    assert!(
+        rig.r
+            .event_log()
+            .iter()
+            .any(|e| usize::from(e.group) == ACCOMPANIMENT
+                && matches!(e.msg, MidiMessage::NoteOn { ch: 10, key: 40, vel } if vel > 0))
+    );
+    rig.send(Command::EditorRecord(None));
+    steps(&mut rig, 2);
+    let snap = rig.snap();
+    let e = snap.editor.as_ref().expect("editor open");
+    assert!(e.recording.is_none());
+    assert!(e.dirty);
+    let notes = &e.sections[0].notes[2];
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    let n = notes[0];
+    assert_eq!(n.key, 40);
+    assert_eq!(n.start % 480, 0);
+    assert_eq!(n.end % 480, 0);
+    assert!(n.end > n.start);
+    assert!(e.sections[0].parts[2]);
+}
+
+#[test]
+fn r63_r64_edits_show_in_the_editor() {
+    let mut rig = rig();
+    new(&mut rig);
+    let setup = PartSetup {
+        program: 33,
+        ..PartSetup::default()
+    };
+    rig.send(Command::Editor(EditorEdit::SetPartSetup { part: 2, setup }));
+    rig.send(Command::Editor(EditorEdit::DeleteSection(MAIN_B)));
+    rig.send(Command::Editor(EditorEdit::AddSection {
+        section: Section::Ending(Variation::A),
+        bars: 2,
+    }));
+    steps(&mut rig, 2);
+    let snap = rig.snap();
+    let e = snap.editor.as_ref().expect("editor open");
+    assert_eq!(e.setups[2], setup);
+    let names: Vec<Section> = e.sections.iter().map(|s| s.section).collect();
+    assert_eq!(names, vec![MAIN_A, Section::Ending(Variation::A)]);
+}
+
+#[test]
+fn r63_a_part_is_copied_from_another_style() {
+    let mut rig = rig();
+    new(&mut rig);
+    let other = rig.file("B.sty", &style_file());
+    rig.send(Command::EditorOpenSource(other));
+    steps(&mut rig, 3);
+    let snap = rig.snap();
+    let e = snap.editor.as_ref().expect("editor open");
+    let from = e.source.as_ref().expect("source loaded");
+    let from_section = from.sections[0];
+    rig.send(Command::Editor(EditorEdit::CopyPart {
+        section: MAIN_A,
+        part: 0,
+        from_section,
+    }));
+    steps(&mut rig, 2);
+    let snap = rig.snap();
+    let e = snap.editor.as_ref().expect("editor open");
+    assert!(e.dirty);
+}
+
+#[test]
+fn r61_closing_the_editor_brings_the_library_style_back() {
+    let mut rig = rig();
+    let a = rig.file("A.sty", &style_file());
+    rig.send(Command::OpenStyle(a.clone()));
+    steps(&mut rig, 2);
+    new(&mut rig);
+    rig.send(Command::EditorClose);
+    steps(&mut rig, 3);
+    let snap = rig.snap();
+    assert!(snap.editor.is_none());
+    assert_eq!(snap.style.as_ref().map(|s| s.path.clone()), Some(a));
+}
+
+#[test]
+fn r62_the_count_in_is_heard_but_not_recorded() {
+    let mut cfg = Config::default();
+    cfg.editor.count_in_bars = 1;
+    cfg.editor.quantise = Grid::Quarter;
+    let mut rig = Rig::new(cfg);
+    new(&mut rig);
+    rig.send(Command::EditorRecord(Some(RecordTarget {
+        section: MAIN_A,
+        part: 5,
+        mode: RecordMode::Replace,
+    })));
+    steps(&mut rig, 2);
+    // During the count-in bar (two seconds at 120 BPM).
+    key(&mut rig, 60, true);
+    steps(&mut rig, 20);
+    key(&mut rig, 60, false);
+    steps(&mut rig, 20);
+    assert_eq!(
+        rig.h.telemetry.section(),
+        Section::Intro(Variation::A).index() as u32
+    );
+    // Into the recorded bar.
+    while rig.h.telemetry.section() != MAIN_A.index() as u32 {
+        steps(&mut rig, 1);
+    }
+    steps(&mut rig, 5);
+    key(&mut rig, 64, true);
+    steps(&mut rig, 30);
+    key(&mut rig, 64, false);
+    steps(&mut rig, 3);
+    rig.send(Command::EditorRecord(None));
+    steps(&mut rig, 2);
+    let snap = rig.snap();
+    let e = snap.editor.as_ref().expect("editor open");
+    let notes = &e.sections[0].notes[5];
+    assert_eq!(
+        notes.iter().map(|n| (n.key, n.start)).collect::<Vec<_>>(),
+        vec![(64, 0)]
+    );
+}
+
+#[test]
+fn r62_a_note_held_over_the_loops_end_ends_with_the_section() {
+    let mut rig = rig();
+    new(&mut rig);
+    rig.send(Command::EditorRecord(Some(RecordTarget {
+        section: MAIN_A,
+        part: 3,
+        mode: RecordMode::Replace,
+    })));
+    steps(&mut rig, 2);
+    // One bar of 120 BPM lasts two seconds: about 750 steps.
+    steps(&mut rig, 600);
+    key(&mut rig, 67, true);
+    steps(&mut rig, 300);
+    key(&mut rig, 67, false);
+    steps(&mut rig, 3);
+    rig.send(Command::EditorRecord(None));
+    steps(&mut rig, 2);
+    let snap = rig.snap();
+    let e = snap.editor.as_ref().expect("editor open");
+    let n = e.sections[0].notes[3].clone();
+    assert_eq!(n.len(), 1, "{n:?}");
+    assert_eq!(n[0].end, 4 * 1920);
+    assert!(n[0].start > 6 * 1920 / 2);
+}

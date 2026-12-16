@@ -14,6 +14,7 @@ notice-plugin-failed = { $file }: el plugin no se ha iniciado ({ $detail }); la 
 notice-plugin-stopped = { $file }: el plugin se ha detenido o iba demasiado lento; la parte suena con su sonido del sampler
 notice-plugin-window = { $file }: la ventana del plugin no se ha abierto ({ $detail })
 notice-recording-failed = { $file }: la grabación ha fallado ({ $detail }); se conserva lo grabado
+notice-style-not-saved = { $file }: el estilo no se ha guardado ({ $detail })
 notice-permission-denied = { $file }: no hay permiso para leerlo
 notice-damaged = { $file }: estaba dañado; se ha guardado una copia y se usan los valores por defecto
 
