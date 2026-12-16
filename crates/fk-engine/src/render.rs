@@ -208,6 +208,17 @@ fn editor_note(msg: MidiMessage, part: u8) -> Option<MidiMessage> {
     }
 }
 
+fn is_note_on(msg: MidiMessage) -> bool {
+    matches!(msg, MidiMessage::NoteOn { vel, .. } if vel > 0)
+}
+
+fn note_key(msg: MidiMessage) -> u8 {
+    match msg {
+        MidiMessage::NoteOn { key, .. } | MidiMessage::NoteOff { key, .. } => key,
+        _ => 0,
+    }
+}
+
 /// One bit per key held on the input.
 #[derive(Clone, Copy, Debug, Default)]
 struct HeldKeys([u64; 2]);
@@ -582,6 +593,13 @@ impl Render {
                         }
                     }
                 }
+                if self.editor_part.is_some() && part.is_none() {
+                    let at = match self.sequencer.tick() {
+                        Some((Section::Main(_), tick, lap)) => Some((tick, lap)),
+                        _ => None,
+                    };
+                    self.out.event(RenderEvent::EditorTapEnded(at));
+                }
                 self.editor_keys = HeldKeys::default();
                 self.editor_part = part;
             }
@@ -802,13 +820,16 @@ impl Render {
                 quarter_frames,
             };
             self.held_keys.note(e.message);
+            // A key the part does not hold (pressed before the
+            // recording began) is released where it sounds.
             if let Some(part) = self.editor_part
                 && let Some(msg) = editor_note(e.message, part)
+                && (is_note_on(msg) || self.editor_keys.held(note_key(msg)))
             {
                 self.editor_keys.note(msg);
                 self.out.emit(0, ACCOMPANIMENT, msg);
-                if let Some((Section::Main(_), tick)) = self.sequencer.tick() {
-                    self.out.event(RenderEvent::EditorNote { tick, msg });
+                if let Some((Section::Main(_), tick, lap)) = self.sequencer.tick() {
+                    self.out.event(RenderEvent::EditorNote { tick, lap, msg });
                 }
                 continue;
             }

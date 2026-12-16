@@ -388,6 +388,22 @@ fn table_of(from: &Style, section: Section, ch: u8) -> Option<RawChordTable> {
         .cloned()
 }
 
+/// `tick` of a style at `from` ticks a quarter, at `to` ticks a quarter.
+fn rescale(tick: u32, from: u16, to: u16) -> u32 {
+    if from == to || from == 0 {
+        return tick;
+    }
+    let t = (u64::from(tick) * u64::from(to) + u64::from(from) / 2) / u64::from(from);
+    u32::try_from(t).unwrap_or(u32::MAX)
+}
+
+fn rescaled(e: &StyleEvent, from: u16, to: u16) -> StyleEvent {
+    StyleEvent {
+        tick: rescale(e.tick, from, to),
+        kind: e.kind.clone(),
+    }
+}
+
 /// `part` of `from_section` in `from` takes the place of `part` of
 /// `section`: its events (cut at the section's end) and its chord table
 /// (R63). False when either section is missing.
@@ -402,6 +418,7 @@ pub fn copy_part(
     let Some(src) = from.section(from_section) else {
         return false;
     };
+    let tpq = style.ticks_per_quarter;
     let Some(data) = style.sections.iter_mut().find(|d| d.section == section) else {
         return false;
     };
@@ -410,7 +427,7 @@ pub fn copy_part(
         src.events
             .iter()
             .filter(|e| on_channel(&e.kind, ch) && e.tick <= src.length_ticks)
-            .cloned(),
+            .map(|e| rescaled(e, from.ticks_per_quarter, tpq)),
     );
     sort_events(&mut data.events);
     let len = data.length_ticks;
@@ -441,10 +458,11 @@ pub fn copy_section(
     };
     delete_section(style, as_section);
     style.available.insert(as_section);
+    let (f, t) = (from.ticks_per_quarter, style.ticks_per_quarter);
     style.sections.push(SectionData {
         section: as_section,
-        length_ticks: src.length_ticks,
-        events: src.events.clone(),
+        length_ticks: rescale(src.length_ticks, f, t),
+        events: src.events.iter().map(|e| rescaled(e, f, t)).collect(),
         channels: src.channels,
     });
     sort_sections(style);

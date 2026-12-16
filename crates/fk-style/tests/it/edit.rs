@@ -300,3 +300,47 @@ fn r64_a_new_style_starts_with_drum_kits_on_the_rhythm_parts() {
     assert_eq!(part_setup(&s, 2).program, 33);
     kept(&s).unwrap();
 }
+
+/// A one-bar Main B style at 480 ticks a quarter, with one quarter note
+/// on part 6.
+fn at_480() -> Style {
+    let mut from = new_style(12_000, (4, 4), &[(MAIN_B, 1)]);
+    from.ticks_per_quarter = 480;
+    for d in &mut from.sections {
+        d.length_ticks = 4 * 480;
+    }
+    record(
+        &mut from,
+        MAIN_B,
+        6,
+        &[note(480, 960, 72)],
+        RecordMode::Replace,
+    );
+    from
+}
+
+#[test]
+fn r63_a_part_copied_from_another_division_keeps_its_timing() {
+    let from = at_480();
+    let mut s = fresh();
+    assert!(copy_part(&mut s, MAIN_A, 6, &from, MAIN_B));
+    assert_eq!(
+        notes(&s, MAIN_A, 14),
+        vec![(1920, 72, true), (3840, 72, false)]
+    );
+    kept(&s).unwrap();
+}
+
+#[test]
+fn r63_a_section_copied_from_another_division_keeps_its_bars() {
+    let from = at_480();
+    let mut s = fresh();
+    assert!(copy_section(&mut s, &from, MAIN_B, MAIN_B));
+    let d = s.section(MAIN_B).unwrap();
+    assert_eq!(d.length_ticks, 4 * 1920);
+    assert_eq!(
+        notes(&s, MAIN_B, 14),
+        vec![(1920, 72, true), (3840, 72, false)]
+    );
+    kept(&s).unwrap();
+}

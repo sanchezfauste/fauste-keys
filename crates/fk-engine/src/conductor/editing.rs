@@ -36,7 +36,9 @@ impl Conductor {
             tempo: style.tempo,
             presets: 0,
         };
-        self.wanted_style = None;
+        // No library file is wanted now: one still loading arrives stale.
+        self.wanted_style = Some(PathBuf::new());
+        self.on_load = None;
         self.style = Some(info);
         self.presets.clear();
         self.style_sounds.clear();
@@ -179,23 +181,38 @@ impl Conductor {
                 self.request(Request::StartStop);
             }
             None => {
-                if !e.stop_recording() {
+                if e.recording.is_none() || e.stopping {
                     return;
                 }
-                let style = e.style.clone();
+                // Finished when the render says where playing stopped.
+                e.stopping = true;
                 self.send(RenderCommand::SetEditorTap(None));
-                self.request(Request::StopNow);
-                self.send(RenderCommand::SetChord(None));
-                self.play_edited(style);
             }
         }
         self.refresh_editor();
     }
 
-    pub(super) fn editor_note(&mut self, tick: u32, msg: MidiMessage) {
+    pub(super) fn editor_note(&mut self, tick: u32, lap: u32, msg: MidiMessage) {
         if let Some(r) = self.editor.as_mut().and_then(|e| e.recording.as_mut()) {
-            r.note(tick, msg);
+            r.note(tick, lap, msg);
         }
+    }
+
+    /// The render ended the tap at `at`: the recording is written.
+    pub(super) fn editor_recorded(&mut self, at: Option<(u32, u32)>) {
+        let Some(e) = &mut self.editor else {
+            return;
+        };
+        if !e.stopping {
+            return;
+        }
+        e.stopping = false;
+        e.stop_recording(at);
+        let style = e.style.clone();
+        self.request(Request::StopNow);
+        self.send(RenderCommand::SetChord(None));
+        self.play_edited(style);
+        self.refresh_editor();
     }
 
     pub(super) fn editor_save(&mut self, path: PathBuf) {

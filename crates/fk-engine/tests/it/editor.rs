@@ -293,3 +293,130 @@ fn r62_the_click_goes_on_while_the_section_loops() {
     assert!(clicks.len() >= 6, "{clicks:?}");
     assert!(clicks.iter().all(|ch| *ch == 8), "{clicks:?}");
 }
+
+#[test]
+fn r62_a_key_held_when_recording_starts_is_released_on_the_keyboard() {
+    let mut rig = rig();
+    new(&mut rig);
+    key(&mut rig, 60, true);
+    steps(&mut rig, 3);
+    rig.r.clear_event_log();
+    rig.send(Command::EditorRecord(Some(RecordTarget {
+        section: MAIN_A,
+        part: 2,
+        mode: RecordMode::Replace,
+    })));
+    steps(&mut rig, 3);
+    key(&mut rig, 60, false);
+    steps(&mut rig, 3);
+    let log = rig.r.event_log();
+    assert!(
+        log.iter()
+            .any(|e| usize::from(e.group) == fk_engine::KEYBOARD
+                && matches!(
+                    e.msg,
+                    MidiMessage::NoteOff { key: 60, .. }
+                        | MidiMessage::NoteOn {
+                            key: 60,
+                            vel: 0,
+                            ..
+                        }
+                ))
+    );
+    assert!(!log.iter().any(|e| usize::from(e.group) == ACCOMPANIMENT
+        && matches!(
+            e.msg,
+            MidiMessage::NoteOff {
+                ch: 10,
+                key: 60,
+                ..
+            }
+        )));
+}
+
+#[test]
+fn r62_a_key_held_at_stop_ends_where_playing_stopped() {
+    let mut rig = rig();
+    new(&mut rig);
+    rig.send(Command::EditorRecord(Some(RecordTarget {
+        section: MAIN_A,
+        part: 5,
+        mode: RecordMode::Replace,
+    })));
+    steps(&mut rig, 3);
+    key(&mut rig, 60, true);
+    // About 4,000 ticks (two quarters a second, 1920 ticks a quarter).
+    steps(&mut rig, 400);
+    rig.send(Command::EditorRecord(None));
+    steps(&mut rig, 3);
+    key(&mut rig, 60, false);
+    steps(&mut rig, 2);
+    let snap = rig.snap();
+    let e = snap.editor.as_ref().expect("editor open");
+    assert!(e.recording.is_none());
+    let n = e.sections[0].notes[5].clone();
+    assert_eq!(n.len(), 1, "{n:?}");
+    assert!(n[0].end > 3500 && n[0].end < 4800, "{n:?}");
+}
+
+fn edited_style_plays(rig: &Rig) -> bool {
+    let snap = rig.snap();
+    snap.editor.is_some()
+        && snap.style.as_ref().is_some_and(|s| {
+            s.name
+                == snap
+                    .editor
+                    .as_ref()
+                    .map(|e| e.name.clone())
+                    .unwrap_or_default()
+        })
+}
+
+#[test]
+fn r61_a_library_style_loading_when_the_editor_opens_does_not_replace_it() {
+    let mut rig = rig();
+    let a = rig.file("A.sty", &style_file());
+    rig.send(Command::OpenStyle(a));
+    new(&mut rig);
+    steps(&mut rig, 3);
+    assert!(edited_style_plays(&rig));
+}
+
+#[test]
+fn r61_library_styles_and_previews_wait_for_the_editor_to_close() {
+    let mut rig = rig();
+    new(&mut rig);
+    let b = rig.file("B.sty", &style_file());
+    rig.send(Command::OpenStyle(b.clone()));
+    steps(&mut rig, 3);
+    assert!(edited_style_plays(&rig));
+    rig.send(Command::Preview(Some(b)));
+    steps(&mut rig, 3);
+    assert!(edited_style_plays(&rig));
+    assert_eq!(rig.snap().preview, None);
+}
+
+#[test]
+fn r62_no_song_opens_while_recording() {
+    let mut rig = rig();
+    new(&mut rig);
+    rig.send(Command::EditorRecord(Some(RecordTarget {
+        section: MAIN_A,
+        part: 2,
+        mode: RecordMode::Replace,
+    })));
+    steps(&mut rig, 2);
+    let song = rig.file(
+        "S.mid",
+        &crate::support::song_bytes(&[(0, vec![0x90, 60, 100]), (480, vec![0x80, 60, 0])]),
+    );
+    rig.send(Command::OpenSong(song));
+    steps(&mut rig, 3);
+    assert!(rig.snap().song.is_none());
+    assert!(
+        rig.snap()
+            .editor
+            .as_ref()
+            .is_some_and(|e| e.recording.is_some())
+    );
+}

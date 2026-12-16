@@ -2018,6 +2018,13 @@ impl Conductor {
     }
 
     fn open_song(&mut self, path: PathBuf) {
+        if self.editor.as_ref().is_some_and(|e| e.recording.is_some()) {
+            tracing::info!(
+                "{}: not opened while the style editor records",
+                path.display()
+            );
+            return;
+        }
         // A song and a style preview never play together.
         self.end_preview(true);
         if self.wanted_song.as_ref() == Some(&path) && self.loading.contains(&path) {
@@ -2075,6 +2082,14 @@ impl Conductor {
     }
 
     fn open_style(&mut self, path: PathBuf) {
+        if self.editor.is_some() {
+            // The editor owns the style until it closes (R61).
+            tracing::info!(
+                "{}: not opened while the style editor is open",
+                path.display()
+            );
+            return;
+        }
         self.wanted_style = Some(path.clone());
         self.loading.push(path.clone());
         self.loader.submit(Job::Style {
@@ -2088,6 +2103,13 @@ impl Conductor {
     }
 
     fn start_preview(&mut self, path: PathBuf) {
+        if self.editor.is_some() {
+            tracing::info!(
+                "preview of {} refused: the style editor is open",
+                path.display()
+            );
+            return;
+        }
         let running = self.link.telemetry.section() != u32::MAX;
         if running && !self.previewing() {
             tracing::info!(
@@ -2367,8 +2389,12 @@ impl Conductor {
     }
 
     fn render_event(&mut self, e: RenderEvent) {
-        if let RenderEvent::EditorNote { tick, msg } = e {
-            self.editor_note(tick, msg);
+        if let RenderEvent::EditorNote { tick, lap, msg } = e {
+            self.editor_note(tick, lap, msg);
+            return;
+        }
+        if let RenderEvent::EditorTapEnded(at) = e {
+            self.editor_recorded(at);
             return;
         }
         if let RenderEvent::PluginDropped(part) = e {

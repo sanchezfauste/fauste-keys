@@ -8,7 +8,7 @@ use std::sync::Arc;
 use fk_midi::MidiMessage;
 use fk_model::chord::Chord;
 use fk_model::section::{Section, Variation};
-use fk_style::edit::{self, bar_ticks, part_notes, part_setup, quantise};
+use fk_style::edit::{self, bar_ticks, part_notes, part_setup};
 pub use fk_style::edit::{PartSetup, RecordMode, RecordedNote};
 use fk_style::{SectionData, Style, StyleEvent, StyleEventKind};
 
@@ -99,14 +99,14 @@ pub struct EditorView {
 }
 
 /// A recording in progress: the notes played on the looping section.
+/// Times are absolute (lap × length + tick), so a note may cross the
+/// loop's end and a start snaps to the next lap's downbeat.
 pub(crate) struct Recording {
     pub target: RecordTarget,
-    grid: u32,
-    len: u32,
-    /// Each key's start, velocity and the lap it began in.
-    open: [Option<(u32, u8, u32)>; 128],
-    laps: u32,
-    last: u32,
+    grid: u64,
+    len: u64,
+    /// Each key's snapped absolute start and velocity.
+    open: [Option<(u64, u8)>; 128],
     notes: Vec<RecordedNote>,
 }
 
@@ -114,74 +114,64 @@ impl Recording {
     fn new(target: RecordTarget, grid: u32, len: u32) -> Recording {
         Recording {
             target,
-            grid,
-            len: len.max(1),
+            grid: u64::from(grid),
+            len: u64::from(len.max(1)),
             open: [None; 128],
-            laps: 0,
-            last: 0,
             notes: Vec::new(),
         }
     }
 
-    fn end_of(&self, start: u32, began: u32, tick: u32) -> u32 {
-        if self.laps > began {
-            // Held over the loop's end: it ends with the section.
-            return self.len;
-        }
-        let min = start.saturating_add(self.grid.max(1));
-        quantise(tick, self.grid).max(min).min(self.len)
+    fn at(&self, tick: u32, lap: u32) -> u64 {
+        u64::from(lap) * self.len + u64::from(tick)
     }
 
-    /// A message played at `tick` of the section.
-    pub fn note(&mut self, tick: u32, msg: MidiMessage) {
-        if tick < self.last {
-            self.laps += 1;
-        }
-        self.last = tick;
+    fn snap(&self, at: u64) -> u64 {
+        at.saturating_add(self.grid / 2)
+            .checked_div(self.grid)
+            .map_or(at, |n| n * self.grid)
+    }
+
+    /// The note from `start` (snapped, absolute) to `at`: placed in the
+    /// section, at least a grid step long, ending with the section when
+    /// held over its end.
+    fn close(&mut self, key: u8, start: u64, vel: u8, at: u64) {
+        let begin = start % self.len;
+        let length = self.snap(at).saturating_sub(start).max(self.grid.max(1));
+        let end = begin.saturating_add(length).min(self.len);
+        self.notes.push(RecordedNote {
+            start: u32::try_from(begin).unwrap_or(0),
+            end: u32::try_from(end).unwrap_or(u32::MAX),
+            key,
+            vel,
+        });
+    }
+
+    /// A message played at `tick` of the section's `lap`-th pass.
+    pub fn note(&mut self, tick: u32, lap: u32, msg: MidiMessage) {
         let (key, vel) = match msg {
-            MidiMessage::NoteOn { key, vel, .. } => (key, vel),
-            MidiMessage::NoteOff { key, .. } => (key, 0),
+            MidiMessage::NoteOn { key, vel, .. } => (key & 127, vel),
+            MidiMessage::NoteOff { key, .. } => (key & 127, 0),
             _ => return,
         };
-        let laps = self.laps;
-        let Some(slot) = self.open.get_mut(usize::from(key & 127)) else {
-            return;
-        };
-        let held = slot.take();
-        if let Some((start, v, began)) = held {
-            let end = self.end_of(start, began, tick);
-            self.notes.push(RecordedNote {
-                start,
-                end,
-                key,
-                vel: v,
-            });
+        let at = self.at(tick, lap);
+        if let Some((start, v)) = self.open.get_mut(usize::from(key)).and_then(Option::take) {
+            self.close(key, start, v, at);
         }
         if vel > 0 {
-            let mut start = quantise(tick, self.grid);
-            if start >= self.len {
-                start = 0;
-            }
-            if let Some(slot) = self.open.get_mut(usize::from(key & 127)) {
-                *slot = Some((start, vel, laps));
+            let start = self.snap(at);
+            if let Some(slot) = self.open.get_mut(usize::from(key)) {
+                *slot = Some((start, vel));
             }
         }
     }
 
-    /// The notes played, keys still held ending where the playing stopped.
-    fn finish(mut self) -> (RecordTarget, Vec<RecordedNote>) {
-        let last = self.last;
+    /// The notes played; keys still held end at `stop` (tick and lap where
+    /// playing stopped), or a grid step after they began when unknown.
+    fn finish(mut self, stop: Option<(u32, u32)>) -> (RecordTarget, Vec<RecordedNote>) {
         for key in 0..128u8 {
-            if let Some((start, vel, began)) =
-                self.open.get_mut(usize::from(key)).and_then(Option::take)
-            {
-                let end = self.end_of(start, began, last);
-                self.notes.push(RecordedNote {
-                    start,
-                    end,
-                    key,
-                    vel,
-                });
+            if let Some((start, vel)) = self.open.get_mut(usize::from(key)).and_then(Option::take) {
+                let at = stop.map_or(start, |(t, l)| self.at(t, l));
+                self.close(key, start, vel, at);
             }
         }
         (self.target, self.notes)
@@ -222,6 +212,8 @@ pub(crate) struct Editor {
     /// The library style to load again when the editor closes.
     pub restore: Option<PathBuf>,
     pub recording: Option<Recording>,
+    /// The recording ends: waiting for the render to say where.
+    pub stopping: bool,
 }
 
 impl Editor {
@@ -235,6 +227,7 @@ impl Editor {
             source_loading: None,
             restore,
             recording: None,
+            stopping: false,
         }
     }
 
@@ -312,13 +305,13 @@ impl Editor {
         true
     }
 
-    /// Ends the recording and writes what was played; whether there was
-    /// one.
-    pub fn stop_recording(&mut self) -> bool {
+    /// Ends the recording, keys still held ending at `stop`, and writes
+    /// what was played; whether there was one.
+    pub fn stop_recording(&mut self, stop: Option<(u32, u32)>) -> bool {
         let Some(r) = self.recording.take() else {
             return false;
         };
-        let (target, notes) = r.finish();
+        let (target, notes) = r.finish(stop);
         edit::record(
             &mut self.style,
             target.section,
@@ -434,5 +427,70 @@ impl Editor {
             }),
             recording: self.recording.as_ref().map(|r| r.target),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LEN: u32 = 7680;
+
+    fn rec() -> Recording {
+        Recording::new(
+            RecordTarget {
+                section: Section::Main(Variation::A),
+                part: 2,
+                mode: RecordMode::Replace,
+            },
+            480,
+            LEN,
+        )
+    }
+
+    fn on(key: u8) -> MidiMessage {
+        MidiMessage::NoteOn {
+            ch: 0,
+            key,
+            vel: 90,
+        }
+    }
+
+    fn off(key: u8) -> MidiMessage {
+        MidiMessage::NoteOff { ch: 0, key, vel: 0 }
+    }
+
+    fn spans(notes: &[RecordedNote]) -> Vec<(u8, u32, u32)> {
+        let mut v: Vec<_> = notes.iter().map(|n| (n.key, n.start, n.end)).collect();
+        v.sort_unstable();
+        v
+    }
+
+    #[test]
+    fn r62_a_downbeat_played_early_is_a_short_note_at_the_start() {
+        let mut r = rec();
+        r.note(LEN - 80, 0, on(40));
+        r.note(200, 1, off(40));
+        let (_, notes) = r.finish(None);
+        assert_eq!(spans(&notes), vec![(40, 0, 480)]);
+    }
+
+    #[test]
+    fn r62_a_note_held_over_a_wrap_with_no_event_between_ends_with_the_section() {
+        let mut r = rec();
+        r.note(1000, 0, on(40));
+        r.note(1500, 1, on(43));
+        r.note(1600, 1, off(40));
+        r.note(1900, 1, off(43));
+        let (_, notes) = r.finish(None);
+        assert_eq!(spans(&notes), vec![(40, 960, LEN), (43, 1440, 1920)]);
+    }
+
+    #[test]
+    fn r62_a_key_held_at_stop_ends_where_playing_stopped() {
+        let mut r = rec();
+        r.note(0, 0, on(40));
+        let (_, notes) = r.finish(Some((3840, 0)));
+        assert_eq!(spans(&notes), vec![(40, 0, 3840)]);
     }
 }

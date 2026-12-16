@@ -157,11 +157,15 @@ pub enum RenderEvent {
     /// sampler.
     PluginDropped(KeyboardPart),
     /// A key played for the style editor, at `tick` of the playing Main
-    /// section (R62).
+    /// section's `lap`-th pass (R62).
     EditorNote {
         tick: u32,
+        lap: u32,
         msg: MidiMessage,
     },
+    /// The style editor's tap ended, where the Main section had reached
+    /// (tick and lap), if it was playing.
+    EditorTapEnded(Option<(u32, u32)>),
 }
 
 /// Something the render let go of. The conductor drops it, never the
