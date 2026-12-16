@@ -1,5 +1,6 @@
-//! The on-screen keyboard (spec §6.2): 88 keys, A0–C8, held keys lit, the
-//! chord zone tinted, and the split point dragged along a handle under it.
+//! The on-screen keyboard (spec §6.2): 88 keys, A0–C8, held keys sink and
+//! light, the chord zone tinted, and the split point dragged along a handle
+//! under it.
 //! It plays with the mouse: press a key, drag across to glide, and the
 //! lower on the key, the louder.
 
@@ -71,6 +72,28 @@ pub fn key_rect(board: Rect, note: u8) -> Option<Rect> {
     })
 }
 
+/// How much of the board's height a held white key's front tilts away.
+const WHITE_SINK: f32 = 0.035;
+/// How much of the board's height a held black key's front tilts away.
+const BLACK_SINK: f32 = 0.04;
+
+/// The visible face of `note` while held: as on a piano the key tilts
+/// down, so its front shows less (at least a point, on a key at least
+/// two points long; never past the key).
+/// `None` outside the 88 keys.
+pub fn held_face(board: Rect, note: u8) -> Option<Rect> {
+    let r = key_rect(board, note)?;
+    let sink = if is_black(note) {
+        BLACK_SINK
+    } else {
+        WHITE_SINK
+    };
+    let bottom = (r.bottom() - (board.height() * sink).max(1.0))
+        .max(r.top() + 1.0)
+        .min(r.bottom());
+    Some(Rect::from_min_max(r.min, pos2(r.right(), bottom)))
+}
+
 const IVORY: Color32 = Color32::from_rgb(247, 245, 238);
 const EBONY: Color32 = Color32::from_rgb(14, 14, 16);
 const EBONY_TOP: Color32 = Color32::from_rgb(26, 26, 29);
@@ -83,16 +106,28 @@ fn corner(r: f32) -> u8 {
     r.round().clamp(0.0, 255.0) as u8
 }
 
-/// Fills `rect` with a vertical gradient from `top` to `bottom`.
-fn gradient(painter: &Painter, rect: Rect, top: Color32, bottom: Color32) {
+/// Fills `rect` with a gradient between its corners' colours, given
+/// clockwise from the top left.
+fn shade(painter: &Painter, rect: Rect, corners: [Color32; 4]) {
+    let [tl, tr, br, bl] = corners;
     let mut mesh = Mesh::default();
-    mesh.colored_vertex(rect.left_top(), top);
-    mesh.colored_vertex(rect.right_top(), top);
-    mesh.colored_vertex(rect.right_bottom(), bottom);
-    mesh.colored_vertex(rect.left_bottom(), bottom);
+    mesh.colored_vertex(rect.left_top(), tl);
+    mesh.colored_vertex(rect.right_top(), tr);
+    mesh.colored_vertex(rect.right_bottom(), br);
+    mesh.colored_vertex(rect.left_bottom(), bl);
     mesh.add_triangle(0, 1, 2);
     mesh.add_triangle(0, 2, 3);
     painter.add(Shape::mesh(mesh));
+}
+
+/// Fills `rect` with a vertical gradient from `top` to `bottom`.
+fn gradient(painter: &Painter, rect: Rect, top: Color32, bottom: Color32) {
+    shade(painter, rect, [top, top, bottom, bottom]);
+}
+
+/// Fills `rect` with a horizontal gradient from `left` to `right`.
+fn hgradient(painter: &Painter, rect: Rect, left: Color32, right: Color32) {
+    shade(painter, rect, [left, right, right, left]);
 }
 
 pub fn key_center_x(board: Rect, note: u8) -> f32 {
@@ -240,32 +275,55 @@ impl KeyboardView {
                 self.lit.push(note);
             }
             let r = r.shrink2(vec2(0.5, 0.0));
+            // A held key tilts down: its face is shorter, and the case
+            // shows in the gap it leaves at the front.
+            let face = if down {
+                held_face(board, note).map_or(r, |f| f.shrink2(vec2(0.5, 0.0)))
+            } else {
+                r
+            };
             let fill = if down {
-                theme::ACCENT
+                tint(note, IVORY).lerp_to_gamma(theme::ACCENT, 0.6)
             } else {
                 tint(note, IVORY)
             };
-            painter.rect_filled(r, round, fill);
-            // The front edge, a little darker, as the key rounds off; a
-            // held key sinks and shows less of it.
-            let lip = if down { 0.015 } else { 0.035 };
-            gradient(
-                &painter,
-                Rect::from_min_max(pos2(r.left(), r.bottom() - h * lip), r.max),
-                Color32::TRANSPARENT,
-                Color32::from_black_alpha(45),
-            );
+            painter.rect_filled(face, round, fill);
+            if down {
+                // The keys beside it stand higher and shade its sides.
+                let side = w * 0.12;
+                let shade = Color32::from_black_alpha(70);
+                hgradient(
+                    &painter,
+                    Rect::from_min_size(face.min, vec2(side, face.height())),
+                    shade,
+                    Color32::TRANSPARENT,
+                );
+                hgradient(
+                    &painter,
+                    Rect::from_min_max(pos2(face.right() - side, face.top()), face.max),
+                    Color32::TRANSPARENT,
+                    shade,
+                );
+            } else {
+                // The front edge, a little darker, as the key rounds off.
+                gradient(
+                    &painter,
+                    Rect::from_min_max(pos2(face.left(), face.bottom() - h * 0.035), face.max),
+                    Color32::TRANSPARENT,
+                    Color32::from_black_alpha(45),
+                );
+            }
             // The shade under the fallboard, deeper on a held key.
             let (depth, alpha) = if down { (0.3, 110) } else { (0.18, 60) };
             gradient(
                 &painter,
-                Rect::from_min_size(r.min, vec2(r.width(), h * depth)),
+                Rect::from_min_size(face.min, vec2(face.width(), h * depth)),
                 Color32::from_black_alpha(alpha),
                 Color32::TRANSPARENT,
             );
             if note == 60 {
                 painter.circle_filled(
-                    Pos2::new(r.center().x, r.bottom() - w * 0.6),
+                    Pos2::new(face.center().x, face.bottom() - w * 0.6),
                     w * 0.12,
                     theme::NEUTRAL_500,
                 );
@@ -285,8 +343,21 @@ impl KeyboardView {
                 corner(w * 0.15),
                 Color32::from_black_alpha(if down { 40 } else { 80 }),
             );
+            // A held key tilts down: its face is shorter, and the gap it
+            // leaves at the front is in its own shadow.
+            let r = if down {
+                let face = held_face(board, note).unwrap_or(r);
+                painter.rect_filled(
+                    Rect::from_min_max(pos2(r.left(), face.bottom() - 1.0), r.max),
+                    round,
+                    CASE,
+                );
+                face
+            } else {
+                r
+            };
             let body = if down {
-                theme::ACCENT.gamma_multiply(0.55)
+                tint(note, EBONY).lerp_to_gamma(theme::ACCENT, 0.55)
             } else {
                 tint(note, EBONY)
             };
@@ -299,7 +370,10 @@ impl KeyboardView {
                 pos2(r.right() - w * 0.07, r.bottom() - r.height() * slope),
             );
             let (top, bottom) = if down {
-                (theme::ACCENT.gamma_multiply(0.7), theme::ACCENT)
+                (
+                    tint(note, EBONY_TOP).lerp_to_gamma(theme::ACCENT, 0.45),
+                    tint(note, EBONY_SHEEN).lerp_to_gamma(theme::ACCENT, 0.65),
+                )
             } else {
                 (tint(note, EBONY_TOP), tint(note, EBONY_SHEEN))
             };
