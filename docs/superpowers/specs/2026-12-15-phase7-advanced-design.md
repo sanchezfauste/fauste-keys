@@ -217,6 +217,29 @@ allocation-free render code sized from configuration.
   writer; reading back what it wrote gives the same `Style`
   (round-trip tested, and fuzzed with the parser).
 
+### As built (plan 7.4)
+
+- `fk_style::write_style` writes a style back (format 0, the setup under
+  `SInt`, a marker per section on a bar line, then `CASM` and the file's
+  other chunks, kept in `Style::extra_chunks`); the style corpus reads
+  back unchanged and the style fuzz target checks the round trip.
+- `fk_style::edit` holds the edits as pure functions (R61–R64);
+  `RawChordTable::encode` writes a generation-2 record. A new style
+  starts with drum kits on the rhythm parts and General MIDI sounds on
+  the others, so its click and drums sound as drums.
+- The conductor owns the editor (`Command::EditorNew`, `EditorCopy`,
+  `EditorClose`, `Editor(EditorEdit)`, `EditorOpenSource`,
+  `EditorRecord`, `EditorSave`; snapshot `editor`). Recording plays the
+  section alone as a looping Main A after the count-in as Intro A, with
+  a click on every beat while it loops too (on Rhythm 2, or Rhythm 1
+  while Rhythm 2 records); the whole keyboard plays the part. Notes snap
+  to `editor.quantise` (any of nine grids or off) at start and end; one
+  held over the loop's end ends with the section.
+- Saving writes a temporary file beside the target and renames it into
+  place; Save on a new style or a copy asks for a file first.
+- The screen is a view of its own, opened from a pencil button in the
+  top bar.
+
 ## 7.5 Style editor: notes and rules (`fk-style`, `fk-model`, `fk-app`)
 
 - **R66** A grid editor (piano roll; drum lanes for drum parts) for one
