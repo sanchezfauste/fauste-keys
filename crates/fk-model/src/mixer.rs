@@ -87,15 +87,27 @@ impl MixMemory {
     /// A memory from loaded entries (least recent first): a later entry
     /// of a path replaces an earlier one; only the last `limit` stay.
     pub fn from_entries(entries: Vec<MixEntry>, limit: usize) -> MixMemory {
-        let mut m = MixMemory::default();
-        for e in entries {
-            m.entries.retain(|x| x.path != e.path);
-            if e.volumes.iter().any(Option::is_some) {
-                m.entries.push(e);
-            }
-        }
+        // Walked from the most recent: the first entry of a path seen is
+        // the one that stays, in a time linear in the entries.
+        let mut seen = std::collections::HashSet::new();
+        let mut kept: Vec<MixEntry> = entries
+            .into_iter()
+            .rev()
+            .filter(|e| seen.insert(e.path.clone()))
+            .filter(|e| e.volumes.iter().any(Option::is_some))
+            .collect();
+        kept.reverse();
+        let mut m = MixMemory { entries: kept };
         m.trim(limit);
         m
+    }
+
+    /// Keeps only the `limit` most recent files; true when some were
+    /// forgotten.
+    pub fn set_limit(&mut self, limit: usize) -> bool {
+        let before = self.entries.len();
+        self.trim(limit);
+        self.entries.len() != before
     }
 
     pub fn entries(&self) -> &[MixEntry] {

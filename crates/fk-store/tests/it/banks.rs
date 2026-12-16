@@ -114,3 +114,31 @@ fn banks_keep_their_file_and_unique_names() {
     assert_eq!(first("Gig"), "one");
     assert_eq!(first("Gig (2)"), "two");
 }
+
+#[test]
+fn a_bad_part_volume_keeps_the_registration() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("x.json"),
+        r#"{"name":"X","slots":[
+            {"name":"A","style_volumes":[300,"loud",50,null,-4]},
+            {"name":"B","song_volumes":"all"},
+            {"name":"C","style_volumes":[1,2,3,4,5,6,7,8,9,10]}
+        ]}"#,
+    )
+    .unwrap();
+    let (banks, _) = load_banks(dir.path(), 3);
+    let slot = |i: usize| banks[0].slots[i].clone().expect("the slot stays");
+    let a = slot(0);
+    assert_eq!(a.name, "A");
+    assert_eq!(
+        a.style_volumes,
+        Some([Some(127), None, Some(50), None, None, None, None, None])
+    );
+    assert_eq!(slot(1).song_volumes, None, "a damaged list is no mix");
+    assert_eq!(
+        slot(2).style_volumes,
+        Some([1, 2, 3, 4, 5, 6, 7, 8].map(Some)),
+        "extra values are dropped"
+    );
+}

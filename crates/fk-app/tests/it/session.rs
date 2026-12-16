@@ -510,9 +510,40 @@ fn quitting_saves_a_mix_still_moving() {
         target: MixTarget::Style(2),
         value: Some(40),
     }));
-    assert!(until(|| !snap().mixes.entries().is_empty()));
+    assert!(until(|| snap().style_overrides[2] == Some(40)));
     let file = s.paths.mixes_file();
     s.shutdown();
     let (m, _) = fk_store::load_mixes(&file, 0, 10);
     assert_eq!(m.entries().len(), 1);
+}
+
+#[test]
+fn quitting_without_a_change_leaves_the_mix_memory_alone() {
+    use fk_model::mixer::{MixEntry, MixMemory};
+    let dir = tempfile::tempdir().unwrap();
+    fast_config(dir.path(), |_| {});
+    let p = paths(&dir);
+    let file = p.mixes_file();
+    let old = MixMemory::from_entries(
+        vec![MixEntry {
+            path: "/old.sty".into(),
+            volumes: vec![Some(5)],
+        }],
+        10,
+    );
+    fk_store::save_mixes(&file, &old, 3).unwrap();
+    let listing = || {
+        let mut names: Vec<_> = std::fs::read_dir(file.parent().unwrap())
+            .unwrap()
+            .filter_map(|e| e.ok().map(|e| e.file_name()))
+            .filter(|n| n.to_string_lossy().starts_with("mixes"))
+            .collect();
+        names.sort();
+        names
+    };
+    let before = listing();
+    let w = world();
+    let s = Session::start(p, devices(&w));
+    s.shutdown();
+    assert_eq!(listing(), before, "no new save, no new backup");
 }

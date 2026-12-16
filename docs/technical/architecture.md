@@ -1089,7 +1089,8 @@ CC7 the style or song sends through `Output::emit` is recorded as that
 channel's file volume, and replaced by the override while one is set
 (`ChannelMix::file_volume`). `RenderCommand::SetMixVolume` sets or
 clears an override (`Output::set_mix`) and plays the volume it gives at
-once, past the MIDI output, which keeps getting the file as played.
+once; the MIDI output gets the same mixed volume, so a group routed
+only out follows its faders.
 `Render::publish` packs the volume each fader shows into telemetry, one
 byte per channel (`style_volumes`, `song_volumes_low`, `song_volumes_high`),
 so a fader follows the file without the snapshot. The keyboard group
@@ -1100,11 +1101,14 @@ The conductor holds the overrides of the loaded style and song
 `MixMemory` of every file (R70). A style or song that loads gets its
 remembered overrides, or none, sent for every channel, so a preview and
 its end, a registration's style and a library pick all go through the
-same path. A change remembers the file's overrides at once and bumps
-`mixes_revision` once the faders have rested for
-`tuning.mix_save_delay_ms`, so a controller moving a fader writes
-`mixes.json` once; the services thread saves on that revision, and on
-quit when the memory differs from its last save. A registration's
+same path. A change remembers the file's overrides at once; once the faders have
+rested for `tuning.mix_save_delay_ms` (or at `Command::Shutdown` with
+one still moving) the conductor publishes the memory in the snapshot
+and bumps `mixes_revision`, so a controller moving a fader writes
+`mixes.json` once and a large memory is not copied on every move; the
+services thread saves on that revision. Nothing is published before
+`SetMixes` has brought the memory read at start, and lowering
+`mixer.remembered_files` trims the memory (`MixMemory::set_limit`). A registration's
 `style_volumes` and `song_volumes` (`None` in files stored before the
 mixer) become the remembered mix of its files on recall (R71). The
 continuous actions `PartVolume`, `StyleVolume` and `SongVolume` come in
@@ -1537,7 +1541,7 @@ when the snapshot's `sound_map_revision` moved, and saves to
 `registrations/` each bank, and to `setlists/` each setlist, whose
 `revision` moved (each failure logged once per revision, the others
 still saved), and saves `mixes.json` when `mixes_revision` moved (the
-faders rested) and on quit when the memory differs from its last save. A failing save is
+faders rested, or the app is quitting with one still moving). A failing save is
 retried each round and logged once per revision. `Session::shutdown` sends `Command::Shutdown` (the
 conductor ends after the round that publishes everything sent before
 it), then the services thread saves once more and ends, then the

@@ -90,3 +90,33 @@ fn from_entries_keeps_the_later_duplicate_and_the_limit() {
     assert_eq!(paths(&m), ["a", "c"]);
     assert_eq!(m.entries()[0].volumes, vec![Some(3)]);
 }
+
+#[test]
+fn a_large_memory_loads_quickly() {
+    use fk_model::mixer::{MixEntry, MixMemory};
+    let n = 30_000;
+    let mut entries: Vec<MixEntry> = (0..n)
+        .map(|i| MixEntry {
+            path: format!("/styles/{i}.sty"),
+            volumes: vec![Some(10)],
+        })
+        .collect();
+    entries.push(MixEntry {
+        path: "/styles/0.sty".into(),
+        volumes: vec![Some(20)],
+    });
+    let started = std::time::Instant::now();
+    let m = MixMemory::from_entries(entries, 100_000);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(1),
+        "{:?}",
+        started.elapsed()
+    );
+    assert_eq!(m.entries().len(), n);
+    let last = m.entries().last().expect("entries");
+    assert_eq!(
+        (last.path.as_str(), last.volumes[0]),
+        ("/styles/0.sty", Some(20)),
+        "the later entry wins and is the most recent"
+    );
+}
