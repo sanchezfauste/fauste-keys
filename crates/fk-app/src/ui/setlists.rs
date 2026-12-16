@@ -193,6 +193,8 @@ impl SetlistPanel {
             .open(&mut open)
             .collapsible(false)
             .default_width(520.0)
+            .pivot(egui::Align2::CENTER_CENTER)
+            .default_pos(ctx.content_rect().center())
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     let shown = active(f).map_or_else(|| t.tr("setlist-none"), |l| l.name.clone());

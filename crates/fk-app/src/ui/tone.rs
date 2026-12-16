@@ -70,6 +70,8 @@ pub fn organ_panel(
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
+        .pivot(egui::Align2::CENTER_CENTER)
+        .default_pos(ctx.content_rect().center())
         .show(ctx, |ui| {
             let mut s = current;
             ui.horizontal(|ui| {
@@ -193,6 +195,8 @@ pub fn arp_panel(ctx: &egui::Context, f: &Frame<'_>, part: KeyboardPart) -> bool
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
+        .pivot(egui::Align2::CENTER_CENTER)
+        .default_pos(ctx.content_rect().center())
         .show(ctx, |ui| {
             let mut s = current;
             ui.horizontal(|ui| {

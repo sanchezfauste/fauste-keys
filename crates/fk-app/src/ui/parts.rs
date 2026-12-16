@@ -177,6 +177,8 @@ fn fx_panel(
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
+        .pivot(egui::Align2::CENTER_CENTER)
+        .default_pos(ctx.content_rect().center())
         .show(ctx, |ui| {
             let send = |settings: InsertSettings| {
                 if settings != current {
