@@ -7,6 +7,10 @@ style file. Press the pencil again to go back to the main screen with the
 editor still open; **Close editor** ends it and loads again the style you
 had before.
 
+While the editor is open it owns the style: styles and previews from the
+library wait until you close it, and no MIDI song opens while you
+record.
+
 ## Starting
 
 - **New style** starts an empty one at 120 BPM in 4/4 with Intro A,
@@ -42,7 +46,9 @@ part's row:
    section play with you, in the part's source chord.
 3. Press **Stop recording**. The notes go into the part, snapped to the
    **Quantise** grid (sixteenths by default; *Off* keeps them as played).
-   A note held over the loop's end ends with the section.
+   A note held over the loop's end ends with the section, one played a
+   little early for the first beat starts on it, and a key still held
+   when you stop ends there.
 
 While recording, the whole keyboard plays the part (no split, no chord
 recognition), so drum parts take every key.
@@ -63,6 +69,9 @@ sections, then:
   chord rules) in place of the part of the section you work on;
 - **Copy … into this style** copies the whole section, under the same
   name, replacing it if the style has it.
+
+A style with another resolution keeps its timing: its notes are scaled
+to the edited style's.
 
 ## Sounds
 

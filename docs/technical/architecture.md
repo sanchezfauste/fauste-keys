@@ -665,11 +665,19 @@ as Intro A), holds the part's source chord, and sends
 `RenderCommand::SetEditorTap(Some(part))`: the render then sends every
 input note to that accompaniment part's channel instead of the keyboard
 parts, and reports it as `RenderEvent::EditorNote { tick, msg }` with
-the tick reached in the Main section (none during the count-in).
-`editor::Recording` pairs them, snaps starts and ends to
-`editor.quantise`, and ends a note held over the loop's end with the
-section; stopping writes them with `edit::record` and loads the edited
-style again. Saving (`Command::EditorSave`) writes beside the target
+the tick reached in the Main section and the number of times it came
+round (`Sequencer::tick`; none during the count-in). `editor::Recording`
+places them on an absolute timeline (lap × length + tick), snaps starts
+and ends to `editor.quantise` there (a start snapped to the loop's end
+is the next lap's downbeat), and ends a note held over the loop's end
+with the section. A key-up the part does not hold (pressed before the
+tap) goes to the keyboard parts. Stopping sends `SetEditorTap(None)`;
+the render answers `RenderEvent::EditorTapEnded` with where playing
+stopped, where held keys end, and the conductor then writes the notes
+with `edit::record` and loads the edited style again. `copy_part` and
+`copy_section` scale ticks to the edited style's division. While the
+editor is open, `open_style` and previews are refused and a library
+load already on its way arrives stale; no song opens while recording. Saving (`Command::EditorSave`) writes beside the target
 and renames into place; a failure is the notice
 `LoadError::StyleNotSaved`. The interface asks for the file on the
 services thread (`ServiceRequest::EditorSaveAs`, `EditorOpenSource`).

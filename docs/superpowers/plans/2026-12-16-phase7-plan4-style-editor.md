@@ -56,3 +56,12 @@
 
 - A Style editor view (header button): section list with bars, parts grid (record, copy from, delete, setup), record controls (section, part, replace/add, quantise, source chord), Save / Save as, Close.
 - UI tests for each control sending its command; docs (user guide page `docs/user/style-editor.md`, architecture, persistence config rows, spec as-built).
+
+## As built
+
+- Ruling: the render reports notes as `RenderEvent::EditorNote { tick, msg }` and the tap is `RenderCommand::SetEditorTap(Option<u8>)` (the part only) instead of `Recorded` and `SetRecordTap(Option<RecordTarget>)` — the render needs only the channel; the section and mode stay with the conductor — cost if wrong: a rename.
+- Ruling: `Command::EditorNew` takes `sections: Vec<(Section, u32)>` (each section with its bars) instead of `bars`, and `Command::EditorOpenSource(PathBuf)` was added to load the style parts are copied from — copying needs a second style; per-section lengths are what R61 asks — cost if wrong: none.
+- Ruling: the section loops as Main A of a loop style built from the edited one (the count-in as Intro A) instead of a sequencer loop flag — no new state in the sequencer, and any section records the same way — cost if wrong: a fill's or ending's own transport behaviour is not heard while recording it.
+- Ruling: a click plays on every beat while the section loops (Rhythm 2, or Rhythm 1 while Rhythm 2 records), and a new style's setup gives drum kits to the rhythm parts — R62's "loops with a click" — cost if wrong: a click on a melodic Rhythm part of a copied style.
+- Ruling: saving runs on the conductor (a small write, temporary file then rename); only the Save as dialog runs on the services thread — cost if wrong: a slow disk delays the conductor for one write.
+

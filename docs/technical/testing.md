@@ -17,7 +17,8 @@
   `parse_sfz`, `decode_audio`) have proptest cases over random bytes and
   mutated valid files; a parser must never panic. The `smf`, `style`,
   `sf2` and `sfz` cargo-fuzz targets run nightly in CI (`style` runs
-  `parse_style` and `parse_mdb`; `sf2` runs both
+  `parse_style`, `parse_presets` and `parse_mdb`, writes every style that
+  parses and asserts that reading it back gives the same `Style`, R65; `sf2` runs both
   `read_sf2` and `load_sf2`; `sfz` answers every include with the input
   itself, so includes nest to their limit, then loads the input with one
   sample and plays a few notes under the damper through the synth).
@@ -90,6 +91,10 @@
   101 are not MIDI files, 180 have no section marker; 1,608,021 of
   1,612,543 chord tables decode, 1,606,805 without a fallback; no panic.
   It also counts the song titles of the `FNRc` chunks (62,825).
+  The same filter runs `corpus_round_trips_through_the_writer`: every
+  style that parses is written with `write_style` and read back, it
+  prints "N styles written and read back, M differ", and fails when any
+  differ (27,931 written, 0 differ on the reference collection).
 - **Library corpus** (ignored, never in CI): with the same `FK_TEST_STYLES`,
   `cargo test --release -p fk-library --test it corpus:: -- --ignored --nocapture`
   indexes the collection into a scratch database, scans it again, and
