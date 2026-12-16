@@ -146,6 +146,38 @@ fn r15_sync_start_uses_the_armed_intro() {
 }
 
 #[test]
+fn r15b_sync_start_pressed_while_running_stops_and_waits_for_a_chord() {
+    let c = cfg();
+    let mut t = running_in(B);
+    assert_eq!(t.request(Request::SyncStart, 0.4, &c), Action::Stop);
+    assert!(!t.running());
+    assert!(t.sync_start(), "armed, waiting for the next chord");
+    assert_eq!(t.chord_zone_pressed(), Action::Start(Main(B)));
+}
+
+#[test]
+fn r15b_sync_start_pressed_while_stopped_arms_and_disarms() {
+    let c = cfg();
+    let mut t = Transport::new(full(), 12000, &c);
+    assert!(t.sync_start());
+    assert_eq!(t.request(Request::SyncStart, 0.0, &c), Action::None);
+    assert!(!t.sync_start());
+    assert_eq!(t.request(Request::SyncStart, 0.0, &c), Action::None);
+    assert!(t.sync_start());
+}
+
+#[test]
+fn r15b_a_recalled_sync_start_never_stops_the_style() {
+    let c = cfg();
+    let mut t = running_in(A);
+    assert_eq!(
+        t.request(Request::SetSyncStart(true), 0.4, &c),
+        Action::None
+    );
+    assert!(t.running());
+}
+
+#[test]
 fn r16_variation_change_without_fill_waits_for_bar() {
     let c = cfg();
     let mut t = running_in(A);

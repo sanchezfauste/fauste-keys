@@ -310,10 +310,12 @@ fn the_snapshot_shows_the_transport_state_of_the_render() {
     rig.tick(10);
     assert!(rig.r.position().is_some());
     assert!(!rig.snap().transport.sync_start);
-    // The toggle acts on the render's state: one press arms it again.
+    // Pressed while the style plays, it stops the style and waits for
+    // the next chord (R15b).
     rig.send(Command::Control(ControlAction::SyncStart));
     rig.tick(10);
     assert!(rig.snap().transport.sync_start);
+    assert!(rig.r.position().is_none());
 }
 
 #[test]

@@ -15,6 +15,7 @@ mod library;
 mod lyrics;
 mod parts;
 pub mod picker;
+pub mod pulse;
 mod registrations;
 mod rules;
 mod score;

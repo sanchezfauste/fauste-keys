@@ -235,14 +235,30 @@ pub fn show(ui: &mut Ui, f: &Frame<'_>) {
             tr.accompaniment,
             Request::Accompaniment(!tr.accompaniment),
         );
+        // Armed while stopped, sync start waits for the first chord and
+        // blinks with the tempo, as an arranger's lamp does.
         let sync_start = t.tr("transport-sync-start");
-        switch(
+        let waiting = tr.sync_start && state.current.is_none();
+        let (look, name) = if waiting {
+            let name = t.tr_args("transport-waiting", &[("name", sync_start.clone().into())]);
+            (Look::Waiting, name)
+        } else if tr.sync_start {
+            (Look::On, sync_start.clone())
+        } else {
+            (Look::Plain, sync_start.clone())
+        };
+        if button(
             ui,
-            sync_start.to_uppercase(),
-            sync_start,
-            tr.sync_start,
-            Request::SetSyncStart(!tr.sync_start),
-        );
+            &sync_start.to_uppercase(),
+            &name,
+            true,
+            look,
+            vec2(0.0, 30.0),
+        )
+        .clicked()
+        {
+            f.send(Command::Transport(Request::SyncStart));
+        }
         let sync_stop = t.tr("transport-sync-stop");
         switch(
             ui,
@@ -274,7 +290,7 @@ pub fn show(ui: &mut Ui, f: &Frame<'_>) {
         } else {
             egui_phosphor::regular::PLAY
         };
-        let look = if playing { Look::Lit } else { Look::Plain };
+        let look = if playing { Look::Beat } else { Look::Plain };
         if button(
             ui,
             &format!("{icon}  {}", label.to_uppercase()),

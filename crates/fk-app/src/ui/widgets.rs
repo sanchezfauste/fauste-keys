@@ -4,6 +4,7 @@
 
 use egui::{Button, Color32, Response, RichText, Ui, Vec2};
 
+use super::pulse::lamp;
 use super::{fonts, theme};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -11,26 +12,55 @@ pub enum Look {
     Plain,
     /// Playing now.
     Lit,
-    /// Next, at the coming boundary: blinks.
+    /// Next, at the coming boundary: blinks with the beat.
     Pending,
     /// A switch that is on.
     On,
+    /// A switch that is on and waiting for the player (sync start before
+    /// the first chord): blinks with the beat.
+    Waiting,
+    /// The Start/Stop lamp while the style plays: a flash on each beat,
+    /// in the accent colour on the first beat of the bar.
+    Beat,
+}
+
+/// Where the lamps are in the beat this frame.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Beat {
+    pub phase: f32,
+    pub downbeat: bool,
+}
+
+fn beat_id() -> egui::Id {
+    egui::Id::unique("fk-lamp-beat")
+}
+
+/// Sets the beat the lamps blink with for this frame.
+pub fn set_beat(ctx: &egui::Context, beat: Beat) {
+    ctx.data_mut(|d| d.insert_temp(beat_id(), beat));
 }
 
 fn fill(ui: &Ui, look: Look) -> Option<Color32> {
+    let beat = || -> Beat { ui.ctx().data(|d| d.get_temp(beat_id())).unwrap_or_default() };
+    let blink = |on: Color32| {
+        if lamp(beat().phase) {
+            on.gamma_multiply(0.75)
+        } else {
+            theme::NEUTRAL_900
+        }
+    };
     match look {
         Look::Plain => None,
         Look::Lit => Some(theme::LIT.gamma_multiply(0.75)),
         Look::On => Some(theme::ON.gamma_multiply(0.75)),
-        Look::Pending => {
-            // Half a second on, half off.
-            let time = ui.input(|i| i.time);
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_millis(100));
-            Some(if time.fract() < 0.5 {
-                theme::PENDING.gamma_multiply(0.75)
-            } else {
-                theme::NEUTRAL_900
+        Look::Pending => Some(blink(theme::PENDING)),
+        Look::Waiting => Some(blink(theme::ON)),
+        Look::Beat => {
+            let b = beat();
+            Some(match (lamp(b.phase), b.downbeat) {
+                (true, true) => theme::ACCENT.gamma_multiply(0.9),
+                (true, false) => theme::LIT.gamma_multiply(0.9),
+                (false, _) => theme::LIT.gamma_multiply(0.45),
             })
         }
     }

@@ -33,7 +33,7 @@ fn next_variation_and_toggles_map_to_requests() {
     );
     assert_eq!(
         ControlAction::SyncStart.request(&s),
-        Some(Request::SetSyncStart(true))
+        Some(Request::SyncStart)
     );
     assert_eq!(
         ControlAction::SyncStop.request(&s),

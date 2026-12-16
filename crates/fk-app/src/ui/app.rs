@@ -64,6 +64,8 @@ pub struct AppUi {
     leave_settings: bool,
     parts: PartsState,
     keyboard: KeyboardView,
+    /// The beat the panel's lamps blink with.
+    pulse: super::pulse::Pulse,
     computer: super::computer_keys::ComputerKeys,
     picker: Option<Picker>,
     library: LibraryBrowser,
@@ -92,6 +94,7 @@ impl AppUi {
             leave_settings: false,
             parts: PartsState::default(),
             keyboard: KeyboardView::default(),
+            pulse: super::pulse::Pulse::default(),
             computer: Default::default(),
             picker: None,
             library: LibraryBrowser::default(),
@@ -279,6 +282,16 @@ impl AppUi {
             c: self.controller.as_ref(),
             snap: self.controller.snapshot(),
         };
+        let tel = f.c.telemetry();
+        let now = ctx.input(|i| i.time);
+        let phase = self.pulse.update(now, tel.bar(), tel.beat(), tel.tempo());
+        super::widgets::set_beat(
+            &ctx,
+            super::widgets::Beat {
+                phase,
+                downbeat: self.pulse.downbeat(),
+            },
+        );
         if entering {
             // The stage view draws none of these windows: close them, so
             // the shortcuts (Escape for Panic, F11 to leave) keep working.

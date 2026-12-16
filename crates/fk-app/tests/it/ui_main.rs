@@ -183,11 +183,8 @@ fn clicks_send_transport_requests() {
     assert!(matches!(sent[3], Command::Transport(Request::Fill)));
     assert!(matches!(sent[4], Command::Transport(Request::Break)));
     assert!(matches!(sent[5], Command::Transport(Request::StartStop)));
-    // The default snapshot has sync start off: the click turns it on.
-    assert!(matches!(
-        sent[6],
-        Command::Transport(Request::SetSyncStart(true))
-    ));
+    // The button is pressed, as on the panel: the transport decides.
+    assert!(matches!(sent[6], Command::Transport(Request::SyncStart)));
     assert!(matches!(sent[7], Command::Control(ControlAction::TapTempo)));
     assert_eq!(sent.len(), 8);
 }
@@ -369,6 +366,17 @@ fn key_positions_cover_the_88_keys() {
         last = x;
     }
     assert_eq!(keyboard::key_at_x(board, -5.0), None);
+}
+
+#[test]
+fn an_armed_sync_start_waits_for_a_chord_while_stopped() {
+    let (mut h, fake) = harness();
+    fake.set(|s| s.transport.sync_start = true);
+    h.run_steps(2);
+    let _ = h.get_by_label("Sync start, waiting");
+    fake.set(|s| s.transport.sync_start = false);
+    h.run_steps(2);
+    let _ = h.get_by_label("Sync start");
 }
 
 #[test]

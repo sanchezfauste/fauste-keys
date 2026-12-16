@@ -62,12 +62,15 @@ no sound library either:
   (and the **Left** sound when it is on); the **right** plays **Right 1**,
   and **Right 2** when it is on. Drag the marker under the on-screen
   keyboard to move the split point.
-- **START/STOP** starts or stops the style. With **SYNC START** on, the
-  style starts with the first chord you play; with **SYNC STOP** on, it
-  stops when the left hand lets go.
+- **START/STOP** starts or stops the style; while it plays, the button
+  flashes on every beat, in orange on the first beat of the bar. With
+  **SYNC START** on, the style waits for the first chord you play and
+  the button blinks with the tempo; pressing **SYNC START** while the
+  style plays stops it and waits for your next chord. With **SYNC STOP**
+  on, the style stops when the left hand lets go.
 - **INTRO 1–3**, **MAIN A–D**, **FILL**, **BREAK** and **ENDING 1–3**
-  choose sections. The playing section is lit, the next one blinks; a
-  section the style does not have is greyed out.
+  choose sections. The playing section is lit, the next one blinks with
+  the beat; a section the style does not have is greyed out.
 - **HARMONY** adds chord notes under each Right 1 note, or an echo;
   the type is chosen in [Settings › Arranger](settings.md#arranger) and
   kept in registrations.
