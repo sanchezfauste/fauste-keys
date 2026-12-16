@@ -35,6 +35,9 @@ pollster.workspace = true
 fluent-bundle.workspace = true
 unic-langid.workspace = true
 sys-locale.workspace = true
+# Only for the `screenshots` feature.
+egui_kittest = { workspace = true, optional = true }
+image = { workspace = true, optional = true }
 
 # Wayland compositors without server-side decorations need winit's
 # Adwaita-style frame; eframe is built without its default features.
@@ -44,6 +47,9 @@ winit = { workspace = true, features = ["wayland-csd-adwaita"] }
 [features]
 # Lets the interface tests make a frame fail (the panic-isolation test).
 test-hooks = []
+# The screenshots of the README and the user guide (`tests/it/screenshots.rs`,
+# run by scripts/site/screenshots.sh): renders the interface with wgpu.
+screenshots = ["dep:egui_kittest", "egui_kittest/wgpu", "dep:image"]
 
 [dev-dependencies]
 fk-app = { path = ".", features = ["test-hooks"] }
