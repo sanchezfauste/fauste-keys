@@ -93,6 +93,11 @@ Pedals, controls and computer keys are set in **Controls**.
 - The nine **Organ drawbar** actions follow a controller's value rather
   than a press: bind a slider or knob to each, and moving it sets that
   drawbar (0–8) on every part playing the drawbar organ.
+- The **volume** actions follow a controller's value too: one for each
+  keyboard part (Right 1, Right 2, Left), each style part and each song
+  channel. Bind a fader to one and it moves the fader on screen; for a
+  style part or song channel it takes over from the file's volume, as
+  moving the fader with the mouse does.
 
 ## Arranger
 

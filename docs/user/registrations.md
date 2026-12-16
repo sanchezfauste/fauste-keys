@@ -1,12 +1,12 @@
 # Registrations
 
 A registration keeps the whole panel set-up in one slot so one press
-brings it back: the style and its tempo, Main variation and part mutes,
+brings it back: the style and its tempo, Main variation, part mutes and part faders,
 sync start and stop, accompaniment on or off, transpose, each keyboard
 part's sound (or plugin, with its settings, or drawbar organ, with its drawbars), volume, octave, on/off, insert effect (FX) and arpeggiator, the split point, left-hand
 chords, the chord mode, and the reverb, chorus and EQ; and, when stored
-with a MIDI song in front, the song with its tempo ratio, mutes and
-solos (see [MIDI songs](songs.md#songs-in-registrations-and-setlists)).
+with a MIDI song in front, the song with its tempo ratio, mutes,
+solos and channel faders (see [MIDI songs](songs.md#songs-in-registrations-and-setlists)).
 
 ## The registration bar
 

@@ -2,12 +2,15 @@
 
 use egui::{RichText, Slider, Ui, vec2};
 use fk_engine::conductor::Command;
+use fk_engine::snapshot::DEFAULT_PART_VOLUME;
 use fk_model::control::ControlAction;
 use fk_model::insert::{InsertKind, InsertSettings};
+use fk_model::mixer::MixTarget;
 use fk_model::transport::Request;
 use fk_model::zones::KeyboardPart;
 
 use super::app::Frame;
+use super::fader::{Axis, fader, fader_u8};
 use super::fonts;
 use super::widgets::{Look, button, caption};
 
@@ -445,38 +448,102 @@ fn keyboard_parts(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState) {
                     f.send(Command::SetZones(zones));
                 }
             }
-            let current = f.snap.part_volumes.get(index).copied().unwrap_or(100);
-            let mut v = f32::from(current);
+            let current = f
+                .snap
+                .part_volumes
+                .get(index)
+                .copied()
+                .unwrap_or(DEFAULT_PART_VOLUME);
+            let mut value = current;
             let label = t.tr_args("volume-of", &[("name", name.as_str().into())]);
-            if slider(ui, &mut v, 127.0, &label).changed() {
-                let value = v.round().clamp(0.0, 127.0) as u8;
-                if value != current {
-                    f.send(Command::SetPartVolume { part, value });
-                }
+            let r = fader_u8(ui, &mut value, Axis::Horizontal, 140.0, false, &label);
+            if r.changed() && value != current {
+                f.send(Command::SetPartVolume { part, value });
             }
         });
     }
+    let away = SHOWN
+        .iter()
+        .any(|p| f.snap.part_volumes.get(part_index(*p)).copied() != Some(DEFAULT_PART_VOLUME));
+    let label = t.tr("mix-reset-keyboard");
+    ui.horizontal(|ui| {
+        if button(ui, &t.tr("mix-reset"), &label, away, Look::Plain, RESET).clicked() {
+            for part in SHOWN {
+                f.send(Command::SetPartVolume {
+                    part,
+                    value: DEFAULT_PART_VOLUME,
+                });
+            }
+        }
+    });
 }
+
+/// The Reset buttons of the mixer.
+const RESET: egui::Vec2 = egui::Vec2::new(64.0, 24.0);
+/// A style part's fader: as wide as its button.
+const STYLE_FADER: f32 = 72.0;
 
 fn style_parts(ui: &mut Ui, f: &Frame<'_>) {
     let t = f.t;
     ui.horizontal(|ui| {
         caption(ui, t.tr("style-parts"));
         for (p, key) in STYLE_PARTS.iter().enumerate() {
-            let muted = f.snap.transport.mutes & (1 << p) != 0;
-            let name = t.tr(key);
-            let accessible = if muted {
-                t.tr_args("acc-muted", &[("name", name.as_str().into())])
-            } else {
-                name
-            };
-            let look = if muted { Look::Plain } else { Look::On };
-            let short = t.tr(&format!("{key}-short"));
-            if button(ui, &short, &accessible, true, look, vec2(40.0, 24.0)).clicked() {
-                f.send(Command::Transport(Request::ToggleMute(p as u8)));
-            }
+            ui.vertical(|ui| {
+                let muted = f.snap.transport.mutes & (1 << p) != 0;
+                let name = t.tr(key);
+                let accessible = if muted {
+                    t.tr_args("acc-muted", &[("name", name.as_str().into())])
+                } else {
+                    name.clone()
+                };
+                let look = if muted { Look::Plain } else { Look::On };
+                let short = t.tr(&format!("{key}-short"));
+                if button(ui, &short, &accessible, true, look, vec2(40.0, 24.0)).clicked() {
+                    f.send(Command::Transport(Request::ToggleMute(p as u8)));
+                }
+                let target = MixTarget::Style(p as u8);
+                let overridden = f.snap.style_overrides.get(p).copied().flatten().is_some();
+                let mut value = f.c.telemetry().style_volume(p as u8);
+                let label = t.tr_args("volume-of", &[("name", name.as_str().into())]);
+                ui.add_space(2.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(6.0);
+                    mix_fader(ui, f, target, &mut value, overridden, &label);
+                });
+            });
+        }
+        let any = f.snap.style_overrides.iter().any(Option::is_some);
+        let label = t.tr("mix-reset-style");
+        if button(ui, &t.tr("mix-reset"), &label, any, Look::Plain, RESET).clicked() {
+            f.send(Command::ResetMix { song: false });
         }
     });
+}
+
+/// A part mixer fader: moving it overrides the file's volume, a double
+/// click gives the part back to the file (R69).
+pub fn mix_fader(
+    ui: &mut Ui,
+    f: &Frame<'_>,
+    target: MixTarget,
+    value: &mut u8,
+    overridden: bool,
+    label: &str,
+) {
+    let r = fader_u8(ui, value, Axis::Vertical, STYLE_FADER, overridden, label);
+    if r.double_clicked() {
+        if overridden {
+            f.send(Command::SetMixVolume {
+                target,
+                value: None,
+            });
+        }
+    } else if r.changed() {
+        f.send(Command::SetMixVolume {
+            target,
+            value: Some(*value),
+        });
+    }
 }
 
 fn volumes(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState) {
@@ -493,7 +560,7 @@ fn volumes(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState) {
                 .copied()
                 .unwrap_or(1.0);
             let label = t.tr_args("volume-of", &[("name", name.as_str().into())]);
-            if slider(ui, &mut gain, 1.0, &label).changed() {
+            if fader(ui, &mut gain, Axis::Horizontal, 110.0, false, &label).changed() {
                 f.send(Command::SetGroupVolume { group, gain });
             }
         }
@@ -505,7 +572,7 @@ fn volumes(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState) {
         }
         let mut master = state.master.unwrap_or(saved);
         let label = t.tr_args("volume-of", &[("name", name.as_str().into())]);
-        let r = slider(ui, &mut master, 1.0, &label);
+        let r = fader(ui, &mut master, Axis::Horizontal, 110.0, false, &label);
         if r.changed() {
             state.master = Some(master);
         }

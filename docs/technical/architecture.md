@@ -1074,6 +1074,36 @@ note). `Output::emit` applies it to every note-on of the channel and
 records the key it played, so the note-off ends that key even after the
 sound changes; a key sounding twice is ended at the current transpose.
 
+## The part mixer
+
+The faders on the style parts and the song channels (R69–R71,
+`docs/superpowers/specs/2026-12-16-part-mixer-design.md`) work on CC7.
+`Output` keeps a `fk_model::mixer::ChannelMix` per channel group: every
+CC7 the style or song sends through `Output::emit` is recorded as that
+channel's file volume, and replaced by the override while one is set
+(`ChannelMix::file_volume`). `RenderCommand::SetMixVolume` sets or
+clears an override (`Output::set_mix`) and plays the volume it gives at
+once, past the MIDI output, which keeps getting the file as played.
+`Render::publish` packs the volume each fader shows into telemetry, one
+byte per channel (`style_volumes`, `song_volumes_low`, `song_volumes_high`),
+so a fader follows the file without the snapshot. The keyboard group
+keeps its own CC7 path (`SetPartVolume`).
+
+The conductor holds the overrides of the loaded style and song
+(`style_overrides`, `song_overrides` in the snapshot) and the
+`MixMemory` of every file (R70). A style or song that loads gets its
+remembered overrides, or none, sent for every channel, so a preview and
+its end, a registration's style and a library pick all go through the
+same path. A change remembers the file's overrides at once and bumps
+`mixes_revision` once the faders have rested for
+`tuning.mix_save_delay_ms`, so a controller moving a fader writes
+`mixes.json` once; the services thread saves on that revision, and on
+quit when the memory differs from its last save. A registration's
+`style_volumes` and `song_volumes` (`None` in files stored before the
+mixer) become the remembered mix of its files on recall (R71). The
+continuous actions `PartVolume`, `StyleVolume` and `SongVolume` come in
+as `ControlEvent::Value` like the drawbars.
+
 ## The loader and the sound sources
 
 `fk_engine::loader::Loader` runs `tuning.loader_threads` threads for
