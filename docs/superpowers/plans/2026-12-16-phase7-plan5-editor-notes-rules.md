@@ -51,4 +51,6 @@
 - Ruling: `render.rs` has no separate `replace_style_keeps_the_position_and_ends_sounding_notes` test; the engine test `r66_an_edit_while_playing_goes_on_from_the_position_and_ends_sounding_notes` drives the same path through the conductor — one path to keep in step — cost if wrong: none.
 - Ruling: Play starts on the C major seventh preview chord — the accompaniment needs a chord to sound before the left hand plays one — cost if wrong: the first bar plays in C.
 - Ruling: the editor's UI tests use a 1600-point-tall window (`fake::harness_sized`) — the grid lies below the parts list and kittest clicks by position — cost if wrong: none.
+- Ruling: undo steps are kept as the bytes the style writer writes, not as whole in-memory styles (review I2) — a step then takes about what the file takes and reads back to the same style — cost if wrong: an undo that fails to read back is refused with a log line.
+- Ruling: when the section the editor plays is stopped another way (Start/Stop, a pedal, a song), Play ends and the whole edited style loads again (review I1) — later edits would otherwise reach only the one-section loop — cost if wrong: none.
 

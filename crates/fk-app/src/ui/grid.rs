@@ -273,6 +273,26 @@ pub(crate) fn show(ui: &mut Ui, f: &Frame<'_>, st: &mut GridState, g: &GridPart<
                 ),
                 _ => (0, 0),
             };
+            // The whole selection moves by one shift, held inside the
+            // section and the key range so its notes keep their spacing.
+            let chosen = || {
+                g.notes
+                    .iter()
+                    .filter(|n| st.selected.contains(&(n.start, n.key)))
+            };
+            let (dt, dk) = match st.drag.map(|d| d.0) {
+                Some(DragKind::Move) => {
+                    let first = chosen().map(|n| i64::from(n.start)).min().unwrap_or(0);
+                    let last = chosen().map(|n| i64::from(n.end)).max().unwrap_or(0);
+                    let lowest = chosen().map(|n| i64::from(n.key)).min().unwrap_or(0);
+                    let highest = chosen().map(|n| i64::from(n.key)).max().unwrap_or(127);
+                    (
+                        dt.clamp(-first, (i64::from(g.len) - last).max(-first)),
+                        dk.clamp(-lowest, 127 - highest),
+                    )
+                }
+                _ => (dt, dk),
+            };
             let moved = |n: &RecordedNote, kind: Option<DragKind>| -> RecordedNote {
                 let mut m = *n;
                 match kind {

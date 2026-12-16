@@ -668,3 +668,19 @@ fn r66_an_edit_while_playing_goes_on_from_the_position_and_ends_sounding_notes()
     steps(&mut rig, 200);
     assert!(note_ons(&rig, 11).contains(&77));
 }
+
+#[test]
+fn r66_play_stopped_from_the_main_transport_ends_and_edits_reach_the_whole_style() {
+    let mut rig = rig();
+    new(&mut rig);
+    rig.send(Command::EditorPlay(Some(MAIN_B)));
+    steps(&mut rig, 50);
+    assert!(crate::conductor::running(&rig));
+    rig.send(Command::Transport(fk_model::transport::Request::StopNow));
+    steps(&mut rig, 5);
+    let snap = rig.snap();
+    assert!(snap.editor.as_ref().is_some_and(|e| e.playing.is_none()));
+    // The whole edited style is loaded again, both sections.
+    assert_eq!(snap.style.as_ref().map(|s| s.sections.len()), Some(2));
+    assert_eq!(rig.h.telemetry.chord(), 0);
+}

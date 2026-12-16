@@ -686,7 +686,10 @@ Plan 7.5 adds `edit::set_part_notes`, `part_rules` and `set_rules`
 (R66, R67) and `EditorEdit::{SetNotes, SetRules}`. `Editor` keeps the
 style before each change in a bounded history (`editor.undo_steps`,
 oldest dropped first; a new change clears the redo list; a recording is
-one change), walked by `Command::EditorUndo` and `EditorRedo` (R68).
+one change; each step is kept as the bytes `write_style` gives, so it
+takes about what the file takes), walked by `Command::EditorUndo` and
+`EditorRedo` (R68). A stop that does not come from the editor (Start/Stop,
+a pedal, a song) ends Play and loads the whole edited style again.
 `Command::EditorPlay(Some(section))` loops the section as the loop
 style without click or tap, with the C major seventh preview chord until
 the player plays one; while it plays, every change reaches the render as
@@ -695,7 +698,9 @@ notes, takes the new style at once (the old one to the garbage queue),
 finds the playing section again, keeps the position and resumes from
 the first event at or after it, and sends the setup again. The app's
 note grid is `ui/grid.rs` (one `SetNotes` per gesture) and the rules
-panel `ui/rules.rs`.
+panel `ui/rules.rs`; the editor screen consumes Ctrl/Cmd+Z (undo),
+Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y (redo) when no text field has the
+keyboard.
 
 ### The voice chain
 

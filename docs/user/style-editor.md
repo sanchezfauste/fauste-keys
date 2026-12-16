@@ -106,13 +106,15 @@ split in three ranges by **Middle range from** and **to**; for each:
 - **lowest note** and **highest note**: notes outside are folded in by
   octaves.
 - **on a chord change**: what a note still sounding does — stop, slide
-  to its new pitch (or to the new root), or play again there.
+  to its new pitch (or to the new root), or play again there. *Note
+  generator* comes from styles made elsewhere and plays again here.
 
 The section plays with the new rules at once.
 
 ## Undo and redo
 
-**Undo** and **Redo** (Ctrl+Z, and Ctrl+Shift+Z or Ctrl+Y) go back and
+**Undo** and **Redo** (Ctrl+Z, and Ctrl+Shift+Z or Ctrl+Y; Cmd on
+macOS) go back and
 forward through every change since the editor opened: notes, rules,
 sounds, sections, copies and whole recordings. Up to 200 changes are
 kept (`editor.undo_steps`); a new change after undoing drops what could

@@ -620,6 +620,7 @@ impl Conductor {
         while let Ok(e) = self.link.events.pop() {
             self.render_event(e);
         }
+        self.editor_follow_transport();
         self.poll_plugins();
         if self
             .recording

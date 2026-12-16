@@ -25,6 +25,7 @@ fn view() -> EditorView {
     let section = |s, bars| SectionView {
         section: s,
         bars,
+        length_ticks: bars * 1920,
         parts: [false; 8],
         notes: Default::default(),
         chords: [None; 8],
@@ -459,4 +460,44 @@ fn r67_a_parts_rules_are_edited() {
         rules[0].rules[0],
         fk_model::transpose::ChannelRules::default_for_part(2).rules[0]
     );
+}
+
+fn grid_with(
+    notes: Vec<RecordedNote>,
+    length_ticks: u32,
+) -> (Harness<'static, AppUi>, Arc<FakeController>) {
+    let mut v = view();
+    if let Some(a) = v.sections.get_mut(0) {
+        a.notes[2] = notes;
+        a.length_ticks = length_ticks;
+    }
+    let (mut h, fake) = editor_harness(Some(v));
+    h.get_by_label("Bass").click();
+    h.run_steps(2);
+    (h, fake)
+}
+
+#[test]
+fn r66_a_selection_dragged_past_the_start_keeps_its_spacing() {
+    let (mut h, fake) = grid_with(vec![n(480, 960, 40, 100), n(1440, 1920, 40, 100)], 7680);
+    let first = grid_at(&h, 600, 40);
+    click_at(&mut h, first);
+    let second = grid_at(&h, 1560, 40);
+    h.event(egui::Event::ModifiersChanged(egui::Modifiers::SHIFT));
+    click_at(&mut h, second);
+    h.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    h.run_steps(2);
+    drag(&mut h, first, egui::vec2(-2.0 * QUARTER, 0.0));
+    assert_eq!(
+        notes_sent(&fake).last(),
+        Some(&vec![n(0, 480, 40, 100), n(960, 1440, 40, 100)])
+    );
+}
+
+#[test]
+fn r66_a_note_stays_inside_a_section_shorter_than_its_bars() {
+    let (mut h, fake) = grid_with(vec![n(0, 480, 40, 100)], 1000);
+    let body = grid_at(&h, 240, 40);
+    drag(&mut h, body, egui::vec2(2.0 * QUARTER, 0.0));
+    assert_eq!(notes_sent(&fake).last(), Some(&vec![n(520, 1000, 40, 100)]));
 }

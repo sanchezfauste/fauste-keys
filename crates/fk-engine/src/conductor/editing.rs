@@ -131,6 +131,7 @@ impl Conductor {
                     e.playing = None;
                     let style = e.style.clone();
                     self.request(Request::StopNow);
+                    self.send(RenderCommand::SetChord(None));
                     self.play_edited(style);
                 }
             },
@@ -139,6 +140,32 @@ impl Conductor {
                 self.play_edited(style);
             }
         }
+        self.refresh_editor();
+    }
+
+    /// The section the editor plays on its own was stopped another way
+    /// (Start/Stop, a pedal, a song): Play ends and the whole edited style
+    /// loads again, so later edits reach it.
+    pub(super) fn editor_follow_transport(&mut self) {
+        let running = self.link.telemetry.section() != u32::MAX;
+        let Some(e) = &mut self.editor else {
+            return;
+        };
+        if e.playing.is_none() || e.recording.is_some() {
+            return;
+        }
+        if running {
+            e.play_seen_running = true;
+            return;
+        }
+        if !e.play_seen_running {
+            return;
+        }
+        e.playing = None;
+        e.play_seen_running = false;
+        let style = e.style.clone();
+        self.send(RenderCommand::SetChord(None));
+        self.play_edited(style);
         self.refresh_editor();
     }
 
@@ -163,6 +190,7 @@ impl Conductor {
         }
         let looped = section.and_then(|s| e.loop_style(s, None, 0).map(|l| (s, l)));
         e.playing = looped.as_ref().map(|(s, _)| *s);
+        e.play_seen_running = false;
         let style = e.style.clone();
         self.request(Request::StopNow);
         match looped {

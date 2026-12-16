@@ -188,8 +188,6 @@ fn part_detail(
     if view.recording.is_some() {
         return;
     }
-    let bar = u32::from(view.ticks_per_quarter) * 4 * u32::from(view.meter.0.max(1))
-        / u32::from(view.meter.1.max(1));
     let notes = sv.notes.get(p).cloned().unwrap_or_default();
     super::grid::show(
         ui,
@@ -201,7 +199,7 @@ fn part_detail(
             name: &name,
             notes: &notes,
             ticks_per_quarter: view.ticks_per_quarter,
-            len: bar.saturating_mul(sv.bars),
+            len: sv.length_ticks,
             drums: p < 2,
         },
     );
