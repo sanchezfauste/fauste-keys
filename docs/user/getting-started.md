@@ -215,7 +215,8 @@ window, the library or the registration name window is open (Escape closes it), 
 | macOS | `~/Library/Application Support/fauste-keys` |
 
 The folder holds `config.json` (every setting), `soundmap.json` (the
-sound substitutions), `favourites.json` (the favourite styles) and
+sound substitutions), `favourites.json` (the favourite styles), `mixes.json` (each style's
+and song's faders) and
 `registrations/` (one file per registration bank) and `setlists/` (one
 file per setlist), each with a few
 backups, `library.sqlite` (the library's index, rebuilt

@@ -84,17 +84,20 @@ own value, as an arranger's mixer does.
   overrides are applied; a file with none follows its own volumes. A
   style previewed from the library uses its own memory too; ending the
   preview restores the previous style's overrides.
-- **Memory writes.** Once per gesture (when the drag ends, a click, a
-  key, or a MIDI controller that has stopped moving for a moment), as the
-  master volume does today.
+- **Memory writes.** Once per gesture: the memory is written when the
+  faders have rested for `tuning.mix_save_delay_ms` (default 1000,
+  100..=10 000), whether the mouse, a key or a MIDI controller moved
+  them, and on quit when it changed since the last save.
 - **Reset.** Style band: all eight overrides dropped, the file's entry
   removed from the memory, and each channel sent the file's last volume
   again. Song band: the same for the sixteen channels. Keyboard band:
   Right 1, Right 2 and Left volumes to the default (`DEFAULT_PART_VOLUME`).
   The button is enabled only when its band has something to reset.
-- **Registrations.** `Registration` gains `style_volumes: [Option<u8>; 8]`
-  and `song_volumes: [Option<u8>; 16]` (`None` = follow the file; the
-  default, so older files load unchanged). Storing takes the current
+- **Registrations.** `Registration` gains
+  `style_volumes: Option<[Option<u8>; 8]>` and
+  `song_volumes: Option<[Option<u8>; 16]>` (an inner `None` follows the
+  file; an outer `None`, the default, is a registration stored before
+  the mixer, which leaves the remembered mix alone). Storing takes the current
   overrides; recalling applies them under the Style freeze group (the
   same group as the style and its part mutes), and they become the
   remembered overrides of that file.
@@ -135,7 +138,8 @@ marks along it (every 16 steps, longer at 0, 64 and 127), and a
 rectangular cap with a light top face, a dark centre line across it and a
 drop shadow, grabbed anywhere on the cap. An overridden fader's cap
 centre line is drawn in the accent colour, so a changed part is visible at
-a glance. The value shows under the fader while it is held or hovered.
+a glance. The value shows at the pointer while the fader is held or
+hovered.
 Double-click returns an overridden fader to the file's value (that
 channel only).
 
@@ -153,7 +157,7 @@ STYLE PARTS  Rh1  Rh2  Bass  Ch1  Ch2  Pad  Ph1  Ph2   [Reset]
 ```
 
 Each song channel's box gains a vertical fader the same way, the strip a
-Reset beside its title. The keyboard part rows and the Keyboard, Style and
+Reset beside **Back to the style**. The keyboard part rows and the Keyboard, Style and
 Master volumes keep their horizontal layout with the same widget laid on
 its side; the keyboard band gains a Reset at its foot.
 
