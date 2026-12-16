@@ -550,6 +550,9 @@ arp-swing = Swing (%)
 arp-velocity = Velocity
 arp-velocity-played = As played
 action-drawbar = Organ drawbar { $foot }
+action-part-volume = { $part } volume
+action-style-volume = Style { $part } volume
+action-song-volume = Song channel { $ch } volume
 
 ## Style editor (Phase 7)
 editor-open = Style editor

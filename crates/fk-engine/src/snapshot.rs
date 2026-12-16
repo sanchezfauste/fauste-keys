@@ -54,6 +54,14 @@ pub struct AppSnapshot {
     pub zones: ZoneSettings,
     /// CC7 of each keyboard part (Right 1, Right 2, Right 3, Left).
     pub part_volumes: [u8; 4],
+    /// The part mixer's overrides of the style parts' and the song
+    /// channels' volumes (R69); `None` follows the file.
+    pub style_overrides: [Option<u8>; 8],
+    pub song_overrides: [Option<u8>; 16],
+    /// The overrides remembered per file (R70), and a revision that grows
+    /// when they are to be saved.
+    pub mixes: Arc<fk_model::mixer::MixMemory>,
+    pub mixes_revision: u64,
     /// Each phrase pad has its phrase loaded (Phase 5).
     pub pads: [bool; 4],
     /// When the recording in progress began (Phase 6).
@@ -181,6 +189,10 @@ impl Default for AppSnapshot {
             counters: Counters::default(),
             zones: ZoneSettings::new(ArrangerConfig::default().split_point),
             part_volumes: [DEFAULT_PART_VOLUME; 4],
+            style_overrides: [None; 8],
+            song_overrides: [None; 16],
+            mixes: Arc::default(),
+            mixes_revision: 0,
             pads: [false; 4],
             group_volumes: [1.0; 3],
             audio_devices: Arc::from([]),

@@ -95,6 +95,13 @@ pub enum RenderCommand {
         group: u8,
         gain: f32,
     },
+    /// The part mixer's override of a style or song channel's volume;
+    /// `None` gives the channel back to its file (R69).
+    SetMixVolume {
+        group: u8,
+        channel: u8,
+        value: Option<u8>,
+    },
     SetArranger(ArrangerConfig),
     SetZones(ZoneSettings),
     /// Octave shift of a keyboard part, −2..=2.

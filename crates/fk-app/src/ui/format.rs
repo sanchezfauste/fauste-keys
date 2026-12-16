@@ -204,6 +204,21 @@ pub fn action_name(t: &crate::i18n::I18n, a: fk_model::control::ControlAction) -
                 .map_or_else(|| p.to_string(), |k| t.tr(k));
             return t.tr_args("action-mute", &[("part", Arg::from(part.as_str()))]);
         }
+        A::StyleVolume(p) => {
+            let part = STYLE_PART_KEYS
+                .get(usize::from(p))
+                .map_or_else(|| p.to_string(), |k| t.tr(k));
+            return t.tr_args("action-style-volume", &[("part", Arg::from(part.as_str()))]);
+        }
+        A::PartVolume(i) => {
+            let part = fk_model::zones::KeyboardPart::ALL
+                .get(usize::from(i))
+                .map_or_else(|| i.to_string(), |p| t.tr(super::parts::part_key(*p)));
+            return t.tr_args("action-part-volume", &[("part", Arg::from(part.as_str()))]);
+        }
+        A::SongVolume(c) => {
+            return t.tr_args("action-song-volume", &[("ch", Arg::from(u32::from(c) + 1))]);
+        }
     };
     t.tr(key)
 }
@@ -251,6 +266,10 @@ pub fn bindable_actions() -> Vec<fk_model::control::ControlAction> {
     all.push(A::Record);
     all.push(A::Mic);
     all.extend((0..9).map(A::Drawbar));
+    // The keyboard parts the main screen shows: Right 1, Right 2, Left.
+    all.extend([0, 1, 3].map(A::PartVolume));
+    all.extend((0..8).map(A::StyleVolume));
+    all.extend((0..16).map(A::SongVolume));
     all
 }
 

@@ -72,6 +72,13 @@ pub enum ControlAction {
     /// Drawbar 0–8 (16′ to 1′) of the parts playing the organ (Phase 7):
     /// a continuous target, set from the controller's value.
     Drawbar(u8),
+    /// The volume of keyboard part 0–3 (Right 1, Right 2, Right 3, Left):
+    /// a continuous target, set from the controller's value.
+    PartVolume(u8),
+    /// The volume of style part 0–7, an override of the style's (R69).
+    StyleVolume(u8),
+    /// The volume of song channel 0–15, an override of the song's (R69).
+    SongVolume(u8),
 }
 
 /// The state the toggles and steps start from.
@@ -90,7 +97,10 @@ const TEMPO_STEP: u32 = 100;
 impl ControlAction {
     /// Whether the action takes a controller's value rather than a press.
     pub fn is_continuous(&self) -> bool {
-        matches!(self, Self::Drawbar(_))
+        matches!(
+            self,
+            Self::Drawbar(_) | Self::PartVolume(_) | Self::StyleVolume(_) | Self::SongVolume(_)
+        )
     }
 
     /// The transport request this action makes from `s`; `None` for
@@ -131,7 +141,10 @@ impl ControlAction {
             | Self::PadsStop
             | Self::Record
             | Self::Mic
-            | Self::Drawbar(_) => return None,
+            | Self::Drawbar(_)
+            | Self::PartVolume(_)
+            | Self::StyleVolume(_)
+            | Self::SongVolume(_) => return None,
             Self::TempoUp => Request::SetTempo(
                 s.tempo
                     .saturating_add(TEMPO_STEP)
