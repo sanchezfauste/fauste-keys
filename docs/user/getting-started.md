@@ -56,7 +56,7 @@ no sound library either:
 
 ## Playing
 
-![The main screen: the Pop Ballad style playing Main B on a C major seventh, the registration bar with the Friday gig bank, the setlist line, the keyboard parts and the on-screen keyboard with the split point](../images/main-screen.png)
+![The main screen: the Pop Ballad style playing Main B on a C major seventh, the registration bar with the Friday gig bank, the setlist line, the keyboard parts, the style parts with their faders (the bass pulled down) and the on-screen keyboard with the split point](../images/main-screen.png)
 
 - The **left** of the split point plays chords for the accompaniment
   (and the **Left** sound when it is on); the **right** plays **Right 1**,

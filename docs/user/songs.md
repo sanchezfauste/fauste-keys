@@ -21,7 +21,7 @@ song's sounds at once.
 
 ## The song panel
 
-![A MIDI song in front: the song panel with its transport, bar, tempo, Score and Back to the style, a button pair per channel to mute and solo, and the lyrics](../images/guide/song.png)
+![A MIDI song in front: the song panel with its transport, bar, tempo, Score and Back to the style, a button pair per channel to mute and solo with its volume fader, a Reset for the faders, and the lyrics](../images/guide/song.png)
 
 While the song is **in front** (below), its panel takes the place of the
 section buttons:
