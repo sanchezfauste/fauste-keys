@@ -344,3 +344,55 @@ fn r63_a_section_copied_from_another_division_keeps_its_bars() {
     );
     kept(&s).unwrap();
 }
+
+#[test]
+fn r66_notes_set_on_a_part_replace_its_notes_only() {
+    let mut s = fresh();
+    record(&mut s, MAIN_A, 2, &[note(0, 480, 40)], RecordMode::Replace);
+    record(&mut s, MAIN_A, 3, &[note(0, 480, 60)], RecordMode::Replace);
+    set_part_setup(&mut s, 2, PartSetup::default());
+    let new = [note(960, 1440, 43), note(0, 240, 41)];
+    fk_style::edit::set_part_notes(&mut s, MAIN_A, 2, &new);
+    assert_eq!(
+        fk_style::edit::part_notes(&s, MAIN_A, 2),
+        vec![note(0, 240, 41), note(960, 1440, 43)]
+    );
+    assert_eq!(notes(&s, MAIN_A, 11), vec![(0, 60, true), (480, 60, false)]);
+    kept(&s).unwrap();
+}
+
+#[test]
+fn r66_notes_are_kept_inside_the_section() {
+    let mut s = fresh();
+    let len = s.section(MAIN_A).unwrap().length_ticks;
+    fk_style::edit::set_part_notes(
+        &mut s,
+        MAIN_A,
+        2,
+        &[
+            note(len - 10, len + 500, 40),
+            note(len + 10, len + 20, 41),
+            note(100, 100, 42),
+        ],
+    );
+    assert_eq!(
+        fk_style::edit::part_notes(&s, MAIN_A, 2),
+        vec![note(100, 101, 42), note(len - 10, len, 40)]
+    );
+}
+
+#[test]
+fn r67_rules_set_on_one_section_leave_the_others() {
+    let mut s = fresh();
+    let mut r = fk_style::edit::part_rules(&s, MAIN_A, 3).unwrap();
+    r.rules[1].ntt = Ntt::Melody;
+    r.rules[1].low = 48;
+    r.middle = (50, 80);
+    fk_style::edit::set_rules(&mut s, MAIN_A, 3, r);
+    assert_eq!(fk_style::edit::part_rules(&s, MAIN_A, 3), Some(r));
+    assert_eq!(
+        fk_style::edit::part_rules(&s, FILL_AA, 3),
+        Some(ChannelRules::default_for_part(3))
+    );
+    kept(&s).unwrap();
+}
