@@ -99,7 +99,7 @@ impl ControlAction {
     pub fn request(&self, s: &ActionState) -> Option<Request> {
         Some(match *self {
             Self::StartStop => Request::StartStop,
-            Self::SyncStart => Request::SetSyncStart(!s.sync_start),
+            Self::SyncStart => Request::SyncStart,
             Self::SyncStop => Request::SetSyncStop(!s.sync_stop),
             Self::Variation(v) => Request::Variation(v),
             Self::NextVariation => Request::NextVariation,

@@ -69,13 +69,16 @@ biblioteca de sonidos:
   **derecha** toca **Derecha 1**, y **Derecha 2** cuando está activado.
   Arrastra la marca bajo el teclado en pantalla para mover el punto de
   división.
-- **INICIO/PARADA** inicia o detiene el estilo. Con **INICIO
-  SINCRONIZADO** activado, el estilo empieza con el primer acorde que
-  tocas; con **PARADA SINCRONIZADA** activado, se detiene cuando sueltas
-  la mano izquierda.
+- **INICIO/PARADA** inicia o detiene el estilo; mientras suena, el botón
+  destella en cada tiempo, en naranja en el primer tiempo del compás.
+  Con **INICIO SINCRONIZADO** activado, el estilo espera al primer acorde
+  que tocas y el botón parpadea al tempo; pulsar **INICIO SINCRONIZADO**
+  mientras el estilo suena lo detiene y espera a tu siguiente acorde.
+  Con **PARADA SINCRONIZADA** activado, se detiene cuando sueltas la mano
+  izquierda.
 - **INTRO 1–3**, **PRINCIPAL A–D**, **RELLENO**, **PAUSA** y **FINAL 1–3**
   eligen secciones. La sección que suena está iluminada y la siguiente
-  parpadea; una sección que el estilo no tiene aparece en gris.
+  parpadea al compás; una sección que el estilo no tiene aparece en gris.
 - **ARMONÍA** añade notas del acorde bajo cada nota de Derecha 1, o un
   eco; el tipo se elige en
   [Ajustes › Acompañamiento](settings.md#arranger) y se guarda en los

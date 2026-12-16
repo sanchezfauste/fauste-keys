@@ -70,6 +70,7 @@ section-next = { $name }, a continuación
 transport-acmp = ACMP
 transport-accompaniment = Acompañamiento
 transport-sync-start = Inicio sincronizado
+transport-waiting = { $name }, en espera
 transport-sync-stop = Parada sincronizada
 transport-start-stop = Inicio/Parada
 

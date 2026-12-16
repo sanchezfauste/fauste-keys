@@ -20,6 +20,11 @@ pub const TRANSPOSE_MAX: i8 = 12;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Request {
     StartStop,
+    /// The Sync Start button: while stopped it arms or disarms sync
+    /// start; while running it stops the style at once and arms it, so
+    /// the next chord starts it again (R15b).
+    SyncStart,
+    /// Sync start set to a value, never stopping the style (a recall).
     SetSyncStart(bool),
     SetSyncStop(bool),
     Variation(Variation),
@@ -190,6 +195,16 @@ impl Transport {
                 }
                 self.halt();
                 Action::Stop
+            }
+            Request::SyncStart => {
+                if self.current.is_some() {
+                    self.halt();
+                    self.sync_start = true;
+                    Action::Stop
+                } else {
+                    self.sync_start = !self.sync_start;
+                    Action::None
+                }
             }
             Request::SetSyncStart(on) => {
                 self.sync_start = on;
