@@ -2677,7 +2677,9 @@ impl Conductor {
             .folder
             .as_ref()
             .map_or_else(|| self.recordings_dir.clone(), PathBuf::from);
-        let stamp = jiff::Zoned::now().strftime("%Y-%m-%d %H-%M-%S").to_string();
+        let stamp = jiff::ZonedDateTime::now()
+            .strftime("%Y-%m-%d %H-%M-%S")
+            .to_string();
         let free = |n: u32| {
             let name = if n == 0 {
                 stamp.clone()
