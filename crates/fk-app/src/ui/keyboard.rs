@@ -116,6 +116,34 @@ pub fn key_depth(depth: f32, held: bool, velocity: u8, pressure: u8, dt: f32) ->
     }
 }
 
+/// The shadow black key `note` casts, down and to the right, on a white
+/// key beside it, and its alpha: the lower the white key stands under the
+/// black one (`white` deeper than `black`), the longer and darker the
+/// shadow; a black key going down nears the white keys, so its shadow
+/// tightens and fades. Depths as in [`key_depth`]. `None` for a white key
+/// or one outside the 88.
+pub fn black_key_shadow(board: Rect, note: u8, black: f32, white: f32) -> Option<(Rect, u8)> {
+    if !is_black(note) {
+        return None;
+    }
+    let r = key_rect(board, note)?;
+    let w = board.width() / WHITE_KEYS;
+    let h = board.height();
+    let black = black.clamp(0.0, 1.0 + PRESSURE_DEPTH);
+    let white = white.clamp(0.0, 1.0 + PRESSURE_DEPTH);
+    // How much higher the black key stands than the white one beneath.
+    let rise = (white - black).max(0.0);
+    // How far the black key still stands above the white keys at rest.
+    let lift = 1.0 - 0.6 * black.min(1.0);
+    let offset = vec2(
+        w * (0.08 * lift + 0.10 * rise),
+        h * (0.015 * lift + 0.04 * rise),
+    );
+    let rect = r.translate(offset).expand(w * (0.04 * lift + 0.03 * rise));
+    let alpha = 80.0 * (1.0 - 0.5 * black.min(1.0)) + 45.0 * rise;
+    Some((rect, alpha.round().clamp(0.0, 170.0) as u8))
+}
+
 /// The visible face of `note` at `depth` (0 up, 1 at the keybed, past 1
 /// pressed into the felt): as on a piano the key tilts down, so its front
 /// shows less (at least a point at the keybed, on a key at least two
@@ -365,20 +393,24 @@ impl KeyboardView {
                 Color32::from_black_alpha(alpha(45.0 * (1.0 - k))),
             );
             if d > 0.0 {
-                // The keys beside it stand higher and shade its sides.
-                let side = w * 0.12;
-                let shade = Color32::from_black_alpha(alpha(70.0 * k));
+                // The keys beside it stand higher and shade its sides:
+                // the light comes from the upper left, so its left side
+                // lies deeper in shadow; a neighbour gone down as well
+                // stands no higher and casts less.
+                let side = w * 0.2;
+                let rise = |n: u8| (d - depth_of(&self.depth, n)).clamp(0.0, 1.0);
+                let (left, right) = (rise(note.saturating_sub(1)), rise(note + 1));
                 hgradient(
                     &painter,
                     Rect::from_min_size(face.min, vec2(side, face.height())),
-                    shade,
+                    Color32::from_black_alpha(alpha(120.0 * left)),
                     Color32::TRANSPARENT,
                 );
                 hgradient(
                     &painter,
-                    Rect::from_min_max(pos2(face.right() - side, face.top()), face.max),
+                    Rect::from_min_max(pos2(face.right() - side * 0.6, face.top()), face.max),
                     Color32::TRANSPARENT,
-                    shade,
+                    Color32::from_black_alpha(alpha(60.0 * right)),
                 );
             }
             // The shade under the fallboard, deeper as the key goes down.
@@ -405,13 +437,26 @@ impl KeyboardView {
             }
             let d = depth_of(&self.depth, note);
             let k = d.min(1.0);
-            // The key's shadow on the white keys, cast down and to the
-            // right; shorter as the key goes down.
-            painter.rect_filled(
-                r.translate(vec2(w * 0.08, h * 0.015)).expand(w * 0.04),
-                corner(w * 0.15),
-                Color32::from_black_alpha(alpha(80.0 - 40.0 * k)),
-            );
+            // The key's shadow on each white key beside it, cast down and
+            // to the right: longer on a white key gone down, tighter as
+            // this key goes down.
+            for white in [note - 1, note + 1] {
+                let (Some(under), Some((shadow, a))) = (
+                    key_rect(board, white),
+                    black_key_shadow(board, note, d, depth_of(&self.depth, white)),
+                ) else {
+                    continue;
+                };
+                // Soft-edged: layers each a little wider and fainter.
+                let clipped = painter.with_clip_rect(under.intersect(board.expand(1.0)));
+                for (i, share) in [(0.0, 0.5), (1.0, 0.3), (2.0, 0.2)] {
+                    clipped.rect_filled(
+                        shadow.expand(i * w * 0.03).shrink(w * 0.03),
+                        corner(w * 0.15 + i * w * 0.03),
+                        Color32::from_black_alpha(alpha(f32::from(a) * share)),
+                    );
+                }
+            }
             // A key going down tilts: its face is shorter, and the gap it
             // leaves at the front is in its own shadow.
             let r = if d > 0.0 {

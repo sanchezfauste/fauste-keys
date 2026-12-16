@@ -546,44 +546,69 @@ pub fn mix_fader(
     }
 }
 
+/// The room between two global volume strips.
+const STRIP_GAP: f32 = 24.0;
+/// A global volume fader's length.
+const STRIP_FADER: f32 = 110.0;
+
+/// One global volume strip: its name over its fader, as a desk labels
+/// its channels.
+fn strip(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui)) {
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        ui.label(RichText::new(name).font(fonts::regular(12.0)));
+        add(ui);
+    });
+}
+
 fn volumes(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState) {
     let t = f.t;
     ui.horizontal(|ui| {
         caption(ui, t.tr("volume"));
         for (group, key) in [(0u8, "volume-keyboard"), (1u8, "volume-style")] {
             let name = t.tr(key);
-            ui.label(RichText::new(&name).font(fonts::regular(12.0)));
-            let mut gain = f
-                .snap
-                .group_volumes
-                .get(usize::from(group))
-                .copied()
-                .unwrap_or(1.0);
-            let label = t.tr_args("volume-of", &[("name", name.as_str().into())]);
-            if fader(ui, &mut gain, Axis::Horizontal, 110.0, false, &label).changed() {
-                f.send(Command::SetGroupVolume { group, gain });
-            }
+            strip(ui, &name, |ui| {
+                let mut gain = f
+                    .snap
+                    .group_volumes
+                    .get(usize::from(group))
+                    .copied()
+                    .unwrap_or(1.0);
+                let label = t.tr_args("volume-of", &[("name", name.as_str().into())]);
+                if fader(ui, &mut gain, Axis::Horizontal, STRIP_FADER, false, &label).changed() {
+                    f.send(Command::SetGroupVolume { group, gain });
+                }
+            });
+            ui.add_space(STRIP_GAP);
         }
         let name = t.tr("volume-master");
-        ui.label(RichText::new(&name).font(fonts::regular(12.0)));
-        let saved = f.snap.config.sound.master_volume;
-        if state.master.is_some_and(|m| (m - saved).abs() < 1e-4) {
-            state.master = None;
-        }
-        let mut master = state.master.unwrap_or(saved);
-        let label = t.tr_args("volume-of", &[("name", name.as_str().into())]);
-        let r = fader(ui, &mut master, Axis::Horizontal, 110.0, false, &label);
-        if r.changed() {
-            state.master = Some(master);
-        }
-        // One configuration change per gesture, not one per frame.
-        if (r.drag_stopped() || (r.changed() && !r.dragged()))
-            && let Some(m) = state.master
-        {
-            let mut cfg = (*f.snap.config).clone();
-            cfg.sound.master_volume = m;
-            f.send(Command::SetConfig(Box::new(cfg)));
-        }
+        strip(ui, &name, |ui| {
+            let saved = f.snap.config.sound.master_volume;
+            if state.master.is_some_and(|m| (m - saved).abs() < 1e-4) {
+                state.master = None;
+            }
+            let mut master = state.master.unwrap_or(saved);
+            let label = t.tr_args("volume-of", &[("name", name.as_str().into())]);
+            let r = fader(
+                ui,
+                &mut master,
+                Axis::Horizontal,
+                STRIP_FADER,
+                false,
+                &label,
+            );
+            if r.changed() {
+                state.master = Some(master);
+            }
+            // One configuration change per gesture, not one per frame.
+            if (r.drag_stopped() || (r.changed() && !r.dragged()))
+                && let Some(m) = state.master
+            {
+                let mut cfg = (*f.snap.config).clone();
+                cfg.sound.master_volume = m;
+                f.send(Command::SetConfig(Box::new(cfg)));
+            }
+        });
     });
 }
 

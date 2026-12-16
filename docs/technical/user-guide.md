@@ -72,7 +72,9 @@ driver (Mesa's lavapipe, `mesa-vulkan-drivers`, on CI).
   language on `master` and only Spanish on a pull request, as a smoke test.
   The translated images are never committed.
 
-`screenshots.yml` keeps `docs/images` in step with the interface. On a
+Nobody retakes `docs/images` by hand, and a feature pull request never
+carries them: `screenshots.yml` keeps `docs/images` in step with the
+interface, after the merge. On a
 push to `master` that touches `crates/fk-app/src/ui`, the locales, the
 assets, the scene, the screenshot scripts or the workspace `Cargo.toml`
 (the About window shows the version), and on `workflow_dispatch`,
