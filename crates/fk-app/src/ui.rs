@@ -30,4 +30,5 @@ mod stage;
 mod status;
 pub mod theme;
 mod tone;
+pub mod wheel;
 mod widgets;

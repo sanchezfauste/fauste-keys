@@ -1188,3 +1188,68 @@ fn a_black_key_casts_no_shadow_outside_the_keys() {
         "off the 88 keys"
     );
 }
+
+#[test]
+fn the_wheel_bends_in_proportion_to_its_turn() {
+    use fk_app::ui::wheel::wheel_bend;
+    assert_eq!(wheel_bend(0.0, 40.0), 0);
+    assert_eq!(wheel_bend(40.0, 40.0), 8191);
+    assert_eq!(wheel_bend(-40.0, 40.0), -8192);
+    assert_eq!(wheel_bend(80.0, 40.0), 8191, "no further than the end");
+    assert_eq!(wheel_bend(20.0, 40.0), 4096);
+    assert_eq!(wheel_bend(10.0, 0.0), 0, "no travel, no bend");
+}
+
+#[test]
+fn the_pitch_wheel_sits_left_of_the_keyboard() {
+    let (h, _) = harness();
+    let board = h.get_by_label("On-screen keyboard").rect();
+    let wheel = h.get_by_label("Pitch bend").rect();
+    assert!(wheel.right() < board.left(), "{wheel:?} {board:?}");
+    assert!(wheel.top() >= board.top() - 1.0 && wheel.bottom() <= board.bottom() + 1.0);
+    assert!(wheel.height() > board.height() * 0.6);
+}
+
+fn bends(fake: &FakeController) -> Vec<i16> {
+    fake.played
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|m| match m {
+            fk_midi::MidiMessage::PitchBend { value, .. } => Some(*value),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_wheel_pushed_up_bends_up_and_springs_back() {
+    let (mut h, fake) = harness();
+    let wheel = h.get_by_label("Pitch bend").rect();
+    let from = wheel.center();
+    h.drag_at(from);
+    h.run_steps(1);
+    for i in 1..=4 {
+        h.hover_at(egui::pos2(from.x, from.y - 5.0 * i as f32));
+        h.run_steps(1);
+    }
+    let up = bends(&fake);
+    assert!(up.last().is_some_and(|v| *v > 1000), "{up:?}");
+    h.drop_at(egui::pos2(from.x, from.y - 20.0));
+    h.run_steps(2);
+    assert_eq!(
+        bends(&fake).last(),
+        Some(&0),
+        "it springs back to the centre"
+    );
+}
+
+#[test]
+fn the_wheel_follows_the_keyboards_own() {
+    let (mut h, fake) = harness();
+    set::input_bend_raw(&fake.telemetry, 8192 + 4096);
+    h.run_steps(2);
+    let wheel = h.get_by_label("Pitch bend");
+    assert_eq!(wheel.accesskit_node().numeric_value(), Some(4096.0));
+    assert!(bends(&fake).is_empty(), "showing it sends nothing");
+}

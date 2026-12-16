@@ -186,6 +186,8 @@ pub struct Render {
     /// The keys held on the input, for the screen's keyboard.
     held_keys: HeldKeys,
     key_touch: KeyTouch,
+    /// The input's last pitch bend, for the on-screen wheel.
+    input_bend: i16,
     /// The accompaniment part the style editor records, and the keys it
     /// holds there.
     editor_part: Option<u8>,
@@ -369,6 +371,7 @@ impl Render {
             held: None,
             held_keys: HeldKeys::default(),
             key_touch: KeyTouch::default(),
+            input_bend: 0,
             editor_part: None,
             editor_keys: HeldKeys::default(),
             touch: Box::new(s.touch.clone()),
@@ -784,6 +787,7 @@ impl Render {
     fn panic(&mut self) {
         self.held_keys = HeldKeys::default();
         self.key_touch = KeyTouch::default();
+        self.input_bend = 0;
         self.keyboard.release_all(0, &mut self.out);
         self.sequencer.release_parts(u8::MAX, 0, &mut self.out);
         self.pads.stop_all(0, &mut self.out);
@@ -894,6 +898,9 @@ impl Render {
             };
             self.held_keys.note(e.message);
             self.key_touch.note(e.message);
+            if let MidiMessage::PitchBend { value, .. } = e.message {
+                self.input_bend = value.clamp(-8192, 8191);
+            }
             // A key the part does not hold (pressed before the
             // recording began) is released where it sounds.
             if let Some(part) = self.editor_part
@@ -969,6 +976,10 @@ impl Render {
         );
         set::keys_low(t, self.held_keys.0[0]);
         set::keys_high(t, self.held_keys.0[1]);
+        set::input_bend_raw(
+            t,
+            u32::try_from(i32::from(self.input_bend) + 8192).unwrap_or(8192),
+        );
         for key in 0..128 {
             let (velocity, pressure) = self.key_touch.of(key);
             set::key_touch(t, key as u8, velocity, pressure);
