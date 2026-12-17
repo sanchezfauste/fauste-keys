@@ -316,25 +316,31 @@ egui/eframe like Fauste Player, with its dark theme as the starting point (the s
 
 ```
 ┌───────────────────────────────────────────────────────────────────────────┐
-│ ◉ Fauste Keys     [Style: Pasodoble ▾] 120 BPM [−][+][Tap]  Bar 12 · 3    │
-│                   Chord: Gm7        Transpose: 0 [−][+]      ● MIDI ● Audio │
+│ [♫ Pop Ballad ▾] ┌ CHORD ─── BAR·BEAT ─ TEMPO ──── SECTION ─── TRANSPOSE ┐ [REC][MIC] ✎ ⚙ ⓘ │
+│ [Song… ▾]        │ Cmaj7     9 · 2     76 BPM     Main B→C    0         │ ● MIDI ● Audio    │
+│                  │           ▬▬▭▭      [−][+][Tap] I1 I2 A B C [−][+]   │                   │
 ├───────────────────────────────────────────────────────────────────────────┤
-│  INTRO [1][2][3]   MAIN [A][B][C][D]   [FILL] [BREAK]   ENDING [1][2][3]  │
-│  [ACMP]  [SYNC START]  [SYNC STOP]  [■ START / STOP]                       │
-├──────────────────────────────┬────────────────────────────────────────────┤
-│ RIGHT 1  Grand Piano    ▮▮▮▯ │ STYLE PARTS  Rh1 Rh2 Bass Ch1 Ch2 Pad Ph1 Ph2 [Reset]
-│ RIGHT 2  Strings   [on] ▮▮▯▯ │              [■] [■] [■]  [■] [□] [■] [■] [■]│
-│ LEFT     Pad      [off] ▮▯▯▯ │               ┃   ┃   ┃    ┃   ┃   ┃   ┃   ┃ │
-│ [Reset]                      │              ▐█▌ ▐█▌ ▐█▌  ▐█▌ ▐█▌ ▐█▌ ▐█▌ ▐█▌│
-│                              │ VOLUME  Keyboard        Style           Master│
-│                              │         ▮▮▮▮▮▯          ▮▮▮▮▮▯          ▮▮▮▮▮▯│
-├──────────────────────────────┴────────────────────────────────────────────┤
-│  ▕▏▏▕▏▏▏▕▏▏▕▏▏▏▕▏▏▕▏▏▏▕▏▏▕▏▏▏▕▏▏▕▏▏▏▕▏▏▕▏▏▏  (88 keys, held keys lit,    │
-│              ▲ split point (drag)                 chord zone tinted)        │
+│ INTRO [1][2][3]  MAIN [A][B][C][D]  [FILL][BREAK]  ENDING [1][2][3]  PRESET [1]–[4] │
+│ [ACMP][SYNC START][SYNC STOP][HARMONY]  [▶■ START/STOP]        PAD [1]–[4][■] │
+│ REGISTRATIONS ◀ Bank ▶ [+] [1]…[8] [Store] [Freeze]                       │
+│ SETLIST ◀ song ▶ [Setlists…]                                              │
+├────────────┬────────────┬────────────┬────────────────────────────────────┤
+│ RIGHT 1    │ RIGHT 2 [ON]│ LEFT  [ON] │ STYLE PARTS [Reset]   VOLUME [Reset]│
+│ [♪ Piano ] │ [♪ Strings]│ [♪ Bass  ] │ Rh1 … Ph2 faders     KBD STYLE MAIN │
+│ [◀][▶][FX][ARP] fader│ …          │ [M][S] under each     dB values     │
+│ OCT [−] 0 [+]│          │            │                                    │
+├────────────┴────────────┴────────────┴────────────────────────────────────┤
+│  pitch wheel ▕▏▏▕▏▏▏▕▏▏▕▏▏▏ (88 keys, held keys lit, chord zone tinted)  │
+│              ▲ split point (drag)                                         │
 ├───────────────────────────────────────────────────────────────────────────┤
-│ Voices 34/256 · CPU 12% · Latency 5.3 ms · Xruns 0          [PANIC]        │
+│ [Computer keyboard][Live staff] Voices 34/256 · CPU 12% · Latency 5.3 ms · Xruns 0 [PANIC] │
 └───────────────────────────────────────────────────────────────────────────┘
 ```
+
+- **Read-out.** A glass strip at the top shows the chord (large), the bar and beat with one light per beat of the style's meter (the first in the accent colour), the tempo with −/+ and Tap, the section playing and the one waiting, with a cell per section the style has, and the transpose with −/+. Each field has a fixed width and digits are drawn in fixed-width cells, so nothing moves when a value changes. With a song in front, the fields show the song's bar, beat and tempo and the section field its name. The style and song buttons sit at its left; REC, MIC, the editor, settings and About and the MIDI and audio dots at its right.
+- **Keys.** Panel buttons are drawn as keys with a rim, a sculpted cap and a light window along the top: unlit, lit, blinking with the beat (pending, waiting), flashing on the beat (Start/Stop), red (muted) or blue (soloed). Action keys (steppers, arrows, Tap, Reset) have no window. Play, pause and stop icons are filled.
+- **Channel strips.** Right 1, Right 2 and Left are strips side by side: a display with the sound's family icon and colour, its name and its place in its family ("Piano · 2 / 8"), which opens the picker (or the organ panel); ◀ and ▶ step to the previous and next preset across families, so a sound can be found while playing; FX (View for a plugin), ARP (not on Left), the octave −/+ and a vertical fader. Right 2 and Left have ON in their header; keyboard parts have no mute or solo keys (ON is their mute).
+- **Mixer.** Each style part has a vertical fader and M and S keys under it; a solo plays only the soloed parts (R72). The keyboard, style and master faders stand beside them with their level in dB. The strip band shrinks (to a floor) to leave the on-screen keyboard its room.
 
 - Section buttons show availability (greyed when the style lacks it), the current section (lit), the pending one (blinking) and the fill in progress. Blinking lamps follow the beat, as an arranger's do: on for the first half of each beat of the playing style, or at the style's tempo while stopped. **Sync Start** armed while stopped blinks the same way (waiting for the first chord); **Start/Stop** flashes on every beat while the style runs, in the accent colour on the first beat of the bar.
 - The style button opened a file dialog in Phase 1 (on the services thread); since Phase 2 it opens the library browser, whose **Open file…** keeps the dialog.

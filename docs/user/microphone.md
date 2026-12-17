@@ -5,7 +5,7 @@ interface) and choose it in **Settings › Audio › Microphone**. The input
 must record at the app's sample rate (the audio device's rate); if it
 cannot, a message says so.
 
-The **MIC** button in the header switches your voice on and off. It is
+The **MIC** button at the top right switches your voice on and off. It is
 **off every time the app starts**, so a microphone left near a speaker
 never howls on its own. For the same reason it switches off whenever
 you choose another microphone or the microphone is unplugged, and it

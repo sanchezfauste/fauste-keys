@@ -7,7 +7,7 @@ style.
 
 ## Opening a song
 
-Press **Song…** in the header (or **M**): the [library](library.md)
+Press **Song…** at the top left (or **M**): the [library](library.md)
 opens on songs; choose one and press Enter, or use **Open file…** for a
 song outside the library folders. The song loads stopped,
 at its start: nothing plays until you start it. A file that cannot be read
@@ -42,7 +42,7 @@ section buttons:
   style**, gives every channel back.
 - **Back to the style** puts the style in front again.
 
-The app's transpose (the arrows in the header, ← and → by default) moves
+The app's transpose (the arrows in the read-out, ← and → by default) moves
 the song too, except its drum channels, so you stay in the song's key.
 
 At the end the song stops and goes back to its start.
@@ -138,7 +138,7 @@ switch it off, at the next start too.
 
 ## The live staff
 
-**Live staff**, next to **Computer keyboard** above the keyboard, shows
+**Live staff**, next to **Computer keyboard** in the status bar, shows
 what you play as notation on a grand staff split at middle C, with the
 chord being recognised above it. Held notes grow as they sound; the last
 four bars (a setting, 1 to 16) scroll past in time with the style or the
