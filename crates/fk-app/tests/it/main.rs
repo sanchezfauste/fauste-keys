@@ -18,6 +18,7 @@ mod ui_main;
 mod ui_mixer;
 mod ui_play;
 mod ui_pulse;
+mod ui_readout;
 mod ui_registrations;
 mod ui_score;
 mod ui_setlists;

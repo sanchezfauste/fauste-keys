@@ -14,7 +14,7 @@ use super::parts::PartsState;
 use super::picker::Picker;
 use super::settings::{self, Outcome, SettingsState};
 use super::status::StatusList;
-use super::{about, fonts, header, parts, sections, shortcuts, status, theme};
+use super::{about, fonts, parts, readout, sections, shortcuts, status, theme};
 use crate::i18n::{Arg, I18n};
 use crate::session::ServiceRequest;
 
@@ -274,7 +274,8 @@ impl AppUi {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(stage));
             self.stage_shown = stage;
         }
-        if !stage {
+        // The main view's read-out carries these keys.
+        if !stage && self.view != View::Main {
             self.top_bar(ui);
         }
         let f = Frame {
@@ -376,11 +377,14 @@ impl AppUi {
             }
             return;
         }
-        ui.separator();
-        if let Some(kind) = header::show(ui, &f) {
-            self.library.open_on(Some(kind));
+        match readout::show(ui, &f) {
+            Some(readout::Ask::Library(kind)) => self.library.open_on(Some(kind)),
+            Some(readout::Ask::Editor) => self.view = View::Editor,
+            Some(readout::Ask::Settings) => self.view = View::Settings,
+            Some(readout::Ask::About) => self.about_open = true,
+            None => {}
         }
-        ui.separator();
+        ui.add_space(6.0);
         if f.snap.front == fk_engine::snapshot::Front::Song && f.snap.song.is_some() {
             super::song::show(ui, &f);
             if f.snap.config.score.show_song {

@@ -692,5 +692,8 @@ fn transport_view_round_trips_solos() {
         transpose: -3,
         ..Default::default()
     };
-    assert_eq!(fk_engine::snapshot::TransportView::from_bits(view.bits()), view);
+    assert_eq!(
+        fk_engine::snapshot::TransportView::from_bits(view.bits()),
+        view
+    );
 }

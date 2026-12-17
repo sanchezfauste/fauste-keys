@@ -41,6 +41,17 @@ pub const SOLO: Color32 = Color32::from_rgb(0x4a, 0x9c, 0xf0);
 pub const KEY_TOP: Color32 = Color32::from_rgb(0x3b, 0x3e, 0x47);
 pub const KEY_BOTTOM: Color32 = Color32::from_rgb(0x25, 0x27, 0x2d);
 pub const KEY_RIM: Color32 = Color32::from_rgb(0x11, 0x12, 0x16);
+/// The read-out's glass: its fill, captions, dimmed text, dividers and
+/// idle section cells.
+pub const GLASS: Color32 = Color32::from_rgb(0x0b, 0x10, 0x18);
+pub const GLASS_LABEL: Color32 = Color32::from_rgb(0x6f, 0x86, 0xa3);
+pub const GLASS_DIM: Color32 = Color32::from_rgb(0x8a, 0xa0, 0xbd);
+pub const GLASS_LINE: Color32 = Color32::from_rgb(0x18, 0x21, 0x2e);
+pub const GLASS_CELL: Color32 = Color32::from_rgb(0x13, 0x1b, 0x27);
+/// The beat lights: the first beat, the others, and a beat not reached.
+pub const BEAT_FIRST: Color32 = Color32::from_rgb(0xff, 0xd9, 0xa8);
+pub const BEAT_ON: Color32 = Color32::from_rgb(0xff, 0xb3, 0x5c);
+pub const BEAT_OFF: Color32 = Color32::from_rgb(0x1c, 0x28, 0x38);
 /// A light window that is off.
 pub const LAMP_OFF: Color32 = Color32::from_rgb(0x12, 0x13, 0x18);
 

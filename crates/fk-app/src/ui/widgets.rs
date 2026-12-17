@@ -4,8 +4,8 @@
 
 use egui::{Response, RichText, Ui, Vec2};
 
-pub use super::key::{Beat, Look, set_beat};
 use super::key::Key;
+pub use super::key::{Beat, Look, set_beat};
 use super::{fonts, theme};
 
 /// A key showing `text`, named `name` for accessibility, with a light
