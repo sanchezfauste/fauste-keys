@@ -124,3 +124,22 @@ fn a_preset_is_not_taken_from_a_style_preview() {
     assert_eq!(snap.config_revision, before);
     assert_eq!(snap.keyboard[0].as_deref(), Some("Piano"));
 }
+
+#[test]
+fn a_loaded_style_shows_its_time_signature() {
+    let mut rig = Rig::new(Config::default());
+    let mut waltz = (*crate::support::style(vec![crate::support::marked(
+        fk_model::section::Section::Main(fk_model::section::Variation::A),
+        60,
+    )]))
+    .clone();
+    waltz.time_signature = (3, 4);
+    let path = rig.file("w.sty", &fk_style::write_style(&waltz));
+    rig.send(Command::OpenStyle(path));
+    for _ in 0..3 {
+        rig.tick(10);
+    }
+    let snap = rig.snap();
+    let style = snap.style.as_ref().expect("the style loaded");
+    assert_eq!(style.time_signature, (3, 4));
+}

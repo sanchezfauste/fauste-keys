@@ -94,17 +94,14 @@ pub fn show(ui: &mut Ui, f: &Frame<'_>) {
             return;
         }
         let label = t.tr("transport-start-stop");
-        let icon = if playing.is_some() {
-            egui_phosphor::regular::STOP
-        } else {
-            egui_phosphor::regular::PLAY
-        };
+
         let l = if playing.is_some() {
             Look::Lit
         } else {
             Look::Plain
         };
-        if button(ui, icon, &label, true, l, BIG).clicked() {
+        let icons = [egui_phosphor::fill::PLAY, egui_phosphor::fill::STOP];
+        if super::widgets::icon_key(ui, &icons, "", &label, true, l, BIG).clicked() {
             f.send(Command::Transport(Request::StartStop));
         }
         ui.add_space(16.0);

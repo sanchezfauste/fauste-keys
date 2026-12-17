@@ -111,6 +111,9 @@ telemetry! {
     /// The song's bar and beat, from 1; 0 without a song.
     song_bar: AtomicU32 => u32,
     song_beat: AtomicU32 => u32,
+    /// The beats in the song's bar (its meter's numerator); 0 without a
+    /// song.
+    song_beats: AtomicU32 => u32,
     /// The song's tempo at its position, ratio applied, BPM × 100; 0
     /// without a song or under an SMPTE time base.
     song_tempo: AtomicU32 => u32,

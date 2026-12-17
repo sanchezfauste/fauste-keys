@@ -38,6 +38,7 @@ fn with_bank(fake: &FakeController) {
             sections: Vec::new(),
             tempo: 12_000,
             presets: 0,
+            time_signature: (4, 4),
         });
     });
 }

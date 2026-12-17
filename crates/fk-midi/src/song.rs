@@ -297,6 +297,11 @@ impl Song {
         m.tick + u64::from(bar - m.bar) * bar_len(&m, self.quarter())
     }
 
+    /// The beats in the bar at `tick`: its meter's numerator, at least 1.
+    pub fn beats_at(&self, tick: u64) -> u8 {
+        self.meter_at(tick).num.max(1)
+    }
+
     /// The bar and beat (from 1) of `tick`.
     pub fn position(&self, tick: u64) -> (u32, u32) {
         let m = self.meter_at(tick);

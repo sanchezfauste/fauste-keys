@@ -91,6 +91,21 @@ pub fn tempo(bpm_x100: u32) -> String {
     }
 }
 
+/// A gain as decibels with one decimal: "0.0", "−6.0", "+6.0", "−∞".
+pub fn db(gain: f32) -> String {
+    if gain <= 0.0 {
+        return "−∞".to_owned();
+    }
+    let db = 20.0 * gain.log10();
+    let tenths = (db * 10.0).round() as i32;
+    let (sign, abs) = match tenths {
+        t if t < 0 => ("−", -t),
+        0 => ("", 0),
+        t => ("+", t),
+    };
+    format!("{sign}{}.{}", abs / 10, abs % 10)
+}
+
 /// The name of a MIDI note, middle C (60) being C4.
 pub fn midi_note_name(note: u8) -> String {
     let octave = i32::from(note / 12) - 1;

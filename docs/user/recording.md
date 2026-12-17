@@ -1,6 +1,6 @@
 # Recording
 
-The **REC** button in the header records what you play. Press it again to
+The **REC** button at the top right records what you play. Press it again to
 stop. While it records, it is lit and shows the time elapsed.
 
 Each recording makes two files with the same name, the date and time it

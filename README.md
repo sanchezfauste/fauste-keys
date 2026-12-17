@@ -45,11 +45,12 @@ The user guide is in English, with an AI translation into Español.
   with a `CASM` chord table) play Intro 1–3, Main A–D, fills, Break and
   Ending 1–3, transposed to the chord you hold under the split point.
   Single-finger, fingered and full-keyboard chord modes, sync start and
-  stop, tap tempo, transpose, and a mixer: every style part muted or
-  set with its own fader, remembered per style. See
+  stop, tap tempo, transpose, and a mixer: every style part muted, soloed
+  or set with its own fader, remembered per style. See
   [getting started](docs/user/getting-started.md#playing).
 - **Keyboard parts:** Right 1, Right 2, Right 3 and Left, each with its
-  own sound, volume, octave and insert effect (rotary speaker, amp,
+  own sound (stepped through with arrows while you play), volume,
+  octave and insert effect (rotary speaker, amp,
   delay, distortion, phaser), harmony and echo under Right 1, and
   **style presets** that set the parts up as the style suggests.
 - **A sampler for your sound libraries:** SF2 and SF3 SoundFonts and SFZ
@@ -356,6 +357,6 @@ Bundled third-party components keep their own licences:
 - the Phosphor icons: MIT,
   [`Phosphor-MIT.txt`](crates/fk-app/assets/licenses/Phosphor-MIT.txt).
 
-The About window (the info button in the top bar) shows the version, the
+The About window (the info key at the right of the read-out) shows the version, the
 author attribution with the project link, the copyright, the licence, the
 disclaimer and the bundled notices.

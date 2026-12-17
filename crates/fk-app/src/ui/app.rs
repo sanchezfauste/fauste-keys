@@ -14,7 +14,7 @@ use super::parts::PartsState;
 use super::picker::Picker;
 use super::settings::{self, Outcome, SettingsState};
 use super::status::StatusList;
-use super::{about, fonts, header, parts, sections, shortcuts, status, theme};
+use super::{about, fonts, parts, readout, sections, shortcuts, status, theme};
 use crate::i18n::{Arg, I18n};
 use crate::session::ServiceRequest;
 
@@ -274,7 +274,8 @@ impl AppUi {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(stage));
             self.stage_shown = stage;
         }
-        if !stage {
+        // The main view's read-out carries these keys.
+        if !stage && self.view != View::Main {
             self.top_bar(ui);
         }
         let f = Frame {
@@ -347,9 +348,21 @@ impl AppUi {
             )));
             return;
         }
+        let main_view = self.view == View::Main;
+        let computer = &mut self.computer;
+        let list = &mut self.status;
         egui::Panel::bottom("status")
             .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 4)))
-            .show(ui, |ui| status::show(ui, &f, &mut self.status));
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    // The switches of the on-screen keyboard's view.
+                    if main_view {
+                        Self::computer_switch(computer, ui, &f);
+                        ui.add_space(12.0);
+                    }
+                    status::show(ui, &f, list);
+                });
+            });
         if std::mem::take(&mut self.leave_settings) {
             settings::leave(&f, &mut self.settings);
             self.view = View::Main;
@@ -376,11 +389,14 @@ impl AppUi {
             }
             return;
         }
-        ui.separator();
-        if let Some(kind) = header::show(ui, &f) {
-            self.library.open_on(Some(kind));
+        match readout::show(ui, &f) {
+            Some(readout::Ask::Library(kind)) => self.library.open_on(Some(kind)),
+            Some(readout::Ask::Editor) => self.view = View::Editor,
+            Some(readout::Ask::Settings) => self.view = View::Settings,
+            Some(readout::Ask::About) => self.about_open = true,
+            None => {}
         }
-        ui.separator();
+        ui.add_space(6.0);
         if f.snap.front == fk_engine::snapshot::Front::Song && f.snap.song.is_some() {
             super::song::show(ui, &f);
             if f.snap.config.score.show_song {
@@ -390,12 +406,12 @@ impl AppUi {
         } else {
             sections::show(ui, &f);
         }
-        ui.separator();
+        ui.add_space(4.0);
         self.registrations.show(ui, &f);
         self.setlists.line(ui, &f);
-        ui.separator();
+        ui.add_space(6.0);
         parts::show(ui, &f, &mut self.parts);
-        ui.separator();
+        ui.add_space(8.0);
         let names = (
             self.i18n.tr("keyboard-name"),
             self.i18n.tr("keyboard-split"),
@@ -403,7 +419,6 @@ impl AppUi {
         );
         let zones = f.snap.zones;
         let chord_zone = zones.accompaniment && f.snap.transport.accompaniment;
-        Self::computer_switch(&mut self.computer, ui, &f);
         if f.snap.config.score.show_live {
             super::score::show_live(ui, &f, &mut self.live);
         }

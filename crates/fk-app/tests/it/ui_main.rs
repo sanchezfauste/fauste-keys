@@ -39,6 +39,7 @@ fn waltz() -> StyleInfo {
         ],
         tempo: 12_000,
         presets: 0,
+        time_signature: (3, 4),
     }
 }
 

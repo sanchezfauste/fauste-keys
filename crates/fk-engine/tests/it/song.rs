@@ -537,6 +537,21 @@ mod conductor {
     }
 
     #[test]
+    fn a_song_shows_the_beats_of_its_meter() {
+        let mut rig = Rig::new(Config::default());
+        let bytes = song_bytes(&[
+            (0, fk_midi::testing::meta(0x58, &[3, 2, 24, 8])),
+            (0, on(0, 60)),
+            (96_000, off(0, 60)),
+        ]);
+        let p = rig.file("Waltz.mid", &bytes);
+        rig.send(Command::OpenSong(p));
+        rig.tick(10);
+        rig.tick(10);
+        assert_eq!(rig.h.telemetry.song_beats(), 3);
+    }
+
+    #[test]
     fn song_actions_drive_the_song() {
         let mut rig = with_song(Config::default());
         let act = |rig: &mut Rig, a: ControlAction| {

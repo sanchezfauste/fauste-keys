@@ -4,7 +4,7 @@
 //! and solo.
 
 use egui::{RichText, Ui, vec2};
-use egui_phosphor::regular as icon;
+use egui_phosphor::fill as icon;
 use fk_engine::conductor::Command;
 use fk_engine::snapshot::SongInfo;
 use fk_engine::{SongRequest, SongState};
@@ -30,18 +30,22 @@ fn position(f: &Frame<'_>, song: &SongInfo) -> String {
     )
 }
 
+/// A transport key showing one filled icon.
+fn glyph_key(ui: &mut Ui, glyph: &str, name: &str, look: Look, size: egui::Vec2) -> egui::Response {
+    super::widgets::icon_key(ui, &[glyph], "", name, true, look, size)
+}
+
 /// Stop, bar back, play or pause, bar forward, each `size`.
 fn transport(ui: &mut Ui, f: &Frame<'_>, size: egui::Vec2) {
     let t = f.t;
     let send = |r| f.send(Command::Song(r));
-    if button(ui, icon::STOP, &t.tr("song-stop"), true, Look::Plain, size).clicked() {
+    if glyph_key(ui, icon::STOP, &t.tr("song-stop"), Look::Plain, size).clicked() {
         send(SongRequest::Stop);
     }
-    if button(
+    if glyph_key(
         ui,
         icon::SKIP_BACK,
         &t.tr("song-bar-back"),
-        true,
         Look::Plain,
         size,
     )
@@ -55,14 +59,13 @@ fn transport(ui: &mut Ui, f: &Frame<'_>, size: egui::Vec2) {
     } else {
         (icon::PLAY, t.tr("song-play"), Look::Plain)
     };
-    if button(ui, glyph, &name, true, look, size).clicked() {
+    if glyph_key(ui, glyph, &name, look, size).clicked() {
         send(SongRequest::PlayPause);
     }
-    if button(
+    if glyph_key(
         ui,
         icon::SKIP_FORWARD,
         &t.tr("song-bar-forward"),
-        true,
         Look::Plain,
         size,
     )
@@ -193,7 +196,15 @@ fn channel(ui: &mut Ui, f: &Frame<'_>, ch: u8, sound: Option<&str>) {
             let label = t.tr_args("song-volume", &[("ch", n.into())]);
             ui.horizontal(|ui| {
                 ui.add_space(8.0);
-                super::parts::mix_fader(ui, f, MixTarget::Song(ch), &mut value, overridden, &label);
+                super::parts::mix_fader(
+                    ui,
+                    f,
+                    MixTarget::Song(ch),
+                    &mut value,
+                    overridden,
+                    &label,
+                    super::parts::SONG_FADER,
+                );
             });
         });
     });

@@ -33,7 +33,7 @@ no sound library either:
 
 1. **Connect the keyboard.** Every MIDI input port is opened, and
    plugging a keyboard in later works too: the ports are scanned every
-   two seconds. The **MIDI** dot in the header turns green when a port
+   two seconds. The **MIDI** dot at the right of the read-out turns green when a port
    is connected; the **Audio** dot turns green when the audio device is
    playing, and red when it was lost (the app retries on its own).
 2. **Add a sound library** (if none was found). Click the sound of **Right 1** (it shows
@@ -58,6 +58,12 @@ no sound library either:
 
 ![The main screen: the Pop Ballad style playing Main B on a C major seventh, the registration bar with the Friday gig bank, the setlist line, the keyboard parts, the style parts with their faders (the bass pulled down) and the on-screen keyboard with the split point](../images/main-screen.png)
 
+- The **read-out** at the top shows the chord you play in large
+  letters, the bar and beat with one light per beat (the first in
+  orange), the tempo, the section playing and the one waiting (with a
+  cell for each section the style has) and the transpose. The fields
+  never move when their values change. While a MIDI song is in front
+  they show the song's bar, beat and tempo, and its name.
 - The **left** of the split point plays chords for the accompaniment
   (and the **Left** sound when it is on); the **right** plays **Right 1**,
   and **Right 2** when it is on. Drag the marker under the on-screen
@@ -95,9 +101,13 @@ no sound library either:
   presets the loaded style has are enabled, and nothing changes until
   you press one. They can also be bound to a pedal or key in
   [Settings › Controls](settings.md#controls).
-- **ACMP** turns chord following on and off. The **style parts**
-  (rhythm, bass, chords, pad, phrases) can be muted one by one.
-- Under each style part button, a **fader** shows the part's volume as
+- **ACMP** turns chord following on and off. Under each of the **style
+  parts** (rhythm, bass, chords, pad, phrases), **M** mutes it (its
+  light turns red) and **S** solos it (blue): while any part is soloed,
+  only the soloed parts play, and switching the last solo off brings the
+  others back. Loading another style keeps the solos; recalling a
+  [registration](registrations.md) sets its own mutes and clears them.
+- Each style part's **fader** shows the part's volume as
   the style sets it, and follows the style when a section changes it.
   Move it and your volume takes over for that part: the style's own
   volume changes no longer reach it, and a line across the fader's cap
@@ -108,9 +118,10 @@ no sound library either:
   stays muted whatever its fader.
 - **Tempo** `−`/`+` change it by one BPM; **Tap** sets it from your taps.
   **Transpose** `−`/`+` move everything by a semitone.
-- The volumes of the keyboard parts, the style and the whole output are
-  in the middle band. **Reset** under the keyboard parts puts Right 1,
-  Right 2 and Left back to their default volume. A fader also
+- **KBD**, **STYLE** and **MAIN**, beside the style parts, are the
+  volumes of the keyboard parts, the style and the whole output, with
+  their level in dB underneath. The **Reset** beside **VOLUME** puts
+  Right 1, Right 2 and Left back to their default volume. A fader also
   moves from the computer keyboard: select it with Tab, then the arrow
   keys move it by one step, Page Up and Page Down by an eighth.
 - **FX** on a keyboard part opens its insert effect: a **rotary
@@ -118,10 +129,17 @@ no sound library either:
   with its own controls and a **mix**. The button is lit when the part
   has an effect. The rotary speaker turns fast while the modulation
   wheel is past halfway, or with **Fast** in the panel or the `R` key.
-- A keyboard part's **sound button** opens the sound picker. Besides the
+- **Right 1**, **Right 2** and **Left** are channel strips. The
+  display at the top shows the sound with its family's icon and colour,
+  and where it stands in its family (*Piano · 2 / 8*). **◀** and **▶**
+  under it step to the previous and next sound, across families, so you
+  can try trumpets one after another while you play. **OCT** `−`/`+`
+  move the part by an octave, the fader sets its volume, and **ON** in
+  the header of Right 2 and Left switches them on and off.
+- A keyboard part's **sound display** opens the sound picker. Besides the
   sounds of your libraries it lists, under **Plugins**, the CLAP
   and VST3 instruments found in Settings › Sound. A plugin starts in its own
-  process (the button says *starting* until it plays); if it crashes, or
+  process (the display says *starting* until it plays); if it crashes, or
   is too slow for the audio, the part goes back to its library sound and
   a notice says so. Choosing a library sound for the part plays it
   instead of the plugin. A part playing a plugin has no FX: the plugin
@@ -129,7 +147,7 @@ no sound library either:
   own window (see [Plugin instruments](sounds.md#plugin-instruments)).
 - The sound picker also offers the **Drawbar organ**, which needs no
   sound library. A part playing it shows *Drawbar organ* on its sound
-  button, which then opens the organ: nine **drawbars** from 16′ to 1′
+  display, which then opens the organ: nine **drawbars** from 16′ to 1′
   (0–8 each), **Percussion** (2nd or 3rd harmonic, fast or slow, soft),
   struck only on the first note of a legato phrase, **Key click**, and
   **Vibrato and chorus** at three depths. **Choose another sound…**
@@ -163,8 +181,8 @@ no sound library either:
   and drag across the keys to glide. The lower on the key you press, the
   louder it sounds. The keys play as a MIDI keyboard's would: the left
   of the split point plays chords for the accompaniment.
-- **With the computer keyboard**: switch on **Computer keyboard** above
-  the on-screen keyboard. The home row plays the white keys from middle
+- **With the computer keyboard**: switch on **Computer keyboard** in the
+  status bar at the bottom. The home row plays the white keys from middle
   C (A S D F G H J K L ; '), the row above the black keys (W E T Y U O P);
   **Z** and **X** move an octave down and up, and the octave is shown
   beside the switch. While it is on, the shortcuts on those letters

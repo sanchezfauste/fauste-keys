@@ -109,6 +109,107 @@ pub fn group<'a>(
     out
 }
 
+/// Gives keyboard part `part` the preset `e`: a plugin or an organ on
+/// the part gives way to it.
+pub(crate) fn choose_for_part(f: &Frame<'_>, part: KeyboardPart, e: &Entry) {
+    // A sampler sound chosen for a plugin part plays instead of
+    // the plugin.
+    if f.snap
+        .config
+        .sound
+        .keyboard_plugins
+        .get(part_index(part))
+        .is_some_and(Option::is_some)
+    {
+        f.send(Command::SetKeyboardPlugin { part, plugin: None });
+    }
+    // So does one chosen for an organ part.
+    if f.snap
+        .organs
+        .get(part_index(part))
+        .is_some_and(Option::is_some)
+    {
+        f.send(Command::SetOrgan {
+            part,
+            settings: None,
+        });
+    }
+    f.send(Command::SetKeyboardSound {
+        part,
+        sound: SoundChoice {
+            source: e.source.clone(),
+            bank: e.bank,
+            program: e.program,
+        },
+    });
+}
+
+/// A family's icon (filled set) and colour on a part's display.
+pub fn family_icon(family: Family) -> (&'static str, egui::Color32) {
+    use egui_phosphor::regular as i;
+    let (icon, n) = match family {
+        Family::Drums => (i::HAND_TAP, 16),
+        Family::Gm(n) => (
+            match n {
+                0 => i::PIANO_KEYS,
+                1 => i::BELL,
+                2 => i::FADERS,
+                3 => i::GUITAR,
+                4 => i::WAVE_SINE,
+                5 => i::MUSIC_NOTES,
+                6 => i::USERS_THREE,
+                7 => i::MEGAPHONE,
+                8 => i::MEGAPHONE_SIMPLE,
+                9 => i::WIND,
+                10 => i::WAVE_SAWTOOTH,
+                11 => i::CLOUD,
+                12 => i::SPARKLE,
+                13 => i::GLOBE,
+                14 => i::BELL_SIMPLE,
+                _ => i::LIGHTNING,
+            },
+            usize::from(n),
+        ),
+    };
+    (icon, super::theme::family_color(n))
+}
+
+fn is(e: &Entry, c: &SoundChoice) -> bool {
+    e.source == c.source && e.bank == c.bank && e.program == c.program
+}
+
+/// The preset before or after `current` in the picker's order (families
+/// in order, then by bank, program and name), across families; `None`
+/// past either end. A sound not among them steps to the first preset
+/// (forward) or the last.
+pub fn step<'a>(
+    groups: &[(Family, Vec<&'a Entry>)],
+    current: Option<&SoundChoice>,
+    forward: bool,
+) -> Option<&'a Entry> {
+    let all: Vec<&'a Entry> = groups.iter().flat_map(|(_, l)| l.iter().copied()).collect();
+    let at = current.and_then(|c| all.iter().position(|e| is(e, c)));
+    match (at, forward) {
+        (None, true) => all.first().copied(),
+        (None, false) => all.last().copied(),
+        (Some(i), true) => all.get(i + 1).copied(),
+        (Some(i), false) => i.checked_sub(1).and_then(|j| all.get(j).copied()),
+    }
+}
+
+/// The family of `current` and its place in it (from 1) out of the
+/// family's count, when it is one of the presets.
+pub fn position(
+    groups: &[(Family, Vec<&Entry>)],
+    current: &SoundChoice,
+) -> Option<(Family, usize, usize)> {
+    groups.iter().find_map(|(family, list)| {
+        list.iter()
+            .position(|e| is(e, current))
+            .map(|i| (*family, i + 1, list.len()))
+    })
+}
+
 /// The plugin instruments whose name or maker contains `query` (case
 /// ignored), by name.
 pub fn plugins_matching<'a>(all: &'a [PluginEntry], query: &str) -> Vec<&'a PluginEntry> {
@@ -157,38 +258,7 @@ impl Picker {
     /// Sends the choice of `e` for this picker's target.
     fn choose(&self, f: &Frame<'_>, e: &Entry) {
         match self.target {
-            PickFor::Part(part) => {
-                // A sampler sound chosen for a plugin part plays instead of
-                // the plugin.
-                if f.snap
-                    .config
-                    .sound
-                    .keyboard_plugins
-                    .get(part_index(part))
-                    .is_some_and(Option::is_some)
-                {
-                    f.send(Command::SetKeyboardPlugin { part, plugin: None });
-                }
-                // So does one chosen for an organ part.
-                if f.snap
-                    .organs
-                    .get(part_index(part))
-                    .is_some_and(Option::is_some)
-                {
-                    f.send(Command::SetOrgan {
-                        part,
-                        settings: None,
-                    });
-                }
-                f.send(Command::SetKeyboardSound {
-                    part,
-                    sound: SoundChoice {
-                        source: e.source.clone(),
-                        bank: e.bank,
-                        program: e.program,
-                    },
-                });
-            }
+            PickFor::Part(part) => choose_for_part(f, part, e),
             PickFor::MapEntry { bank, program } => {
                 let (msb, lsb) = ((bank >> 7) as u8, (bank & 0x7F) as u8);
                 let key = (msb, Some(lsb), Some(program));
