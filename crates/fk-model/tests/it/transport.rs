@@ -778,3 +778,54 @@ fn r34_stop_now_when_stopped_does_nothing() {
     assert_eq!(t.request(Request::StopNow, 0.0, &c), Action::None);
     assert!(!t.running());
 }
+
+fn soloed(parts: &[u8]) -> Transport {
+    let c = cfg();
+    let mut t = Transport::new(full(), 12000, &c);
+    for p in parts {
+        t.request(Request::ToggleSolo(*p), 0.0, &c);
+    }
+    t
+}
+
+#[test]
+fn r72_solo_silences_the_other_parts() {
+    let t = soloed(&[2]);
+    assert_eq!(t.solos(), 0b100);
+    assert_eq!(t.silenced(), !0b100);
+}
+
+#[test]
+fn r72_muted_soloed_part_stays_silent() {
+    let c = cfg();
+    let mut t = soloed(&[2, 3]);
+    t.request(Request::ToggleMute(2), 0.0, &c);
+    assert_eq!(t.silenced(), !0b1000);
+}
+
+#[test]
+fn r72_last_solo_off_restores() {
+    let c = cfg();
+    let mut t = soloed(&[5]);
+    t.request(Request::ToggleMute(1), 0.0, &c);
+    t.request(Request::ToggleSolo(5), 0.0, &c);
+    assert_eq!(t.solos(), 0);
+    assert_eq!(t.silenced(), t.mutes());
+    assert_eq!(t.silenced(), 0b10);
+}
+
+#[test]
+fn r72_set_mutes_clears_solos() {
+    let c = cfg();
+    let mut t = soloed(&[0, 7]);
+    t.request(Request::SetMutes(0b100), 0.0, &c);
+    assert_eq!(t.solos(), 0);
+    assert_eq!(t.silenced(), 0b100);
+}
+
+#[test]
+fn r72_toggle_solo_out_of_range_ignored() {
+    let t = soloed(&[8, 200]);
+    assert_eq!(t.solos(), 0);
+    assert_eq!(t.silenced(), 0);
+}

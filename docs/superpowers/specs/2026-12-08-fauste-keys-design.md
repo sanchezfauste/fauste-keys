@@ -192,6 +192,7 @@ The chord types are the ones the style format's chord mute masks index, in the f
 - **R24** **Tempo** changes take effect on the next render block and keep the musical position. **Tap tempo**: the tempo is the mean interval of the last `tap_taps` taps; while stopped, the style starts after `tap_taps` taps on the next beat if `tap_starts` is on. The tempo is kept between 5 and 500 BPM.
 - **R25** **Transpose** shifts the keyboard parts' notes, the recognised chord's root and the song player by the same amount (the chord-zone keys are read untransposed, then the chord is transposed).
 - **R26** **Accompaniment part mutes** silence a part's output (sounding notes released), they do not stop its sequencing.
+- **R72** **Accompaniment part solos** (console panel design): while any part is soloed, only soloed parts sound; a muted part stays silent whether soloed or not; solos silence and restore parts as mutes do (R26). Setting the mutes (a registration recall) clears the solos, which registrations do not store.
 - **R27** **Panic** stops the style and the song, sends all-notes-off and all-sound-off to every channel, resets the controllers and the pedals' state, and clears held-key tracking. It never changes settings.
 - **R28** Nothing plays after start-up or a crash recovery until the user acts (Fauste Player rule 10): the style is loaded stopped, with sync start as configured.
 

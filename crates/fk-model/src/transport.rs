@@ -42,6 +42,8 @@ pub enum Request {
     SetTempo(u32),
     /// Accompaniment part 0–7.
     ToggleMute(u8),
+    /// Solo accompaniment part 0–7 on or off (R72).
+    ToggleSolo(u8),
     /// Every part's mute at once, bit p = part p (a recall).
     SetMutes(u8),
     Panic,
@@ -99,6 +101,8 @@ pub struct Transport {
     tempo: u32,
     transpose: i8,
     mutes: u8,
+    /// Soloed accompaniment parts, one bit per part (R72).
+    solos: u8,
 }
 
 impl Transport {
@@ -121,6 +125,7 @@ impl Transport {
             tempo: style_tempo.clamp(TEMPO_MIN, TEMPO_MAX),
             transpose: 0,
             mutes: 0,
+            solos: 0,
         }
     }
 
@@ -178,6 +183,19 @@ impl Transport {
     /// Muted accompaniment parts, one bit per part.
     pub fn mutes(&self) -> u8 {
         self.mutes
+    }
+
+    /// Soloed accompaniment parts, one bit per part (R72).
+    pub fn solos(&self) -> u8 {
+        self.solos
+    }
+
+    /// The accompaniment parts that do not sound, one bit per part: the
+    /// muted ones and, while any part is soloed, every part not soloed
+    /// (R72).
+    pub fn silenced(&self) -> u8 {
+        let unsoloed = if self.solos == 0 { 0 } else { !self.solos };
+        self.mutes | unsoloed
     }
 
     pub fn available(&self) -> SectionSet {
@@ -251,7 +269,9 @@ impl Transport {
                 Action::None
             }
             Request::SetMutes(m) => {
+                // What a registration recalls: it stores no solos (R72).
                 self.mutes = m;
+                self.solos = 0;
                 Action::None
             }
             Request::SetTempo(t) => {
@@ -261,6 +281,12 @@ impl Transport {
             Request::ToggleMute(part) => {
                 if part < ACCOMPANIMENT_PARTS {
                     self.mutes ^= 1 << part;
+                }
+                Action::None
+            }
+            Request::ToggleSolo(part) => {
+                if part < ACCOMPANIMENT_PARTS {
+                    self.solos ^= 1 << part;
                 }
                 Action::None
             }
