@@ -619,6 +619,13 @@ impl SongSequencer {
         }
     }
 
+    /// The beats in the bar at the position; 0 without a song.
+    pub fn beats(&self) -> u8 {
+        self.song
+            .as_deref()
+            .map_or(0, |s| s.beats_at(self.pos.max(0.0) as u64))
+    }
+
     /// The position: tick, and bar and beat from 1.
     pub fn position(&self) -> Option<(u64, u32, u32)> {
         let song = self.song.as_deref()?;

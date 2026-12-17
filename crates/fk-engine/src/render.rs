@@ -992,6 +992,7 @@ impl Render {
         set::song_tick(t, tick);
         set::song_bar(t, bar);
         set::song_beat(t, beat);
+        set::song_beats(t, u32::from(self.song.beats()));
         set::song_tempo(t, self.song.tempo());
         let out = &self.out;
         let shown =

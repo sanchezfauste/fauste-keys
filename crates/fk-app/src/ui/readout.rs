@@ -59,6 +59,8 @@ pub fn section_cells(sections: &[Section]) -> Vec<Section> {
 const HEIGHT: f32 = 104.0;
 /// The style and song keys' column, and the keys' column at the right.
 const LEFT: f32 = 190.0;
+/// The room for a style or song name in its key, beside its two icons.
+const NAME_ROOM: f32 = LEFT - 70.0;
 const RIGHT: f32 = 300.0;
 /// The fixed fields' widths; the section field takes the rest.
 const CHORD_W: f32 = 190.0;
@@ -199,6 +201,55 @@ fn cell_text(s: Section) -> String {
     }
 }
 
+/// `text`, cut short with "…" at a character boundary until `fits`
+/// accepts it ("…" alone when nothing does).
+pub fn elide(text: &str, fits: impl Fn(&str) -> bool) -> String {
+    if fits(text) {
+        return text.to_owned();
+    }
+    let mut chars: Vec<char> = text.chars().collect();
+    while !chars.is_empty() {
+        chars.pop();
+        let cut = format!("{}…", chars.iter().collect::<String>().trim_end());
+        if fits(&cut) {
+            return cut;
+        }
+    }
+    "…".to_owned()
+}
+
+/// `text` cut short to `width` points in `font`.
+fn fit(ui: &Ui, text: &str, font: &egui::FontId, width: f32) -> String {
+    elide(text, |t| {
+        ui.fonts_mut(|f| {
+            f.layout_no_wrap(t.to_owned(), font.clone(), theme::TEXT)
+                .size()
+                .x
+        }) <= width
+    })
+}
+
+/// The chord's font size: 54 points, smaller when the name is `wide`
+/// points at 54 and its field leaves `room`, never under 20.
+pub fn chord_size(wide: f32, room: f32) -> f32 {
+    if wide > room {
+        (54.0 * room / wide).max(20.0)
+    } else {
+        54.0
+    }
+}
+
+/// The beat lights to draw: the song's meter while a song is in front
+/// (`song`, its beats per bar; 0 until it has one, which counts four),
+/// else the style's.
+pub fn meter_beats(song: Option<u32>, style: Option<(u8, u8)>) -> u8 {
+    match song {
+        Some(0) => 4,
+        Some(n) => u8::try_from(n).unwrap_or(u8::MAX),
+        None => style.map_or(4, |(n, _)| n),
+    }
+}
+
 fn section_at(code: u32) -> Option<Section> {
     u8::try_from(code).ok().and_then(Section::from_index)
 }
@@ -212,13 +263,28 @@ fn chord_field(ui: &mut Ui, f: &Frame<'_>, rect: Rect) {
         None => (chord.clone(), None),
     };
     let at = pos2(rect.left() + 12.0, rect.center().y + 8.0);
-    let big = fonts::semibold(54.0);
-    let w = ui
-        .painter()
-        .text(at, Align2::LEFT_CENTER, &main, big, theme::TEXT)
+    // A long chord name shrinks to its field rather than spill over.
+    let room = rect.width() - 24.0;
+    let width_at = |size: f32| {
+        ui.fonts_mut(|f| {
+            f.layout_no_wrap(main.clone(), fonts::semibold(size), theme::TEXT)
+                .size()
+                .x
+        })
+    };
+    let size = chord_size(width_at(54.0), room);
+    let painter = ui.painter().with_clip_rect(rect);
+    let w = painter
+        .text(
+            at,
+            Align2::LEFT_CENTER,
+            &main,
+            fonts::semibold(size),
+            theme::TEXT,
+        )
         .width();
     if let Some(b) = bass {
-        ui.painter().text(
+        painter.text(
             pos2(at.x + w + 2.0, at.y + 8.0),
             Align2::LEFT_CENTER,
             b,
@@ -261,8 +327,10 @@ fn bar_field(ui: &mut Ui, f: &Frame<'_>, rect: Rect, song: bool) {
         );
         t.tr_args("header-bar", &[("bar", bar.into()), ("beat", beat.into())])
     };
-    let numerator = f.snap.style.as_ref().map_or(4, |s| s.time_signature.0);
-    let numerator = if song { 4 } else { numerator };
+    let numerator = meter_beats(
+        song.then(|| tel.song_beats()),
+        f.snap.style.as_ref().map(|s| s.time_signature),
+    );
     let (count, lit) = beat_lights(numerator, beat);
     let room = rect.width() - 24.0;
     let w = ((room - 4.0 * (count as f32 - 1.0)) / count as f32).min(22.0);
@@ -331,11 +399,13 @@ fn section_field(ui: &mut Ui, f: &Frame<'_>, rect: Rect, song: bool) {
         let title = f.snap.song.as_ref().map_or_else(String::new, |s| {
             s.title.clone().unwrap_or_else(|| s.name.clone())
         });
+        let font = fonts::semibold(17.0);
+        let shown = fit(ui, &title, &font, rect.width() - 24.0);
         ui.painter().text(
             pos2(rect.left() + 12.0, rect.top() + 38.0),
             Align2::LEFT_CENTER,
-            &title,
-            fonts::semibold(17.0),
+            &shown,
+            font,
             theme::TEXT,
         );
         let accessible = t.tr_args("readout-song-now", &[("name", title.as_str().into())]);
@@ -349,11 +419,13 @@ fn section_field(ui: &mut Ui, f: &Frame<'_>, rect: Rect, song: bool) {
     if let Some(n) = next {
         line = format!("{line}  →  {}", section_name(f, n));
     }
+    let font = fonts::semibold(17.0);
+    let shown = fit(ui, &line, &font, rect.width() - 24.0);
     ui.painter().text(
         pos2(rect.left() + 12.0, rect.top() + 36.0),
         Align2::LEFT_CENTER,
-        &line,
-        fonts::semibold(17.0),
+        &shown,
+        font,
         theme::TEXT,
     );
     let accessible = t.tr_args("readout-section-now", &[("sections", line.as_str().into())]);
@@ -526,6 +598,7 @@ pub(crate) fn show(ui: &mut Ui, f: &Frame<'_>) -> Option<Ask> {
                 .style
                 .as_ref()
                 .map_or_else(|| style.clone(), |s| s.name.clone());
+            let shown = fit(ui, &shown, &fonts::medium(13.0), NAME_ROOM);
             let text = format!(
                 "{}  {shown}  {}",
                 egui_phosphor::regular::MUSIC_NOTES_SIMPLE,
@@ -543,6 +616,7 @@ pub(crate) fn show(ui: &mut Ui, f: &Frame<'_>) -> Option<Ask> {
                 .song
                 .as_ref()
                 .map_or_else(|| song_name.clone(), |s| s.name.clone());
+            let shown = fit(ui, &shown, &fonts::medium(13.0), NAME_ROOM);
             let text = format!(
                 "{}  {shown}  {}",
                 egui_phosphor::regular::FILE_AUDIO,
