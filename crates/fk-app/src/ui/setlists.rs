@@ -118,7 +118,8 @@ impl SetlistPanel {
                     ui.label(t.tr("setlist-none"));
                 }
             }
-            if ui.button(t.tr("setlist-open")).clicked() {
+            let open = t.tr("setlist-open");
+            if super::widgets::action(ui, &open, &open, true, egui::Vec2::ZERO).clicked() {
                 self.open = true;
             }
         });

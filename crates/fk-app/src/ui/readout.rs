@@ -56,7 +56,7 @@ pub fn section_cells(sections: &[Section]) -> Vec<Section> {
 }
 
 /// The strip's height.
-const HEIGHT: f32 = 92.0;
+const HEIGHT: f32 = 104.0;
 /// The style and song keys' column, and the keys' column at the right.
 const LEFT: f32 = 190.0;
 const RIGHT: f32 = 300.0;
@@ -212,7 +212,7 @@ fn chord_field(ui: &mut Ui, f: &Frame<'_>, rect: Rect) {
         None => (chord.clone(), None),
     };
     let at = pos2(rect.left() + 12.0, rect.center().y + 8.0);
-    let big = fonts::semibold(44.0);
+    let big = fonts::semibold(54.0);
     let w = ui
         .painter()
         .text(at, Align2::LEFT_CENTER, &main, big, theme::TEXT)
@@ -222,7 +222,7 @@ fn chord_field(ui: &mut Ui, f: &Frame<'_>, rect: Rect) {
             pos2(at.x + w + 2.0, at.y + 8.0),
             Align2::LEFT_CENTER,
             b,
-            fonts::semibold(20.0),
+            fonts::semibold(24.0),
             theme::GLASS_DIM,
         );
     }

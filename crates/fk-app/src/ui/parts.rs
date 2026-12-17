@@ -287,10 +287,16 @@ fn slider(ui: &mut Ui, value: &mut f32, max: f32, name: &str) -> egui::Response 
 }
 
 /// A channel strip's size, and its volume fader's length.
-const STRIP: egui::Vec2 = egui::Vec2::new(232.0, 222.0);
-const STRIP_FADER: f32 = 128.0;
-/// The style mixer's faders.
-const MIX_FADER: f32 = 128.0;
+/// A channel strip's width, its tallest and shortest heights (the band
+/// shrinks to leave the on-screen keyboard its room), and the room kept
+/// for the keyboard below it.
+const STRIP_W: f32 = 232.0;
+const STRIP_MAX: f32 = 246.0;
+const STRIP_MIN: f32 = 176.0;
+const KEYBOARD_ROOM: f32 = 150.0;
+/// What a strip's fader and a mixer fader leave of the strip's height.
+const STRIP_FADER_LESS: f32 = 96.0;
+const MIX_FADER_LESS: f32 = 110.0;
 /// The song channels' faders (the song view's strip).
 pub const SONG_FADER: f32 = 72.0;
 const SMALL: egui::Vec2 = egui::Vec2::new(22.0, 22.0);
@@ -493,11 +499,17 @@ fn step_sound(f: &Frame<'_>, part: KeyboardPart, forward: bool) {
     }
 }
 
-fn keyboard_strip(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, part: KeyboardPart) {
+fn keyboard_strip(
+    ui: &mut Ui,
+    f: &Frame<'_>,
+    state: &mut PartsState,
+    part: KeyboardPart,
+    height: f32,
+) {
     let t = f.t;
     let name = t.tr(part_key(part));
     let index = part_index(part);
-    well(ui, STRIP, |ui| {
+    well(ui, vec2(STRIP_W, height), |ui| {
         ui.horizontal(|ui| {
             ui.set_height(30.0);
             small_caption(ui, &name.to_uppercase());
@@ -524,7 +536,7 @@ fn keyboard_strip(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, part: Keyb
         ui.add_space(4.0);
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
-                ui.set_width(STRIP.x - 20.0 - 40.0);
+                ui.set_width(STRIP_W - 20.0 - 40.0);
                 ui.spacing_mut().item_spacing = vec2(5.0, 7.0);
                 display(ui, f, state, part);
                 ui.horizontal(|ui| {
@@ -584,7 +596,14 @@ fn keyboard_strip(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, part: Keyb
             let label = t.tr_args("volume-of", &[("name", name.as_str().into())]);
             ui.vertical(|ui| {
                 ui.add_space(2.0);
-                let r = fader_u8(ui, &mut value, Axis::Vertical, STRIP_FADER, false, &label);
+                let r = fader_u8(
+                    ui,
+                    &mut value,
+                    Axis::Vertical,
+                    height - STRIP_FADER_LESS,
+                    false,
+                    &label,
+                );
                 if r.changed() && value != current {
                     f.send(Command::SetPartVolume { part, value });
                 }
@@ -687,7 +706,7 @@ fn channel(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui)) {
     });
 }
 
-fn style_mixer(ui: &mut Ui, f: &Frame<'_>) {
+fn style_mixer(ui: &mut Ui, f: &Frame<'_>, length: f32) {
     let t = f.t;
     for (p, key) in STYLE_PARTS.iter().enumerate() {
         let short = t.tr(&format!("{key}-short"));
@@ -697,7 +716,7 @@ fn style_mixer(ui: &mut Ui, f: &Frame<'_>) {
             let overridden = f.snap.style_overrides.get(p).copied().flatten().is_some();
             let mut value = f.c.telemetry().style_volume(p as u8);
             let label = t.tr_args("volume-of", &[("name", name.as_str().into())]);
-            mix_fader(ui, f, target, &mut value, overridden, &label, MIX_FADER);
+            mix_fader(ui, f, target, &mut value, overridden, &label, length);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 let muted = f.snap.transport.mutes & (1 << p) != 0;
@@ -731,7 +750,7 @@ fn style_mixer(ui: &mut Ui, f: &Frame<'_>) {
 }
 
 /// The keyboard, style and master volumes, each with its level in dB.
-fn group_faders(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState) {
+fn group_faders(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, length: f32) {
     let t = f.t;
     for (group, key) in [(0u8, "volume-keyboard-short"), (1u8, "volume-style-short")] {
         let full = t.tr(if group == 0 {
@@ -747,7 +766,7 @@ fn group_faders(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState) {
                 .copied()
                 .unwrap_or(1.0);
             let label = t.tr_args("volume-of", &[("name", full.as_str().into())]);
-            if fader(ui, &mut gain, Axis::Vertical, MIX_FADER, false, &label).changed() {
+            if fader(ui, &mut gain, Axis::Vertical, length, false, &label).changed() {
                 f.send(Command::SetGroupVolume { group, gain });
             }
             level(ui, gain);
@@ -761,7 +780,7 @@ fn group_faders(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState) {
         }
         let mut master = state.master.unwrap_or(saved);
         let label = t.tr_args("volume-of", &[("name", full.as_str().into())]);
-        let r = fader(ui, &mut master, Axis::Vertical, MIX_FADER, false, &label);
+        let r = fader(ui, &mut master, Axis::Vertical, length, false, &label);
         if r.changed() {
             state.master = Some(master);
         }
@@ -788,9 +807,10 @@ fn level(ui: &mut Ui, gain: f32) {
     );
 }
 
-fn mixer(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState) {
+fn mixer(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, height: f32) {
     let t = f.t;
-    let size = vec2(ui.available_width(), STRIP.y);
+    let size = vec2(ui.available_width(), height);
+    let length = height - MIX_FADER_LESS;
     well(ui, size, |ui| {
         ui.horizontal(|ui| {
             ui.set_height(24.0);
@@ -819,12 +839,12 @@ fn mixer(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState) {
         ui.add_space(4.0);
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
-            style_mixer(ui, f);
+            style_mixer(ui, f, length);
             ui.add_space(6.0);
-            let (rect, _) = ui.allocate_exact_size(vec2(1.0, STRIP.y - 50.0), egui::Sense::hover());
+            let (rect, _) = ui.allocate_exact_size(vec2(1.0, height - 50.0), egui::Sense::hover());
             ui.painter().rect_filled(rect, 0.0, theme::NEUTRAL_800);
             ui.add_space(6.0);
-            group_faders(ui, f, state);
+            group_faders(ui, f, state, length);
         });
     });
 }
@@ -857,12 +877,13 @@ pub fn mix_fader(
 }
 
 pub fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState) {
+    let height = (ui.available_height() - KEYBOARD_ROOM).clamp(STRIP_MIN, STRIP_MAX);
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
         for part in SHOWN {
-            keyboard_strip(ui, f, state, part);
+            keyboard_strip(ui, f, state, part, height);
         }
-        mixer(ui, f, state);
+        mixer(ui, f, state, height);
     });
     // After the parts: a click opens the panel in the same frame.
     if let Some(part) = state.fx

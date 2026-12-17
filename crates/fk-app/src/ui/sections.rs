@@ -6,9 +6,11 @@ use fk_model::section::{BREAK, Section, Variation};
 use fk_model::transport::Request;
 
 use super::app::Frame;
-use super::widgets::{Look, button, caption};
+use super::widgets::{Look, button, caption, icon_key};
 
 const SECTION: egui::Vec2 = egui::Vec2::new(40.0, 30.0);
+/// The pads' caption, keys and stop, laid out at a row's right end.
+const PADS_WIDTH: f32 = 290.0;
 
 fn section_at(code: u32) -> Option<Section> {
     u8::try_from(code).ok().and_then(Section::from_index)
@@ -65,7 +67,7 @@ fn pads(ui: &mut Ui, f: &Frame<'_>) {
     use fk_model::control::ControlAction;
     let t = f.t;
     let bits = f.c.telemetry().pads();
-    ui.horizontal(|ui| {
+    {
         caption(ui, t.tr("section-group-pad"));
         for n in 0..4u8 {
             let name = t.tr_args("action-pad", &[("n", u32::from(n + 1).into())]);
@@ -82,19 +84,10 @@ fn pads(ui: &mut Ui, f: &Frame<'_>) {
             }
         }
         let stop = t.tr("action-pads-stop");
-        if button(
-            ui,
-            egui_phosphor::regular::STOP,
-            &stop,
-            true,
-            Look::Plain,
-            SECTION,
-        )
-        .clicked()
-        {
+        if super::widgets::icon_action(ui, &[egui_phosphor::fill::STOP], &stop, SECTION).clicked() {
             f.send(Command::Control(ControlAction::PadsStop));
         }
-    });
+    }
 }
 
 /// The style's keyboard presets: one button each, applied when pressed
@@ -219,7 +212,6 @@ pub fn show(ui: &mut Ui, f: &Frame<'_>) {
         }
         presets(ui, f);
     });
-    pads(ui, f);
     let tr = &f.snap.transport;
     ui.horizontal(|ui| {
         let switch = |ui: &mut Ui, text: String, name: String, on: bool, request: Request| {
@@ -285,23 +277,22 @@ pub fn show(ui: &mut Ui, f: &Frame<'_>) {
         ui.add_space(16.0);
         let playing = state.current.is_some();
         let label = t.tr("transport-start-stop");
-        let icon = if playing {
-            egui_phosphor::regular::STOP
-        } else {
-            egui_phosphor::regular::PLAY
-        };
         let look = if playing { Look::Beat } else { Look::Plain };
-        if button(
+        if icon_key(
             ui,
-            &format!("{icon}  {}", label.to_uppercase()),
+            &[egui_phosphor::fill::PLAY, egui_phosphor::fill::STOP],
+            &label.to_uppercase(),
             &label,
             true,
             look,
-            vec2(140.0, 30.0),
+            vec2(160.0, 36.0),
         )
         .clicked()
         {
             f.send(Command::Transport(Request::StartStop));
         }
+        // The pads close the row at its right end.
+        ui.add_space((ui.available_width() - PADS_WIDTH).max(16.0));
+        pads(ui, f);
     });
 }

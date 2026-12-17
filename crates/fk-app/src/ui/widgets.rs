@@ -8,6 +8,11 @@ use super::key::Key;
 pub use super::key::{Beat, Look, set_beat};
 use super::{fonts, theme};
 
+/// A key's label size: larger on the stage view's big keys.
+fn key_font(min: Vec2) -> egui::FontId {
+    fonts::medium(if min.y >= 56.0 { 22.0 } else { 13.0 })
+}
+
 /// A key showing `text`, named `name` for accessibility, with a light
 /// window that shows `look`.
 pub fn button(
@@ -38,7 +43,21 @@ pub fn icon_key(
         enabled,
         look: Some(look),
         min,
-        font: fonts::medium(13.0),
+        font: key_font(min),
+    }
+    .show(ui)
+}
+
+/// An action key showing filled icons only.
+pub fn icon_action(ui: &mut Ui, icons: &[&str], name: &str, min: Vec2) -> Response {
+    Key {
+        icons,
+        text: "",
+        name,
+        enabled: true,
+        look: None,
+        min,
+        font: key_font(min),
     }
     .show(ui)
 }
@@ -52,7 +71,7 @@ pub fn action(ui: &mut Ui, text: &str, name: &str, enabled: bool, min: Vec2) -> 
         enabled,
         look: None,
         min,
-        font: fonts::medium(13.0),
+        font: key_font(min),
     }
     .show(ui)
 }

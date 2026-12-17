@@ -348,9 +348,21 @@ impl AppUi {
             )));
             return;
         }
+        let main_view = self.view == View::Main;
+        let computer = &mut self.computer;
+        let list = &mut self.status;
         egui::Panel::bottom("status")
             .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 4)))
-            .show(ui, |ui| status::show(ui, &f, &mut self.status));
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    // The switches of the on-screen keyboard's view.
+                    if main_view {
+                        Self::computer_switch(computer, ui, &f);
+                        ui.add_space(12.0);
+                    }
+                    status::show(ui, &f, list);
+                });
+            });
         if std::mem::take(&mut self.leave_settings) {
             settings::leave(&f, &mut self.settings);
             self.view = View::Main;
@@ -394,12 +406,12 @@ impl AppUi {
         } else {
             sections::show(ui, &f);
         }
-        ui.separator();
+        ui.add_space(4.0);
         self.registrations.show(ui, &f);
         self.setlists.line(ui, &f);
-        ui.separator();
+        ui.add_space(6.0);
         parts::show(ui, &f, &mut self.parts);
-        ui.separator();
+        ui.add_space(8.0);
         let names = (
             self.i18n.tr("keyboard-name"),
             self.i18n.tr("keyboard-split"),
@@ -407,7 +419,6 @@ impl AppUi {
         );
         let zones = f.snap.zones;
         let chord_zone = zones.accompaniment && f.snap.transport.accompaniment;
-        Self::computer_switch(&mut self.computer, ui, &f);
         if f.snap.config.score.show_live {
             super::score::show_live(ui, &f, &mut self.live);
         }
