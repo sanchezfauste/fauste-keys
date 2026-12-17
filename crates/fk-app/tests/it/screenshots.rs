@@ -151,6 +151,7 @@ fn pop_ballad() -> StyleInfo {
         ],
         tempo: 7_600,
         presets: 4,
+        time_signature: (4, 4),
     }
 }
 

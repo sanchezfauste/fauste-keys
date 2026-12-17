@@ -457,7 +457,7 @@ impl Render {
         self.out.hand_off();
         let feel = Feel {
             chord: self.keyboard.chord(),
-            mutes: self.transport.mutes(),
+            mutes: self.transport.silenced(),
             accompaniment: self.transport.accompaniment(),
         };
         self.sequencer
@@ -746,8 +746,8 @@ impl Render {
                 self.keyboard.set_arp(part, settings, 0, &mut self.out);
             }
             RenderCommand::Transport(r) => {
-                let (mutes, accompaniment) =
-                    (self.transport.mutes(), self.transport.accompaniment());
+                let (silenced, accompaniment) =
+                    (self.transport.silenced(), self.transport.accompaniment());
                 let transpose = self.transport.transpose();
                 let fraction = self.sequencer.bar_fraction();
                 let was_running = self.transport.running();
@@ -757,8 +757,9 @@ impl Render {
                     // The style and the song never play together.
                     self.song.pause(0, &mut self.out);
                 }
-                // A part muted now stops sounding (R26).
-                let muted = self.transport.mutes() & !mutes;
+                // A part muted or left out of the solos now stops
+                // sounding (R26, R72).
+                let muted = self.transport.silenced() & !silenced;
                 self.sequencer.release_parts(muted, 0, &mut self.out);
                 if accompaniment && !self.transport.accompaniment() {
                     // Accompaniment off: only the rhythm plays, and the

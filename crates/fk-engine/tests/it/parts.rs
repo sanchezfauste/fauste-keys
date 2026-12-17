@@ -166,6 +166,23 @@ fn r26_mute_releases_and_silences_but_keeps_position() {
 }
 
 #[test]
+fn r72_solo_releases_and_silences_the_other_parts() {
+    let events = [note(BASS, 48, 0, 1800), note(RHYTHM, 61, 0, 100)].concat();
+    let (mut r, mut h) = play(events, &[36, 40, 43]);
+    run(&mut r, BAR_FRAMES as usize / 4);
+    // Solo the rhythm (channel 9, part 1): the sounding bass lets go.
+    req(&mut h, Request::ToggleSolo(1));
+    run(&mut r, BLOCK);
+    assert_eq!(offs(&r, BASS), vec![48]);
+    run(&mut r, BAR_FRAMES as usize);
+    assert_eq!(ons(&r, BASS), vec![48]);
+    assert_eq!(ons(&r, RHYTHM), vec![61, 61]);
+    req(&mut h, Request::ToggleSolo(1));
+    run(&mut r, BAR_FRAMES as usize);
+    assert_eq!(ons(&r, BASS), vec![48, 48]);
+}
+
+#[test]
 fn chord_change_releases_by_the_played_key() {
     // The default bass rule shifts the held C to F (R31); its note-off
     // ends the key it sounds.
@@ -665,4 +682,15 @@ fn r31_a_moved_note_goes_out_as_a_new_note() {
     assert!(on(53), "{sent:?}");
     assert!(off(48), "{sent:?}");
     assert!(off(53), "{sent:?}");
+}
+
+#[test]
+fn transport_view_round_trips_solos() {
+    let view = fk_engine::snapshot::TransportView {
+        mutes: 0b1000_0001,
+        solos: 0b0100_0010,
+        transpose: -3,
+        ..Default::default()
+    };
+    assert_eq!(fk_engine::snapshot::TransportView::from_bits(view.bits()), view);
 }

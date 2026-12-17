@@ -250,6 +250,9 @@ pub struct StyleInfo {
     pub tempo: u32,
     /// How many keyboard presets the style offers (0–4).
     pub presets: u8,
+    /// (numerator, denominator), as written in the file; (4, 4) when it
+    /// has none.
+    pub time_signature: (u8, u8),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -289,6 +292,8 @@ pub struct TransportView {
     pub sync_stop: bool,
     /// Bit p: accompaniment part p muted.
     pub mutes: u8,
+    /// Bit p: accompaniment part p soloed (R72).
+    pub solos: u8,
     /// Semitones.
     pub transpose: i8,
     /// The Main variation selected (`Variation::index`, 0–3).
@@ -303,13 +308,14 @@ impl TransportView {
             sync_start: t.sync_start(),
             sync_stop: t.sync_stop(),
             mutes: t.mutes(),
+            solos: t.solos(),
             transpose: t.transpose(),
             variation: t.selected_variation().index(),
         }
     }
 
     /// Packed for the render's telemetry: bits 0–2 the switches, 3–4 the
-    /// variation, 8–15 the mutes, 16–23 the transpose.
+    /// variation, 8–15 the mutes, 16–23 the transpose, 24–31 the solos.
     pub fn bits(self) -> u32 {
         u32::from(self.accompaniment)
             | u32::from(self.sync_start) << 1
@@ -317,6 +323,7 @@ impl TransportView {
             | u32::from(self.variation & 3) << 3
             | u32::from(self.mutes) << 8
             | u32::from(self.transpose as u8) << 16
+            | u32::from(self.solos) << 24
     }
 
     pub fn from_bits(b: u32) -> TransportView {
@@ -327,6 +334,7 @@ impl TransportView {
             variation: ((b >> 3) & 3) as u8,
             mutes: (b >> 8) as u8,
             transpose: (b >> 16) as u8 as i8,
+            solos: (b >> 24) as u8,
         }
     }
 }
@@ -338,6 +346,7 @@ impl Default for TransportView {
             sync_start: false,
             sync_stop: false,
             mutes: 0,
+            solos: 0,
             transpose: 0,
             variation: 0,
         }

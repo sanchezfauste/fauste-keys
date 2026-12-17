@@ -35,6 +35,7 @@ impl Conductor {
             sections: style.sections.iter().map(|s| s.section).collect(),
             tempo: style.tempo,
             presets: 0,
+            time_signature: style.time_signature,
         };
         // No library file is wanted now: one still loading arrives stale.
         self.wanted_style = Some(PathBuf::new());

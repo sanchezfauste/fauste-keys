@@ -2429,6 +2429,7 @@ impl Conductor {
                             sections: style.sections.iter().map(|s| s.section).collect(),
                             tempo: style.tempo,
                             presets: u8::try_from(style.presets.len()).unwrap_or(u8::MAX),
+                            time_signature: style.time_signature,
                         });
                         self.presets.clone_from(&style.presets);
                         self.loaded_style = Some(Arc::clone(&style));
