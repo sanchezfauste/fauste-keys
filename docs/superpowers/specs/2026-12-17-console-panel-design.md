@@ -57,8 +57,10 @@ with mute and solo. Buttons are **hardware keys with a light window**
   beside each band, as today.
 - **Solo for style parts**: a style part can be soloed; while any part
   is soloed, only soloed parts sound (mutes still apply to them).
-- **A performance row**: the registration bank with its arrows, slots
-  1–8, Store and Freeze; the setlist line; the four pads and their stop.
+- **The performance lines**: the registration bank with its arrows,
+  slots 1–8, Store and Freeze on one line and the setlist line under it
+  (one row does not fit eight slots at 1280 points); the four pads and
+  their stop close the transport row at its right end.
 - The **computer keyboard** and **live staff** switches move into the
   status bar's left end; the edit, settings and about icons, REC and MIC
   move to the right end of the read-out row. The app-name label goes
@@ -109,14 +111,16 @@ Key lighting: an LED above the key, a backlit translucent cap, or a
 │ [Song ▾]  ││ Cmaj7 │ 9 · 2    │ 76 BPM  │ Main B → C         │ +0     │       ● MIDI ● Audio
 └───────────┘│ /E    │ ▮▮▯▯     │ [−][+][Tap] I1 I2 A B C D E1 │ [−][+] │
              └───────────────────────────────────────────────────────────┘
-INTRO 1 2 3  MAIN A B C D  FILL BREAK  ENDING 1 2 3  PRESET 1 2 3 4   [ACMP][SYNC START][SYNC STOP][HARMONY][▶■ START/STOP]
-┌ RIGHT 1      [ON]┐┌ RIGHT 2      [ON]┐┌ LEFT         [ON]┐┌ Rh1 Rh2 Bass Ch1 Ch2 Pad Ph1 Ph2 │ KBD STYLE MAIN ┐
+INTRO 1 2 3  MAIN A B C D  FILL BREAK  ENDING 1 2 3  PRESET 1 2 3 4
+[ACMP][SYNC START][SYNC STOP][HARMONY] [▶■ START/STOP]                   PAD 1 2 3 4 [■]
+REG [◀] Friday gig [▶] [+] 1 2 3 4 5 6 7 8 [STORE][FREEZE]
+SETLIST Friday [◀] 2 · Key of C [▶] [Setlists…]
+┌ RIGHT 1          ┐┌ RIGHT 2      [ON]┐┌ LEFT         [ON]┐┌ STYLE PARTS [Reset] Rh1 … Ph2 │ VOLUME [Reset] KBD STYLE MAIN ┐
 │ ▣ Grand Piano  ┃ ││ ▣ Strings      ┃ ││ ▣ Fingered Bass┃ ││  ┃   ┃   ┃    ┃   ┃   ┃   ┃   ┃  │  ┃    ┃    ┃  │
 │ Piano · 1/8    ┃ ││ Strings · 3/12 ┃ ││ Bass · 2/6     ┃ ││  M S M S ...                    │ dB   dB   dB  │
-│ [◀][▶][FX][ARP]┃ ││ [◀][▶][FX][ARP]┃ ││ [◀][▶][FX]     ┃ ││ [Reset]                         │       [Reset] │
-│ Oct [−] 0 [+]  ┃ ││ Oct [−] +1 [+] ┃ ││ Oct [−] −1 [+] ┃ │└─────────────────────────────────┴───────────────┘
+│ [◀][▶][FX][ARP]┃ ││ [◀][▶][FX][ARP]┃ ││ [◀][▶][FX]     ┃ │└─────────────────────────────────┴───────────────┘
+│ Oct [−] 0 [+]  ┃ ││ Oct [−] +1 [+] ┃ ││ Oct [−] −1 [+] ┃ │
 └──────────────────┘└──────────────────┘└──────────────────┘
-REG [◀] Friday gig [▶] 1 2 3 4 5 6 7 8 [STORE][FREEZE] │ SETLIST [◀] 2 · Key of C [▶] │ PAD 1 2 3 4 [■]
 (pitch wheel) (on-screen keyboard)
 [Computer keyboard][Live staff]  Voices · CPU · Latency · Xruns                                   [PANIC]
 ```

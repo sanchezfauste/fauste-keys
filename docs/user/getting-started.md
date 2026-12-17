@@ -139,7 +139,7 @@ no sound library either:
 - A keyboard part's **sound display** opens the sound picker. Besides the
   sounds of your libraries it lists, under **Plugins**, the CLAP
   and VST3 instruments found in Settings › Sound. A plugin starts in its own
-  process (the button says *starting* until it plays); if it crashes, or
+  process (the display says *starting* until it plays); if it crashes, or
   is too slow for the audio, the part goes back to its library sound and
   a notice says so. Choosing a library sound for the part plays it
   instead of the plugin. A part playing a plugin has no FX: the plugin
@@ -147,7 +147,7 @@ no sound library either:
   own window (see [Plugin instruments](sounds.md#plugin-instruments)).
 - The sound picker also offers the **Drawbar organ**, which needs no
   sound library. A part playing it shows *Drawbar organ* on its sound
-  button, which then opens the organ: nine **drawbars** from 16′ to 1′
+  display, which then opens the organ: nine **drawbars** from 16′ to 1′
   (0–8 each), **Percussion** (2nd or 3rd harmonic, fast or slow, soft),
   struck only on the first note of a legato phrase, **Key click**, and
   **Vibrato and chorus** at three depths. **Choose another sound…**

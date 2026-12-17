@@ -357,6 +357,6 @@ Bundled third-party components keep their own licences:
 - the Phosphor icons: MIT,
   [`Phosphor-MIT.txt`](crates/fk-app/assets/licenses/Phosphor-MIT.txt).
 
-The About window (the info button in the top bar) shows the version, the
+The About window (the info key at the right of the read-out) shows the version, the
 author attribution with the project link, the copyright, the licence, the
 disclaimer and the bundled notices.
