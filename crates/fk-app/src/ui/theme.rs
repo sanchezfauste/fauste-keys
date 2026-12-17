@@ -52,6 +52,35 @@ pub const GLASS_CELL: Color32 = Color32::from_rgb(0x13, 0x1b, 0x27);
 pub const BEAT_FIRST: Color32 = Color32::from_rgb(0xff, 0xd9, 0xa8);
 pub const BEAT_ON: Color32 = Color32::from_rgb(0xff, 0xb3, 0x5c);
 pub const BEAT_OFF: Color32 = Color32::from_rgb(0x1c, 0x28, 0x38);
+/// The recessed wells the channel strips and the mixer sit in.
+pub const WELL: Color32 = Color32::from_rgb(0x17, 0x18, 0x1d);
+pub const WELL_EDGE: Color32 = Color32::from_rgb(0x2a, 0x2c, 0x33);
+
+/// A sound family's colour on a part's display: the sixteen General MIDI
+/// families, then the drum kits (16).
+pub fn family_color(n: usize) -> Color32 {
+    const COLORS: [Color32; 17] = [
+        Color32::from_rgb(0xff, 0xb3, 0x5c),
+        Color32::from_rgb(0xf7, 0xd7, 0x74),
+        Color32::from_rgb(0xf0, 0x8a, 0x5d),
+        Color32::from_rgb(0x8f, 0xd1, 0x6a),
+        Color32::from_rgb(0x5f, 0xd4, 0xc4),
+        Color32::from_rgb(0xff, 0x7a, 0xa8),
+        Color32::from_rgb(0xc7, 0x92, 0xff),
+        Color32::from_rgb(0xff, 0xd1, 0x66),
+        Color32::from_rgb(0xf4, 0xa2, 0x59),
+        Color32::from_rgb(0x9b, 0xd5, 0xff),
+        Color32::from_rgb(0x6e, 0xc6, 0xff),
+        Color32::from_rgb(0xa7, 0x8b, 0xfa),
+        Color32::from_rgb(0xf4, 0x72, 0xb6),
+        Color32::from_rgb(0xc3, 0xa3, 0x7a),
+        Color32::from_rgb(0xe2, 0xe8, 0xf0),
+        Color32::from_rgb(0x94, 0xa3, 0xb8),
+        Color32::from_rgb(0xef, 0x83, 0x54),
+    ];
+    COLORS.get(n).copied().unwrap_or(NEUTRAL_400)
+}
+
 /// A light window that is off.
 pub const LAMP_OFF: Color32 = Color32::from_rgb(0x12, 0x13, 0x18);
 

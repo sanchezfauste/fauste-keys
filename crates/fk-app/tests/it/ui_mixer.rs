@@ -180,20 +180,20 @@ fn the_song_reset_sends_reset_mix() {
 fn each_global_volume_is_named_right_above_its_fader() {
     let (h, _) = harness();
     let mut faders = Vec::new();
-    for name in ["Keyboard", "Style", "Master"] {
+    for (name, short) in [("Keyboard", "KBD"), ("Style", "STYLE"), ("Master", "MAIN")] {
         let fader = h.get_by_label(&format!("{name} volume")).rect();
-        // Its name sits over it: starting where it starts, just above.
-        let named = h.get_all_by_label(name).any(|n| {
+        // Its name sits over it, centred on it, just above.
+        let named = h.get_all_by_label(short).any(|n| {
             let r = n.rect();
-            (r.left() - fader.left()).abs() <= 4.0
+            (r.center().x - fader.center().x).abs() <= 4.0
                 && r.bottom() <= fader.top() + 1.0
                 && fader.top() - r.bottom() < 12.0
         });
-        assert!(named, "{name} is not over its fader {fader:?}");
+        assert!(named, "{short} is not over its fader {fader:?}");
         faders.push(fader);
     }
     for pair in faders.windows(2) {
         let gap = pair[1].left() - pair[0].right();
-        assert!(gap >= 20.0, "faders {gap} points apart");
+        assert!(gap >= 8.0, "faders {gap} points apart");
     }
 }

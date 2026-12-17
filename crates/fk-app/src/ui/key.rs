@@ -122,8 +122,14 @@ impl Key<'_> {
         };
         let galley = ui.fonts_mut(|f| f.layout_job(self.job(color)));
         let lamp_room = if self.look.is_some() { 4.0 } else { 0.0 };
+        // A small key (a mute, a stepper) keeps to its given width.
+        let pad = if self.min.x > 0.0 && self.min.x < 30.0 {
+            2.0
+        } else {
+            PAD_X
+        };
         let mut size = vec2(
-            galley.size().x + 2.0 * PAD_X,
+            galley.size().x + 2.0 * pad,
             galley.size().y + 12.0 + lamp_room,
         )
         .max(self.min);
@@ -251,12 +257,15 @@ fn paint_cap(ui: &Ui, rest: Rect, cap: Rect, hovered: bool, pressed: bool) {
 /// The light window inside the top of `cap`.
 fn paint_lamp(ui: &Ui, cap: Rect, color: Option<Color32>) {
     let painter = ui.painter();
+    // A narrow key keeps a window wide enough to see.
+    let inset = if cap.width() < 30.0 {
+        4.0
+    } else {
+        LAMP_INSET_X
+    };
     let slot = Rect::from_min_max(
-        Pos2::new(cap.left() + LAMP_INSET_X, cap.top() + LAMP_TOP),
-        Pos2::new(
-            cap.right() - LAMP_INSET_X,
-            cap.top() + LAMP_TOP + LAMP_HEIGHT,
-        ),
+        Pos2::new(cap.left() + inset, cap.top() + LAMP_TOP),
+        Pos2::new(cap.right() - inset, cap.top() + LAMP_TOP + LAMP_HEIGHT),
     );
     let round = CornerRadius::same(2);
     match color {

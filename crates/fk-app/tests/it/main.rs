@@ -25,4 +25,5 @@ mod ui_setlists;
 mod ui_settings;
 mod ui_shell;
 mod ui_song;
+mod ui_strips;
 mod ui_tone;

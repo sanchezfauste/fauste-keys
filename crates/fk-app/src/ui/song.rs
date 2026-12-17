@@ -193,7 +193,15 @@ fn channel(ui: &mut Ui, f: &Frame<'_>, ch: u8, sound: Option<&str>) {
             let label = t.tr_args("song-volume", &[("ch", n.into())]);
             ui.horizontal(|ui| {
                 ui.add_space(8.0);
-                super::parts::mix_fader(ui, f, MixTarget::Song(ch), &mut value, overridden, &label);
+                super::parts::mix_fader(
+                    ui,
+                    f,
+                    MixTarget::Song(ch),
+                    &mut value,
+                    overridden,
+                    &label,
+                    super::parts::SONG_FADER,
+                );
             });
         });
     });

@@ -1,6 +1,6 @@
 //! Keyboard parts, style parts and volumes (spec §6.2, middle band).
 
-use egui::{RichText, Slider, Ui, vec2};
+use egui::{RichText, Slider, Ui, pos2, vec2};
 use fk_engine::conductor::Command;
 use fk_engine::snapshot::DEFAULT_PART_VOLUME;
 use fk_model::control::ControlAction;
@@ -11,8 +11,8 @@ use fk_model::zones::KeyboardPart;
 
 use super::app::Frame;
 use super::fader::{Axis, fader, fader_u8};
-use super::fonts;
-use super::widgets::{Look, button, caption};
+use super::widgets::{Look, action, button, caption};
+use super::{fonts, theme};
 
 /// The keyboard parts the main screen shows (spec §6.2).
 const SHOWN: [KeyboardPart; 3] = [
@@ -286,168 +286,294 @@ fn slider(ui: &mut Ui, value: &mut f32, max: f32, name: &str) -> egui::Response 
     r
 }
 
-fn keyboard_parts(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState) {
+/// A channel strip's size, and its volume fader's length.
+const STRIP: egui::Vec2 = egui::Vec2::new(232.0, 222.0);
+const STRIP_FADER: f32 = 128.0;
+/// The style mixer's faders.
+const MIX_FADER: f32 = 128.0;
+/// The song channels' faders (the song view's strip).
+pub const SONG_FADER: f32 = 72.0;
+const SMALL: egui::Vec2 = egui::Vec2::new(22.0, 22.0);
+/// A mixer channel's M and S keys: side by side within its width.
+const MS: egui::Vec2 = egui::Vec2::new(18.0, 22.0);
+const ARROW: egui::Vec2 = egui::Vec2::new(34.0, 32.0);
+
+/// A recessed well the strips and the mixer sit in.
+fn well(ui: &mut Ui, size: egui::Vec2, add: impl FnOnce(&mut Ui)) {
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let p = ui.painter();
+    p.rect_filled(rect, egui::CornerRadius::same(6), theme::WELL);
+    p.rect_stroke(
+        rect,
+        egui::CornerRadius::same(6),
+        egui::Stroke::new(1.0, theme::WELL_EDGE),
+        egui::StrokeKind::Inside,
+    );
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect.shrink2(vec2(10.0, 8.0)))
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    add(&mut child);
+}
+
+fn small_caption(ui: &mut Ui, text: &str) {
+    ui.add(
+        egui::Label::new(
+            RichText::new(text)
+                .font(fonts::semibold(10.0))
+                .color(theme::NEUTRAL_500),
+        )
+        .selectable(false),
+    );
+}
+
+/// What a part's display shows: its icon and colour, its sound's name,
+/// and the line under it.
+fn display_of(f: &Frame<'_>, part: KeyboardPart) -> (&'static str, egui::Color32, String, String) {
     let t = f.t;
-    for part in SHOWN {
-        let name = t.tr(part_key(part));
-        ui.horizontal(|ui| {
-            ui.add_sized(
-                vec2(64.0, 20.0),
-                egui::Label::new(
-                    RichText::new(name.to_uppercase())
-                        .font(fonts::semibold(11.0))
-                        .color(super::theme::NEUTRAL_400),
-                )
-                .selectable(false),
-            );
-            let index = part_index(part);
-            let plugin = f
-                .snap
-                .config
-                .sound
-                .keyboard_plugins
-                .get(index)
-                .cloned()
-                .flatten();
-            let organ = super::tone::organ_of(f, part).is_some();
-            let shown = match plugin {
-                Some(p) if f.snap.keyboard_plugins_live.get(index) == Some(&true) => p.name,
-                Some(p) => t.tr_args("part-plugin-starting", &[("name", p.name.as_str().into())]),
-                None if organ => t.tr("part-organ"),
-                None => f
-                    .snap
-                    .keyboard
-                    .get(index)
-                    .cloned()
-                    .flatten()
-                    .unwrap_or_else(|| t.tr("part-no-sound")),
-            };
-            let sound_name = t.tr_args(
-                "part-sound",
+    let index = part_index(part);
+    let plugin = f
+        .snap
+        .config
+        .sound
+        .keyboard_plugins
+        .get(index)
+        .cloned()
+        .flatten();
+    if let Some(p) = plugin {
+        let shown = if f.snap.keyboard_plugins_live.get(index) == Some(&true) {
+            p.name
+        } else {
+            t.tr_args("part-plugin-starting", &[("name", p.name.as_str().into())])
+        };
+        return (
+            egui_phosphor::regular::PLUGS,
+            theme::NEUTRAL_300,
+            shown,
+            t.tr("strip-plugin"),
+        );
+    }
+    if super::tone::organ_of(f, part).is_some() {
+        return (
+            egui_phosphor::regular::FADERS,
+            theme::family_color(2),
+            t.tr("part-organ"),
+            String::new(),
+        );
+    }
+    let name = f
+        .snap
+        .keyboard
+        .get(index)
+        .cloned()
+        .flatten()
+        .unwrap_or_else(|| t.tr("part-no-sound"));
+    let entries = super::picker::entries(&f.snap.sources);
+    let groups = super::picker::group(&entries, &f.snap.config.sound.drum_bank_msbs, "");
+    let chosen = f.snap.config.sound.keyboard.get(index).cloned().flatten();
+    match chosen
+        .as_ref()
+        .and_then(|c| super::picker::position(&groups, c))
+    {
+        Some((family, n, count)) => {
+            let (icon, color) = super::picker::family_icon(family);
+            let line = t.tr_args(
+                "strip-position",
                 &[
-                    ("part", name.as_str().into()),
-                    ("name", shown.as_str().into()),
+                    ("family", t.tr(super::picker::family_key(family)).into()),
+                    ("n", n.into()),
+                    ("count", count.into()),
                 ],
             );
-            if button(
-                ui,
-                &shown,
-                &sound_name,
-                true,
-                Look::Plain,
-                vec2(144.0, 24.0),
-            )
-            .clicked()
-            {
-                if organ && plugin_none(f, index) {
-                    state.tone.organ = Some(part);
-                } else {
-                    state.picker = Some(part);
-                }
-            }
-            let has_plugin = f
-                .snap
-                .config
-                .sound
-                .keyboard_plugins
-                .get(index)
-                .is_some_and(Option::is_some);
-            if has_plugin {
-                // A plugin part has no insert effect: its window instead.
-                let live = f.snap.keyboard_plugins_live.get(index) == Some(&true);
-                let open = f.snap.keyboard_plugin_windows.get(index) == Some(&true);
-                let label = t.tr_args("plugin-window-of", &[("part", name.as_str().into())]);
-                let look = if open { Look::On } else { Look::Plain };
-                if button(
-                    ui,
-                    &t.tr("plugin-window-button"),
-                    &label,
-                    live,
-                    look,
-                    vec2(36.0, 24.0),
-                )
-                .clicked()
-                {
-                    f.send(Command::SetPluginWindow { part, open: !open });
-                }
-            } else {
-                let insert = insert_of(f, part);
-                let kind = t.tr(kind_key(insert.kind));
-                let fx_name = t.tr_args(
-                    "fx-of",
-                    &[
-                        ("part", name.as_str().into()),
-                        ("kind", kind.as_str().into()),
-                    ],
-                );
-                let look = if insert.kind == InsertKind::None {
-                    Look::Plain
-                } else {
-                    Look::On
-                };
-                if button(
-                    ui,
-                    &t.tr("fx-button"),
-                    &fx_name,
-                    true,
-                    look,
-                    vec2(36.0, 24.0),
-                )
-                .clicked()
-                {
-                    state.fx = Some(part);
-                }
-            }
-            if part == KeyboardPart::Left {
-                // Left plays chords: it has no arpeggiator.
-                ui.add_space(36.0 + ui.spacing().item_spacing.x);
-            } else {
-                let on = super::tone::arp_of(f, part).on;
-                let state_text = if on {
-                    t.tr("arp-state-on")
-                } else {
-                    t.tr("arp-state-off")
-                };
-                let label = t.tr_args(
-                    "arp-of",
-                    &[
-                        ("part", name.as_str().into()),
-                        ("state", state_text.as_str().into()),
-                    ],
-                );
-                let look = if on { Look::On } else { Look::Plain };
-                if button(
-                    ui,
-                    &t.tr("arp-button"),
-                    &label,
-                    true,
-                    look,
-                    vec2(36.0, 24.0),
-                )
-                .clicked()
-                {
-                    state.tone.arp = Some(part);
-                }
-            }
-            if part == KeyboardPart::Right1 {
-                ui.add_space(52.0);
-            } else {
-                let on = f.snap.zones.enabled.contains(part);
-                let (text, look) = if on {
-                    (t.tr("part-on"), Look::On)
-                } else {
-                    (t.tr("part-off"), Look::Plain)
-                };
-                if button(ui, &text, &name, true, look, vec2(46.0, 24.0)).clicked() {
-                    let mut zones = f.snap.zones;
-                    if on {
-                        zones.enabled.remove(part);
+            (icon, color, name, line)
+        }
+        None => (
+            egui_phosphor::regular::MUSIC_NOTE,
+            theme::NEUTRAL_400,
+            name,
+            String::new(),
+        ),
+    }
+}
+
+/// The part's display: a click opens its sound picker (its organ panel
+/// for an organ part).
+fn display(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, part: KeyboardPart) {
+    let t = f.t;
+    let (icon, color, shown, line) = display_of(f, part);
+    let size = vec2(ui.available_width(), 58.0);
+    let (rect, r) = ui.allocate_exact_size(size, egui::Sense::click());
+    let part_name = t.tr(part_key(part));
+    let name = t.tr_args(
+        "part-sound",
+        &[
+            ("part", part_name.as_str().into()),
+            ("name", shown.as_str().into()),
+        ],
+    );
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
+    let p = ui.painter();
+    p.rect_filled(
+        rect.expand(2.0),
+        egui::CornerRadius::same(5),
+        theme::KEY_RIM,
+    );
+    p.rect_filled(rect, egui::CornerRadius::same(4), theme::GLASS);
+    if r.hovered() {
+        p.rect_stroke(
+            rect,
+            egui::CornerRadius::same(4),
+            egui::Stroke::new(1.0, theme::GLASS_LABEL),
+            egui::StrokeKind::Inside,
+        );
+    }
+    let tile = egui::Rect::from_min_size(rect.left_top() + vec2(9.0, 11.0), vec2(36.0, 36.0));
+    p.rect_filled(tile, egui::CornerRadius::same(5), color);
+    p.text(
+        tile.center(),
+        egui::Align2::CENTER_CENTER,
+        icon,
+        fonts::icon_fill(22.0),
+        theme::GLASS,
+    );
+    let x = tile.right() + 10.0;
+    let width = rect.right() - x - 6.0;
+    let title = ui.fonts_mut(|fo| {
+        fo.layout(
+            shown.clone(),
+            fonts::semibold(14.0),
+            theme::TEXT,
+            f32::INFINITY,
+        )
+    });
+    let clip = egui::Rect::from_min_max(pos2(x, rect.top()), pos2(x + width, rect.bottom()));
+    let painter = ui.painter().with_clip_rect(clip);
+    let y = if line.is_empty() {
+        rect.center().y
+    } else {
+        rect.center().y - 8.0
+    };
+    painter.galley(pos2(x, y - title.size().y / 2.0), title, theme::TEXT);
+    if !line.is_empty() {
+        let at = painter.text(
+            pos2(x, rect.center().y + 11.0),
+            egui::Align2::LEFT_CENTER,
+            &line,
+            fonts::medium(11.0),
+            theme::GLASS_LABEL,
+        );
+        let id = r.id.with("position");
+        let l = ui.interact(at, id, egui::Sense::hover());
+        l.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &line));
+    }
+    if r.clicked() {
+        let index = part_index(part);
+        if super::tone::organ_of(f, part).is_some() && plugin_none(f, index) {
+            state.tone.organ = Some(part);
+        } else {
+            state.picker = Some(part);
+        }
+    }
+}
+
+/// Picks the sound before or after the part's own, as the picker would.
+fn step_sound(f: &Frame<'_>, part: KeyboardPart, forward: bool) {
+    let entries = super::picker::entries(&f.snap.sources);
+    let groups = super::picker::group(&entries, &f.snap.config.sound.drum_bank_msbs, "");
+    let index = part_index(part);
+    // A plugin or organ part steps from the start of the list.
+    let current = if plugin_none(f, index) && super::tone::organ_of(f, part).is_none() {
+        f.snap.config.sound.keyboard.get(index).cloned().flatten()
+    } else {
+        None
+    };
+    if let Some(e) = super::picker::step(&groups, current.as_ref(), forward) {
+        super::picker::choose_for_part(f, part, e);
+    }
+}
+
+fn keyboard_strip(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, part: KeyboardPart) {
+    let t = f.t;
+    let name = t.tr(part_key(part));
+    let index = part_index(part);
+    well(ui, STRIP, |ui| {
+        ui.horizontal(|ui| {
+            ui.set_height(30.0);
+            small_caption(ui, &name.to_uppercase());
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if part != KeyboardPart::Right1 {
+                    let on = f.snap.zones.enabled.contains(part);
+                    let (text, look) = if on {
+                        (t.tr("part-on"), Look::On)
                     } else {
-                        zones.enabled.insert(part);
+                        (t.tr("part-off"), Look::Plain)
+                    };
+                    if button(ui, &text, &name, true, look, vec2(46.0, 26.0)).clicked() {
+                        let mut zones = f.snap.zones;
+                        if on {
+                            zones.enabled.remove(part);
+                        } else {
+                            zones.enabled.insert(part);
+                        }
+                        f.send(Command::SetZones(zones));
                     }
-                    f.send(Command::SetZones(zones));
                 }
-            }
+            });
+        });
+        ui.add_space(4.0);
+        ui.horizontal_top(|ui| {
+            ui.vertical(|ui| {
+                ui.set_width(STRIP.x - 20.0 - 40.0);
+                ui.spacing_mut().item_spacing = vec2(5.0, 7.0);
+                display(ui, f, state, part);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 5.0;
+                    let prev = t.tr_args("strip-previous", &[("part", name.as_str().into())]);
+                    if action(ui, egui_phosphor::regular::CARET_LEFT, &prev, true, ARROW).clicked()
+                    {
+                        step_sound(f, part, false);
+                    }
+                    let next = t.tr_args("strip-next", &[("part", name.as_str().into())]);
+                    if action(ui, egui_phosphor::regular::CARET_RIGHT, &next, true, ARROW).clicked()
+                    {
+                        step_sound(f, part, true);
+                    }
+                    effect_key(ui, f, state, part, &name);
+                    if part != KeyboardPart::Left {
+                        arp_key(ui, f, state, part, &name);
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 5.0;
+                    small_caption(ui, &t.tr("strip-octave"));
+                    let octave = f.snap.octaves.get(index).copied().unwrap_or(0);
+                    let down = t.tr_args("strip-octave-down", &[("part", name.as_str().into())]);
+                    if action(ui, "−", &down, octave > -2, SMALL).clicked() {
+                        f.send(Command::SetOctave {
+                            part,
+                            octave: octave - 1,
+                        });
+                    }
+                    let shown = match octave {
+                        0 => "0".to_owned(),
+                        o if o < 0 => format!("−{}", o.unsigned_abs()),
+                        o => format!("+{o}"),
+                    };
+                    ui.add_sized(
+                        vec2(22.0, 22.0),
+                        egui::Label::new(RichText::new(shown).font(fonts::semibold(12.0)))
+                            .selectable(false),
+                    );
+                    let up = t.tr_args("strip-octave-up", &[("part", name.as_str().into())]);
+                    if action(ui, "+", &up, octave < 2, SMALL).clicked() {
+                        f.send(Command::SetOctave {
+                            part,
+                            octave: octave + 1,
+                        });
+                    }
+                });
+            });
             let current = f
                 .snap
                 .part_volumes
@@ -456,67 +582,250 @@ fn keyboard_parts(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState) {
                 .unwrap_or(DEFAULT_PART_VOLUME);
             let mut value = current;
             let label = t.tr_args("volume-of", &[("name", name.as_str().into())]);
-            let r = fader_u8(ui, &mut value, Axis::Horizontal, 140.0, false, &label);
-            if r.changed() && value != current {
-                f.send(Command::SetPartVolume { part, value });
-            }
+            ui.vertical(|ui| {
+                ui.add_space(2.0);
+                let r = fader_u8(ui, &mut value, Axis::Vertical, STRIP_FADER, false, &label);
+                if r.changed() && value != current {
+                    f.send(Command::SetPartVolume { part, value });
+                }
+            });
         });
-    }
-    let away = SHOWN
-        .iter()
-        .any(|p| f.snap.part_volumes.get(part_index(*p)).copied() != Some(DEFAULT_PART_VOLUME));
-    let label = t.tr("mix-reset-keyboard");
-    ui.horizontal(|ui| {
-        if button(ui, &t.tr("mix-reset"), &label, away, Look::Plain, RESET).clicked() {
-            for part in SHOWN {
-                f.send(Command::SetPartVolume {
-                    part,
-                    value: DEFAULT_PART_VOLUME,
-                });
-            }
-        }
     });
 }
 
-/// The Reset buttons of the mixer.
-const RESET: egui::Vec2 = egui::Vec2::new(64.0, 24.0);
-/// A style part's fader: as wide as its button.
-const STYLE_FADER: f32 = 72.0;
-
-fn style_parts(ui: &mut Ui, f: &Frame<'_>) {
+/// The insert effect key, or the plugin window key of a plugin part.
+fn effect_key(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, part: KeyboardPart, name: &str) {
     let t = f.t;
-    ui.horizontal(|ui| {
-        caption(ui, t.tr("style-parts"));
-        for (p, key) in STYLE_PARTS.iter().enumerate() {
-            ui.vertical(|ui| {
+    let index = part_index(part);
+    if !plugin_none(f, index) {
+        let live = f.snap.keyboard_plugins_live.get(index) == Some(&true);
+        let open = f.snap.keyboard_plugin_windows.get(index) == Some(&true);
+        let label = t.tr_args("plugin-window-of", &[("part", name.into())]);
+        let look = if open { Look::On } else { Look::Plain };
+        if button(
+            ui,
+            &t.tr("plugin-window-button"),
+            &label,
+            live,
+            look,
+            vec2(46.0, 32.0),
+        )
+        .clicked()
+        {
+            f.send(Command::SetPluginWindow { part, open: !open });
+        }
+        return;
+    }
+    let insert = insert_of(f, part);
+    let kind = t.tr(kind_key(insert.kind));
+    let fx_name = t.tr_args(
+        "fx-of",
+        &[("part", name.into()), ("kind", kind.as_str().into())],
+    );
+    let look = if insert.kind == InsertKind::None {
+        Look::Plain
+    } else {
+        Look::On
+    };
+    if button(
+        ui,
+        &t.tr("fx-button"),
+        &fx_name,
+        true,
+        look,
+        vec2(40.0, 32.0),
+    )
+    .clicked()
+    {
+        state.fx = Some(part);
+    }
+}
+
+fn arp_key(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, part: KeyboardPart, name: &str) {
+    let t = f.t;
+    let on = super::tone::arp_of(f, part).on;
+    let state_text = if on {
+        t.tr("arp-state-on")
+    } else {
+        t.tr("arp-state-off")
+    };
+    let label = t.tr_args(
+        "arp-of",
+        &[("part", name.into()), ("state", state_text.as_str().into())],
+    );
+    let look = if on { Look::On } else { Look::Plain };
+    if button(
+        ui,
+        &t.tr("arp-button"),
+        &label,
+        true,
+        look,
+        vec2(44.0, 32.0),
+    )
+    .clicked()
+    {
+        state.tone.arp = Some(part);
+    }
+}
+
+/// One mixer channel: its name over its fader, and what goes under it.
+fn channel(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui)) {
+    ui.vertical(|ui| {
+        ui.set_width(38.0);
+        ui.spacing_mut().item_spacing.y = 4.0;
+        ui.vertical_centered(|ui| {
+            ui.add(
+                egui::Label::new(
+                    RichText::new(name)
+                        .font(fonts::semibold(10.0))
+                        .color(theme::NEUTRAL_300),
+                )
+                .selectable(false),
+            );
+            add(ui);
+        });
+    });
+}
+
+fn style_mixer(ui: &mut Ui, f: &Frame<'_>) {
+    let t = f.t;
+    for (p, key) in STYLE_PARTS.iter().enumerate() {
+        let short = t.tr(&format!("{key}-short"));
+        channel(ui, &short, |ui| {
+            let name = t.tr(key);
+            let target = MixTarget::Style(p as u8);
+            let overridden = f.snap.style_overrides.get(p).copied().flatten().is_some();
+            let mut value = f.c.telemetry().style_volume(p as u8);
+            let label = t.tr_args("volume-of", &[("name", name.as_str().into())]);
+            mix_fader(ui, f, target, &mut value, overridden, &label, MIX_FADER);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
                 let muted = f.snap.transport.mutes & (1 << p) != 0;
-                let name = t.tr(key);
                 let accessible = if muted {
                     t.tr_args("acc-muted", &[("name", name.as_str().into())])
                 } else {
                     name.clone()
                 };
-                let look = if muted { Look::Plain } else { Look::On };
-                let short = t.tr(&format!("{key}-short"));
-                if button(ui, &short, &accessible, true, look, vec2(40.0, 24.0)).clicked() {
+                let look = if muted { Look::Muted } else { Look::Plain };
+                if button(ui, &t.tr("mix-mute"), &accessible, true, look, MS).clicked() {
                     f.send(Command::Transport(Request::ToggleMute(p as u8)));
                 }
-                let target = MixTarget::Style(p as u8);
-                let overridden = f.snap.style_overrides.get(p).copied().flatten().is_some();
-                let mut value = f.c.telemetry().style_volume(p as u8);
-                let label = t.tr_args("volume-of", &[("name", name.as_str().into())]);
-                ui.add_space(2.0);
-                ui.horizontal(|ui| {
-                    ui.add_space(6.0);
-                    mix_fader(ui, f, target, &mut value, overridden, &label);
-                });
+                let soloed = f.snap.transport.solos & (1 << p) != 0;
+                let (accessible, look) = if soloed {
+                    (
+                        t.tr_args("acc-soloed", &[("name", name.as_str().into())]),
+                        Look::Solo,
+                    )
+                } else {
+                    (
+                        t.tr_args("acc-solo", &[("name", name.as_str().into())]),
+                        Look::Plain,
+                    )
+                };
+                if button(ui, &t.tr("mix-solo"), &accessible, true, look, MS).clicked() {
+                    f.send(Command::Transport(Request::ToggleSolo(p as u8)));
+                }
             });
+        });
+    }
+}
+
+/// The keyboard, style and master volumes, each with its level in dB.
+fn group_faders(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState) {
+    let t = f.t;
+    for (group, key) in [(0u8, "volume-keyboard-short"), (1u8, "volume-style-short")] {
+        let full = t.tr(if group == 0 {
+            "volume-keyboard"
+        } else {
+            "volume-style"
+        });
+        channel(ui, &t.tr(key), |ui| {
+            let mut gain = f
+                .snap
+                .group_volumes
+                .get(usize::from(group))
+                .copied()
+                .unwrap_or(1.0);
+            let label = t.tr_args("volume-of", &[("name", full.as_str().into())]);
+            if fader(ui, &mut gain, Axis::Vertical, MIX_FADER, false, &label).changed() {
+                f.send(Command::SetGroupVolume { group, gain });
+            }
+            level(ui, gain);
+        });
+    }
+    let full = t.tr("volume-master");
+    channel(ui, &t.tr("volume-master-short"), |ui| {
+        let saved = f.snap.config.sound.master_volume;
+        if state.master.is_some_and(|m| (m - saved).abs() < 1e-4) {
+            state.master = None;
         }
-        let any = f.snap.style_overrides.iter().any(Option::is_some);
-        let label = t.tr("mix-reset-style");
-        if button(ui, &t.tr("mix-reset"), &label, any, Look::Plain, RESET).clicked() {
-            f.send(Command::ResetMix { song: false });
+        let mut master = state.master.unwrap_or(saved);
+        let label = t.tr_args("volume-of", &[("name", full.as_str().into())]);
+        let r = fader(ui, &mut master, Axis::Vertical, MIX_FADER, false, &label);
+        if r.changed() {
+            state.master = Some(master);
         }
+        // One configuration change per gesture, not one per frame.
+        if (r.drag_stopped() || (r.changed() && !r.dragged()))
+            && let Some(m) = state.master
+        {
+            let mut cfg = (*f.snap.config).clone();
+            cfg.sound.master_volume = m;
+            f.send(Command::SetConfig(Box::new(cfg)));
+        }
+        level(ui, master);
+    });
+}
+
+fn level(ui: &mut Ui, gain: f32) {
+    ui.add(
+        egui::Label::new(
+            RichText::new(super::format::db(gain))
+                .font(fonts::medium(10.0))
+                .color(theme::NEUTRAL_500),
+        )
+        .selectable(false),
+    );
+}
+
+fn mixer(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState) {
+    let t = f.t;
+    let size = vec2(ui.available_width(), STRIP.y);
+    well(ui, size, |ui| {
+        ui.horizontal(|ui| {
+            ui.set_height(24.0);
+            small_caption(ui, &t.tr("style-parts"));
+            let any = f.snap.style_overrides.iter().any(Option::is_some);
+            let label = t.tr("mix-reset-style");
+            if action(ui, &t.tr("mix-reset"), &label, any, vec2(0.0, 22.0)).clicked() {
+                f.send(Command::ResetMix { song: false });
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let away = SHOWN.iter().any(|p| {
+                    f.snap.part_volumes.get(part_index(*p)).copied() != Some(DEFAULT_PART_VOLUME)
+                });
+                let label = t.tr("mix-reset-keyboard");
+                if action(ui, &t.tr("mix-reset"), &label, away, vec2(0.0, 22.0)).clicked() {
+                    for part in SHOWN {
+                        f.send(Command::SetPartVolume {
+                            part,
+                            value: DEFAULT_PART_VOLUME,
+                        });
+                    }
+                }
+                small_caption(ui, &t.tr("volume"));
+            });
+        });
+        ui.add_space(4.0);
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            style_mixer(ui, f);
+            ui.add_space(6.0);
+            let (rect, _) = ui.allocate_exact_size(vec2(1.0, STRIP.y - 50.0), egui::Sense::hover());
+            ui.painter().rect_filled(rect, 0.0, theme::NEUTRAL_800);
+            ui.add_space(6.0);
+            group_faders(ui, f, state);
+        });
     });
 }
 
@@ -529,10 +838,11 @@ pub fn mix_fader(
     value: &mut u8,
     overridden: bool,
     label: &str,
+    length: f32,
 ) {
     // A double click always gives the part back: its first click may not
     // have reached the snapshot yet.
-    let r = fader_u8(ui, value, Axis::Vertical, STYLE_FADER, overridden, label);
+    let r = fader_u8(ui, value, Axis::Vertical, length, overridden, label);
     if r.double_clicked() {
         f.send(Command::SetMixVolume {
             target,
@@ -546,80 +856,13 @@ pub fn mix_fader(
     }
 }
 
-/// The room between two global volume strips.
-const STRIP_GAP: f32 = 24.0;
-/// A global volume fader's length.
-const STRIP_FADER: f32 = 110.0;
-
-/// One global volume strip: its name over its fader, as a desk labels
-/// its channels.
-fn strip(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui)) {
-    ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing.y = 2.0;
-        ui.label(RichText::new(name).font(fonts::regular(12.0)));
-        add(ui);
-    });
-}
-
-fn volumes(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState) {
-    let t = f.t;
-    ui.horizontal(|ui| {
-        caption(ui, t.tr("volume"));
-        for (group, key) in [(0u8, "volume-keyboard"), (1u8, "volume-style")] {
-            let name = t.tr(key);
-            strip(ui, &name, |ui| {
-                let mut gain = f
-                    .snap
-                    .group_volumes
-                    .get(usize::from(group))
-                    .copied()
-                    .unwrap_or(1.0);
-                let label = t.tr_args("volume-of", &[("name", name.as_str().into())]);
-                if fader(ui, &mut gain, Axis::Horizontal, STRIP_FADER, false, &label).changed() {
-                    f.send(Command::SetGroupVolume { group, gain });
-                }
-            });
-            ui.add_space(STRIP_GAP);
-        }
-        let name = t.tr("volume-master");
-        strip(ui, &name, |ui| {
-            let saved = f.snap.config.sound.master_volume;
-            if state.master.is_some_and(|m| (m - saved).abs() < 1e-4) {
-                state.master = None;
-            }
-            let mut master = state.master.unwrap_or(saved);
-            let label = t.tr_args("volume-of", &[("name", name.as_str().into())]);
-            let r = fader(
-                ui,
-                &mut master,
-                Axis::Horizontal,
-                STRIP_FADER,
-                false,
-                &label,
-            );
-            if r.changed() {
-                state.master = Some(master);
-            }
-            // One configuration change per gesture, not one per frame.
-            if (r.drag_stopped() || (r.changed() && !r.dragged()))
-                && let Some(m) = state.master
-            {
-                let mut cfg = (*f.snap.config).clone();
-                cfg.sound.master_volume = m;
-                f.send(Command::SetConfig(Box::new(cfg)));
-            }
-        });
-    });
-}
-
 pub fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState) {
-    ui.columns(2, |cols| {
-        if let [left, right] = cols {
-            keyboard_parts(left, f, state);
-            style_parts(right, f);
-            right.add_space(6.0);
-            volumes(right, f, state);
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        for part in SHOWN {
+            keyboard_strip(ui, f, state, part);
         }
+        mixer(ui, f, state);
     });
     // After the parts: a click opens the panel in the same frame.
     if let Some(part) = state.fx
