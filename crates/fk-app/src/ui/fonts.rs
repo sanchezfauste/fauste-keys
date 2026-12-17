@@ -7,6 +7,8 @@ use egui::{FontData, FontDefinitions, FontFamily, FontId};
 pub const MEDIUM: &str = "inter-500";
 pub const SEMIBOLD: &str = "inter-600";
 pub const MUSIC: &str = "noto-music";
+/// The filled icons (play, stop), selected by family.
+pub const ICONS_FILL: &str = "phosphor-fill";
 
 pub fn definitions() -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
@@ -46,6 +48,11 @@ pub fn definitions() -> FontDefinitions {
         .families
         .insert(FontFamily::Name(MUSIC.into()), vec![MUSIC.to_owned()]);
     egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
+    egui_phosphor::add_font_bytes_as_family(
+        &mut fonts,
+        ICONS_FILL,
+        egui_phosphor::Variant::Fill.font_bytes(),
+    );
     for weight in [MEDIUM, SEMIBOLD] {
         if let Some(keys) = fonts.families.get_mut(&FontFamily::Name(weight.into())) {
             keys.insert(1, "phosphor".to_owned());
@@ -66,6 +73,11 @@ pub fn regular(size: f32) -> FontId {
 /// The notation font's family.
 pub fn music() -> FontFamily {
     FontFamily::Name(MUSIC.into())
+}
+
+/// The filled icon set at `size`.
+pub fn icon_fill(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name(ICONS_FILL.into()))
 }
 
 pub fn medium(size: f32) -> FontId {

@@ -2,71 +2,14 @@
 //! a button that shows "B" is "Main B, playing" to a screen reader and to
 //! the tests.
 
-use egui::{Button, Color32, Response, RichText, Ui, Vec2};
+use egui::{Response, RichText, Ui, Vec2};
 
-use super::pulse::lamp;
+pub use super::key::{Beat, Look, set_beat};
+use super::key::Key;
 use super::{fonts, theme};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Look {
-    Plain,
-    /// Playing now.
-    Lit,
-    /// Next, at the coming boundary: blinks with the beat.
-    Pending,
-    /// A switch that is on.
-    On,
-    /// A switch that is on and waiting for the player (sync start before
-    /// the first chord): blinks with the beat.
-    Waiting,
-    /// The Start/Stop lamp while the style plays: a flash on each beat,
-    /// in the accent colour on the first beat of the bar.
-    Beat,
-}
-
-/// Where the lamps are in the beat this frame.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Beat {
-    pub phase: f32,
-    pub downbeat: bool,
-}
-
-fn beat_id() -> egui::Id {
-    egui::Id::unique("fk-lamp-beat")
-}
-
-/// Sets the beat the lamps blink with for this frame.
-pub fn set_beat(ctx: &egui::Context, beat: Beat) {
-    ctx.data_mut(|d| d.insert_temp(beat_id(), beat));
-}
-
-fn fill(ui: &Ui, look: Look) -> Option<Color32> {
-    let beat = || -> Beat { ui.ctx().data(|d| d.get_temp(beat_id())).unwrap_or_default() };
-    let blink = |on: Color32| {
-        if lamp(beat().phase) {
-            on.gamma_multiply(0.75)
-        } else {
-            theme::NEUTRAL_900
-        }
-    };
-    match look {
-        Look::Plain => None,
-        Look::Lit => Some(theme::LIT.gamma_multiply(0.75)),
-        Look::On => Some(theme::ON.gamma_multiply(0.75)),
-        Look::Pending => Some(blink(theme::PENDING)),
-        Look::Waiting => Some(blink(theme::ON)),
-        Look::Beat => {
-            let b = beat();
-            Some(match (lamp(b.phase), b.downbeat) {
-                (true, true) => theme::ACCENT.gamma_multiply(0.9),
-                (true, false) => theme::LIT.gamma_multiply(0.9),
-                (false, _) => theme::LIT.gamma_multiply(0.45),
-            })
-        }
-    }
-}
-
-/// A button showing `text`, named `name` for accessibility.
+/// A key showing `text`, named `name` for accessibility, with a light
+/// window that shows `look`.
 pub fn button(
     ui: &mut Ui,
     text: &str,
@@ -75,13 +18,43 @@ pub fn button(
     look: Look,
     min: Vec2,
 ) -> Response {
-    let mut b = Button::new(RichText::new(text).font(fonts::medium(13.0))).min_size(min);
-    if let Some(c) = fill(ui, look) {
-        b = b.fill(c);
+    icon_key(ui, &[], text, name, enabled, look, min)
+}
+
+/// A key with filled icons before its text and a light window.
+pub fn icon_key(
+    ui: &mut Ui,
+    icons: &[&str],
+    text: &str,
+    name: &str,
+    enabled: bool,
+    look: Look,
+    min: Vec2,
+) -> Response {
+    Key {
+        icons,
+        text,
+        name,
+        enabled,
+        look: Some(look),
+        min,
+        font: fonts::medium(13.0),
     }
-    let r = ui.add_enabled(enabled, b);
-    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
-    r
+    .show(ui)
+}
+
+/// An action key (a stepper, an arrow, Tap, Reset): no light window.
+pub fn action(ui: &mut Ui, text: &str, name: &str, enabled: bool, min: Vec2) -> Response {
+    Key {
+        icons: &[],
+        text,
+        name,
+        enabled,
+        look: None,
+        min,
+        font: fonts::medium(13.0),
+    }
+    .show(ui)
 }
 
 /// A text label in the theme's caption style.

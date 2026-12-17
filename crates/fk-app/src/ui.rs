@@ -11,6 +11,7 @@ pub mod fonts;
 pub mod format;
 mod grid;
 mod header;
+pub mod key;
 pub mod keyboard;
 mod library;
 mod lyrics;

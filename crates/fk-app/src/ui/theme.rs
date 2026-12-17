@@ -30,6 +30,19 @@ pub const UNAVAILABLE: Color32 = NEUTRAL_800;
 pub const ON: Color32 = ACCENT;
 /// Errors and the recovery banner.
 pub const DANGER: Color32 = Color32::from_rgb(0xd8, 0x4f, 0x4f);
+/// Start/Stop's lamp while the style runs.
+pub const RUNNING: Color32 = Color32::from_rgb(0xe5, 0x48, 0x4d);
+/// A muted part's M key.
+pub const MUTED: Color32 = Color32::from_rgb(0xe5, 0x48, 0x4d);
+/// A soloed part's S key (R72).
+pub const SOLO: Color32 = Color32::from_rgb(0x4a, 0x9c, 0xf0);
+
+/// A key's cap: lit from above, darker at its foot, in a dark rim.
+pub const KEY_TOP: Color32 = Color32::from_rgb(0x3b, 0x3e, 0x47);
+pub const KEY_BOTTOM: Color32 = Color32::from_rgb(0x25, 0x27, 0x2d);
+pub const KEY_RIM: Color32 = Color32::from_rgb(0x11, 0x12, 0x16);
+/// A light window that is off.
+pub const LAMP_OFF: Color32 = Color32::from_rgb(0x12, 0x13, 0x18);
 
 /// The space between the window's edges and what the app draws.
 pub const MARGIN_X: i8 = 16;

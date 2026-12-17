@@ -24,7 +24,7 @@ fn value(ui: &mut Ui, text: String) {
 }
 
 fn step(ui: &mut Ui, f: &Frame<'_>, text: &str, key: &str, action: ControlAction) {
-    if button(ui, text, &f.t.tr(key), true, Look::Plain, STEP).clicked() {
+    if super::widgets::action(ui, text, &f.t.tr(key), true, STEP).clicked() {
         f.send(Command::Control(action));
     }
 }
