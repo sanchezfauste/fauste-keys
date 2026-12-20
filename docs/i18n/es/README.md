@@ -1,6 +1,6 @@
 # Fauste Keys — Guía del usuario
 
-<div class="ai-notice" role="note">Esta guía se ha traducido con IA a partir de la guía en inglés (595f734, commit 595f734) y puede contener errores. Ante cualquier diferencia, vale la versión en inglés. <a href="../index.html" hreflang="en">Leer el original en inglés</a></div>
+<div class="ai-notice" role="note">Esta guía se ha traducido con IA a partir de la guía en inglés (1f2b814, commit 1f2b814) y puede contener errores. Ante cualquier diferencia, vale la versión en inglés. <a href="../index.html" hreflang="en">Leer el original en inglés</a></div>
 
 Fauste Keys convierte un ordenador y cualquier teclado MIDI, incluso un
 piano digital sencillo sin funciones de acompañamiento, en un **teclado
@@ -16,7 +16,7 @@ en directo.
 > propio riesgo: consulta el
 > [aviso legal](https://github.com/sanchezfauste/fauste-keys#disclaimer).
 
-![La pantalla principal: un estilo sonando, sus secciones, la barra de registros, la línea del repertorio, las partes del teclado y el teclado en pantalla](../../images/main-screen.png)
+![La pantalla principal: el ala del estilo con las secciones, la pantalla con el acorde y las partes del teclado, el ala de interpretación con los registros, los pads y el repertorio, el bloque de transporte, la mesa de faders y el teclado en pantalla](../../images/main-screen.png)
 
 | Guía | Qué trata |
 |---|---|

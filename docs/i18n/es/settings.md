@@ -101,6 +101,12 @@ Los pedales, los controles y las teclas del ordenador se configuran en
   en lugar de una pulsación: asigna un deslizador o un potenciómetro a
   cada una, y al moverlo fija esa drawbar (0–8) en todas las partes que
   tocan el órgano de drawbars.
+- Las acciones de **volumen** también siguen el valor de un control: una
+  por cada parte del teclado (Derecha 1, Derecha 2, Izquierda), cada
+  parte del estilo y cada canal de la canción. Asigna un fader a una y
+  moverá el fader de la pantalla; en una parte del estilo o un canal de
+  la canción toma el relevo al volumen del archivo, como al mover el
+  fader con el ratón.
 
 ## Acompañamiento {#arranger}
 
@@ -144,11 +150,14 @@ Los pedales, los controles y las teclas del ordenador se configuran en
 - **Punto de relleno tardío**: hasta qué punto del compás puede empezar
   todavía un relleno; un relleno pedido más tarde espera al compás
   siguiente.
-- **Registros por banco**: cuántas posiciones muestra la barra de
-  registros (1–16, 8 por defecto). Reducirlo oculta posiciones; no borra
+- **Registros por banco**: cuántas posiciones muestran los registros
+  (1–16, 8 por defecto). Reducirlo oculta posiciones; no borra
   lo que contienen.
 - **Pulsaciones para marcar el tempo**, y los interruptores: parada
-  sincronizada, un relleno al cambiar de variación, mantener el tempo al
+  sincronizada, un relleno al cambiar de variación (*relleno
+  automático*, desactivado por defecto, también **RELLENO AUTOMÁTICO**
+  en el panel; una configuración guardada por una versión anterior lo
+  mantiene activado), mantener el tempo al
   cargar otro estilo, mantener el acorde al soltar la mano izquierda,
   inversión del bajo (la tecla más grave de la zona de acordes es la nota
   del bajo), marcar el tempo con el estilo parado lo inicia, y parar toca

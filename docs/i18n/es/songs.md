@@ -7,7 +7,7 @@ encima, igual que sobre un estilo.
 
 ## Abrir una canción {#opening-a-song}
 
-Pulsa **Canción…** en la cabecera (o **M**): la [biblioteca](library.md)
+Pulsa **Canción…** arriba a la izquierda (o **M**): la [biblioteca](library.md)
 se abre en las canciones; elige una y pulsa Intro, o usa **Abrir
 archivo…** para una canción fuera de las carpetas de la biblioteca. La
 canción se carga parada, al principio: no suena nada hasta que la
@@ -23,10 +23,12 @@ los sonidos de la canción en el acto.
 
 ## El panel de la canción {#the-song-panel}
 
-![Una canción MIDI delante: el panel de la canción con su transporte, compás, tempo, Partitura y Volver al estilo, una pareja de botones por canal para silenciar y solo, y la letra](../../images/guide/song.png)
+![Una canción MIDI delante: las teclas de la canción en el ala del estilo con su transporte, compás, tempo, Partitura y Volver al estilo, la letra en la pantalla, y un fader por canal en la mesa de faders con sus teclas de silencio y solo y un Restablecer](../../images/guide/song.png)
 
-Mientras la canción está **delante** (más abajo), su panel ocupa el lugar
-de los botones de sección:
+Mientras la canción está **delante** (más abajo), sus teclas ocupan el
+lugar de las teclas de sección en el ala del estilo, sus canales ocupan
+el de las partes del estilo en la mesa de faders, y la pantalla muestra
+su nombre, compás, tiempo, tempo y letra:
 
 - **■** para y vuelve al principio; **⏮ / ⏭** van al compás anterior o
   siguiente; **▶ / ⏸** reproducen y ponen en pausa.
@@ -35,13 +37,21 @@ de los botones de sección:
   deja en pausa allí.
 - **− Tempo 100 % +** escala el tempo propio de la canción (y sus cambios
   de tempo), del 25 % al 400 %.
-- Una celda por cada canal que toca notas, con el sonido que toca: **M**
+- Un fader por cada canal que toca notas, con su número y el sonido que
+  toca en la pequeña pantalla de debajo (los faders se estrechan cuando
+  suenan más de ocho canales; cuando la ventana es demasiado estrecha
+  para todos, **◀** y **▶** encima de ellos muestran los demás): **M**
   silencia el canal, **S** lo pone en solo (con algún solo activado, solo
   suenan los canales en solo). Se restablecen al cargar otra canción.
+- El **fader** de cada canal muestra su volumen tal como lo fija la
+  canción. Muévelo y tu volumen sustituye al de la canción en ese canal;
+  cada canción recuerda sus faders, incluso tras un reinicio. Haz doble
+  clic en un fader para devolver el canal a la canción; **Restablecer**,
+  encima de los canales, los devuelve todos.
 - **Volver al estilo** vuelve a poner el estilo delante.
 
-La transposición de la aplicación (las flechas de la cabecera, ← y → por
-defecto) también mueve la canción, salvo sus canales de batería, para que
+La transposición de la aplicación (**TRANSPOSICIÓN** `−`/`+` en el
+bloque de transporte, ← y → por defecto) también mueve la canción, salvo sus canales de batería, para que
 te quedes en la tonalidad de la canción.
 
 Al final, la canción se detiene y vuelve a su principio.
@@ -67,7 +77,8 @@ sincronizado espera), así que puedes añadir notas en la zona de acordes.
 ## Canciones en registros y repertorios {#songs-in-registrations-and-setlists}
 
 - Un [registro](registrations.md) guardado con la canción delante guarda
-  la canción, su proporción de tempo, sus silencios y sus solos.
+  la canción, su proporción de tempo, sus silencios, sus solos y los
+  faders de sus canales.
   Recuperarlo carga la canción parada y delante, con los sonidos del
   registro: una sola pulsación prepara una canción para tocar con ella.
   Si esa canción ya está cargada, sigue sonando, con la proporción, los
@@ -93,7 +104,7 @@ también actúan sobre la canción mientras está delante.
 
 ## Letra {#lyrics}
 
-Cuando la canción trae letra, se muestra bajo el panel de la canción: la
+Cuando la canción trae letra, se muestra en la pantalla: la
 línea que se canta, con sus sílabas iluminándose al llegar a ellas, y la
 línea siguiente debajo, atenuada. Antes de la primera línea, espera
 atenuada. Un hueco antes de una línea marca una estrofa nueva.
@@ -106,15 +117,15 @@ atenuada. Un hueco antes de una línea marca una estrofa nueva.
 - Las líneas que el archivo da antes de que empiece la música (quién la
   secuenció, un aviso) no se muestran como letra: pasa el ratón por el
   nombre de la canción para leerlas, con el artista. Cuando el archivo da
-  un título, el panel lo muestra en lugar del nombre del archivo.
+  un título, la pantalla lo muestra en lugar del nombre del archivo.
 - Solo tú ves la letra: no hay una segunda ventana para el público.
 
 ## La partitura {#the-score}
 
-![La partitura del canal de la melodía de la canción, con el compás que suena resaltado y la letra debajo](../../images/guide/score.png)
+![La partitura del canal de la melodía de la canción, con el compás que suena resaltado, sobre el teclado en pantalla](../../images/guide/score.png)
 
-**Partitura** en el panel de la canción muestra un canal de la canción
-en notación estándar, bajo el panel y encima de la letra; se sigue
+**Partitura** en las teclas de la canción muestra un canal de la canción
+en notación estándar, entre la mesa de faders y el teclado en pantalla; se sigue
 mostrando hasta que la desactivas, también en el siguiente arranque.
 
 - Se abre en la melodía: el canal sobre el que se canta la letra o, en
@@ -144,8 +155,8 @@ mostrando hasta que la desactivas, también en el siguiente arranque.
 
 ## El pentagrama en vivo {#the-live-staff}
 
-**Pentagrama en vivo**, junto a **Teclado del ordenador** encima del
-teclado, muestra lo que tocas en notación sobre un sistema de piano
+**Pentagrama en vivo**, junto a **Teclado del ordenador** en la barra
+de estado, muestra lo que tocas en notación sobre un sistema de piano
 dividido en el do central, con el acorde reconocido encima. Las notas
 mantenidas crecen mientras suenan; los últimos cuatro compases (un
 ajuste, de 1 a 16) pasan al ritmo del estilo o de la canción mientras

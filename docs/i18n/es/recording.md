@@ -1,6 +1,6 @@
 # Grabar
 
-El botón **GRAB** de la cabecera graba lo que tocas. Púlsalo otra vez para
+El botón **GRAB** de arriba a la derecha graba lo que tocas. Púlsalo otra vez para
 parar. Mientras graba, está iluminado y muestra el tiempo transcurrido.
 
 Cada grabación crea dos archivos con el mismo nombre, la fecha y la hora

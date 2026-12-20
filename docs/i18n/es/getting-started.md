@@ -35,12 +35,14 @@ biblioteca de sonidos:
 
 1. **Conecta el teclado.** Se abren todos los puertos de entrada MIDI, y
    también funciona enchufar un teclado más tarde: los puertos se
-   revisan cada dos segundos. El punto **MIDI** de la cabecera se pone
+   revisan cada dos segundos. El punto **MIDI**, arriba a la derecha de
+   la pantalla, se pone
    verde cuando hay un puerto conectado; el punto **Audio** se pone verde
    cuando el dispositivo de audio está sonando, y rojo cuando se ha
    perdido (la aplicación lo vuelve a intentar sola).
 2. **Añade una biblioteca de sonidos** (si no se ha encontrado ninguna).
-   Haz clic en el sonido de **Derecha 1** (muestra «ninguno») y luego en
+   Haz clic en la tarjeta de **Derecha 1** en la pantalla (su sonido
+   muestra «ninguno») y luego en
    **Añadir bibliotecas de sonidos…** (las siguientes se añaden en
    [Ajustes › Sonido](settings.md#sound)), y elige uno o varios archivos
    `.sf2`, `.sf3` o `.sfz`. Una SoundFont General MIDI es el mejor
@@ -62,13 +64,45 @@ biblioteca de sonidos:
 
 ## Tocar {#playing}
 
-![La pantalla principal: el estilo Pop Ballad tocando Principal B sobre un acorde de do mayor séptima, la barra de registros con el banco Friday gig, la línea del repertorio, las partes del teclado y el teclado en pantalla con el punto de división](../../images/main-screen.png)
+![La pantalla principal: el ala del estilo a la izquierda con Principal B iluminada, la pantalla en el centro con el estilo Pop Ballad, el registro 2 recuperado, un do mayor séptima, el compás y el tiempo, el tempo, las secciones y las tres partes del teclado, el ala de interpretación a la derecha con el banco Friday gig, los pads y el repertorio, el bloque de transporte y la mesa de faders debajo (el bajo bajado), y el teclado en pantalla con el punto de división](../../images/main-screen.png)
 
+- La pantalla principal se distribuye como el panel de un teclado
+  arreglista. El **ala del estilo**, a la izquierda, tiene las teclas del
+  estilo y de la canción y las teclas de sección; el **ala de
+  interpretación**, a la derecha, tiene la grabación, el micrófono, los
+  registros, los pads y el repertorio; la **pantalla** está entre las
+  dos. Debajo están el **bloque de transporte** (los interruptores,
+  INICIO/PARADA, el tempo y la transposición) y la **mesa de faders**; el
+  teclado en pantalla ocupa la parte inferior. El panel crece con la
+  ventana.
+- La **pantalla** reúne el estado del teclado. Su línea superior muestra
+  el estilo y su compás, el último [registro](registrations.md)
+  recuperado y los puntos MIDI y Audio. A su izquierda están el acorde
+  que tocas en letras grandes, el compás y el tiempo con una luz por
+  tiempo (la primera en naranja), el tempo, la transposición, y la
+  sección que suena y la que espera (con una celda por cada sección que
+  tiene el estilo). A su derecha, una tarjeta por cada parte del teclado
+  muestra su sonido (más abajo). Su línea inferior muestra la entrada del
+  [repertorio](setlists.md) y el banco de registros. Los campos nunca se
+  mueven cuando cambian sus valores. Mientras una canción MIDI está
+  delante, muestra el nombre, el compás, el tiempo y el tempo de la
+  canción, y su letra en lugar de las secciones.
+- Solo tienen luz las teclas que muestran un estado: una sección, un
+  interruptor, un pad, un registro. Las teclas que actúan una vez (los
+  presets, las flechas, los pasos) no tienen.
 - La **izquierda** del punto de división toca los acordes del
   acompañamiento (y el sonido **Izquierda** cuando está activado); la
   **derecha** toca **Derecha 1**, y **Derecha 2** cuando está activado.
   Arrastra la marca bajo el teclado en pantalla para mover el punto de
-  división.
+  división. Las teclas que mantienes se hunden en el teclado en
+  pantalla, como en un piano, y se iluminan en naranja: una tecla que
+  golpeas fuerte baja de inmediato, una suave más despacio, y apretar más
+  una tecla mantenida (aftertouch, en los teclados que lo envían) la
+  hunde un poco más en el fieltro.
+- La **rueda de inflexión** a la izquierda del teclado en pantalla
+  desafina lo que tocas: hazla rodar arriba o abajo con el ratón, y
+  vuelve al centro al soltarla. También sigue la rueda de tu propio
+  teclado MIDI.
 - **INICIO/PARADA** inicia o detiene el estilo; mientras suena, el botón
   destella en cada tiempo, en naranja en el primer tiempo del compás.
   Con **INICIO SINCRONIZADO** activado, el estilo espera al primer acorde
@@ -76,9 +110,17 @@ biblioteca de sonidos:
   mientras el estilo suena lo detiene y espera a tu siguiente acorde.
   Con **PARADA SINCRONIZADA** activado, se detiene cuando sueltas la mano
   izquierda.
-- **INTRO 1–3**, **PRINCIPAL A–D**, **RELLENO**, **PAUSA** y **FINAL 1–3**
-  eligen secciones. La sección que suena está iluminada y la siguiente
-  parpadea al compás; una sección que el estilo no tiene aparece en gris.
+- **INTRO 1–3**, **PRINCIPAL A–D**, **PAUSA** y **FINAL 1–3** eligen
+  secciones. La sección que suena está iluminada y la siguiente parpadea
+  al compás; una sección que el estilo no tiene aparece en gris. Con el
+  estilo parado, la principal con la que empezará se ilumina tenue.
+- Pulsar una **PRINCIPAL** mientras el estilo suena cambia a ella al
+  final del compás, sin relleno. **RELLENO A–D** tocan un relleno y luego
+  pasan a esa principal: **RELLENO B** mientras suena Principal A rellena
+  hacia Principal B; el relleno de la principal que suena la repite. Con
+  **RELLENO AUTOMÁTICO** activado, pulsar una PRINCIPAL toca el relleno
+  por sí sola, como antes (empieza desactivado; también en
+  [Ajustes › Acompañamiento](settings.md#arranger)).
 - **ARMONÍA** añade notas del acorde bajo cada nota de Derecha 1, o un
   eco; el tipo se elige en
   [Ajustes › Acompañamiento](settings.md#arranger) y se guarda en los
@@ -97,23 +139,53 @@ biblioteca de sonidos:
   presets que tiene el estilo cargado, y nada cambia hasta que pulsas
   uno. También se pueden asignar a un pedal o una tecla en
   [Ajustes › Controles](settings.md#controls).
-- **ACMP** activa y desactiva el seguimiento de acordes. Las **partes del
-  estilo** (ritmo, bajo, acordes, pad, frases) se pueden silenciar una a
-  una.
-- **Tempo** `−`/`+` lo cambian en un BPM; **Tap** lo fija a partir de tus
-  pulsaciones. **Transposición** `−`/`+` mueven todo un semitono.
-- Los volúmenes de las partes del teclado, del estilo y de toda la salida
-  están en la franja central.
+- **ACMP** activa y desactiva el seguimiento de acordes. Bajo cada una de
+  las **partes del estilo** (ritmo, bajo, acordes, pad, frases), **M** la
+  silencia (su luz se pone roja) y **S** la pone en solo (azul): mientras
+  alguna parte está en solo, solo suenan las partes en solo, y al quitar
+  el último solo vuelven las demás. Cargar otro estilo conserva los
+  solos; recuperar un [registro](registrations.md) fija sus propios
+  silencios y los quita.
+- El **fader** de cada parte del estilo muestra el volumen de la parte
+  tal como lo fija el estilo, y lo sigue cuando una sección lo cambia.
+  Muévelo y tu volumen toma el relevo en esa parte: los cambios de
+  volumen del propio estilo ya no le llegan, y se ilumina una línea en
+  la cabeza del fader. Cada estilo recuerda sus faders, incluso tras un
+  reinicio, y un [registro](registrations.md) también los guarda. Haz
+  doble clic en un fader para devolver esa parte al estilo;
+  **Restablecer** las devuelve todas. Silenciar una parte y mover su
+  fader son cosas distintas: una parte silenciada sigue silenciada sea
+  cual sea su fader.
+- **TEMPO** `−`/`+` lo cambian en un BPM; **TAP** lo fija a partir de tus
+  pulsaciones. **TRANSPOSICIÓN** `−`/`+` mueven todo un semitono. La
+  pantalla muestra ambos.
+- Todos los faders de la mesa tienen el mismo ancho, con una pequeña
+  pantalla debajo que muestra su nombre y su valor. **TECL**, **ESTILO**
+  y **GENERAL**, a la derecha de la mesa, son los volúmenes de las partes
+  del teclado, del estilo y de toda la salida, en dB. El
+  **Restablecer** sobre las partes del teclado devuelve Derecha 1,
+  Derecha 2 e Izquierda a su volumen por defecto. Un fader también se
+  mueve desde el teclado del ordenador: selecciónalo con Tab, y las
+  flechas lo mueven un paso, Re Pág y Av Pág un octavo.
 - **FX** en una parte del teclado abre su efecto de inserción: un
   **altavoz rotatorio**, un **amplificador**, un **eco**, una
   **distorsión** o un **phaser**, con sus propios controles y una
   **mezcla**. El botón se ilumina cuando la parte tiene un efecto. El
   altavoz rotatorio gira rápido mientras la rueda de modulación pasa de
   la mitad, o con **Rápido** en el panel o la tecla `R`.
-- El **botón de sonido** de una parte del teclado abre el selector de
+- **Derecha 1**, **Derecha 2** e **Izquierda** tienen cada una una
+  tarjeta en la pantalla: el sonido con el icono y el color de su
+  familia, y su lugar en la familia (*Piano · 2 / 8*). **◀** y **▶**,
+  arriba a la derecha, pasan al sonido anterior y siguiente, de una
+  familia a otra, para que puedas probar trompetas una tras otra
+  mientras tocas. **OCT** `−`/`+` mueven la parte una octava, **FX** y
+  **ARP** abren su efecto y su arpegiador. Una parte desactivada aparece
+  atenuada. En la mesa de faders cada parte tiene su fader, y **SÍ**/**NO**
+  bajo Derecha 2 e Izquierda las activan y desactivan.
+- La **tarjeta** de una parte del teclado abre el selector de
   sonidos. Además de los sonidos de tus bibliotecas, muestra en
   **Plugins** los instrumentos CLAP y VST3 encontrados en Ajustes ›
-  Sonido. Un plugin arranca en su propio proceso (el botón dice
+  Sonido. Un plugin arranca en su propio proceso (la pantalla dice
   *iniciándose* hasta que suena); si falla, o es demasiado lento para el
   audio, la parte vuelve a su sonido de biblioteca y un aviso lo indica.
   Elegir un sonido de biblioteca para la parte lo toca en lugar del
@@ -122,7 +194,7 @@ biblioteca de sonidos:
   plugin (consulta [Instrumentos plugin](sounds.md#plugin-instruments)).
 - El selector de sonidos también ofrece el **Órgano de drawbars**, que no
   necesita biblioteca de sonidos. Una parte que lo toca muestra *Órgano
-  de drawbars* en su botón de sonido, que entonces abre el órgano: nueve
+  de drawbars* en su tarjeta, que entonces abre el órgano: nueve
   **drawbars** de 16′ a 1′ (de 0 a 8 cada una), **Percusión** (2.º o 3.er
   armónico, rápida o lenta, suave), que solo suena en la primera nota de
   una frase ligada, **Clic de tecla**, y **Vibrato y chorus** con tres
@@ -158,7 +230,7 @@ biblioteca de sonidos:
   MIDI: la izquierda del punto de división toca los acordes del
   acompañamiento.
 - **Con el teclado del ordenador**: activa **Teclado del ordenador**
-  encima del teclado en pantalla. La fila central toca las teclas blancas
+  en la barra de estado de abajo. La fila central toca las teclas blancas
   desde el do central (A S D F G H J K L ; '), la fila de encima las
   negras (W E T Y U O P); **Z** y **X** bajan y suben una octava, y la
   octava se muestra junto al interruptor. Mientras está activado, los
@@ -221,7 +293,8 @@ cambian en [Ajustes › Controles](settings.md#controls).
 
 La carpeta contiene `config.json` (todos los ajustes), `soundmap.json`
 (las sustituciones de sonidos), `favourites.json` (los estilos
-favoritos), `registrations/` (un archivo por banco de registros) y
+favoritos), `mixes.json` (los faders de cada estilo y cada canción),
+`registrations/` (un archivo por banco de registros) y
 `setlists/` (un archivo por repertorio), cada uno con algunas copias de
 seguridad, `library.sqlite` (el índice de la biblioteca, que se
 reconstruye si se borra), `window.ron` (el tamaño y la posición de la

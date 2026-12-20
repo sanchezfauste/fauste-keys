@@ -1,6 +1,6 @@
 # El editor de estilos
 
-El botón del lápiz de la barra superior abre el **editor de estilos**,
+La tecla del lápiz, arriba del ala de interpretación, abre el **editor de estilos**,
 donde haces un estilo propio: grabas sus partes desde el teclado, copias
 partes y secciones de otros estilos, fijas el sonido de cada parte y lo
 guardas como archivo de estilo. Pulsa otra vez el lápiz para volver a la
