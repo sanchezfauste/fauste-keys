@@ -8,17 +8,20 @@ chords, the chord mode, and the reverb, chorus and EQ; and, when stored
 with a MIDI song in front, the song with its tempo ratio, mutes,
 solos and channel faders (see [MIDI songs](songs.md#songs-in-registrations-and-setlists)).
 
-## The registration bar
+## The registrations
 
-The bar under the section buttons shows the selected **bank** with its
-arrows, a **+** button that adds a bank, one button per slot (its number
-and name; an empty slot is greyed out), **Store** and **Freeze**.
+**REGISTRATIONS**, in the performance wing at the right of the display,
+shows the selected **bank**'s name, one key per slot in two rows (its
+number over its name; an empty slot is greyed out, and the slot last
+recalled is lit), the bank arrows, a **+** key that adds a bank,
+**STORE** and **FREEZE**. The display's top line shows the registration
+last recalled, and its bottom line the bank.
 
 - **Recall**: press a slot. Everything it keeps is set at once. While the
   style plays, a different style takes over at the next bar line and the
   style keeps playing; recalling never starts or stops it. If a slot's
   style file is gone, the current style stays and the rest is set.
-- **Store**: press **Store** (it lights up: store mode), then a slot (or its number
+- **Store**: press **STORE** (it lights up: store mode), then a slot (or its number
   key). A window asks
   for a name, filled in with the style's name; **Store** keeps the
   current set-up in that slot, replacing what it held. **Cancel** leaves
@@ -31,7 +34,7 @@ default 8).
 
 ## Freeze
 
-**Freeze** lists the parts of a registration that recall can leave
+**FREEZE** (lit while anything is frozen) lists the parts of a registration that recall can leave
 alone: *Style, tempo and variation* (with the part mutes and the MIDI
 song), *Keyboard
 sounds* (with their insert effects and plugins), *Split and chord mode*, *Transpose* and *Effects*. A ticked group

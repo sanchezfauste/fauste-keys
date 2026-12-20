@@ -1,6 +1,6 @@
 # The style editor
 
-The pencil key at the right of the read-out opens the **style editor**, where you
+The pencil key at the top of the performance wing opens the **style editor**, where you
 make a style of your own: record its parts from the keyboard, copy parts
 and sections from other styles, set each part's sound, and save it as a
 style file. Press the pencil again to go back to the main screen with the

@@ -315,22 +315,24 @@ egui/eframe like Fauste Player, with its dark theme as the starting point (the s
 
 ### 6.2 Main screen (Phase 1)
 
+The main screen is laid out as a **cockpit**; the full design is
+[`2026-12-20-cockpit-panel-design.md`](2026-12-20-cockpit-panel-design.md).
+
 ```
-┌───────────────────────────────────────────────────────────────────────────┐
-│ [♫ Pop Ballad ▾] ┌ CHORD ─── BAR·BEAT ─ TEMPO ──── SECTION ─── TRANSPOSE ┐ [REC][MIC] ✎ ⚙ ⓘ │
-│ [Song… ▾]        │ Cmaj7     9 · 2     76 BPM     Main B→C    0         │ ● MIDI ● Audio    │
-│                  │           ▬▬▭▭      [−][+][Tap] I1 I2 A B C [−][+]   │                   │
-├───────────────────────────────────────────────────────────────────────────┤
-│ INTRO [1][2][3]  MAIN [A][B][C][D]  [FILL][BREAK]  ENDING [1][2][3]  PRESET [1]–[4] │
-│ [ACMP][SYNC START][SYNC STOP][HARMONY]  [▶■ START/STOP]        PAD [1]–[4][■] │
-│ REGISTRATIONS ◀ Bank ▶ [+] [1]…[8] [Store] [Freeze]                       │
-│ SETLIST ◀ song ▶ [Setlists…]                                              │
-├────────────┬────────────┬────────────┬────────────────────────────────────┤
-│ RIGHT 1    │ RIGHT 2 [ON]│ LEFT  [ON] │ STYLE PARTS [Reset]   VOLUME [Reset]│
-│ [♪ Piano ] │ [♪ Strings]│ [♪ Bass  ] │ Rh1 … Ph2 faders     KBD STYLE MAIN │
-│ [◀][▶][FX][ARP] fader│ …          │ [M][S] under each     dB values     │
-│ OCT [−] 0 [+]│          │            │                                    │
-├────────────┴────────────┴────────────┴────────────────────────────────────┤
+┌──────────────────┬───────────────────────────────────────┬──────────────────┐
+│ [♫ Pop Ballad ▾][Song…]│ ♫ Pop Ballad 4/4   Reg 2 · Ballad ● MIDI ● Audio│ [REC][MIC] ✎ ⚙ ⓘ │
+│ INTRO [1][2][3] ENDING [1][2][3]│ CHORD                 │ RIGHT 1  ♪ Piano ◀▶│ REGISTRATIONS Bank│
+│ MAIN  [A][B][C][D]│ Cmaj7                 │ OCT −0+ FX ARP     │ [1]…[4]          │
+│ FILL  [A][B][C][D]│ 9 · 2  ▬▬▭▭           │ RIGHT 2  ♪ Strings │ [5]…[8]          │
+│ [BREAK][AUTO FILL]│ TEMPO 76  TRANSPOSE 0 │ LEFT     ♪ Bass    │ ◀ ▶ + STORE FREEZE│
+│ PRESET [1]–[4]   │ SECTION Main B  I1 A B C │                 │ PAD [1]–[4][■]   │
+│                  │ SETLIST Friday · 2. …        Bank: Friday │ SETLIST ◀ ▶ [Setlists…]│
+├──────────────────┴──┬────────────────────────────────────────────────────────┤
+│ [ACMP][SYNC START]  │ KEYBOARD       STYLE PARTS                    VOLUME │
+│ [SYNC STOP][HARMONY]│ R1 R2 L        Rh1 Rh2 Bass … Ph2             KBD STYLE MAIN│
+│ [▶■] [−][TAP][+]    │ faders, a strip display under each (name, value)  │
+│      [−][+] TRANSP. │    ON ON       [M][S] under each                    │
+├─────────────────────┴──────────────────────────────────────────────────────┤
 │  pitch wheel ▕▏▏▕▏▏▏▕▏▏▕▏▏▏ (88 keys, held keys lit, chord zone tinted)  │
 │              ▲ split point (drag)                                         │
 ├───────────────────────────────────────────────────────────────────────────┤
@@ -338,14 +340,47 @@ egui/eframe like Fauste Player, with its dark theme as the starting point (the s
 └───────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **Read-out.** A glass strip at the top shows the chord (large), the bar and beat with one light per beat of the style's meter (the first in the accent colour), the tempo with −/+ and Tap, the section playing and the one waiting, with a cell per section the style has, and the transpose with −/+. Each field has a fixed width and digits are drawn in fixed-width cells, so nothing moves when a value changes. With a song in front, the fields show the song's bar, beat and tempo and the section field its name. The style and song buttons sit at its left; REC, MIC, the editor, settings and About and the MIDI and audio dots at its right.
-- **Keys.** Panel buttons are drawn as keys with a rim, a sculpted cap and a light window along the top: unlit, lit, blinking with the beat (pending, waiting), flashing on the beat (Start/Stop), red (muted) or blue (soloed). Action keys (steppers, arrows, Tap, Reset) have no window. Play, pause and stop icons are filled.
-- **Channel strips.** Right 1, Right 2 and Left are strips side by side: a display with the sound's family icon and colour, its name and its place in its family ("Piano · 2 / 8"), which opens the picker (or the organ panel); ◀ and ▶ step to the previous and next preset across families, so a sound can be found while playing; FX (View for a plugin), ARP (not on Left), the octave −/+ and a vertical fader. Right 2 and Left have ON in their header; keyboard parts have no mute or solo keys (ON is their mute).
-- **Mixer.** Each style part has a vertical fader and M and S keys under it; a solo plays only the soloed parts (R72). The keyboard, style and master faders stand beside them with their level in dB. The strip band shrinks (to a floor) to leave the on-screen keyboard its room.
+- **Layout.** The style wing (left) and the performance wing (right)
+  frame the display; the transport block and the fader bank sit under
+  them; the staves, when shown, and the on-screen keyboard run along the
+  bottom. The top block takes the height the others leave, so the
+  window is used whole; the faders shorten first when room is short,
+  then the keyboard.
+- **Display.** A glass screen in a bezel gathers the keyboard's state:
+  the style and its meter, the registration last recalled and the MIDI
+  and audio dots on top; the chord (large), the bar and beat with one
+  light per beat of the style's meter (the first in the accent colour),
+  the tempo, the transpose, and the section playing and the one waiting
+  with a cell per section the style has on the left; a tile per keyboard
+  part on the right; the setlist entry and the bank along the bottom.
+  Digits are drawn in fixed-width cells, so nothing moves when a value
+  changes. With a song in front, it shows the song's name, bar, beat and
+  tempo and its lyrics.
+- **Keys.** Panel buttons are drawn as keys with a rim and a sculpted
+  cap. Only keys that show a state have a light window along the top
+  (sections, switches, pads, registrations): unlit, lit, dim (the main
+  chosen while stopped), blinking with the beat (pending, waiting),
+  flashing on the beat (Start/Stop), red (muted) or blue (soloed).
+  Action keys (presets, steppers, arrows, Tap, Reset) have no window. A
+  key given a width shrinks its text to fit. Play, pause and stop icons
+  are filled.
+- **Part tiles.** Right 1, Right 2 and Left each have a tile on the
+  display: the sound's family icon and colour, its name and its place in
+  its family ("Piano · 2 / 8"); a click opens the picker (or the organ
+  panel); ◀ and ▶ step to the previous and next preset across families,
+  so a sound can be found while playing; OCT −/+, FX (View for a
+  plugin) and ARP (not on Left). A part that is off is dimmed.
+- **Fader bank.** Every column has the same width and fader length, with
+  a strip display of its name and value under the fader: Right 1, Right
+  2 and Left (ON under Right 2 and Left; keyboard parts have no mute or
+  solo keys, ON is their mute), each style part with M and S under it (a
+  solo plays only the soloed parts, R72), and the keyboard, style and
+  master volumes in dB. With a song in front, the song's channels take
+  the style parts' place (narrower past eight).
 
 - Section buttons show availability (greyed when the style lacks it), the current section (lit), the pending one (blinking) and the fill in progress. Blinking lamps follow the beat, as an arranger's do: on for the first half of each beat of the playing style, or at the style's tempo while stopped. **Sync Start** armed while stopped blinks the same way (waiting for the first chord); **Start/Stop** flashes on every beat while the style runs, in the accent colour on the first beat of the bar.
 - The style button opened a file dialog in Phase 1 (on the services thread); since Phase 2 it opens the library browser, whose **Open file…** keeps the dialog.
-- A channel strip's sound display opens a sound picker listing the sound sources' sounds by category (GM program families) with search. With no sound library loaded the picker also adds one (a file dialog on the services thread); otherwise libraries are added in the settings.
+- A part tile opens a sound picker listing the sound sources' sounds by category (GM program families) with search. With no sound library loaded the picker also adds one (a file dialog on the services thread); otherwise libraries are added in the settings.
 - A pitch wheel stands at the on-screen keyboard's left, as on a keyboard: a rubber wheel in its slot, rolled up or down with the mouse to bend the keyboard's pitch (a pointer travel of 40 % of its height bends fully; it sends pitch bend on the input, as the mouse-played keys do), springing back to the centre when let go, and showing the bend the input last sent (a MIDI keyboard's own wheel) while the mouse does not hold it; its ridges and its accent centre mark roll with the bend.
 - The on-screen keyboard is drawn as a piano: ivory and ebony keys with depth and shadow, a felt strip under the fallboard, the black keys of each group spread apart as on a piano, a held key sinking as on a piano, always to the keybed (a piano key must reach it for the hammer to fly) and as fast as it was struck: about 12 ms for the hardest note-on velocity, 120 ms for the softest; it rises in 80 ms when let go, and pressure (polyphonic or channel aftertouch, the stronger) presses a held key up to 15 % further into the felt (its front tilts away, so its face shortens and the gap shows the case beneath, and the keys beside a white key shade its sides, its left more deeply as the light comes from the upper left; the black keys beside it cast a longer, darker soft shadow on it the lower it stands, and a black key going down casts a tighter, fainter one) and keeping its ivory or ebony blended with the accent colour, and white keys about five and a half times as long as they are wide (60–200 points, within the room left). Every view keeps a margin from the window's edges (wider on the stage view), and windows open centred.
 - The on-screen keyboard plays: the mouse presses a key (lower on the key is louder) and drags to glide, and a switch in the status bar makes the computer keyboard a piano (home row white keys from middle C, the row above black keys, Z and X for the octave). These notes are live input like a MIDI keyboard's, through the input hub's `play`, and are let go when the window loses the focus or the board is hidden (stage mode, settings).

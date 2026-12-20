@@ -33,11 +33,11 @@ no sound library either:
 
 1. **Connect the keyboard.** Every MIDI input port is opened, and
    plugging a keyboard in later works too: the ports are scanned every
-   two seconds. The **MIDI** dot at the right of the read-out turns green when a port
+   two seconds. The **MIDI** dot at the top right of the display turns green when a port
    is connected; the **Audio** dot turns green when the audio device is
    playing, and red when it was lost (the app retries on its own).
-2. **Add a sound library** (if none was found). Click the sound of **Right 1** (it shows
-   "none") and then **Add sound libraries…** (later ones are added in
+2. **Add a sound library** (if none was found). Click the **Right 1** tile on
+   the display (its sound shows "none") and then **Add sound libraries…** (later ones are added in
    [Settings › Sound](settings.md#sound)), and choose one or more
    `.sf2`, `.sf3` or `.sfz` files. A General MIDI SoundFont is the best
    start: styles ask for General MIDI sounds, and the sound map finds the
@@ -56,14 +56,29 @@ no sound library either:
 
 ## Playing
 
-![The main screen: the Pop Ballad style playing Main B on a C major seventh, the registration bar with the Friday gig bank, the setlist line, the keyboard parts, the style parts with their faders (the bass pulled down) and the on-screen keyboard with the split point](../images/main-screen.png)
+![The main screen: the style wing at the left with Main B lit, the display in the centre with the Pop Ballad style, registration 2 recalled, a C major seventh, the bar and beat, the tempo, the sections and the three keyboard parts, the performance wing at the right with the Friday gig bank, the pads and the setlist, the transport block and the fader bank under them (the bass pulled down), and the on-screen keyboard with the split point](../images/main-screen.png)
 
-- The **read-out** at the top shows the chord you play in large
-  letters, the bar and beat with one light per beat (the first in
-  orange), the tempo, the section playing and the one waiting (with a
-  cell for each section the style has) and the transpose. The fields
-  never move when their values change. While a MIDI song is in front
-  they show the song's bar, beat and tempo, and its name.
+- The main screen is laid out like an arranger's panel. The **style
+  wing** at the left holds the style and song keys and the section keys;
+  the **performance wing** at the right holds recording, the microphone,
+  the registrations, the pads and the setlist; the **display** sits
+  between them. Under them are the **transport block** (the switches,
+  START/STOP, tempo and transpose) and the **fader bank**; the on-screen
+  keyboard runs along the bottom. The panel grows with the window.
+- The **display** gathers the keyboard's state. Its top line shows the
+  style and its meter, the [registration](registrations.md) last
+  recalled, and the MIDI and Audio dots. On its left are the chord you
+  play in large letters, the bar and beat with one light per beat (the
+  first in orange), the tempo, the transpose, and the section playing
+  and the one waiting (with a cell for each section the style has). On
+  its right a tile for each keyboard part shows its sound (see below).
+  Its bottom line shows the [setlist](setlists.md) entry and the
+  registration bank. The fields never move when their values change.
+  While a MIDI song is in front it shows the song's name, bar, beat and
+  tempo, and its lyrics in place of the sections.
+- Only keys that show a state have a light: a section, a switch, a pad,
+  a registration. Keys that act once (the presets, the arrows, the
+  steps) have none.
 - The **left** of the split point plays chords for the accompaniment
   (and the **Left** sound when it is on); the **right** plays **Right 1**,
   and **Right 2** when it is on. Drag the marker under the on-screen
@@ -82,9 +97,16 @@ no sound library either:
   the button blinks with the tempo; pressing **SYNC START** while the
   style plays stops it and waits for your next chord. With **SYNC STOP**
   on, the style stops when the left hand lets go.
-- **INTRO 1–3**, **MAIN A–D**, **FILL**, **BREAK** and **ENDING 1–3**
-  choose sections. The playing section is lit, the next one blinks with
-  the beat; a section the style does not have is greyed out.
+- **INTRO 1–3**, **MAIN A–D**, **BREAK** and **ENDING 1–3** choose
+  sections. The playing section is lit, the next one blinks with the
+  beat; a section the style does not have is greyed out. While the
+  style is stopped, the main it will start on is lit dimly.
+- Pressing a **MAIN** while the style plays switches to it at the end
+  of the bar, with no fill. **FILL A–D** play a fill and then go to that
+  main: **FILL B** while Main A plays fills into Main B; the fill of the
+  main playing repeats it. With **AUTO FILL** on, pressing a MAIN plays
+  the fill on its own, as before (it is off at first; also in
+  [Settings › Arranger](settings.md#arranger)).
 - **HARMONY** adds chord notes under each Right 1 note, or an echo;
   the type is chosen in [Settings › Arranger](settings.md#arranger) and
   kept in registrations.
@@ -116,12 +138,15 @@ no sound library either:
   fader to give that part back to the style; **Reset** gives every part
   back. Muting a part and moving its fader are separate: a muted part
   stays muted whatever its fader.
-- **Tempo** `−`/`+` change it by one BPM; **Tap** sets it from your taps.
-  **Transpose** `−`/`+` move everything by a semitone.
-- **KBD**, **STYLE** and **MAIN**, beside the style parts, are the
-  volumes of the keyboard parts, the style and the whole output, with
-  their level in dB underneath. The **Reset** beside **VOLUME** puts
-  Right 1, Right 2 and Left back to their default volume. A fader also
+- **TEMPO** `−`/`+` change it by one BPM; **TAP** sets it from your
+  taps. **TRANSPOSE** `−`/`+` move everything by a semitone. The display
+  shows both.
+- Every fader in the bank has the same width, with a small display
+  under it that shows its name and value. **KBD**, **STYLE** and
+  **MAIN**, at the right of the bank, are the volumes of the keyboard
+  parts, the style and the whole output, in dB. The **Reset** over the
+  keyboard parts puts Right 1, Right 2 and Left back to their default
+  volume. A fader also
   moves from the computer keyboard: select it with Tab, then the arrow
   keys move it by one step, Page Up and Page Down by an eighth.
 - **FX** on a keyboard part opens its insert effect: a **rotary
@@ -129,14 +154,15 @@ no sound library either:
   with its own controls and a **mix**. The button is lit when the part
   has an effect. The rotary speaker turns fast while the modulation
   wheel is past halfway, or with **Fast** in the panel or the `R` key.
-- **Right 1**, **Right 2** and **Left** are channel strips. The
-  display at the top shows the sound with its family's icon and colour,
-  and where it stands in its family (*Piano · 2 / 8*). **◀** and **▶**
-  under it step to the previous and next sound, across families, so you
+- **Right 1**, **Right 2** and **Left** each have a tile on the
+  display: the sound with its family's icon and colour, and where it
+  stands in its family (*Piano · 2 / 8*). **◀** and **▶** at its top
+  right step to the previous and next sound, across families, so you
   can try trumpets one after another while you play. **OCT** `−`/`+`
-  move the part by an octave, the fader sets its volume, and **ON** in
-  the header of Right 2 and Left switches them on and off.
-- A keyboard part's **sound display** opens the sound picker. Besides the
+  move the part by an octave, **FX** and **ARP** open its effect and its
+  arpeggiator. A part that is off is dimmed. In the fader bank each part
+  has its fader, and **ON**/**OFF** under Right 2 and Left switches them.
+- A keyboard part's **tile** opens the sound picker. Besides the
   sounds of your libraries it lists, under **Plugins**, the CLAP
   and VST3 instruments found in Settings › Sound. A plugin starts in its own
   process (the display says *starting* until it plays); if it crashes, or

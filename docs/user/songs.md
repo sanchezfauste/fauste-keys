@@ -21,10 +21,12 @@ song's sounds at once.
 
 ## The song panel
 
-![A MIDI song in front: the song panel with its transport, bar, tempo, Score and Back to the style, a button pair per channel to mute and solo with its volume fader, a Reset for the faders, and the lyrics](../images/guide/song.png)
+![A MIDI song in front: the song's keys in the style wing with its transport, bar, tempo, Score and Back to the style, the lyrics on the display, and a fader per channel in the fader bank with its mute and solo keys and a Reset](../images/guide/song.png)
 
-While the song is **in front** (below), its panel takes the place of the
-section buttons:
+While the song is **in front** (below), its keys take the place of the
+section keys in the style wing, its channels take the place of the style
+parts in the fader bank, and the display shows its name, bar, beat,
+tempo and lyrics:
 
 - **■** stops and goes back to the start; **⏮ / ⏭** go to the previous or
   next bar; **▶ / ⏸** play and pause.
@@ -32,17 +34,19 @@ section buttons:
   bar. Jumping while stopped or paused leaves the song paused there.
 - **− Tempo 100 % +** scales the song's own tempo (and its tempo changes),
   from 25 % to 400 %.
-- One cell per channel that plays notes, with the sound it plays: **M**
-  mutes the channel, **S** solos it (with any solo on, only the soloed
-  channels sound). These reset when another song loads.
-- Each cell's **fader** shows the channel's volume as the song sets it.
+- One fader per channel that plays notes, its number and the sound it
+  plays in the small display under it (the faders narrow when more than
+  eight channels play): **M** mutes the channel, **S** solos it (with
+  any solo on, only the soloed channels sound). These reset when
+  another song loads.
+- Each channel's **fader** shows its volume as the song sets it.
   Move it and your volume replaces the song's on that channel; each song
   remembers its faders, even after a restart. Double-click a fader to
-  give the channel back to the song; **Reset**, beside **Back to the
-  style**, gives every channel back.
+  give the channel back to the song; **Reset**, over the channels, gives
+  every channel back.
 - **Back to the style** puts the style in front again.
 
-The app's transpose (the arrows in the read-out, ← and → by default) moves
+The app's transpose (**TRANSPOSE** `−`/`+` in the transport block, ← and → by default) moves
 the song too, except its drum channels, so you stay in the song's key.
 
 At the end the song stops and goes back to its start.
@@ -90,7 +94,7 @@ front.
 
 ## Lyrics
 
-When the song carries lyrics, they show under the song panel: the line
+When the song carries lyrics, they show on the display: the line
 being sung, its syllables lighting up as they are reached, and the next
 line under it, dimmed. Before the first line, it waits dimmed. A gap
 before a line marks a new verse.
@@ -102,16 +106,16 @@ before a line marks a new verse.
   the older Western European encoding.
 - Lines the file gives before the music starts (who sequenced it, a
   notice) are not shown as lyrics: hover over the song's name to read
-  them, with the artist. When the file gives a title, the panel shows it
+  them, with the artist. When the file gives a title, the display shows it
   instead of the file name.
 - Only you see the lyrics: there is no second window for an audience.
 
 ## The score
 
-![The score of the song's melody channel, the bar playing highlighted, with the lyrics below](../images/guide/score.png)
+![The score of the song's melody channel, the bar playing highlighted, over the on-screen keyboard](../images/guide/score.png)
 
-**Score** in the song panel shows one channel of the song as standard
-notation, under the panel and above the lyrics; it stays shown until you
+**Score** in the song's keys shows one channel of the song as standard
+notation, between the fader bank and the on-screen keyboard; it stays shown until you
 switch it off, at the next start too.
 
 - It opens on the melody: the channel the lyrics are sung to, or, in a

@@ -137,11 +137,11 @@ Pedals, controls and computer keys are set in **Controls**.
   channel's sound.
 - **Late fill point**: how far into the bar a fill may still start; a
   fill asked for later waits for the next bar.
-- **Registration slots per bank**: how many slots the registration bar
-  shows (1–16, default 8). Lowering it hides slots; it does not delete
+- **Registration slots per bank**: how many slots the registrations show (1–16, default 8). Lowering it hides slots; it does not delete
   what they hold.
 - **Taps for tap tempo**, and the switches: sync stop, a fill when the
-  variation changes, keeping the tempo when another style loads, keeping
+  variation changes (*auto fill*, off by default, also **AUTO FILL** on
+  the panel), keeping the tempo when another style loads, keeping
   the chord when the left hand lets go, bass inversion (the lowest key of
   the chord zone is the bass note), tapping while stopped starts the
   style, Stop plays the ending.

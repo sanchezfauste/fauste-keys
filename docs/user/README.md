@@ -12,7 +12,7 @@ lyrics. It is designed for live performance first.
 > It comes without any warranty and you use it at your own risk: see the
 > [Disclaimer](https://github.com/sanchezfauste/fauste-keys#disclaimer).
 
-![The main screen: a style playing, its sections, the registration bar, the setlist line, the keyboard parts and the on-screen keyboard](../images/main-screen.png)
+![The main screen: the style wing with the sections, the display with the chord and the keyboard parts, the performance wing with the registrations, pads and setlist, the transport block, the fader bank and the on-screen keyboard](../images/main-screen.png)
 
 | Guide | What it covers |
 |---|---|

@@ -52,7 +52,6 @@ header-bar = Compás { $bar } · { $beat }
 header-bar-stopped = Compás –
 header-chord = ACORDE
 header-transpose = TRANSPOSICIÓN
-readout-bar = COMPÁS · TIEMPO
 readout-tempo = TEMPO
 readout-section = SECCIÓN
 readout-song = CANCIÓN

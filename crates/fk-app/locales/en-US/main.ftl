@@ -52,7 +52,6 @@ header-bar = Bar { $bar } · { $beat }
 header-bar-stopped = Bar –
 header-chord = CHORD
 header-transpose = TRANSPOSE
-readout-bar = BAR · BEAT
 readout-tempo = TEMPO
 readout-section = SECTION
 readout-song = SONG
