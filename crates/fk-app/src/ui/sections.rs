@@ -17,7 +17,7 @@ fn section_at(code: u32) -> Option<Section> {
 }
 
 /// A fill that is not the break.
-fn is_fill(s: Section) -> bool {
+pub(crate) fn is_fill(s: Section) -> bool {
     matches!(s, Section::Fill { .. }) && s != BREAK
 }
 
@@ -42,6 +42,7 @@ fn name(f: &Frame<'_>, base: String, look: Look) -> String {
     match look {
         Look::Lit => f.t.tr_args("section-playing", &[("name", base.into())]),
         Look::Pending => f.t.tr_args("section-next", &[("name", base.into())]),
+        Look::Selected => f.t.tr_args("section-selected", &[("name", base.into())]),
         _ => base,
     }
 }
@@ -103,16 +104,7 @@ fn presets(ui: &mut Ui, f: &Frame<'_>) {
     caption(ui, t.tr("section-group-preset"));
     for n in 0..4u8 {
         let name = t.tr_args("action-style-preset", &[("n", u32::from(n + 1).into())]);
-        if button(
-            ui,
-            &(n + 1).to_string(),
-            &name,
-            n < count,
-            Look::Plain,
-            SECTION,
-        )
-        .clicked()
-        {
+        if super::widgets::action(ui, &(n + 1).to_string(), &name, n < count, SECTION).clicked() {
             f.send(Command::Control(
                 fk_model::control::ControlAction::StylePreset(n),
             ));
@@ -138,6 +130,7 @@ pub fn show(ui: &mut Ui, f: &Frame<'_>) {
         .style
         .as_ref()
         .is_some_and(|st| st.sections.iter().any(|s| is_fill(*s)));
+    let selected = f.snap.transport.variation;
     ui.horizontal(|ui| {
         caption(ui, t.tr("section-group-intro"));
         for (i, v) in [Variation::A, Variation::B, Variation::C]
@@ -161,27 +154,35 @@ pub fn show(ui: &mut Ui, f: &Frame<'_>) {
         for v in Variation::ALL {
             let s = Section::Main(v);
             let letter = v.letter().to_string();
+            let look = match state.look(|x| x == s) {
+                Look::Plain if state.current.is_none() && selected == v.index() => Look::Selected,
+                look => look,
+            };
             section_button(
                 ui,
                 f,
                 &letter,
                 t.tr_args("section-main", &[("v", letter.as_str().into())]),
                 has(s),
-                state.look(|x| x == s),
+                look,
                 Request::Variation(v),
             );
         }
         ui.add_space(16.0);
-        let fill = t.tr("section-fill");
-        section_button(
-            ui,
-            f,
-            &fill.to_uppercase(),
-            fill,
-            has_fill,
-            state.look(is_fill),
-            Request::Fill,
-        );
+        caption(ui, t.tr("section-group-fill"));
+        for v in Variation::ALL {
+            let own = Section::Fill { from: v, to: v };
+            let letter = v.letter().to_string();
+            section_button(
+                ui,
+                f,
+                &letter,
+                t.tr_args("section-fill-to", &[("v", letter.as_str().into())]),
+                has_fill && has(Section::Main(v)),
+                state.look(|x| x == own),
+                Request::FillTo(v),
+            );
+        }
         let brk = t.tr("section-break");
         section_button(
             ui,
@@ -273,6 +274,12 @@ pub fn show(ui: &mut Ui, f: &Frame<'_>) {
         .clicked()
         {
             f.send(Command::Control(fk_model::control::ControlAction::Harmony));
+        }
+        let auto = t.tr("transport-auto-fill");
+        let on = f.snap.config.arranger.fill_on_change;
+        let look = if on { Look::On } else { Look::Plain };
+        if button(ui, &auto.to_uppercase(), &auto, true, look, vec2(0.0, 30.0)).clicked() {
+            f.send(Command::Control(fk_model::control::ControlAction::AutoFill));
         }
         ui.add_space(16.0);
         let playing = state.current.is_some();

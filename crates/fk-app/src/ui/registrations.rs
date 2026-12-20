@@ -7,7 +7,7 @@ use fk_model::control::ControlAction;
 use fk_model::registration::FreezeGroup;
 
 use super::app::Frame;
-use super::widgets::{Look, button, caption, edit_config};
+use super::widgets::{Look, action, button, caption, edit_config};
 
 const SLOT: egui::Vec2 = egui::Vec2::new(84.0, 30.0);
 const SMALL: egui::Vec2 = egui::Vec2::new(26.0, 30.0);
@@ -62,52 +62,39 @@ impl RegistrationBar {
         ui.horizontal(|ui| {
             caption(ui, t.tr("registration-group"));
             let prev = t.tr("action-previous-bank");
-            if button(
-                ui,
-                egui_phosphor::regular::CARET_LEFT,
-                &prev,
-                true,
-                Look::Plain,
-                SMALL,
-            )
-            .clicked()
-            {
+            if action(ui, egui_phosphor::regular::CARET_LEFT, &prev, true, SMALL).clicked() {
                 f.send(Command::Control(ControlAction::PreviousBank));
             }
             let name = bank.map_or_else(String::new, |b| b.name.clone());
             ui.label(t.tr_args("registration-bank", &[("name", name.as_str().into())]));
             let next = t.tr("action-next-bank");
-            if button(
-                ui,
-                egui_phosphor::regular::CARET_RIGHT,
-                &next,
-                true,
-                Look::Plain,
-                SMALL,
-            )
-            .clicked()
-            {
+            if action(ui, egui_phosphor::regular::CARET_RIGHT, &next, true, SMALL).clicked() {
                 f.send(Command::Control(ControlAction::NextBank));
             }
             let add = t.tr("registration-add-bank");
-            if button(
-                ui,
-                egui_phosphor::regular::PLUS,
-                &add,
-                true,
-                Look::Plain,
-                SMALL,
-            )
-            .clicked()
-            {
+            if action(ui, egui_phosphor::regular::PLUS, &add, true, SMALL).clicked() {
                 f.send(Command::AddBank);
             }
             ui.add_space(12.0);
+            // The slot last recalled, when it is in the bank shown.
+            let current = snap
+                .recalled
+                .as_ref()
+                .filter(|(name, _)| bank.is_some_and(|b| &b.name == name))
+                .map(|(_, slot)| usize::from(*slot));
             let slots = snap.config.registration.slots_per_bank as usize;
             for i in 0..slots {
                 let reg = bank.and_then(|b| b.slots.get(i)).and_then(Option::as_ref);
                 let n = i + 1;
                 let (text, label, look) = match reg {
+                    Some(r) if current == Some(i) => (
+                        format!("{n} {}", short(&r.name)),
+                        t.tr_args(
+                            "registration-slot-current",
+                            &[("n", n.into()), ("name", r.name.as_str().into())],
+                        ),
+                        Look::Lit,
+                    ),
                     Some(r) => (
                         format!("{n} {}", short(&r.name)),
                         t.tr_args(
@@ -147,21 +134,36 @@ impl RegistrationBar {
             {
                 f.send(Command::Control(ControlAction::StoreMode));
             }
-            ui.menu_button(t.tr("registration-freeze"), |ui| {
-                let freeze = &snap.config.registration.freeze;
-                for g in FreezeGroup::ALL {
-                    let mut on = freeze.contains(&g);
-                    if ui.checkbox(&mut on, t.tr(freeze_key(g))).changed() {
-                        edit_config(f, |c| {
-                            let list = &mut c.registration.freeze;
-                            list.retain(|x| *x != g);
-                            if on {
-                                list.push(g);
-                            }
-                        });
+            // A switch: lit while any group is frozen; a click opens the
+            // groups.
+            let freeze_name = t.tr("registration-freeze");
+            let frozen = !snap.config.registration.freeze.is_empty();
+            let look = if frozen { Look::On } else { Look::Plain };
+            let r = button(
+                ui,
+                &freeze_name.to_uppercase(),
+                &freeze_name,
+                true,
+                look,
+                vec2(70.0, 30.0),
+            );
+            egui::Popup::menu(&r)
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                .show(|ui| {
+                    let freeze = &snap.config.registration.freeze;
+                    for g in FreezeGroup::ALL {
+                        let mut on = freeze.contains(&g);
+                        if ui.checkbox(&mut on, t.tr(freeze_key(g))).changed() {
+                            edit_config(f, |c| {
+                                let list = &mut c.registration.freeze;
+                                list.retain(|x| *x != g);
+                                if on {
+                                    list.push(g);
+                                }
+                            });
+                        }
                     }
-                }
-            });
+                });
         });
         self.name_window(ui.ctx(), f);
     }

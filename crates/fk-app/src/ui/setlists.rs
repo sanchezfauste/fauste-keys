@@ -81,12 +81,11 @@ impl SetlistPanel {
                 Some(list) => {
                     ui.label(list.name.clone());
                     let prev = t.tr("action-setlist-previous");
-                    if button(
+                    if super::widgets::action(
                         ui,
                         egui_phosphor::regular::CARET_LEFT,
                         &prev,
                         true,
-                        Look::Plain,
                         SMALL,
                     )
                     .clicked()
@@ -101,12 +100,11 @@ impl SetlistPanel {
                         .unwrap_or_else(|| "–".to_owned());
                     ui.label(RichText::new(song).font(fonts::semibold(13.0)));
                     let next = t.tr("action-setlist-next");
-                    if button(
+                    if super::widgets::action(
                         ui,
                         egui_phosphor::regular::CARET_RIGHT,
                         &next,
                         true,
-                        Look::Plain,
                         SMALL,
                     )
                     .clicked()

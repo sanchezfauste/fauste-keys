@@ -31,6 +31,9 @@ pub enum Look {
     Muted,
     /// A soloed part (R72).
     Solo,
+    /// The main variation chosen while the style is stopped: a steady,
+    /// dim green.
+    Selected,
 }
 
 /// Where the lamps are in the beat this frame.
@@ -49,6 +52,7 @@ pub fn lamp_color(look: Look, beat: Beat) -> Option<Color32> {
         Look::On => Some(theme::ON),
         Look::Muted => Some(theme::MUTED),
         Look::Solo => Some(theme::SOLO),
+        Look::Selected => Some(theme::LIT.gamma_multiply(0.4)),
         Look::Pending => on.then_some(theme::PENDING),
         Look::Waiting => on.then_some(theme::ON),
         Look::Beat => Some(match (on, beat.downbeat) {

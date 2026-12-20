@@ -46,3 +46,13 @@ fn start_stop_runs_red_and_flashes_the_downbeat_in_the_accent() {
     let dim = lamp_color(Look::Beat, OFF_BEAT).expect("lit between beats");
     assert_ne!(dim, theme::RUNNING);
 }
+
+#[test]
+fn selected_is_a_steady_dim_green() {
+    for beat in [ON_BEAT, OFF_BEAT] {
+        assert_eq!(
+            lamp_color(Look::Selected, beat),
+            Some(theme::LIT.gamma_multiply(0.4))
+        );
+    }
+}

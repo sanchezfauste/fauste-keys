@@ -55,10 +55,11 @@ fn song_panel_replaces_the_sections_when_the_song_is_in_front() {
     with_song(&fake);
     h.run_steps(2);
     assert!(h.query_by_label_contains("Bar 1 / 12").is_some());
-    assert!(h.query_by_label("Main A").is_none());
+    assert!(h.query_by_label_contains("Main A").is_none());
     fake.set(|s| s.front = Front::Style);
     h.run_steps(2);
-    assert!(h.query_by_label("Main A").is_some());
+    // Stopped, Main A is the variation selected.
+    assert!(h.query_by_label("Main A, selected").is_some());
     assert!(h.query_by_label_contains("Bar 1 / 12").is_none());
 }
 

@@ -169,3 +169,19 @@ fn a_digit_in_memory_mode_asks_a_name() {
             .any(|c| matches!(c, Command::Control(ControlAction::Registration(_))))
     );
 }
+
+#[test]
+fn the_recalled_slot_is_marked() {
+    let (mut h, fake) = harness();
+    with_bank(&fake);
+    fake.set(|s| s.recalled = Some(("Gig".to_owned(), 0)));
+    h.run_steps(2);
+    assert!(
+        h.query_by_label("Registration 1: Ballad, current")
+            .is_some()
+    );
+    // Another bank's slot 1 is not the one recalled.
+    fake.set(|s| s.bank = 1);
+    h.run_steps(2);
+    assert!(h.query_by_label_contains("current").is_none());
+}
