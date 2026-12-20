@@ -55,10 +55,11 @@ fn song_panel_replaces_the_sections_when_the_song_is_in_front() {
     with_song(&fake);
     h.run_steps(2);
     assert!(h.query_by_label_contains("Bar 1 / 12").is_some());
-    assert!(h.query_by_label("Main A").is_none());
+    assert!(h.query_by_label_contains("Main A").is_none());
     fake.set(|s| s.front = Front::Style);
     h.run_steps(2);
-    assert!(h.query_by_label("Main A").is_some());
+    // Stopped, Main A is the variation selected.
+    assert!(h.query_by_label("Main A, selected").is_some());
     assert!(h.query_by_label_contains("Bar 1 / 12").is_none());
 }
 
@@ -188,4 +189,31 @@ fn a_click_on_the_position_seeks_once() {
         .filter(|c| matches!(c, Command::Song(SongRequest::Seek(_))))
         .count();
     assert_eq!(seeks, 1);
+}
+
+#[test]
+fn a_song_in_front_shows_its_channels_in_the_bank() {
+    let (mut h, fake) = harness();
+    with_song(&fake);
+    fake.set(|s| {
+        if let Some(song) = s.song.as_mut() {
+            for c in &mut song.channels {
+                c.has_notes = true;
+            }
+        }
+    });
+    h.run_steps(2);
+    let volumes = h.get_by_label("Keyboard volume").rect();
+    let right2 = h.get_by_label("Right 2 volume").rect();
+    let mut faders: Vec<egui::Rect> = (1..=16)
+        .map(|n| h.get_by_label(&format!("Channel {n} volume")).rect())
+        .collect();
+    faders.sort_by(|a, b| a.left().total_cmp(&b.left()));
+    // All sixteen sit between the keyboard parts and the volumes, in
+    // order, none over another.
+    assert!(faders[0].left() > right2.right(), "{:?}", faders[0]);
+    assert!(faders[15].right() < volumes.left(), "{:?}", faders[15]);
+    for w in faders.windows(2) {
+        assert!(w[1].left() >= w[0].right(), "{w:?}");
+    }
 }

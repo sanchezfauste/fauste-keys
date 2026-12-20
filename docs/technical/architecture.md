@@ -4,7 +4,7 @@ Fauste Keys is a Cargo workspace (spec §2.1). Implemented so far:
 
 | Crate | Status | Content |
 |---|---|---|
-| `fk-model` | partial | `config` (every user value with default and range), `mixer` (the part mixer: `ChannelMix`, the override rule R69; `MixMemory`, the memory per file R70; `MixTarget`), `control` (`ControlAction`, bindings, `Switch`, default shortcuts, the assignment rules `bind_control`/`bind_key`, `control_owner`/`key_owner`, `default_control`/`default_key`), `note` (`KeySet`, `PitchClass`), `chord` (the 34-type chord dictionary, `Chord`), `recognize` (fingered, single-finger and full-keyboard chord recognition, R6–R10, and the full-keyboard `ChordWindow`), `touch` (`VelocityCurve`, R5), `zones` (`KeyboardRouter`, R1–R3), `section` (`Section`, `SectionSet` with the R20/R22 fallbacks), `transport` (the section state machine, R13–R28), `tap` (`TapTempo`, R24), `transpose` (`transpose_note`, `ChannelRules`, `retrigger`, R29–R31), `soundmap` (`SoundMap`, request resolution, velocity zones), `insert` (`InsertKind`, `InsertSettings`), `pads` (`pad_key`, R38; the render's `Pads` in `fk-engine` plays four `Phrase`s, read by the loader's `Job::Pad` from the first channel with notes of a MIDI file, on keyboard channels 5–8, started on the sequencer's next beat (`frames_to_beat`), stopped at the end of the bar, with the style, on Panic and `PadsStop`, R39; replaced phrases leave through the garbage queue; telemetry `pads` bits), `harmony` (`HarmonyType`, `EchoValue`, `harmony_notes`, `harmony_velocity`, `echo_velocity`, `echo_frames`, R35–R36; the render's `Keyboard` keeps each held Right 1 key's harmony keys and echo in fixed arrays, ends them with the key, on Panic and on a repeated press, R37, and plays echo repeats in `tick`), `registration` (`Registration`, `PartSettings` with its `insert`, `organ` and `arp`, `Bank`, `FreezeGroup`), `organ` (`OrganSettings`, `drawbar_gain`, R59), `arpeggio` (`ArpSettings`, `Arp`, R60; see [Organ and arpeggiator](#organ-and-arpeggiator)), `setlist` (`Setlist`, `SetlistEntry`), `score` (`engrave`, `estimate_key`, `melody_channel`; see [Score](#score)) |
+| `fk-model` | partial | `config` (every user value with default and range), `mixer` (the part mixer: `ChannelMix`, the override rule R69; `MixMemory`, the memory per file R70; `MixTarget`), `control` (`ControlAction`, with `FillTo` and `AutoFill`, bindings, `Switch`, default shortcuts, the assignment rules `bind_control`/`bind_key`, `control_owner`/`key_owner`, `default_control`/`default_key`), `note` (`KeySet`, `PitchClass`), `chord` (the 34-type chord dictionary, `Chord`), `recognize` (fingered, single-finger and full-keyboard chord recognition, R6–R10, and the full-keyboard `ChordWindow`), `touch` (`VelocityCurve`, R5), `zones` (`KeyboardRouter`, R1–R3), `section` (`Section`, `SectionSet` with the R20/R22 fallbacks), `transport` (the section state machine, R13–R28 and R73), `tap` (`TapTempo`, R24), `transpose` (`transpose_note`, `ChannelRules`, `retrigger`, R29–R31), `soundmap` (`SoundMap`, request resolution, velocity zones), `insert` (`InsertKind`, `InsertSettings`), `pads` (`pad_key`, R38; the render's `Pads` in `fk-engine` plays four `Phrase`s, read by the loader's `Job::Pad` from the first channel with notes of a MIDI file, on keyboard channels 5–8, started on the sequencer's next beat (`frames_to_beat`), stopped at the end of the bar, with the style, on Panic and `PadsStop`, R39; replaced phrases leave through the garbage queue; telemetry `pads` bits), `harmony` (`HarmonyType`, `EchoValue`, `harmony_notes`, `harmony_velocity`, `echo_velocity`, `echo_frames`, R35–R36; the render's `Keyboard` keeps each held Right 1 key's harmony keys and echo in fixed arrays, ends them with the key, on Panic and on a repeated press, R37, and plays echo repeats in `tick`), `registration` (`Registration`, `PartSettings` with its `insert`, `organ` and `arp`, `Bank`, `FreezeGroup`), `organ` (`OrganSettings`, `drawbar_gain`, R59), `arpeggio` (`ArpSettings`, `Arp`, R60; see [Organ and arpeggiator](#organ-and-arpeggiator)), `setlist` (`Setlist`, `SetlistEntry`), `score` (`engrave`, `estimate_key`, `melody_channel`; see [Score](#score)) |
 | `fk-midi` | done for Phase 1; Phase 3: songs and lyrics | `MidiMessage` (live input parsing, wire bytes), `parse_smf` (format 0 and 1, total, with warnings for damaged tracks), `trailing_chunks` (the chunks after the tracks, used for style files), `Song` (merged events, tempo, meter and key maps (`KeyChange`), `Chase` with checkpoints), `Lyrics` (with `melody`, the channel the lyrics' track plays; `LyricLine`, `Syllable`, `decode_text`); `testing::SmfWriter` behind the `testing` feature |
 | `fk-library` | Phase 2; Phase 3: songs | `FileKind`, `ScanLimits`, `Index` (SQLite, never fails to open: rebuilt when damaged or of another layout, in memory as the last resort), `scan` (incremental, cancellable, with progress), `search` and `folders`, `fold`; the `fk-library` thread (`spawn_library`, `LibraryRequest`, `LibraryView`) |
 | `fk-store` | partial | `AppPaths` (`FAUSTE_KEYS_HOME`), `write_atomic` with backups, `load_config`/`save_config` (lenient, quarantine, newer-version protection), `load_sound_map`/`save_sound_map`, `load_favourites`/`save_favourites`, `load_mixes`/`save_mixes`, `load_banks`/`save_bank`/`bank_file_name`, `load_setlists`/`save_setlist` (both on `named_files`: listing, backups, set-aside, names kept apart), `AppPaths::favourites_file`, `mixes_file`, `library_file`, `plugins_file`, `registrations_dir` and `setlists_dir` |
@@ -14,7 +14,7 @@ Fauste Keys is a Cargo workspace (spec §2.1). Implemented so far:
 | `fk-plugins` | Phases 4 and 7 | the one crate allowed `unsafe`: `link` (`Link`, `RawEvent`: the shared-memory block protocol), `plugin` (`Instrument`, `Processor`, `scan_file`: either format, by path), `vst3` (`is_vst3`, `scan_file`, `Instance`, `Processor`; `vst3/module.rs` the bundle's library, entry and factory; `vst3/com.rs` the host's objects), `clap` (`scan_file`, `Instance` for main-thread calls and its `Processor` for the audio thread, `WindowParent`, `WindowKind`, `WindowNews`, `PluginInfo`, `PluginError`; `clap/host.rs` holds the host services: the CLAP host side, used only by the helper), `client` (`HostProcess`, `HostStatus`, `WindowNews`, `PluginEntry`, `scan`, `find_plugin_files`, `system_folders`, `read_list`/`write_list`), the `fauste-keys-plugin-host` binary (with its `window` module); `testing::{build_test_artifacts, vst3_bundle}` behind the `testing` feature; `test-sine/` is the Test Sine plugin (CLAP, and VST3 through `test-sine/src/vst3.rs`) |
 | `fk-backends` | done for Phase 1 | `AudioCallback`, `Offline` (renders into memory, for tests), `Null` (a thread that keeps time without a device), `CpalBackend` (`hosts`, `output_devices`, `plan`, `start`), `CpalStream` (errors, xruns, loss, real-time refusal), `classify` |
 | `fk-control` | done for Phase 1 | `InputHub` (bindings, switches, learn, `ControlEvent::Value` for continuous actions (drawbars, the part and channel volumes), held notes, pedals and pitch bend per port, released on port loss; `retry_pending`; `play` and `release_local` for the app's own keyboards), `Ports` (open, rescan, reconnect) over a `MidiSystem`, `MidirSystem` |
-| `fk-app` | done for Phases 1 and 2 | `cli`, `session` (`Session`, `Devices`, `Dialogs`, `AudioList`, `ServiceRequest`, the services thread), `first_start`, `start_app`, `logging` (`RotatingFile`), `crash` (`Reports`, the panic hook), `i18n` (Fluent, `notice_text`), `dialogs` (`RfdDialogs`), `ui` (`Controller`, `Shell`, `AppUi`, the read-out (`ui/readout.rs`), the panel keys (`ui/key.rs`: a sculpted cap with a light window whose `Look` sets its lamp), sections, the channel strips and mixer (`ui/parts.rs`) with their FX panel, `ui/tone.rs` (the drawbar organ and arpeggiator panels; the sound picker offers the organ), the style editor (`ui/editor.rs`, `View::Editor`, with the note grid `ui/grid.rs` and the rules panel `ui/rules.rs`), the mixing-desk fader (`ui/fader.rs`, every volume), the pitch wheel (`ui/wheel.rs`), on-screen keyboard, status bar, sound picker, shortcuts, About, the library browser (`ui/library.rs`), the registration bar (`ui/registrations.rs`), the setlist line and editor (`ui/setlists.rs`), the stage screen (`ui/stage.rs`), the song panel (`ui/song.rs`), lyrics (`ui/lyrics.rs`), the score and the live staff (`ui/score.rs`, with the `fonts::music()` family), `settings` with its seven tabs); the session loads the registration banks, setlists and part mixes and the services thread saves them |
+| `fk-app` | done for Phases 1 and 2 | `cli`, `session` (`Session`, `Devices`, `Dialogs`, `AudioList`, `ServiceRequest`, the services thread), `first_start`, `start_app`, `logging` (`RotatingFile`), `crash` (`Reports`, the panic hook), `i18n` (Fluent, `notice_text`), `dialogs` (`RfdDialogs`), `ui` (`Controller`, `Shell`, `AppUi`, the cockpit (`ui/wings.rs` with the style and performance wings and the transport block, the central display `ui/display.rs`), the panel keys (`ui/key.rs`: a sculpted cap with a light window whose `Look` sets its lamp), sections, the fader bank (`ui/parts.rs`) with the parts' FX panel, `ui/tone.rs` (the drawbar organ and arpeggiator panels; the sound picker offers the organ), the style editor (`ui/editor.rs`, `View::Editor`, with the note grid `ui/grid.rs` and the rules panel `ui/rules.rs`), the mixing-desk fader (`ui/fader.rs`, every volume), the pitch wheel (`ui/wheel.rs`), on-screen keyboard, status bar, sound picker, shortcuts, About, the library browser (`ui/library.rs`), the registrations (`ui/registrations.rs`), the setlist keys and editor (`ui/setlists.rs`), the stage screen (`ui/stage.rs`), the song's wing and channels (`ui/song.rs`), lyrics (`ui/lyrics.rs`), the score and the live staff (`ui/score.rs`, with the `fonts::music()` family), `settings` with its seven tabs); the session loads the registration banks, setlists and part mixes and the services thread saves them |
 
 Dependency direction: `fk-app → every other crate but fk-plugins`; `fk-engine → fk-synth, fk-style, fk-midi, fk-model,
 fk-backends, fk-plugins`; `fk-plugins` depends on nothing internal (only `fk-engine` may depend on it); `fk-backends → fk-model`; `fk-control → fk-midi, fk-model`; `fk-store → fk-model`;
@@ -114,7 +114,7 @@ key before the window ends reads the keys the tap struck.
 ## Section transport
 
 `Transport` is a value the render will own. The player's requests
-(`Request`: start/stop, variations, fills, break, intros, endings, sync
+(`Request`: start/stop, variations, fills, `FillTo`, break, intros, endings, sync
 start and stop, tempo, transpose, part mutes, panic) and the chord zone's
 events change it and return an `Action` for the sequencer (`Start`, `Stop`,
 or `Enter` a fill part-way through a bar). The sequencer reports every bar
@@ -130,7 +130,13 @@ silences, and `TransportView` carries the solos for the UI. `SetMutes`
 
 Later presses and pending requests follow one rule set: a pending ending
 is cancelled only by Start/Stop or Panic; a variation press while a fill
-plays or waits retargets that fill; `NextVariation` steps to the next main
+plays or waits retargets that fill; a variation press plays the fill
+toward its main only when `fill_on_change` (AUTO FILL, off by default)
+is set, else it switches at the bar line; `FillTo(v)` (R73) always
+plays the fill toward `v` and then Main `v` (the playing main's own fill
+when `v` plays), retargets a fill already playing, only selects `v`
+while stopped, switches at the bar when the style has no fills, and
+keeps a pending ending; `NextVariation` steps to the next main
 the style has; loading a style while running keeps what is pending when
 the new style has it (R13).
 
@@ -1455,6 +1461,9 @@ and publishes an `AppSnapshot` through `ArcSwap` when something changed.
   recalled, by any means). Each `Setlist` carries its file and a
   `revision`, like a bank.
 - **Stage mode**: the `StageMode` action toggles `ui.stage_mode`.
+- **Auto fill**: the `AutoFill` action toggles
+  `config.arranger.fill_on_change` through `set_config`, as `Harmony`
+  toggles the harmony.
 - **Insert effects**: `Command::SetInsert { part, settings }` sanitizes
   the settings, stores them in `config.sound.inserts` (a new revision)
   and sends `RenderCommand::SetInsert`; a `SetConfig` sends one for each
@@ -1567,35 +1576,57 @@ for conductor commands, `request` for the services thread, and the
 library (`library_view`, `library` for its requests, `favourites`). It never
 blocks. `Shell` draws each frame of `AppUi` inside `catch_unwind`; a
 panic shows a recovery banner and leaves the audio alone. Each frame
-reads the snapshot once (`Frame`) and draws, top to bottom: the read-out
-(`ui/readout.rs`: the style and song buttons, a glass strip with the
-chord from telemetry, bar and beat with `beat_lights` for the style's
-`time_signature`, tempo and tap, the section now and next with
-`section_cells`, transpose, each field a fixed width with digits in
-fixed cells; REC, MIC, the editor, settings, About and the MIDI and
-audio dots; it returns an `Ask` the app acts on), the section buttons,
-transport switches and pads (the playing section from `Telemetry::section`, the next from
-`Telemetry::pending`), the registration bar (`ui/registrations.rs`:
-bank arrows and name, `+` for `AddBank`, one button per slot, Store lit
-in store mode, a Freeze menu that edits `registration.freeze`; in
+reads the snapshot once (`Frame`) and draws the **cockpit**
+(`AppUi::cockpit`, the cockpit panel design): the top block takes the
+height the others leave; under it the transport block and the fader
+bank, the staves when shown (their height remembered from the last
+frame; the faders give way first, then the keyboard), and the 88-key
+on-screen keyboard at the bottom (`keyboard::view_height`). The top
+block is three columns. The **style wing** (`ui/wings.rs`,
+`style_wing`): the style and song keys that open the library, then the
+section keys (`ui/sections.rs::grid`: INTRO and ENDING 1–3, MAIN A–D
+with `Look::Selected` on the variation chosen while stopped, FILL A–D
+sending `Request::FillTo`, BREAK, AUTO FILL sending
+`ControlAction::AutoFill`, PRESET 1–4), or, with a song in front, the
+song's keys (`song::wing`). The **display** (`ui/display.rs::show`): a
+bezel and glass; a top line with the style and its meter, the
+registration last recalled (`snap.recalled`) and the MIDI and audio
+dots; on the left the chord from telemetry (`chord_size` fits it), bar
+and beat with `beat_lights` for the style's `time_signature`, tempo,
+transpose, and the section now and next with `section_cells` (or the
+song's lyrics); on the right a tile per keyboard part (its family icon,
+sound and place in the family from `picker::position`, ◀ ▶ through
+`picker::step`, OCT −/+, FX or the plugin's View, ARP; a click opens the
+picker or the organ); a bottom line with the setlist entry and the bank.
+Digits sit in fixed cells, so no field moves. The **performance wing**
+(`performance_wing`): REC, MIC with its level, the editor, settings and
+About (it returns an `Ask` the app acts on); the registrations
+(`ui/registrations.rs::wing`: the bank name, a two-line key per slot
+with the recalled one lit, bank arrows, `+` for `AddBank`, STORE lit in
+store mode, a FREEZE switch whose menu edits `registration.freeze`; in
 store mode a slot opens a name window, prefilled with the style's name,
 whose Store sends `StoreRegistration` and whose Cancel leaves store
-mode), the setlist line (`ui/setlists.rs`: the setlist in use, ◀ the
-current song ▶, and **Setlists…**, a window to choose or add a setlist,
-rename it, edit entry notes, move or remove entries and add the
-registration last recalled; each change sends one edit naming the
-setlist's file; a text field is sent when it loses focus, when the
-window closes, or before a button pressed in the same frame), the stage
-view closes the windows it does not draw when it opens, sending what was
-typed, the channel strips (Right 1, Right 2, Left: the sound display
-with its family icon and place in the family from `picker::position`,
-◀ ▶ through `picker::step`, FX or the plugin's View, ARP, octave, ON
-and a vertical fader), the mixer (a fader with M and S keys per style
-part, `ToggleSolo` for S, and the keyboard, style and master faders
-with `format::db`), their height shrinking to leave the keyboard its
-room, the 88-key on-screen
-keyboard (held keys from `Telemetry::keys`, the chord zone tinted, the
-split point dragged with one `SetZones` on release), and the status bar
+mode); the pads; the setlist keys (`ui/setlists.rs::wing`: ◀ ▶ and
+**Setlists…**, a window to choose or add a setlist, rename it, edit
+entry notes, move or remove entries and add the registration last
+recalled; each change sends one edit naming the setlist's file; a text
+field is sent when it loses focus, when the window closes, or before a
+button pressed in the same frame). The stage view closes the windows it
+does not draw when it opens, sending what was typed. The **transport
+block** (`transport_block`): ACMP, SYNC START (blinking while it
+waits), SYNC STOP, HARMONY, START/STOP, TEMPO −/TAP/+ and TRANSPOSE −/+
+on a fixed grid. The **fader bank** (`ui/parts.rs::fader_bank`): columns
+of one width (`COLUMN_W`, 34 for song channels past eight), each with a
+strip display of its name and value under the fader: Right 1, Right 2
+and Left (ON/OFF under the last two), the eight style parts with M and
+S (`ToggleMute`, `ToggleSolo`) or the song's channels, and the
+keyboard, style and master volumes with `format::db`. The panels the
+parts open (FX, organ, arpeggiator) are drawn by `parts::panels`. Panel
+keys (`ui/key.rs`) light only where they show a state; a key given a
+width shrinks its text to fit. The keyboard: held keys from
+`Telemetry::keys`, the chord zone tinted, a held or tinted black key
+coloured whole, the split point dragged with one `SetZones` on release;
+and the status bar
 (the Computer keyboard and Live staff switches, voices, load, latency,
 xruns, substitutions, notices, Panic). The sound
 picker groups every source's presets by General MIDI family, drum kits
@@ -1608,7 +1639,7 @@ the **stage screen** (`ui/stage.rs`) instead: the window goes full screen
 current song large (the entry's note, else its registration's name), the
 next usable entry, Start/Stop, Main A–D, Fill and Break at 96 × 72 px,
 chord, tempo and bar, the setlist with the current entry marked, and
-Leave stage mode; the read-out, parts, keyboard and status bar are hidden.
+Leave stage mode; the cockpit and the status bar are hidden.
 Shortcuts keep working (F11 leaves, Escape stays Panic). The **library browser**
 (`ui/library.rs`, a modal window) opens from the style button or when
 the snapshot's `open_library` grows. It sends a `Search` with a new

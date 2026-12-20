@@ -376,9 +376,12 @@ fn fill(v: Variation) -> Section {
     Section::Fill { from: v, to: v }
 }
 
-/// Defaults: fills on change, late-fill threshold 0.75.
+/// Fills on change, late-fill threshold 0.75 (the default).
 fn fills() -> ArrangerConfig {
-    ArrangerConfig::default()
+    ArrangerConfig {
+        fill_on_change: true,
+        ..ArrangerConfig::default()
+    }
 }
 
 fn running_with_fills(v: Variation, available: SectionSet) -> Transport {
@@ -828,4 +831,94 @@ fn r72_toggle_solo_out_of_range_ignored() {
     let t = soloed(&[8, 200]);
     assert_eq!(t.solos(), 0);
     assert_eq!(t.silenced(), 0);
+}
+
+/// Running `v` with fills off on change (the default).
+fn running_plain(v: Variation, available: SectionSet) -> Transport {
+    let c = ArrangerConfig::default();
+    let mut t = Transport::new(available, 12000, &c);
+    t.request(Request::Variation(v), 0.0, &c);
+    t.request(Request::StartStop, 0.0, &c);
+    t
+}
+
+#[test]
+fn r16_variation_press_has_no_fill_by_default() {
+    let c = ArrangerConfig::default();
+    assert!(!c.fill_on_change, "auto fill is off by default");
+    let mut t = running_plain(A, full());
+    assert_eq!(t.request(Request::Variation(B), 0.1, &c), Action::None);
+    assert_eq!(t.pending(), Some(Main(B)));
+    assert_eq!(t.bar_line(false), BarLine::Switch(Main(B)));
+}
+
+#[test]
+fn r73_fill_to_plays_the_targets_fill_then_its_main() {
+    let c = ArrangerConfig::default();
+    let mut t = running_plain(A, full());
+    assert_eq!(t.request(Request::FillTo(B), 0.9, &c), Action::None);
+    assert_eq!(t.pending(), Some(fill(B)));
+    assert_eq!(t.selected_variation(), B);
+    assert_eq!(t.bar_line(false), BarLine::Switch(fill(B)));
+    assert_eq!(t.bar_line(false), BarLine::Switch(Main(B)));
+}
+
+#[test]
+fn r73_early_fill_to_enters_the_fill_now() {
+    let c = ArrangerConfig::default();
+    let mut t = running_plain(A, full());
+    assert_eq!(
+        t.request(Request::FillTo(C), 0.25, &c),
+        Action::Enter {
+            section: fill(C),
+            bar_fraction: 0.25
+        }
+    );
+    assert_eq!(t.bar_line(false), BarLine::Switch(Main(C)));
+}
+
+#[test]
+fn r73_fill_to_the_playing_variation_plays_its_fill() {
+    let c = ArrangerConfig::default();
+    let mut t = running_plain(B, full());
+    assert_eq!(t.request(Request::FillTo(B), 0.9, &c), Action::None);
+    assert_eq!(t.bar_line(false), BarLine::Switch(fill(B)));
+    assert_eq!(t.bar_line(false), BarLine::Switch(Main(B)));
+}
+
+#[test]
+fn r73_fill_to_while_stopped_only_selects() {
+    let c = ArrangerConfig::default();
+    let mut t = Transport::new(full(), 12000, &c);
+    assert_eq!(t.request(Request::FillTo(C), 0.0, &c), Action::None);
+    assert_eq!(t.selected_variation(), C);
+    assert_eq!(t.current(), None);
+}
+
+#[test]
+fn r73_fill_to_retargets_a_playing_fill() {
+    let c = ArrangerConfig::default();
+    let mut t = running_plain(A, full());
+    t.request(Request::FillTo(B), 0.2, &c);
+    assert_eq!(t.current(), Some(fill(B)));
+    assert_eq!(t.request(Request::FillTo(C), 0.5, &c), Action::None);
+    assert_eq!(t.current(), Some(fill(B)), "no second fill");
+    assert_eq!(t.bar_line(false), BarLine::Switch(Main(C)));
+}
+
+#[test]
+fn r73_fill_to_without_fills_switches_at_the_bar() {
+    let c = ArrangerConfig::default();
+    let mut t = running_plain(A, only(&[Main(A), Main(B)]));
+    assert_eq!(t.request(Request::FillTo(B), 0.1, &c), Action::None);
+    assert_eq!(t.bar_line(false), BarLine::Switch(Main(B)));
+}
+
+#[test]
+fn r73_fill_to_keeps_a_pending_ending() {
+    let c = ArrangerConfig::default();
+    let mut t = running_plain(A, full());
+    t.request(Request::Ending(A), 0.1, &c);
+    assert_eq!(t.request(Request::FillTo(B), 0.1, &c), Action::None);
+    assert_eq!(t.bar_line(false), BarLine::Switch(Ending(A)));
 }

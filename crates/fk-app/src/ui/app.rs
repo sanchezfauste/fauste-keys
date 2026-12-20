@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use egui::{RichText, Ui};
+use egui::{RichText, Ui, vec2};
 
 use fk_engine::conductor::Command;
 use fk_engine::snapshot::AppSnapshot;
@@ -14,7 +14,7 @@ use super::parts::PartsState;
 use super::picker::Picker;
 use super::settings::{self, Outcome, SettingsState};
 use super::status::StatusList;
-use super::{about, fonts, parts, readout, sections, shortcuts, status, theme};
+use super::{about, display, fonts, parts, shortcuts, status, theme, wings};
 use crate::i18n::{Arg, I18n};
 use crate::session::ServiceRequest;
 
@@ -48,6 +48,16 @@ pub(crate) enum View {
     Settings,
     /// The style editor (Phase 7).
     Editor,
+}
+
+/// What the cockpit draws with: the main view's state it changes.
+struct Cockpit<'a> {
+    parts: &'a mut PartsState,
+    registrations: &'a mut super::registrations::RegistrationBar,
+    setlists: &'a mut super::setlists::SetlistPanel,
+    score: &'a mut super::score::ScoreView,
+    live: &'a mut super::score::LiveStaff,
+    keyboard: &'a mut KeyboardView,
 }
 
 pub struct AppUi {
@@ -198,6 +208,141 @@ impl AppUi {
             ui.add_space(12.0);
             super::score::live_toggle(ui, f);
         });
+    }
+
+    /// The main view (cockpit panel design): the style wing, the display
+    /// and the performance wing on top; the transport block and the fader
+    /// bank under them; the staves, when shown; the keyboard at the
+    /// bottom. The top block takes the height the others leave.
+    fn cockpit(c: Cockpit<'_>, ui: &mut Ui, f: &Frame<'_>) -> Option<wings::Ask> {
+        const GAP: f32 = 8.0;
+        /// The top block's height below which the wings' keys would not fit.
+        const TOP_MIN: f32 = 372.0;
+        const FADER_MAX: f32 = 150.0;
+        let area = ui.available_rect_before_wrap();
+        let width = area.width();
+        let staff_id = ui.scope_id().with("staff-height");
+        let song = f.snap.front == fk_engine::snapshot::Front::Song && f.snap.song.is_some();
+        let staves = f.snap.config.score.show_live || (song && f.snap.config.score.show_song);
+        let staff_h = if staves {
+            ui.data(|d| d.get_temp::<f32>(staff_id)).unwrap_or(0.0)
+        } else {
+            0.0
+        };
+        let staff_want = if staves { staff_h + GAP } else { 0.0 };
+        let keyboard_want = super::keyboard::view_height(width);
+        let keyboard_min = super::keyboard::view_height(0.0);
+        let bank_min = parts::bank_height(parts::FADER_MIN);
+        // The faders give way first; then the top block, down to what its
+        // wings need; then the keyboard, down to its floor; last the
+        // staves are cut.
+        let spare = area.height() - TOP_MIN - 2.0 * GAP - staff_want - keyboard_want - bank_min;
+        let fader = (parts::FADER_MIN + spare.max(0.0) * 0.5).min(FADER_MAX);
+        let bank_h = parts::bank_height(fader);
+        let mut keyboard_h = keyboard_want;
+        let mut staff_room = staff_want;
+        let mut over =
+            wings::TOP_FLOOR - (area.height() - 2.0 * GAP - staff_room - bank_h - keyboard_h);
+        if over > 0.0 {
+            let give = over.min(keyboard_h - keyboard_min).max(0.0);
+            keyboard_h -= give;
+            over -= give;
+        }
+        if over > 0.0 {
+            staff_room = (staff_room - over).max(0.0);
+        }
+        let top_h = area.height() - 2.0 * GAP - staff_room - bank_h - keyboard_h;
+        let top = egui::Rect::from_min_size(area.min, vec2(width, top_h));
+        let wing_w = wings::WING_W;
+        let left = egui::Rect::from_min_size(top.min, vec2(wing_w, top_h));
+        let right = egui::Rect::from_min_max(egui::pos2(top.right() - wing_w, top.top()), top.max);
+        let screen = egui::Rect::from_min_max(
+            egui::pos2(left.right() + 14.0, top.top()),
+            egui::pos2(right.left() - 14.0, top.bottom()),
+        );
+        let ask = wings::style_wing(ui, f, left);
+        display::show(ui, f, c.parts, screen);
+        let ask = ask.or(wings::performance_wing(
+            ui,
+            f,
+            right,
+            c.registrations,
+            c.setlists,
+        ));
+        let controls = egui::Rect::from_min_size(
+            egui::pos2(area.left(), top.bottom() + GAP),
+            vec2(width, bank_h),
+        );
+        // Wider when the fader bank has the room to spare.
+        let transport_w = (width - parts::BANK_WIDTH).clamp(wing_w, wings::TRANSPORT_W);
+        let transport = egui::Rect::from_min_size(controls.min, vec2(transport_w, bank_h));
+        wings::transport_block(ui, f, transport);
+        let bank = egui::Rect::from_min_max(
+            egui::pos2(transport.right() + 14.0, controls.top()),
+            controls.max,
+        );
+        parts::fader_bank(ui, f, c.parts, bank);
+        parts::panels(ui, f, c.parts);
+        let mut y = controls.bottom() + GAP;
+        if staves {
+            let room = egui::Rect::from_min_max(
+                egui::pos2(area.left(), y),
+                egui::pos2(area.right(), y + (staff_room - GAP).max(0.0)),
+            );
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(room)
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
+            );
+            child.set_clip_rect(room);
+            if song && f.snap.config.score.show_song {
+                super::score::show_song(&mut child, f, c.score);
+            }
+            if f.snap.config.score.show_live {
+                super::score::show_live(&mut child, f, c.live);
+            }
+            let used = child.min_rect().height();
+            if (used - staff_h).abs() > 0.5 {
+                ui.data_mut(|d| d.insert_temp(staff_id, used));
+                ui.ctx().request_repaint();
+            }
+            y += staff_room;
+        } else {
+            ui.data_mut(|d| d.remove::<f32>(staff_id));
+        }
+        let board = egui::Rect::from_min_max(
+            egui::pos2(area.left(), y.max(area.bottom() - keyboard_h)),
+            area.max,
+        );
+        let names = (
+            f.t.tr("keyboard-name"),
+            f.t.tr("keyboard-split"),
+            f.t.tr("keyboard-pitch-wheel"),
+        );
+        let zones = f.snap.zones;
+        let chord_zone = zones.accompaniment && f.snap.transport.accompaniment;
+        let controller = f.c;
+        let mut play = |m| controller.play(m);
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(board)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        if let Some(split) = c.keyboard.show(
+            &mut child,
+            f.c.telemetry(),
+            zones.split_point,
+            chord_zone,
+            (&names.0, &names.1, &names.2),
+            &mut play,
+        ) {
+            f.send(Command::SetZones(fk_model::zones::ZoneSettings {
+                split_point: split,
+                ..zones
+            }));
+        }
+        ui.advance_cursor_after_rect(area);
+        ask
     }
 
     pub fn controller(&self) -> &Arc<dyn Controller> {
@@ -389,53 +534,24 @@ impl AppUi {
             }
             return;
         }
-        match readout::show(ui, &f) {
-            Some(readout::Ask::Library(kind)) => self.library.open_on(Some(kind)),
-            Some(readout::Ask::Editor) => self.view = View::Editor,
-            Some(readout::Ask::Settings) => self.view = View::Settings,
-            Some(readout::Ask::About) => self.about_open = true,
-            None => {}
-        }
-        ui.add_space(6.0);
-        if f.snap.front == fk_engine::snapshot::Front::Song && f.snap.song.is_some() {
-            super::song::show(ui, &f);
-            if f.snap.config.score.show_song {
-                super::score::show_song(ui, &f, &mut self.score);
-            }
-            super::lyrics::show(ui, &f, 1.0);
-        } else {
-            sections::show(ui, &f);
-        }
-        ui.add_space(4.0);
-        self.registrations.show(ui, &f);
-        self.setlists.line(ui, &f);
-        ui.add_space(6.0);
-        parts::show(ui, &f, &mut self.parts);
-        ui.add_space(8.0);
-        let names = (
-            self.i18n.tr("keyboard-name"),
-            self.i18n.tr("keyboard-split"),
-            self.i18n.tr("keyboard-pitch-wheel"),
-        );
-        let zones = f.snap.zones;
-        let chord_zone = zones.accompaniment && f.snap.transport.accompaniment;
-        if f.snap.config.score.show_live {
-            super::score::show_live(ui, &f, &mut self.live);
-        }
-        let c = Arc::clone(&self.controller);
-        let mut play = |m| c.play(m);
-        if let Some(split) = self.keyboard.show(
+        let ask = Self::cockpit(
+            Cockpit {
+                parts: &mut self.parts,
+                registrations: &mut self.registrations,
+                setlists: &mut self.setlists,
+                score: &mut self.score,
+                live: &mut self.live,
+                keyboard: &mut self.keyboard,
+            },
             ui,
-            f.c.telemetry(),
-            zones.split_point,
-            chord_zone,
-            (&names.0, &names.1, &names.2),
-            &mut play,
-        ) {
-            f.send(Command::SetZones(fk_model::zones::ZoneSettings {
-                split_point: split,
-                ..zones
-            }));
+            &f,
+        );
+        match ask {
+            Some(wings::Ask::Library(kind)) => self.library.open_on(Some(kind)),
+            Some(wings::Ask::Editor) => self.view = View::Editor,
+            Some(wings::Ask::Settings) => self.view = View::Settings,
+            Some(wings::Ask::About) => self.about_open = true,
+            None => {}
         }
         if let Some(part) = self.parts.picker.take() {
             self.picker = Some(Picker::new(part));

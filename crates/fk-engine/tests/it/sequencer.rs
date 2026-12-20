@@ -158,13 +158,13 @@ fn start_two_mains() -> (Render, RenderHandle, u64) {
 }
 
 #[test]
-fn r16_variation_change_waits_for_the_bar() {
+fn r73_fill_to_enters_the_fill_and_waits_for_the_bar() {
     let (mut r, mut h, mut done) = start_two_mains();
     run_to(&mut r, &mut done, BAR_FRAMES / 4);
-    req(&mut h, Request::Variation(B));
+    req(&mut h, Request::FillTo(B));
     run_to(&mut r, &mut done, 3 * BAR_FRAMES + 10);
     // The fill toward B enters at once (R20, early) and Main B starts at
-    // the bar line.
+    // the bar line, with auto fill off (the default).
     near(&note_frames(&r, 46), &[]);
     near(&note_frames(&r, 47), &[BAR_FRAMES / 2]);
     near(

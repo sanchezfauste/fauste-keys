@@ -68,6 +68,23 @@ fn the_current_and_next_lines_show() {
 }
 
 #[test]
+fn the_lyrics_show_on_the_display() {
+    let (mut h, fake) = harness();
+    with_song(&fake, lyrics(), None);
+    set::song_tick(&fake.telemetry, 1440);
+    h.run_steps(2);
+    let line = h.get_by_label("Second line").rect();
+    let tiles = h.get_by_label_contains("Right 1 sound").rect();
+    let song_key = h.get_by_label_contains("Song:").rect();
+    let bank = h.get_by_label("Right 1 volume").rect();
+    // On the display's left half: right of the wing, left of the parts'
+    // tiles, over the fader bank.
+    assert!(line.left() > song_key.right(), "{line:?}");
+    assert!(line.right() < tiles.left(), "{line:?}");
+    assert!(line.bottom() < bank.top(), "{line:?}");
+}
+
+#[test]
 fn before_the_first_line_it_shows_dimmed() {
     let (mut h, fake) = harness();
     with_song(&fake, lyrics(), None);

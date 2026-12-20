@@ -4,10 +4,11 @@ A setlist puts registrations and MIDI songs in the order you play them
 at a gig, each with a note (a key, a capo, a reminder). With a pedal bound to "Next
 setlist song", you can play the whole gig without touching the computer.
 
-## The setlist line
+## The setlist keys
 
-Under the registration bar, the line shows the setlist in use, the
-current song between two arrows, and **Setlists…**.
+**SETLIST**, at the bottom of the performance wing, has two arrows and
+**SETLISTS…**; the display's bottom line shows the setlist in use and
+its current song.
 
 - **◀ / ▶** go to the previous or next song. Each one selects the song's
   bank and recalls its registration (see [registrations](registrations.md)),

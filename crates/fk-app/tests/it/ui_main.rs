@@ -159,7 +159,7 @@ fn clicks_send_transport_requests() {
         "Main B",
         "Intro 1",
         "Ending 2",
-        "Fill",
+        "Fill B",
         "Break",
         "Start/Stop",
         "Sync start",
@@ -181,12 +181,19 @@ fn clicks_send_transport_requests() {
         sent[2],
         Command::Transport(Request::Ending(Variation::B))
     ));
-    assert!(matches!(sent[3], Command::Transport(Request::Fill)));
+    assert!(matches!(
+        sent[3],
+        Command::Transport(Request::FillTo(Variation::B))
+    ));
     assert!(matches!(sent[4], Command::Transport(Request::Break)));
     assert!(matches!(sent[5], Command::Transport(Request::StartStop)));
     // The button is pressed, as on the panel: the transport decides.
     assert!(matches!(sent[6], Command::Transport(Request::SyncStart)));
-    assert!(matches!(sent[7], Command::Control(ControlAction::TapTempo)));
+    assert!(
+        matches!(sent[7], Command::Control(ControlAction::TapTempo)),
+        "{:?}",
+        &sent[6..]
+    );
     assert_eq!(sent.len(), 8);
 }
 
@@ -1253,4 +1260,73 @@ fn the_wheel_follows_the_keyboards_own() {
     let wheel = h.get_by_label("Pitch bend");
     assert_eq!(wheel.accesskit_node().numeric_value(), Some(4096.0));
     assert!(bends(&fake).is_empty(), "showing it sends nothing");
+}
+
+#[test]
+fn fill_keys_follow_the_styles_mains() {
+    let (mut h, fake) = harness();
+    with_style(&fake);
+    h.run_steps(2);
+    assert!(!disabled(&h, "Fill A"));
+    assert!(!disabled(&h, "Fill B"));
+    assert!(disabled(&h, "Fill C"));
+    assert!(disabled(&h, "Fill D"));
+}
+
+#[test]
+fn the_fill_playing_lights_its_key() {
+    let (mut h, fake) = harness();
+    with_style(&fake);
+    let fill_b = Section::Fill {
+        from: Variation::B,
+        to: Variation::B,
+    };
+    set::section(&fake.telemetry, u32::from(fill_b.index()));
+    h.run_steps(2);
+    assert!(h.query_by_label("Fill B, playing").is_some());
+    assert!(h.query_by_label("Fill A").is_some());
+}
+
+#[test]
+fn a_main_chosen_while_stopped_is_shown() {
+    let (mut h, fake) = harness();
+    with_style(&fake);
+    fake.set(|s| s.transport.variation = 1);
+    h.run_steps(2);
+    assert!(h.query_by_label("Main B, selected").is_some());
+    assert!(h.query_by_label("Main A").is_some());
+}
+
+#[test]
+fn auto_fill_is_a_switch_on_the_panel() {
+    let (mut h, fake) = harness();
+    with_style(&fake);
+    h.run_steps(2);
+    h.get_by_label("Auto fill").click();
+    h.run_steps(1);
+    assert!(
+        fake.commands()
+            .iter()
+            .any(|c| matches!(c, Command::Control(ControlAction::AutoFill))),
+        "{:?}",
+        fake.commands()
+    );
+}
+
+#[test]
+fn a_coloured_black_key_has_no_black_front() {
+    use fk_app::ui::keyboard::{EBONY, black_key_shades};
+    use fk_app::ui::theme;
+    let lit = black_key_shades(theme::ACCENT);
+    assert_ne!(lit.slope, EBONY);
+    assert!(
+        lit.slope.r() > lit.slope.b(),
+        "the slope keeps the colour's hue"
+    );
+    assert!(
+        lit.slope.r() < lit.top.r(),
+        "the slope is a darker shade of the face"
+    );
+    // A plain key keeps its ebony front.
+    assert_eq!(black_key_shades(EBONY).slope, EBONY);
 }
