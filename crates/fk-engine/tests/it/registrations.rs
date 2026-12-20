@@ -624,6 +624,16 @@ mod inserts {
 }
 
 #[test]
+fn auto_fill_toggles_the_fill_on_change_setting() {
+    let (mut rig, _) = rig_with(Config::default());
+    assert!(!rig.snap().config.arranger.fill_on_change);
+    act(&mut rig, ControlAction::AutoFill);
+    assert!(rig.snap().config.arranger.fill_on_change);
+    act(&mut rig, ControlAction::AutoFill);
+    assert!(!rig.snap().config.arranger.fill_on_change);
+}
+
+#[test]
 fn harmony_toggles_and_is_kept_in_registrations() {
     use fk_model::harmony::HarmonyType;
     let (mut rig, _) = rig_with(Config::default());

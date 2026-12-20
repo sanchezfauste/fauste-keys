@@ -345,3 +345,13 @@ fn volume_actions_are_continuous() {
     }
     assert!(!A::ToggleMute(3).is_continuous());
 }
+
+#[test]
+fn fill_to_maps_to_its_request_and_auto_fill_to_none() {
+    use fk_model::control::ControlAction as A;
+    assert_eq!(
+        A::FillTo(Variation::B).request(&state()),
+        Some(Request::FillTo(Variation::B))
+    );
+    assert_eq!(A::AutoFill.request(&state()), None);
+}

@@ -450,7 +450,8 @@ pub struct ArrangerConfig {
     pub sync_start: bool,
     /// Default off.
     pub sync_stop: bool,
-    /// A fill plays when the variation changes. Default on.
+    /// A fill plays when the variation changes (the panel's AUTO FILL).
+    /// Default off: FILL A–D play a fill on purpose (R73).
     pub fill_on_change: bool,
     /// Fraction of a bar after which a fill waits for the next bar (R20).
     /// Default 0.75; 0.0..=1.0.
@@ -510,7 +511,7 @@ impl Default for ArrangerConfig {
             split_point: 54,
             sync_start: true,
             sync_stop: false,
-            fill_on_change: true,
+            fill_on_change: false,
             late_fill_threshold: 0.75,
             tap_taps: 4,
             tap_starts: true,

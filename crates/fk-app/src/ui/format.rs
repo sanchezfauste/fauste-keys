@@ -179,6 +179,7 @@ pub fn action_name(t: &crate::i18n::I18n, a: fk_model::control::ControlAction) -
         A::SongTempoDown => "action-song-tempo-down",
         A::OpenSongs => "action-open-songs",
         A::Harmony => "action-harmony",
+        A::AutoFill => "action-auto-fill",
         A::PadsStop => "action-pads-stop",
         A::Record => "action-record",
         A::Mic => "action-mic",
@@ -206,6 +207,9 @@ pub fn action_name(t: &crate::i18n::I18n, a: fk_model::control::ControlAction) -
         }
         A::Variation(v) => {
             return t.tr_args("action-variation", &[("v", Arg::from(variation_letter(v)))]);
+        }
+        A::FillTo(v) => {
+            return t.tr_args("action-fill-to", &[("v", Arg::from(variation_letter(v)))]);
         }
         A::Intro(v) => {
             return t.tr_args("action-intro", &[("n", Arg::from(variation_number(v)))]);
@@ -245,7 +249,9 @@ pub fn bindable_actions() -> Vec<fk_model::control::ControlAction> {
     use fk_model::section::Variation as V;
     let mut all = vec![A::StartStop, A::SyncStart, A::SyncStop];
     all.extend([V::A, V::B, V::C, V::D].map(A::Variation));
-    all.extend([A::NextVariation, A::Fill, A::Break]);
+    all.extend([A::NextVariation, A::Fill]);
+    all.extend([V::A, V::B, V::C, V::D].map(A::FillTo));
+    all.extend([A::Break, A::AutoFill]);
     all.extend([V::A, V::B, V::C].map(A::Intro));
     all.extend([V::A, V::B, V::C].map(A::Ending));
     all.extend([

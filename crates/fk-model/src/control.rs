@@ -17,6 +17,10 @@ pub enum ControlAction {
     Variation(Variation),
     NextVariation,
     Fill,
+    /// The fill toward a variation, then that variation (R73).
+    FillTo(Variation),
+    /// The fill when the variation changes (`fill_on_change`) on or off.
+    AutoFill,
     Break,
     Intro(Variation),
     Ending(Variation),
@@ -114,6 +118,7 @@ impl ControlAction {
             Self::Variation(v) => Request::Variation(v),
             Self::NextVariation => Request::NextVariation,
             Self::Fill => Request::Fill,
+            Self::FillTo(v) => Request::FillTo(v),
             Self::Break => Request::Break,
             Self::Intro(v) => Request::Intro(v),
             Self::Ending(v) => Request::Ending(v),
@@ -137,6 +142,7 @@ impl ControlAction {
             | Self::RotarySpeed
             | Self::StylePreset(_)
             | Self::Harmony
+            | Self::AutoFill
             | Self::Pad(_)
             | Self::PadsStop
             | Self::Record

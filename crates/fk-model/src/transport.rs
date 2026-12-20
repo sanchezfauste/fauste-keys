@@ -30,6 +30,9 @@ pub enum Request {
     Variation(Variation),
     NextVariation,
     Fill,
+    /// The fill toward a variation, then that variation (R73): a FILL A–D
+    /// key, whatever `fill_on_change` says.
+    FillTo(Variation),
     Break,
     Intro(Variation),
     Ending(Variation),
@@ -235,10 +238,11 @@ impl Transport {
                 }
                 Action::None
             }
-            Request::Variation(v) => self.change_variation(v, bar_fraction, cfg),
+            Request::Variation(v) => self.change_variation(v, bar_fraction, cfg, false),
+            Request::FillTo(v) => self.change_variation(v, bar_fraction, cfg, true),
             Request::NextVariation => {
                 let next = self.next_available(self.heading().unwrap_or(self.selected));
-                self.change_variation(next, bar_fraction, cfg)
+                self.change_variation(next, bar_fraction, cfg, false)
             }
             Request::Fill => self.fill(bar_fraction, cfg),
             Request::Break => self.break_(bar_fraction, cfg),
@@ -518,11 +522,14 @@ impl Transport {
         self.sync_stopped = false;
     }
 
+    /// R16, and R73 when `force_fill`: a fill toward `v` whatever
+    /// `fill_on_change` says.
     fn change_variation(
         &mut self,
         v: Variation,
         bar_fraction: f32,
         cfg: &ArrangerConfig,
+        force_fill: bool,
     ) -> Action {
         self.selected = v;
         let Some(current) = self.current else {
@@ -547,7 +554,7 @@ impl Transport {
             }
             return Action::None;
         }
-        if cfg.fill_on_change
+        if (force_fill || cfg.fill_on_change)
             && let Some(fill) = self.available.fill_toward(target)
         {
             return self.place_fill(fill, target, bar_fraction, cfg);

@@ -1248,6 +1248,12 @@ impl Conductor {
                 self.set_config(cfg);
                 return;
             }
+            ControlAction::AutoFill => {
+                let mut cfg = self.config.clone();
+                cfg.arranger.fill_on_change = !cfg.arranger.fill_on_change;
+                self.set_config(cfg);
+                return;
+            }
             ControlAction::StylePreset(n) => {
                 self.apply_preset(usize::from(n));
                 return;
@@ -3133,6 +3139,7 @@ fn is_section_action(a: ControlAction) -> bool {
         ControlAction::Variation(_)
             | ControlAction::NextVariation
             | ControlAction::Fill
+            | ControlAction::FillTo(_)
             | ControlAction::Break
             | ControlAction::Intro(_)
             | ControlAction::Ending(_)
