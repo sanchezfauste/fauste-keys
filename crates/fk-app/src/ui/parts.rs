@@ -290,8 +290,14 @@ fn slider(ui: &mut Ui, value: &mut f32, max: f32, name: &str) -> egui::Response 
 /// The fader bank's columns: their width, the gap between the columns
 /// of a group, and the room between groups (a divider in its middle).
 pub const COLUMN_W: f32 = 44.0;
-/// A song channel's column when more than eight channels play.
+/// A song channel's column when more than eight channels play, and the
+/// narrowest a column gets (a fader's width).
 const NARROW_W: f32 = 34.0;
+const COLUMN_MIN: f32 = 28.0;
+/// The bank's width with the eight style parts at full width, and the
+/// room beside it (what the transport block may take beyond the wing).
+pub const BANK_WIDTH: f32 =
+    2.0 * (3.0 * COLUMN_W + 2.0 * GAP) + 2.0 * GROUP_GAP + 8.0 * COLUMN_W + 7.0 * GAP + 24.0 + 14.0;
 const GAP: f32 = 8.0;
 const GROUP_GAP: f32 = 24.0;
 /// The bank's header, the strip display under each fader, and the keys
@@ -597,13 +603,17 @@ pub fn fader_bank(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, rect: egui
     } else {
         STYLE_PARTS.len()
     };
-    let middle_w = if song && middle > 8 {
+    let side_w = 3.0 * COLUMN_W + 2.0 * GAP;
+    let middle_room = inner.width() - 2.0 * side_w - 2.0 * GROUP_GAP;
+    // The middle group's columns narrow to share its room, never under a
+    // fader's width.
+    let widest = if song && middle > 8 {
         NARROW_W
     } else {
         COLUMN_W
     };
-    let side_w = 3.0 * COLUMN_W + 2.0 * GAP;
-    let middle_room = inner.width() - 2.0 * side_w - 2.0 * GROUP_GAP;
+    let fit = (middle_room - 2.0 * (middle as f32 - 1.0)) / middle.max(1) as f32;
+    let middle_w = fit.clamp(COLUMN_MIN, widest);
     // The middle group's gap spreads its columns over its room.
     let middle_gap = if middle > 1 {
         ((middle_room - middle as f32 * middle_w) / (middle as f32 - 1.0)).max(2.0)
@@ -721,7 +731,7 @@ pub fn fader_bank(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, rect: egui
             f.send(Command::ResetMix { song: false });
         }
         for (p, key) in STYLE_PARTS.iter().enumerate() {
-            style_column(ui, f, p, key, body, x);
+            style_column(ui, f, p, key, body, (x, middle_w));
             x += middle_w + middle_gap;
         }
     }
@@ -731,7 +741,16 @@ pub fn fader_bank(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, rect: egui
     group_columns(ui, f, state, body, x);
 }
 
-fn style_column(ui: &mut Ui, f: &Frame<'_>, p: usize, key: &str, body: egui::Rect, x: f32) {
+fn style_column(
+    ui: &mut Ui,
+    f: &Frame<'_>,
+    p: usize,
+    key: &str,
+    body: egui::Rect,
+    (x, width): (f32, f32),
+) {
+    // M and S share the column: 20 points each, less when it is narrow.
+    let ms = vec2(MS.x.min((width - 2.0) / 2.0), MS.y);
     let t = f.t;
     let short = t.tr(&format!("{key}-short"));
     let name = t.tr(key);
@@ -740,7 +759,7 @@ fn style_column(ui: &mut Ui, f: &Frame<'_>, p: usize, key: &str, body: egui::Rec
         ui,
         body,
         x,
-        COLUMN_W,
+        width,
         &short,
         &volume_text(current),
         |ui, length| {
@@ -751,6 +770,7 @@ fn style_column(ui: &mut Ui, f: &Frame<'_>, p: usize, key: &str, body: egui::Rec
             mix_fader(ui, f, target, &mut value, overridden, &label, length);
         },
         |ui| {
+            ui.spacing_mut().item_spacing.x = (width - 2.0 * ms.x).clamp(2.0, 4.0);
             let muted = f.snap.transport.mutes & (1 << p) != 0;
             let accessible = if muted {
                 t.tr_args("acc-muted", &[("name", name.as_str().into())])
@@ -758,7 +778,7 @@ fn style_column(ui: &mut Ui, f: &Frame<'_>, p: usize, key: &str, body: egui::Rec
                 name.clone()
             };
             let look = if muted { Look::Muted } else { Look::Plain };
-            if button(ui, &t.tr("mix-mute"), &accessible, true, look, MS).clicked() {
+            if button(ui, &t.tr("mix-mute"), &accessible, true, look, ms).clicked() {
                 f.send(Command::Transport(Request::ToggleMute(p as u8)));
             }
             let soloed = f.snap.transport.solos & (1 << p) != 0;
@@ -773,7 +793,7 @@ fn style_column(ui: &mut Ui, f: &Frame<'_>, p: usize, key: &str, body: egui::Rec
                     Look::Plain,
                 )
             };
-            if button(ui, &t.tr("mix-solo"), &accessible, true, look, MS).clicked() {
+            if button(ui, &t.tr("mix-solo"), &accessible, true, look, ms).clicked() {
                 f.send(Command::Transport(Request::ToggleSolo(p as u8)));
             }
         },

@@ -203,7 +203,7 @@ fn a_song_in_front_shows_its_channels_in_the_bank() {
         }
     });
     h.run_steps(2);
-    let master = h.get_by_label("Master volume").rect();
+    let volumes = h.get_by_label("Keyboard volume").rect();
     let right2 = h.get_by_label("Right 2 volume").rect();
     let mut faders: Vec<egui::Rect> = (1..=16)
         .map(|n| h.get_by_label(&format!("Channel {n} volume")).rect())
@@ -212,7 +212,7 @@ fn a_song_in_front_shows_its_channels_in_the_bank() {
     // All sixteen sit between the keyboard parts and the volumes, in
     // order, none over another.
     assert!(faders[0].left() > right2.right(), "{:?}", faders[0]);
-    assert!(faders[15].right() < master.left(), "{:?}", faders[15]);
+    assert!(faders[15].right() < volumes.left(), "{:?}", faders[15]);
     for w in faders.windows(2) {
         assert!(w[1].left() >= w[0].right(), "{w:?}");
     }

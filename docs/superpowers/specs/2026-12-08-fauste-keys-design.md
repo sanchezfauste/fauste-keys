@@ -344,8 +344,9 @@ The main screen is laid out as a **cockpit**; the full design is
   frame the display; the transport block and the fader bank sit under
   them; the staves, when shown, and the on-screen keyboard run along the
   bottom. The top block takes the height the others leave, so the
-  window is used whole; the faders shorten first when room is short,
-  then the keyboard.
+  window is used whole; when room is short the faders shorten first,
+  then the top block (to what its wings need), then the keyboard, and
+  last the staves are cut. No two controls ever overlap.
 - **Display.** A glass screen in a bezel gathers the keyboard's state:
   the style and its meter, the registration last recalled and the MIDI
   and audio dots on top; the chord (large), the bar and beat with one

@@ -46,6 +46,11 @@ fn column(ui: &mut Ui, rect: Rect, gap: f32) -> Ui {
 /// A caption's height, and the room between it and its keys.
 const CAPTION_H: f32 = 15.0;
 const CAPTION_GAP: f32 = 2.0;
+/// The room between the rows of a wing.
+const ROW_GAP: f32 = 7.0;
+/// The top block's least height: the style wing (the taller) with its
+/// keys at their smallest, and a little slack.
+pub const TOP_FLOOR: f32 = 6.0 * KEY_MIN + 4.0 * (CAPTION_H + CAPTION_GAP) + 5.0 * ROW_GAP + 8.0;
 
 /// The key height for `rows` rows of keys `gap` apart over `height`,
 /// with `captions` points of captions among them.
@@ -102,7 +107,7 @@ fn library_keys(ui: &mut Ui, f: &Frame<'_>, width: f32, key_h: f32) -> Option<As
 /// the song's keys while a song is in front.
 pub fn style_wing(ui: &mut Ui, f: &Frame<'_>, rect: Rect) -> Option<Ask> {
     let song = f.snap.front == fk_engine::snapshot::Front::Song && f.snap.song.is_some();
-    let gap = 7.0;
+    let gap = ROW_GAP;
     // The library keys, intros and endings, mains, fills, break, presets;
     // four captions.
     let key_h = key_height(rect.height(), 6.0, 4.0 * (CAPTION_H + CAPTION_GAP), gap);
@@ -201,7 +206,7 @@ pub fn performance_wing(
     sets: &mut SetlistPanel,
 ) -> Option<Ask> {
     let t = f.t;
-    let gap = 7.0;
+    let gap = ROW_GAP;
     // The top keys, two rows of slots, the bank keys, the pads, the
     // setlist; three captions.
     // The registrations' caption is a row of its own.

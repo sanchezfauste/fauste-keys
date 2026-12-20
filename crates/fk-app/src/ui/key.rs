@@ -5,7 +5,7 @@
 
 use egui::text::LayoutJob;
 use egui::{
-    Align2, Color32, CornerRadius, FontId, Mesh, Pos2, Rect, Response, Sense, Stroke, StrokeKind,
+    Color32, CornerRadius, FontId, Mesh, Pos2, Rect, Response, Sense, Stroke, StrokeKind,
     TextFormat, Ui, Vec2, pos2, vec2,
 };
 
@@ -78,8 +78,10 @@ fn beat(ui: &Ui) -> Beat {
 
 /// The room around a key's label.
 const PAD_X: f32 = 10.0;
-/// The smallest size a key's text shrinks to.
+/// The smallest size a key's text shrinks to, and the size under which
+/// it takes two lines instead.
 const MIN_FONT: f32 = 9.0;
+const WRAP_FONT: f32 = 11.0;
 /// The light window: its inset from the cap's sides and top, its height.
 const LAMP_INSET_X: f32 = 8.0;
 const LAMP_TOP: f32 = 5.0;
@@ -105,8 +107,14 @@ pub struct Key<'a> {
 }
 
 impl Key<'_> {
-    fn job(&self, font: &FontId, color: Color32) -> LayoutJob {
+    /// The text's layout in `font`, wrapped at `wrap` points (its rows
+    /// centred) when given.
+    fn job(&self, font: &FontId, color: Color32, wrap: Option<f32>) -> LayoutJob {
         let mut job = LayoutJob::default();
+        if let Some(w) = wrap {
+            job.wrap.max_width = w;
+            job.halign = egui::Align::Center;
+        }
         let icon_font = fonts::icon_fill(font.size + 2.0);
         for (i, icon) in self.icons.iter().enumerate() {
             if i > 0 {
@@ -134,29 +142,51 @@ impl Key<'_> {
         } else {
             PAD_X
         };
-        let mut galley = ui.fonts_mut(|f| f.layout_job(self.job(&self.font, color)));
-        // A key given a width keeps to it: its text gets smaller instead.
-        let room = self.min.x - 2.0 * pad;
-        if self.min.x > 0.0 && galley.size().x > room && room > 0.0 {
-            let size = (self.font.size * room / galley.size().x).max(MIN_FONT);
-            let font = FontId::new(size, self.font.family.clone());
-            galley = ui.fonts_mut(|f| f.layout_job(self.job(&font, color)));
+        let lamp_room = if self.look.is_some() { 4.0 } else { 0.0 };
+        let mut galley = ui.fonts_mut(|f| f.layout_job(self.job(&self.font, color, None)));
+        // A key given a width keeps to it: its text gets smaller, then
+        // takes two lines, instead of pushing its neighbours away.
+        let fixed = self.min.x > 0.0;
+        let room = (self.min.x - 2.0 * pad).max(1.0);
+        if fixed && galley.size().x > room {
+            let size = self.font.size * room / galley.size().x;
+            let font = |size: f32| FontId::new(size, self.font.family.clone());
+            galley = if size >= WRAP_FONT || !self.text.contains(' ') {
+                ui.fonts_mut(|f| f.layout_job(self.job(&font(size.max(MIN_FONT)), color, None)))
+            } else {
+                let mut size = self.font.size.min(WRAP_FONT + 1.0);
+                loop {
+                    let g =
+                        ui.fonts_mut(|f| f.layout_job(self.job(&font(size), color, Some(room))));
+                    let tall = self.min.y > 0.0 && g.size().y + 12.0 + lamp_room > self.min.y;
+                    if (g.size().x <= room + 0.5 && g.rows.len() <= 2 && !tall) || size <= MIN_FONT
+                    {
+                        break g;
+                    }
+                    size -= 0.5;
+                }
+            };
         }
+        let sub_color = if self.enabled {
+            theme::NEUTRAL_400
+        } else {
+            theme::NEUTRAL_700
+        };
         let sub = (!self.sub.is_empty()).then(|| {
-            ui.fonts_mut(|f| {
-                f.layout_no_wrap(
-                    self.sub.to_owned(),
-                    fonts::medium(9.5),
-                    if self.enabled {
-                        theme::NEUTRAL_400
-                    } else {
-                        theme::NEUTRAL_700
-                    },
-                )
-            })
+            let font = fonts::medium(9.5);
+            let text = if fixed {
+                super::display::elide(self.sub, |t| {
+                    ui.fonts_mut(|f| f.layout_no_wrap(t.to_owned(), font.clone(), sub_color))
+                        .size()
+                        .x
+                        <= self.min.x - 8.0
+                })
+            } else {
+                self.sub.to_owned()
+            };
+            ui.fonts_mut(|f| f.layout_no_wrap(text, font, sub_color))
         });
         let sub_h = sub.as_ref().map_or(0.0, |g| g.size().y);
-        let lamp_room = if self.look.is_some() { 4.0 } else { 0.0 };
         let mut size = vec2(
             galley
                 .size()
@@ -166,6 +196,13 @@ impl Key<'_> {
             galley.size().y + sub_h + 12.0 + lamp_room,
         )
         .max(self.min);
+        // A key given its size keeps it.
+        if fixed {
+            size.x = self.min.x;
+            if self.min.y > 0.0 {
+                size.y = self.min.y;
+            }
+        }
         if self.look.is_some() {
             size.y = size.y.max(LAMP_MIN_HEIGHT);
         }
@@ -190,9 +227,12 @@ impl Key<'_> {
                 paint_lamp(ui, cap, lamp_color(look, beat(ui)));
             }
             let center = cap.center() + vec2(0.0, (lamp_room - sub_h) / 2.0);
-            let at = Align2::CENTER_CENTER.anchor_size(center, galley.size()).min;
+            // A wrapped galley is centred on x = 0; a single line starts there.
+            let at = center - galley.rect.center().to_vec2();
             let below = center.y + galley.size().y / 2.0;
-            ui.painter().galley(at, galley, color);
+            ui.painter()
+                .with_clip_rect(cap.shrink2(vec2(1.0, 0.0)))
+                .galley(at, galley, color);
             if let Some(g) = sub {
                 // Cut to the cap, as a long name would spill over.
                 let at = pos2(cap.center().x - g.size().x / 2.0, below - 1.0);

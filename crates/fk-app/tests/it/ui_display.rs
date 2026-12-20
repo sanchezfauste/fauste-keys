@@ -129,11 +129,11 @@ fn the_chord_size_follows_the_display() {
 mod cockpit {
     use std::sync::Arc;
 
-    use egui_kittest::kittest::Queryable;
+    use egui_kittest::kittest::{NodeT, Queryable};
     use fk_model::config::Config;
     use fk_model::registration::{Bank, Registration};
 
-    use crate::fake::{FakeController, harness};
+    use crate::fake::{FakeController, harness, harness_sized};
 
     type H = egui_kittest::Harness<'static, fk_app::ui::app::AppUi>;
 
@@ -291,5 +291,86 @@ mod cockpit {
         let perf_wing = rect(&h, "Stop pads");
         assert!(tile.left() > style_wing.right(), "{tile:?}");
         assert!(tile.right() < perf_wing.left(), "{tile:?}");
+    }
+
+    /// Every button and slider, named, with its rect.
+    fn controls(h: &H) -> Vec<(String, egui::Rect)> {
+        use egui::accesskit::Role;
+        let mut all = Vec::new();
+        for role in [Role::Button, Role::Slider, Role::CheckBox] {
+            for n in h.query_all_by_role(role) {
+                let label = n.accesskit_node().label().unwrap_or_default();
+                all.push((label, n.rect()));
+            }
+        }
+        all
+    }
+
+    /// No two controls overlap, and none leaves the window, the display's
+    /// part tiles apart (their keys sit on them).
+    fn assert_no_overlap(h: &H, window: egui::Vec2, case: &str) {
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, window).expand(0.5);
+        let all = controls(h);
+        for (i, (a, ra)) in all.iter().enumerate() {
+            assert!(
+                screen.contains_rect(*ra),
+                "{case}: {a} {ra:?} leaves the window"
+            );
+            for (b, rb) in all.iter().skip(i + 1) {
+                // A part tile's keys sit wholly on it.
+                if ra.contains_rect(*rb) || rb.contains_rect(*ra) {
+                    continue;
+                }
+                let o = ra.intersect(*rb);
+                assert!(
+                    o.width() <= 0.5 || o.height() <= 0.5,
+                    "{case}: {a} {ra:?} overlaps {b} {rb:?}"
+                );
+            }
+        }
+    }
+
+    fn long_names(fake: &FakeController) {
+        let mut b = Bank::new("A bank with a long name for the gig");
+        b.slots = (1..=8)
+            .map(|n| {
+                Some(Registration {
+                    name: format!("Registration {n} with a long name"),
+                    ..Registration::default()
+                })
+            })
+            .collect();
+        fake.set(|s| {
+            s.banks = Arc::new(vec![b]);
+            s.recalled = Some(("A bank with a long name for the gig".to_owned(), 0));
+        });
+    }
+
+    fn live_staff(fake: &FakeController) {
+        let mut cfg = Config::default();
+        cfg.score.show_live = true;
+        fake.set(|s| s.config = Arc::new(cfg));
+    }
+
+    #[test]
+    fn no_two_controls_overlap() {
+        let big = egui::vec2(1280.0, 800.0);
+        let small = egui::vec2(960.0, 640.0);
+        type Setup = fn(&FakeController);
+        let cases: [(&str, &str, egui::Vec2, Setup); 7] = [
+            ("en", "en 1280", big, with_regs),
+            ("es-ES", "es 1280", big, with_regs),
+            ("en", "long names", big, long_names),
+            ("en", "live staff", big, live_staff),
+            ("es-ES", "es live staff", big, live_staff),
+            ("en", "en 960", small, with_regs),
+            ("en", "960 live staff", small, live_staff),
+        ];
+        for (lang, case, size, setup) in cases {
+            let (mut h, fake) = harness_sized(lang, size);
+            setup(&fake);
+            h.run_steps(4);
+            assert_no_overlap(&h, size, case);
+        }
     }
 }

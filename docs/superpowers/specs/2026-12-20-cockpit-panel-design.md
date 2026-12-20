@@ -45,7 +45,8 @@ display), the **cockpit**.
   in its colour, sound name, family · position · octave, FX and ARP
   state chips, ◀ ▶ to step the sound; a click on the tile opens the
   picker or the organ panel, as the strip's display does today); the
-  setlist and its entry, with ◀ ▶, and the bank (bottom bar).
+  setlist and its entry and the bank (bottom bar); the setlist's ◀ ▶
+  are in the performance wing only, so no two keys share a name.
 - **Left wing — the style:** the style and song keys; INTRO 1–3 and
   ENDING 1–3; MAIN A–D; **FILL A–D**; BREAK and **AUTO FILL**; the
   style's PRESET 1–4.
@@ -118,7 +119,7 @@ and grow with it.
 │FILL  A  B  C  D        │ 9 · 2 ▮▮▯▯                 │ R2 [■] Strings      ◀ ▶ │[◀][▶][+][STORE][FREEZE]│
 │[BREAK] [AUTO FILL]     │ TEMPO 76 BPM  TRANSPOSE +0 │ L  [■] Fingered Bass◀ ▶ │PAD 1 2 3 4 [■]    │
 │PRESET 1 2 3 4          │ SECTION Main B → C  I1 I2 A B C D E1 E2 │SETLIST [◀][▶][SETLISTS…]│
-│                        │ Setlist Friday ◀ 2 · Key of C ▶     Bank Friday gig │                   │
+│                        │ Setlist Friday · 2 · Key of C       Bank Friday gig │                   │
 └────────────────────────┘└──────────────────────────────────────────────────┘└───────────────────┘
 ┌ TRANSPORT ─────────────┐┌ FADER BANK ────────────────────────────────────────────────────────┐
 │[ACMP][SYNC ST][SYNC SP][HARMONY]│ KEYBOARD   │ STYLE PARTS            [RESET] │ VOLUME [RESET]│
@@ -137,7 +138,10 @@ and grow with it.
   the wings stretch to it, the display's chord and tiles grow with it.
 - When the live staff or the song's score is shown, it sits between
   the control strip and the keyboard; the fader bank's faders shorten
-  first (to a floor), then the top block.
+  first (to a floor), then the top block (down to what its wings need
+  with their keys at 32 points), then the keyboard (to its floor), and
+  last the staves are cut. At 1280 × 800 a grand staff does not fit with
+  every floor met, so the keyboard gives way to it.
 - Narrower than 1280 points (the window is resizable, scale may be
   above 1): the wings keep their width, the display shrinks; the
   section cells drop first, then the tiles' FX/ARP chips.

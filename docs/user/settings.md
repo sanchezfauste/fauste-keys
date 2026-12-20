@@ -141,7 +141,8 @@ Pedals, controls and computer keys are set in **Controls**.
   what they hold.
 - **Taps for tap tempo**, and the switches: sync stop, a fill when the
   variation changes (*auto fill*, off by default, also **AUTO FILL** on
-  the panel), keeping the tempo when another style loads, keeping
+  the panel; a configuration saved by an earlier version keeps it on),
+  keeping the tempo when another style loads, keeping
   the chord when the left hand lets go, bass inversion (the lowest key of
   the chord zone is the bass note), tapping while stopped starts the
   style, Stop plays the ending.

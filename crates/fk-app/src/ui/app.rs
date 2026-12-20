@@ -229,16 +229,28 @@ impl AppUi {
         } else {
             0.0
         };
-        let staff_room = if staves { staff_h + GAP } else { 0.0 };
+        let staff_want = if staves { staff_h + GAP } else { 0.0 };
         let keyboard_want = super::keyboard::view_height(width);
+        let keyboard_min = super::keyboard::view_height(0.0);
         let bank_min = parts::bank_height(parts::FADER_MIN);
-        // The faders give way first, then the keyboard.
-        let spare = area.height() - TOP_MIN - 2.0 * GAP - staff_room - keyboard_want - bank_min;
+        // The faders give way first; then the top block, down to what its
+        // wings need; then the keyboard, down to its floor; last the
+        // staves are cut.
+        let spare = area.height() - TOP_MIN - 2.0 * GAP - staff_want - keyboard_want - bank_min;
         let fader = (parts::FADER_MIN + spare.max(0.0) * 0.5).min(FADER_MAX);
         let bank_h = parts::bank_height(fader);
-        let keyboard_h = keyboard_want
-            .min(area.height() - TOP_MIN - 2.0 * GAP - staff_room - bank_h)
-            .max(super::keyboard::view_height(0.0));
+        let mut keyboard_h = keyboard_want;
+        let mut staff_room = staff_want;
+        let mut over =
+            wings::TOP_FLOOR - (area.height() - 2.0 * GAP - staff_room - bank_h - keyboard_h);
+        if over > 0.0 {
+            let give = over.min(keyboard_h - keyboard_min).max(0.0);
+            keyboard_h -= give;
+            over -= give;
+        }
+        if over > 0.0 {
+            staff_room = (staff_room - over).max(0.0);
+        }
         let top_h = area.height() - 2.0 * GAP - staff_room - bank_h - keyboard_h;
         let top = egui::Rect::from_min_size(area.min, vec2(width, top_h));
         let wing_w = wings::WING_W;
@@ -261,7 +273,9 @@ impl AppUi {
             egui::pos2(area.left(), top.bottom() + GAP),
             vec2(width, bank_h),
         );
-        let transport = egui::Rect::from_min_size(controls.min, vec2(wings::TRANSPORT_W, bank_h));
+        // Wider when the fader bank has the room to spare.
+        let transport_w = (width - parts::BANK_WIDTH).clamp(wing_w, wings::TRANSPORT_W);
+        let transport = egui::Rect::from_min_size(controls.min, vec2(transport_w, bank_h));
         wings::transport_block(ui, f, transport);
         let bank = egui::Rect::from_min_max(
             egui::pos2(transport.right() + 14.0, controls.top()),
@@ -273,7 +287,7 @@ impl AppUi {
         if staves {
             let room = egui::Rect::from_min_max(
                 egui::pos2(area.left(), y),
-                egui::pos2(area.right(), area.bottom() - keyboard_h),
+                egui::pos2(area.right(), y + (staff_room - GAP).max(0.0)),
             );
             let mut child = ui.new_child(
                 egui::UiBuilder::new()
@@ -292,7 +306,7 @@ impl AppUi {
                 ui.data_mut(|d| d.insert_temp(staff_id, used));
                 ui.ctx().request_repaint();
             }
-            y += used + GAP;
+            y += staff_room;
         } else {
             ui.data_mut(|d| d.remove::<f32>(staff_id));
         }
