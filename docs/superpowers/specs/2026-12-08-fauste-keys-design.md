@@ -377,7 +377,8 @@ The main screen is laid out as a **cockpit**; the full design is
   solo keys, ON is their mute), each style part with M and S under it (a
   solo plays only the soloed parts, R72), and the keyboard, style and
   master volumes in dB. With a song in front, the song's channels take
-  the style parts' place (narrower past eight).
+  the style parts' place (narrower past eight, paged with ◀ ▶ when a
+  narrow window cannot show them all).
 
 - Section buttons show availability (greyed when the style lacks it), the current section (lit), the pending one (blinking) and the fill in progress. Blinking lamps follow the beat, as an arranger's do: on for the first half of each beat of the playing style, or at the style's tempo while stopped. **Sync Start** armed while stopped blinks the same way (waiting for the first chord); **Start/Stop** flashes on every beat while the style runs, in the accent colour on the first beat of the bar.
 - The style button opened a file dialog in Phase 1 (on the services thread); since Phase 2 it opens the library browser, whose **Open file…** keeps the dialog.

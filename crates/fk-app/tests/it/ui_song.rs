@@ -14,7 +14,7 @@ use fk_engine::telemetry_set as set;
 use fk_engine::{SongRequest, SongState};
 use fk_model::control::ControlAction;
 
-use crate::fake::{FakeController, harness};
+use crate::fake::{FakeController, harness, harness_sized};
 
 fn sent(fake: &FakeController, r: SongRequest) -> bool {
     fake.commands()
@@ -217,3 +217,47 @@ fn a_song_in_front_shows_its_channels_in_the_bank() {
         assert!(w[1].left() >= w[0].right(), "{w:?}");
     }
 }
+
+#[test]
+fn a_narrow_window_pages_the_song_channels() {
+    let (mut h, fake) = harness_sized("en", egui::vec2(960.0, 640.0));
+    with_song(&fake);
+    fake.set(|s| {
+        if let Some(song) = s.song.as_mut() {
+            for c in &mut song.channels {
+                c.has_notes = true;
+            }
+        }
+    });
+    h.run_steps(2);
+    let volumes = h.get_by_label("Keyboard volume").rect();
+    let right2 = h.get_by_label("Right 2 volume").rect();
+    let shown = |h: &crate::ui_song::H| -> Vec<(u8, egui::Rect)> {
+        (1..=16u8)
+            .filter_map(|n| {
+                h.query_by_label(&format!("Channel {n} volume"))
+                    .map(|node| (n, node.rect()))
+            })
+            .collect()
+    };
+    let first = shown(&h);
+    assert!(first.len() < 16 && first.first().map(|c| c.0) == Some(1));
+    for (_, r) in &first {
+        assert!(
+            r.left() > right2.right() && r.right() < volumes.left(),
+            "{r:?}"
+        );
+    }
+    assert!(h.query_by_label("Previous song channels").is_some());
+    for _ in 0..4 {
+        h.get_by_label("Next song channels").click();
+        h.run_steps(1);
+    }
+    let last = shown(&h);
+    assert_eq!(last.last().map(|c| c.0), Some(16));
+    for (_, r) in &last {
+        assert!(r.right() < volumes.left(), "{r:?}");
+    }
+}
+
+type H = egui_kittest::Harness<'static, fk_app::ui::app::AppUi>;
