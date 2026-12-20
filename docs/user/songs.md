@@ -36,7 +36,8 @@ tempo and lyrics:
   from 25 % to 400 %.
 - One fader per channel that plays notes, its number and the sound it
   plays in the small display under it (the faders narrow when more than
-  eight channels play): **M** mutes the channel, **S** solos it (with
+  eight channels play; when the window is too narrow for them all, **◀**
+  and **▶** over them show the others): **M** mutes the channel, **S** solos it (with
   any solo on, only the soloed channels sound). These reset when
   another song loads.
 - Each channel's **fader** shows its volume as the song sets it.

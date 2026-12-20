@@ -1592,7 +1592,8 @@ song's keys (`song::wing`). The **display** (`ui/display.rs::show`): a
 bezel and glass; a top line with the style and its meter, the
 registration last recalled (`snap.recalled`) and the MIDI and audio
 dots; on the left the chord from telemetry (`chord_size` fits it), bar
-and beat with `beat_lights` for the style's `time_signature`, tempo,
+and beat with `beat_lights` for the style's `time_signature` (beside
+it, or under it on a narrow display, `light_row`), tempo,
 transpose, and the section now and next with `section_cells` (or the
 song's lyrics); on the right a tile per keyboard part (its family icon,
 sound and place in the family from `picker::position`, ◀ ▶ through
@@ -1616,7 +1617,10 @@ does not draw when it opens, sending what was typed. The **transport
 block** (`transport_block`): ACMP, SYNC START (blinking while it
 waits), SYNC STOP, HARMONY, START/STOP, TEMPO −/TAP/+ and TRANSPOSE −/+
 on a fixed grid. The **fader bank** (`ui/parts.rs::fader_bank`): columns
-of one width (`COLUMN_W`, 34 for song channels past eight), each with a
+of one width (`COLUMN_W`, 34 for song channels past eight, the middle
+group's columns narrowing to share its room down to a fader's 28; song
+channels that still do not fit are paged with ◀ ▶ in their header,
+`PartsState::song_first`), each with a
 strip display of its name and value under the fader: Right 1, Right 2
 and Left (ON/OFF under the last two), the eight style parts with M and
 S (`ToggleMute`, `ToggleSolo`) or the song's channels, and the

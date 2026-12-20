@@ -29,6 +29,37 @@ pub fn beat_lights(numerator: u8, beat: u32) -> (usize, Option<usize>) {
     (count, lit)
 }
 
+/// Where the beat lights go and how wide each is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LightRow {
+    /// Under the bar and beat instead of beside them.
+    pub below: bool,
+    pub width: f32,
+    pub gap: f32,
+}
+
+/// The beat lights' row for `count` lights: beside the bar and beat when
+/// `beside` points leave each light at least six wide, else under them
+/// across `below` points; never wider than thirty, never under two.
+pub fn light_row(beside: f32, below: f32, count: usize) -> LightRow {
+    let n = count.max(1) as f32;
+    let each = |room: f32, gap: f32| (room - gap * (n - 1.0)) / n;
+    let w = each(beside, 5.0);
+    if w >= 6.0 {
+        return LightRow {
+            below: false,
+            width: w.min(30.0),
+            gap: 5.0,
+        };
+    }
+    let gap = if each(below, 3.0) >= 2.0 { 3.0 } else { 1.0 };
+    LightRow {
+        below: true,
+        width: each(below, gap).clamp(2.0, 30.0),
+        gap,
+    }
+}
+
 /// The sections the section field shows as cells: the style's intros,
 /// mains and endings, in that order; fills and the break are left out.
 pub fn section_cells(sections: &[Section]) -> Vec<Section> {
@@ -508,13 +539,20 @@ fn chord_area(ui: &mut Ui, f: &Frame<'_>, rect: Rect) {
         f.snap.style.as_ref().map(|s| s.time_signature),
     );
     let (count, lit) = beat_lights(numerator, beat);
-    let lights_x = x + 110.0;
-    let room = rect.right() - 14.0 - lights_x;
-    let lw = ((room - 5.0 * (count as f32 - 1.0)) / count as f32).min(30.0);
+    let right = rect.right() - 14.0;
+    let lights = light_row(right - (x + 110.0), right - x, count);
+    let (lights_x, lights_y) = if lights.below {
+        (x, row + 20.0)
+    } else {
+        (x + 110.0, row)
+    };
     for i in 0..count {
         let r = Rect::from_min_size(
-            pos2(lights_x + i as f32 * (lw + 5.0), row - 3.5),
-            vec2(lw, 7.0),
+            pos2(
+                lights_x + i as f32 * (lights.width + lights.gap),
+                lights_y - 3.5,
+            ),
+            vec2(lights.width, 7.0),
         );
         let c = match lit {
             Some(l) if i <= l && i == 0 => theme::BEAT_FIRST,
@@ -529,8 +567,8 @@ fn chord_area(ui: &mut Ui, f: &Frame<'_>, rect: Rect) {
         "bar",
         &accessible,
     );
-    // Tempo and transpose.
-    let fields = row + 24.0;
+    // Tempo and transpose, under the lights when they moved down.
+    let fields = row + if lights.below { 36.0 } else { 24.0 };
     let half = (rect.width() - 28.0) / 2.0;
     caption_at(ui, pos2(x, fields), &t.tr("readout-tempo"));
     let tempo = if song { tel.song_tempo() } else { tel.tempo() };

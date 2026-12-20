@@ -346,6 +346,26 @@ mod cockpit {
         });
     }
 
+    fn sixteen_channels(fake: &FakeController) {
+        use fk_engine::snapshot::{Front, SongChannel, SongInfo};
+        let channels = vec![
+            SongChannel {
+                has_notes: true,
+                sound: Some("Piano".to_owned()),
+            };
+            16
+        ];
+        fake.set(|s| {
+            s.song = Some(SongInfo {
+                name: "Ballad".to_owned(),
+                bars: 12,
+                channels,
+                ..SongInfo::default()
+            });
+            s.front = Front::Song;
+        });
+    }
+
     fn live_staff(fake: &FakeController) {
         let mut cfg = Config::default();
         cfg.score.show_live = true;
@@ -357,7 +377,9 @@ mod cockpit {
         let big = egui::vec2(1280.0, 800.0);
         let small = egui::vec2(960.0, 640.0);
         type Setup = fn(&FakeController);
-        let cases: [(&str, &str, egui::Vec2, Setup); 7] = [
+        let cases: [(&str, &str, egui::Vec2, Setup); 9] = [
+            ("en", "1280 sixteen channels", big, sixteen_channels),
+            ("es-ES", "960 sixteen channels", small, sixteen_channels),
             ("en", "en 1280", big, with_regs),
             ("es-ES", "es 1280", big, with_regs),
             ("en", "long names", big, long_names),
@@ -372,5 +394,22 @@ mod cockpit {
             h.run_steps(4);
             assert_no_overlap(&h, size, case);
         }
+    }
+}
+
+#[test]
+fn the_beat_lights_keep_a_visible_width() {
+    use fk_app::ui::display::light_row;
+    // Room beside the bar: thirty points each, five apart.
+    let r = light_row(300.0, 300.0, 4);
+    assert!(!r.below && r.width == 30.0 && r.gap == 5.0, "{r:?}");
+    // No room beside it: they go under it, across the field.
+    let r = light_row(28.0, 138.0, 4);
+    assert!(r.below && r.width == 30.0, "{r:?}");
+    for (beside, below, n) in [(28.0, 138.0, 12), (10.0, 40.0, 12), (0.0, 60.0, 7)] {
+        let r = light_row(beside, below, n);
+        let used = n as f32 * r.width + (n as f32 - 1.0) * r.gap;
+        assert!(r.width >= 2.0, "{beside} {below} {n}: {r:?}");
+        assert!(used <= if r.below { below } else { beside } + 0.01, "{r:?}");
     }
 }

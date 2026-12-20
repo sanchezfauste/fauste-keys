@@ -65,6 +65,9 @@ pub struct PartsState {
     fx_drag: Option<InsertSettings>,
     /// The organ and arpeggiator panels (Phase 7).
     pub(crate) tone: super::tone::ToneState,
+    /// The first song channel the fader bank shows, when they do not all
+    /// fit.
+    song_first: usize,
 }
 
 /// Sends a slider's insert change: a preview while it is dragged, the
@@ -598,11 +601,23 @@ pub fn fader_bank(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, rect: egui
             .collect(),
         _ => Vec::new(),
     };
-    let middle = if song {
-        channels.len()
+    // The song channels that fit at a fader's width, a page at a time.
+    let room_guess = rect.width() - 24.0 - 2.0 * (3.0 * COLUMN_W + 2.0 * GAP) - 2.0 * GROUP_GAP;
+    let per_page = (((room_guess + 2.0) / (COLUMN_MIN + 2.0)).floor() as usize).max(1);
+    let paged = song && channels.len() > per_page;
+    let last_first = channels.len().saturating_sub(per_page);
+    state.song_first = if paged {
+        state.song_first.min(last_first)
     } else {
-        STYLE_PARTS.len()
+        0
     };
+    let page: Vec<u8> = channels
+        .iter()
+        .copied()
+        .skip(state.song_first)
+        .take(if paged { per_page } else { channels.len() })
+        .collect();
+    let middle = if song { page.len() } else { STYLE_PARTS.len() };
     let side_w = 3.0 * COLUMN_W + 2.0 * GAP;
     let middle_room = inner.width() - 2.0 * side_w - 2.0 * GROUP_GAP;
     // The middle group's columns narrow to share its room, never under a
@@ -714,7 +729,46 @@ pub fn fader_bank(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, rect: egui
         ) {
             f.send(Command::ResetMix { song: true });
         }
-        for ch in &channels {
+        if paged {
+            let keys = egui::Rect::from_min_size(
+                pos2(middle_x + 64.0, inner.top() + 1.0),
+                vec2(70.0, HEADER_H - 2.0),
+            );
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(keys)
+                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            );
+            child.spacing_mut().item_spacing.x = 4.0;
+            let arrow = vec2(30.0, HEADER_H - 2.0);
+            let prev = t.tr("song-channels-previous");
+            let first = state.song_first;
+            if action(
+                &mut child,
+                egui_phosphor::regular::CARET_LEFT,
+                &prev,
+                first > 0,
+                arrow,
+            )
+            .clicked()
+            {
+                state.song_first = first.saturating_sub(per_page);
+            }
+            let next = t.tr("song-channels-next");
+            let more = first < last_first;
+            if action(
+                &mut child,
+                egui_phosphor::regular::CARET_RIGHT,
+                &next,
+                more,
+                arrow,
+            )
+            .clicked()
+            {
+                state.song_first = (first + per_page).min(last_first);
+            }
+        }
+        for ch in &page {
             super::song::bank_channel(ui, f, *ch, body, x, middle_w);
             x += middle_w + middle_gap;
         }
