@@ -306,6 +306,15 @@ fn wheel_width(height: f32) -> f32 {
     (height * 0.24).clamp(16.0, 30.0)
 }
 
+/// The height the keyboard takes in a view `width` points wide, with
+/// as much room as it wants: the keys, as long as their width makes them,
+/// and the split handle under them.
+pub fn view_height(width: f32) -> f32 {
+    let guess = board_height(width, MAX_HEIGHT);
+    let side = wheel_width(guess) + WHEEL_GAP;
+    board_height(width - side, MAX_HEIGHT) + HANDLE_HEIGHT
+}
+
 impl KeyboardView {
     /// Moves every key one frame towards where the input holds it (see
     /// [`key_depth`]), and asks for the next frame while one moves.

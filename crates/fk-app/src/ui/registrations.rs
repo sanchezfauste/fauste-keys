@@ -7,10 +7,7 @@ use fk_model::control::ControlAction;
 use fk_model::registration::FreezeGroup;
 
 use super::app::Frame;
-use super::widgets::{Look, action, button, caption, edit_config};
-
-const SLOT: egui::Vec2 = egui::Vec2::new(84.0, 30.0);
-const SMALL: egui::Vec2 = egui::Vec2::new(26.0, 30.0);
+use super::widgets::{Look, action, button, caption, edit_config, two_line_key};
 
 /// The bar's own state: the name being typed for a store.
 #[derive(Default)]
@@ -55,80 +52,110 @@ impl RegistrationBar {
         self.naming = None;
     }
 
-    pub fn show(&mut self, ui: &mut Ui, f: &Frame<'_>) {
+    /// The registration block of the performance wing over `width`: the
+    /// bank's name, its slots in two rows (number over short name, the
+    /// slot last recalled lit), the bank arrows, a new bank, Store and
+    /// Freeze.
+    pub fn wing(&mut self, ui: &mut Ui, f: &Frame<'_>, width: f32, key_h: f32) {
         let t = f.t;
         let snap = &f.snap;
         let bank = snap.banks.get(snap.bank);
+        let gap = super::sections::KEY_GAP;
         ui.horizontal(|ui| {
+            ui.set_width(width);
             caption(ui, t.tr("registration-group"));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let name = bank.map_or_else(String::new, |b| b.name.clone());
+                let text = t.tr_args("registration-bank", &[("name", name.as_str().into())]);
+                let font = super::fonts::medium(11.0);
+                let shown = super::display::fit(ui, &text, &font, width * 0.6);
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(shown)
+                            .font(font)
+                            .color(super::theme::NEUTRAL_400),
+                    )
+                    .selectable(false),
+                )
+                .on_hover_text(text);
+            });
+        });
+        // The slot last recalled, when it is in the bank shown.
+        let current = snap
+            .recalled
+            .as_ref()
+            .filter(|(name, _)| bank.is_some_and(|b| &b.name == name))
+            .map(|(_, slot)| usize::from(*slot));
+        let slots = snap.config.registration.slots_per_bank as usize;
+        let per_row = slots.div_ceil(2).max(4);
+        let slot = vec2(super::sections::share(width, per_row), key_h);
+        for row in 0..slots.div_ceil(per_row) {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                for i in row * per_row..((row + 1) * per_row).min(slots) {
+                    let reg = bank.and_then(|b| b.slots.get(i)).and_then(Option::as_ref);
+                    let n = i + 1;
+                    let (sub, label, look) = match reg {
+                        Some(r) if current == Some(i) => (
+                            r.name.clone(),
+                            t.tr_args(
+                                "registration-slot-current",
+                                &[("n", n.into()), ("name", r.name.as_str().into())],
+                            ),
+                            Look::Lit,
+                        ),
+                        Some(r) => (
+                            r.name.clone(),
+                            t.tr_args(
+                                "registration-slot",
+                                &[("n", n.into()), ("name", r.name.as_str().into())],
+                            ),
+                            Look::Plain,
+                        ),
+                        None => (
+                            String::new(),
+                            t.tr_args("registration-slot-empty", &[("n", n.into())]),
+                            Look::Plain,
+                        ),
+                    };
+                    // An empty slot only matters when storing.
+                    let usable = reg.is_some() || snap.memory;
+                    if two_line_key(ui, &n.to_string(), &sub, &label, usable, look, slot).clicked()
+                    {
+                        if snap.memory {
+                            self.ask_name(i, f);
+                        } else {
+                            f.send(Command::Control(ControlAction::Registration(i as u8)));
+                        }
+                    }
+                }
+            });
+        }
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            let arrow = vec2(32.0, key_h);
             let prev = t.tr("action-previous-bank");
-            if action(ui, egui_phosphor::regular::CARET_LEFT, &prev, true, SMALL).clicked() {
+            if action(ui, egui_phosphor::regular::CARET_LEFT, &prev, true, arrow).clicked() {
                 f.send(Command::Control(ControlAction::PreviousBank));
             }
-            let name = bank.map_or_else(String::new, |b| b.name.clone());
-            ui.label(t.tr_args("registration-bank", &[("name", name.as_str().into())]));
             let next = t.tr("action-next-bank");
-            if action(ui, egui_phosphor::regular::CARET_RIGHT, &next, true, SMALL).clicked() {
+            if action(ui, egui_phosphor::regular::CARET_RIGHT, &next, true, arrow).clicked() {
                 f.send(Command::Control(ControlAction::NextBank));
             }
             let add = t.tr("registration-add-bank");
-            if action(ui, egui_phosphor::regular::PLUS, &add, true, SMALL).clicked() {
+            if action(ui, egui_phosphor::regular::PLUS, &add, true, arrow).clicked() {
                 f.send(Command::AddBank);
             }
-            ui.add_space(12.0);
-            // The slot last recalled, when it is in the bank shown.
-            let current = snap
-                .recalled
-                .as_ref()
-                .filter(|(name, _)| bank.is_some_and(|b| &b.name == name))
-                .map(|(_, slot)| usize::from(*slot));
-            let slots = snap.config.registration.slots_per_bank as usize;
-            for i in 0..slots {
-                let reg = bank.and_then(|b| b.slots.get(i)).and_then(Option::as_ref);
-                let n = i + 1;
-                let (text, label, look) = match reg {
-                    Some(r) if current == Some(i) => (
-                        format!("{n} {}", short(&r.name)),
-                        t.tr_args(
-                            "registration-slot-current",
-                            &[("n", n.into()), ("name", r.name.as_str().into())],
-                        ),
-                        Look::Lit,
-                    ),
-                    Some(r) => (
-                        format!("{n} {}", short(&r.name)),
-                        t.tr_args(
-                            "registration-slot",
-                            &[("n", n.into()), ("name", r.name.as_str().into())],
-                        ),
-                        Look::Plain,
-                    ),
-                    None => (
-                        n.to_string(),
-                        t.tr_args("registration-slot-empty", &[("n", n.into())]),
-                        Look::Plain,
-                    ),
-                };
-                // An empty slot only matters when storing.
-                let usable = reg.is_some() || snap.memory;
-                if button(ui, &text, &label, usable, look, SLOT).clicked() {
-                    if snap.memory {
-                        self.ask_name(i, f);
-                    } else {
-                        f.send(Command::Control(ControlAction::Registration(i as u8)));
-                    }
-                }
-            }
-            ui.add_space(12.0);
+            let rest = vec2((width - 3.0 * arrow.x - 4.0 * gap) / 2.0, key_h);
             let memory = t.tr("action-store-mode");
             let look = if snap.memory { Look::On } else { Look::Plain };
             if button(
                 ui,
-                &t.tr("registration-store-mode"),
+                &t.tr("registration-store-mode").to_uppercase(),
                 &memory,
                 true,
                 look,
-                vec2(70.0, 30.0),
+                rest,
             )
             .clicked()
             {
@@ -145,7 +172,7 @@ impl RegistrationBar {
                 &freeze_name,
                 true,
                 look,
-                vec2(70.0, 30.0),
+                rest,
             );
             egui::Popup::menu(&r)
                 .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
@@ -205,17 +232,5 @@ impl RegistrationBar {
             Some(false) => self.cancel(f),
             None => {}
         }
-    }
-}
-
-/// A slot name cut to fit its button.
-fn short(name: &str) -> String {
-    const MAX: usize = 9;
-    if name.chars().count() <= MAX {
-        name.to_owned()
-    } else {
-        let mut s: String = name.chars().take(MAX - 1).collect();
-        s.push('…');
-        s
     }
 }

@@ -177,19 +177,19 @@ fn the_song_reset_sends_reset_mix() {
 }
 
 #[test]
-fn each_global_volume_is_named_right_above_its_fader() {
+fn each_global_volume_is_named_in_the_strip_display_under_its_fader() {
     let (h, _) = harness();
     let mut faders = Vec::new();
     for (name, short) in [("Keyboard", "KBD"), ("Style", "STYLE"), ("Master", "MAIN")] {
         let fader = h.get_by_label(&format!("{name} volume")).rect();
-        // Its name sits over it, centred on it, just above.
+        // Its name sits in the strip display under it, centred on it.
         let named = h.get_all_by_label(short).any(|n| {
             let r = n.rect();
             (r.center().x - fader.center().x).abs() <= 4.0
-                && r.bottom() <= fader.top() + 1.0
-                && fader.top() - r.bottom() < 12.0
+                && r.top() >= fader.bottom() - 1.0
+                && r.top() - fader.bottom() < 16.0
         });
-        assert!(named, "{short} is not over its fader {fader:?}");
+        assert!(named, "{short} is not under its fader {fader:?}");
         faders.push(fader);
     }
     for pair in faders.windows(2) {

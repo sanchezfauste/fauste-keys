@@ -1,13 +1,13 @@
 //! The setlist line and the setlist editor (Phase 2 design §2.3).
 
-use egui::{RichText, Ui};
+use egui::{RichText, Ui, vec2};
 use fk_engine::conductor::Command;
 use fk_model::control::ControlAction;
 use fk_model::setlist::{Setlist, SetlistEntry};
 
 use super::app::Frame;
-use super::widgets::{Look, button, caption};
-use super::{fonts, theme};
+use super::theme;
+use super::widgets::{Look, button};
 
 const SMALL: egui::Vec2 = egui::Vec2::new(26.0, 26.0);
 
@@ -73,51 +73,30 @@ pub struct SetlistPanel {
 impl SetlistPanel {
     /// The line under the registration bar: the setlist, ◀ song ▶, and the
     /// editor button.
-    pub fn line(&mut self, ui: &mut Ui, f: &Frame<'_>) {
+    /// The setlist keys of the performance wing over `width`: the
+    /// previous and next entries and the setlist editor (the entry itself
+    /// shows on the display).
+    pub fn wing(&mut self, ui: &mut Ui, f: &Frame<'_>, width: f32, key_h: f32) {
         let t = f.t;
-        ui.horizontal(|ui| {
-            caption(ui, t.tr("setlist-group"));
-            match active(f) {
-                Some(list) => {
-                    ui.label(list.name.clone());
-                    let prev = t.tr("action-setlist-previous");
-                    if super::widgets::action(
-                        ui,
-                        egui_phosphor::regular::CARET_LEFT,
-                        &prev,
-                        true,
-                        SMALL,
-                    )
-                    .clicked()
-                    {
-                        f.send(Command::Control(ControlAction::SetlistPrevious));
-                    }
-                    let song = f
-                        .snap
-                        .setlist_entry
-                        .and_then(|n| list.entries.get(n).map(|e| (n, e)))
-                        .and_then(|(n, e)| entry_text(f, e).map(|s| format!("{}. {s}", n + 1)))
-                        .unwrap_or_else(|| "–".to_owned());
-                    ui.label(RichText::new(song).font(fonts::semibold(13.0)));
-                    let next = t.tr("action-setlist-next");
-                    if super::widgets::action(
-                        ui,
-                        egui_phosphor::regular::CARET_RIGHT,
-                        &next,
-                        true,
-                        SMALL,
-                    )
-                    .clicked()
-                    {
-                        f.send(Command::Control(ControlAction::SetlistNext));
-                    }
-                }
-                None => {
-                    ui.label(t.tr("setlist-none"));
-                }
+        let gap = super::sections::KEY_GAP;
+        super::sections::group(ui, t.tr("setlist-group"), width, |ui| {
+            let arrow = vec2(32.0, key_h);
+            let on = active(f).is_some();
+            let prev = t.tr("action-setlist-previous");
+            if super::widgets::action(ui, egui_phosphor::regular::CARET_LEFT, &prev, on, arrow)
+                .clicked()
+            {
+                f.send(Command::Control(ControlAction::SetlistPrevious));
+            }
+            let next = t.tr("action-setlist-next");
+            if super::widgets::action(ui, egui_phosphor::regular::CARET_RIGHT, &next, on, arrow)
+                .clicked()
+            {
+                f.send(Command::Control(ControlAction::SetlistNext));
             }
             let open = t.tr("setlist-open");
-            if super::widgets::action(ui, &open, &open, true, egui::Vec2::ZERO).clicked() {
+            let rest = vec2(width - 2.0 * arrow.x - 2.0 * gap, key_h);
+            if super::widgets::action(ui, &open.to_uppercase(), &open, true, rest).clicked() {
                 self.open = true;
             }
         });

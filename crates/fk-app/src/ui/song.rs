@@ -14,9 +14,6 @@ use super::app::Frame;
 use super::widgets::{Look, button, caption};
 use super::{fonts, theme};
 
-const STEP: egui::Vec2 = egui::Vec2::new(30.0, 28.0);
-const TOGGLE: egui::Vec2 = egui::Vec2::new(24.0, 20.0);
-
 fn state(f: &Frame<'_>) -> SongState {
     SongState::from_u32(f.c.telemetry().song_state())
 }
@@ -75,71 +72,70 @@ fn transport(ui: &mut Ui, f: &Frame<'_>, size: egui::Vec2) {
     }
 }
 
-pub fn show(ui: &mut Ui, f: &Frame<'_>) {
+/// The song wing (cockpit panel design): in the style keys' place while
+/// a song is in front — its name, the transport, the position and the
+/// seek bar, the tempo ratio, the score switch, the key back to the style.
+pub fn wing(ui: &mut Ui, f: &Frame<'_>, key_h: f32) {
     let Some(song) = f.snap.song.as_ref() else {
         return;
     };
     let t = f.t;
-    ui.horizontal(|ui| {
-        caption(ui, t.tr("song-group"));
-        let shown = song.title.as_deref().unwrap_or(&song.name);
-        let about: Vec<&str> = song
-            .lyrics
-            .artist
-            .iter()
-            .chain(song.lyrics.credits.iter())
-            .map(String::as_str)
-            .chain(std::iter::once(song.name.as_str()))
-            .collect();
-        ui.label(
-            RichText::new(shown)
-                .font(fonts::semibold(16.0))
-                .color(theme::TEXT),
-        )
+    caption(ui, t.tr("song-group"));
+    let shown = song.title.as_deref().unwrap_or(&song.name);
+    let about: Vec<&str> = song
+        .lyrics
+        .artist
+        .iter()
+        .chain(song.lyrics.credits.iter())
+        .map(String::as_str)
+        .chain(std::iter::once(song.name.as_str()))
+        .collect();
+    let width = ui.available_width();
+    let font = fonts::semibold(15.0);
+    let fitted = super::display::fit(ui, shown, &font, width);
+    ui.add(egui::Label::new(RichText::new(fitted).font(font).color(theme::TEXT)).selectable(false))
         .on_hover_text(about.join("\n"));
-        ui.add_space(12.0);
-        transport(ui, f, STEP);
-        ui.add_space(12.0);
-        ui.label(RichText::new(position(f, song)).font(fonts::medium(14.0)));
+    ui.horizontal(|ui| {
+        let w = (width - 3.0 * ui.spacing().item_spacing.x) / 4.0;
+        transport(ui, f, vec2(w, key_h));
+    });
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(position(f, song)).font(fonts::medium(13.0)));
+        ui.spacing_mut().slider_width = (ui.available_width() - 8.0).max(40.0);
         seek(ui, f, song);
-        ui.add_space(12.0);
+    });
+    ui.horizontal(|ui| {
         let ratio = f.snap.song_ratio;
-        if button(ui, "−", &t.tr("song-tempo-down"), true, Look::Plain, STEP).clicked() {
+        let step = vec2(36.0, key_h);
+        if super::widgets::action(ui, "−", &t.tr("song-tempo-down"), true, step).clicked() {
             f.send(Command::Song(SongRequest::SetTempoRatio(
                 ratio.saturating_sub(1),
             )));
         }
-        ui.label(
-            RichText::new(t.tr_args("song-tempo", &[("ratio", ratio.into())]))
-                .font(fonts::medium(14.0)),
+        ui.add_sized(
+            vec2(
+                width - 2.0 * 36.0 - 2.0 * ui.spacing().item_spacing.x,
+                key_h,
+            ),
+            egui::Label::new(
+                RichText::new(t.tr_args("song-tempo", &[("ratio", ratio.into())]))
+                    .font(fonts::medium(13.0)),
+            ),
         );
-        if button(ui, "+", &t.tr("song-tempo-up"), true, Look::Plain, STEP).clicked() {
+        if super::widgets::action(ui, "+", &t.tr("song-tempo-up"), true, step).clicked() {
             f.send(Command::Song(SongRequest::SetTempoRatio(ratio + 1)));
         }
-        ui.add_space(12.0);
+    });
+    ui.horizontal(|ui| {
         super::score::song_toggle(ui, f);
         let back = t.tr("song-style");
-        if button(ui, &back, &back, true, Look::Plain, vec2(0.0, 28.0)).clicked() {
+        let w = ui.available_width();
+        if super::widgets::action(ui, &back, &back, true, vec2(w, 28.0)).clicked() {
             f.send(Command::ShowStyle);
-        }
-        ui.add_space(12.0);
-        let any = f.snap.song_overrides.iter().any(Option::is_some);
-        let label = t.tr("mix-reset-song");
-        let reset = t.tr("mix-reset");
-        if button(ui, &reset, &label, any, Look::Plain, vec2(64.0, 28.0)).clicked() {
-            f.send(Command::ResetMix { song: true });
-        }
-    });
-    ui.horizontal_wrapped(|ui| {
-        for (ch, c) in (0u8..).zip(song.channels.iter()) {
-            if c.has_notes {
-                channel(ui, f, ch, c.sound.as_deref());
-            }
         }
     });
 }
 
-/// A slider over the bars; the song seeks when it is let go.
 fn seek(ui: &mut Ui, f: &Frame<'_>, song: &SongInfo) {
     let id = ui.make_persistent_id("song-seek");
     let held: Option<u32> = ui.data(|d| d.get_temp(id));
@@ -159,32 +155,40 @@ fn seek(ui: &mut Ui, f: &Frame<'_>, song: &SongInfo) {
     }
 }
 
-fn channel(ui: &mut Ui, f: &Frame<'_>, ch: u8, sound: Option<&str>) {
+/// A song channel's column in the fader bank: its number and volume,
+/// its fader, its M and S keys.
+pub(crate) fn bank_channel(
+    ui: &mut Ui,
+    f: &Frame<'_>,
+    ch: u8,
+    body: egui::Rect,
+    x: f32,
+    width: f32,
+) {
     let t = f.t;
     let n = u32::from(ch) + 1;
     let bit = 1u16 << ch;
     let muted = f.snap.song_mutes & bit != 0;
     let solo = f.snap.song_solos & bit != 0;
-    egui::Frame::group(ui.style()).show(ui, |ui| {
-        ui.vertical(|ui| {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(n.to_string()).font(fonts::semibold(13.0)));
-                let mute_look = if muted { Look::On } else { Look::Plain };
-                let name = t.tr_args("song-mute", &[("ch", n.into())]);
-                if button(ui, "M", &name, true, mute_look, TOGGLE).clicked() {
-                    f.send(Command::Song(SongRequest::SetMute(ch, !muted)));
-                }
-                let solo_look = if solo { Look::On } else { Look::Plain };
-                let name = t.tr_args("song-solo", &[("ch", n.into())]);
-                if button(ui, "S", &name, true, solo_look, TOGGLE).clicked() {
-                    f.send(Command::Song(SongRequest::SetSolo(ch, !solo)));
-                }
-            });
-            ui.label(
-                RichText::new(sound.unwrap_or("—"))
-                    .font(fonts::medium(11.0))
-                    .color(theme::NEUTRAL_500),
-            );
+    let value = f.c.telemetry().song_volume(ch);
+    let sound = f
+        .snap
+        .song
+        .as_ref()
+        .and_then(|s| s.channels.get(usize::from(ch)))
+        .and_then(|c| c.sound.clone());
+    let title = match sound {
+        Some(s) => format!("{n} {s}"),
+        None => n.to_string(),
+    };
+    super::parts::column(
+        ui,
+        body,
+        x,
+        width,
+        &title,
+        &value.to_string(),
+        |ui, length| {
             let overridden = f
                 .snap
                 .song_overrides
@@ -192,22 +196,33 @@ fn channel(ui: &mut Ui, f: &Frame<'_>, ch: u8, sound: Option<&str>) {
                 .copied()
                 .flatten()
                 .is_some();
-            let mut value = f.c.telemetry().song_volume(ch);
+            let mut value = value;
             let label = t.tr_args("song-volume", &[("ch", n.into())]);
-            ui.horizontal(|ui| {
-                ui.add_space(8.0);
-                super::parts::mix_fader(
-                    ui,
-                    f,
-                    MixTarget::Song(ch),
-                    &mut value,
-                    overridden,
-                    &label,
-                    super::parts::SONG_FADER,
-                );
-            });
-        });
-    });
+            super::parts::mix_fader(
+                ui,
+                f,
+                MixTarget::Song(ch),
+                &mut value,
+                overridden,
+                &label,
+                length,
+            );
+        },
+        |ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            let key = vec2((width - 2.0) / 2.0, 22.0);
+            let look = if muted { Look::Muted } else { Look::Plain };
+            let name = t.tr_args("song-mute", &[("ch", n.into())]);
+            if button(ui, "M", &name, true, look, key).clicked() {
+                f.send(Command::Song(SongRequest::SetMute(ch, !muted)));
+            }
+            let look = if solo { Look::Solo } else { Look::Plain };
+            let name = t.tr_args("song-solo", &[("ch", n.into())]);
+            if button(ui, "S", &name, true, look, key).clicked() {
+                f.send(Command::Song(SongRequest::SetSolo(ch, !solo)));
+            }
+        },
+    );
 }
 
 /// The stage view's song row: position and the transport, large.

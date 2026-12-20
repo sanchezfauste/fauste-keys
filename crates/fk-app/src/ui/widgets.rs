@@ -39,6 +39,7 @@ pub fn icon_key(
     Key {
         icons,
         text,
+        sub: "",
         name,
         enabled,
         look: Some(look),
@@ -53,6 +54,7 @@ pub fn icon_action(ui: &mut Ui, icons: &[&str], name: &str, min: Vec2) -> Respon
     Key {
         icons,
         text: "",
+        sub: "",
         name,
         enabled: true,
         look: None,
@@ -67,11 +69,58 @@ pub fn action(ui: &mut Ui, text: &str, name: &str, enabled: bool, min: Vec2) -> 
     Key {
         icons: &[],
         text,
+        sub: "",
         name,
         enabled,
         look: None,
         min,
         font: key_font(min),
+    }
+    .show(ui)
+}
+
+/// An action key with a second, smaller line under its text: a step key
+/// that says what it steps.
+pub fn action_sub(
+    ui: &mut Ui,
+    text: &str,
+    sub: &str,
+    name: &str,
+    enabled: bool,
+    min: Vec2,
+) -> Response {
+    Key {
+        icons: &[],
+        text,
+        sub,
+        name,
+        enabled,
+        look: None,
+        min,
+        font: fonts::semibold(15.0),
+    }
+    .show(ui)
+}
+
+/// A key with a second, smaller line under its text and a light window.
+pub fn two_line_key(
+    ui: &mut Ui,
+    text: &str,
+    sub: &str,
+    name: &str,
+    enabled: bool,
+    look: Look,
+    min: Vec2,
+) -> Response {
+    Key {
+        icons: &[],
+        text,
+        sub,
+        name,
+        enabled,
+        look: Some(look),
+        min,
+        font: fonts::semibold(12.0),
     }
     .show(ui)
 }

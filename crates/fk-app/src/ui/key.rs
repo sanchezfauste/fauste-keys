@@ -78,6 +78,8 @@ fn beat(ui: &Ui) -> Beat {
 
 /// The room around a key's label.
 const PAD_X: f32 = 10.0;
+/// The smallest size a key's text shrinks to.
+const MIN_FONT: f32 = 9.0;
 /// The light window: its inset from the cap's sides and top, its height.
 const LAMP_INSET_X: f32 = 8.0;
 const LAMP_TOP: f32 = 5.0;
@@ -91,6 +93,8 @@ pub struct Key<'a> {
     /// Icons from the filled set, drawn before the text.
     pub icons: &'a [&'a str],
     pub text: &'a str,
+    /// A second, smaller line under the text (a registration's name).
+    pub sub: &'a str,
     /// The accessible name.
     pub name: &'a str,
     pub enabled: bool,
@@ -101,18 +105,18 @@ pub struct Key<'a> {
 }
 
 impl Key<'_> {
-    fn job(&self, color: Color32) -> LayoutJob {
+    fn job(&self, font: &FontId, color: Color32) -> LayoutJob {
         let mut job = LayoutJob::default();
-        let icon_font = fonts::icon_fill(self.font.size + 2.0);
+        let icon_font = fonts::icon_fill(font.size + 2.0);
         for (i, icon) in self.icons.iter().enumerate() {
             if i > 0 {
-                job.append(" ", 0.0, TextFormat::simple(self.font.clone(), color));
+                job.append(" ", 0.0, TextFormat::simple(font.clone(), color));
             }
             job.append(icon, 0.0, TextFormat::simple(icon_font.clone(), color));
         }
         if !self.text.is_empty() {
             let gap = if self.icons.is_empty() { 0.0 } else { 6.0 };
-            job.append(self.text, gap, TextFormat::simple(self.font.clone(), color));
+            job.append(self.text, gap, TextFormat::simple(font.clone(), color));
         }
         job
     }
@@ -124,17 +128,42 @@ impl Key<'_> {
         } else {
             theme::NEUTRAL_600
         };
-        let galley = ui.fonts_mut(|f| f.layout_job(self.job(color)));
-        let lamp_room = if self.look.is_some() { 4.0 } else { 0.0 };
         // A small key (a mute, a stepper) keeps to its given width.
         let pad = if self.min.x > 0.0 && self.min.x < 30.0 {
             2.0
         } else {
             PAD_X
         };
+        let mut galley = ui.fonts_mut(|f| f.layout_job(self.job(&self.font, color)));
+        // A key given a width keeps to it: its text gets smaller instead.
+        let room = self.min.x - 2.0 * pad;
+        if self.min.x > 0.0 && galley.size().x > room && room > 0.0 {
+            let size = (self.font.size * room / galley.size().x).max(MIN_FONT);
+            let font = FontId::new(size, self.font.family.clone());
+            galley = ui.fonts_mut(|f| f.layout_job(self.job(&font, color)));
+        }
+        let sub = (!self.sub.is_empty()).then(|| {
+            ui.fonts_mut(|f| {
+                f.layout_no_wrap(
+                    self.sub.to_owned(),
+                    fonts::medium(9.5),
+                    if self.enabled {
+                        theme::NEUTRAL_400
+                    } else {
+                        theme::NEUTRAL_700
+                    },
+                )
+            })
+        });
+        let sub_h = sub.as_ref().map_or(0.0, |g| g.size().y);
+        let lamp_room = if self.look.is_some() { 4.0 } else { 0.0 };
         let mut size = vec2(
-            galley.size().x + 2.0 * pad,
-            galley.size().y + 12.0 + lamp_room,
+            galley
+                .size()
+                .x
+                .max(sub.as_ref().map_or(0.0, |g| g.size().x))
+                + 2.0 * pad,
+            galley.size().y + sub_h + 12.0 + lamp_room,
         )
         .max(self.min);
         if self.look.is_some() {
@@ -160,9 +189,17 @@ impl Key<'_> {
             if let Some(look) = self.look {
                 paint_lamp(ui, cap, lamp_color(look, beat(ui)));
             }
-            let center = cap.center() + vec2(0.0, lamp_room / 2.0);
+            let center = cap.center() + vec2(0.0, (lamp_room - sub_h) / 2.0);
             let at = Align2::CENTER_CENTER.anchor_size(center, galley.size()).min;
+            let below = center.y + galley.size().y / 2.0;
             ui.painter().galley(at, galley, color);
+            if let Some(g) = sub {
+                // Cut to the cap, as a long name would spill over.
+                let at = pos2(cap.center().x - g.size().x / 2.0, below - 1.0);
+                ui.painter()
+                    .with_clip_rect(cap.shrink2(vec2(3.0, 0.0)))
+                    .galley(at, g, color);
+            }
             if r.has_focus() {
                 ui.painter().rect_stroke(
                     cap.expand(2.0),

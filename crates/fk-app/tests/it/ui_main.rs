@@ -189,7 +189,11 @@ fn clicks_send_transport_requests() {
     assert!(matches!(sent[5], Command::Transport(Request::StartStop)));
     // The button is pressed, as on the panel: the transport decides.
     assert!(matches!(sent[6], Command::Transport(Request::SyncStart)));
-    assert!(matches!(sent[7], Command::Control(ControlAction::TapTempo)));
+    assert!(
+        matches!(sent[7], Command::Control(ControlAction::TapTempo)),
+        "{:?}",
+        &sent[6..]
+    );
     assert_eq!(sent.len(), 8);
 }
 
