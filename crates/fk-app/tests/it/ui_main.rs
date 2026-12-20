@@ -1308,3 +1308,21 @@ fn auto_fill_is_a_switch_on_the_panel() {
         fake.commands()
     );
 }
+
+#[test]
+fn a_coloured_black_key_has_no_black_front() {
+    use fk_app::ui::keyboard::{EBONY, black_key_shades};
+    use fk_app::ui::theme;
+    let lit = black_key_shades(theme::ACCENT);
+    assert_ne!(lit.slope, EBONY);
+    assert!(
+        lit.slope.r() > lit.slope.b(),
+        "the slope keeps the colour's hue"
+    );
+    assert!(
+        lit.slope.r() < lit.top.r(),
+        "the slope is a darker shade of the face"
+    );
+    // A plain key keeps its ebony front.
+    assert_eq!(black_key_shades(EBONY).slope, EBONY);
+}

@@ -163,11 +163,40 @@ pub fn held_face(board: Rect, note: u8, depth: f32) -> Option<Rect> {
 }
 
 const IVORY: Color32 = Color32::from_rgb(247, 245, 238);
-const EBONY: Color32 = Color32::from_rgb(14, 14, 16);
+pub const EBONY: Color32 = Color32::from_rgb(14, 14, 16);
 const EBONY_TOP: Color32 = Color32::from_rgb(26, 26, 29);
 const EBONY_SHEEN: Color32 = Color32::from_rgb(58, 58, 63);
 const CASE: Color32 = Color32::from_rgb(40, 38, 38);
 const FELT: Color32 = Color32::from_rgb(112, 24, 32);
+
+/// The shades a black key is painted in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BlackShades {
+    /// The top face at its back, under the fallboard.
+    pub top: Color32,
+    /// The top face at its front, where the light catches it.
+    pub sheen: Color32,
+    /// The front slope, and the gap a tilted key leaves.
+    pub slope: Color32,
+}
+
+/// The shades of a black key whose colour is `body`: ebony for a plain
+/// key; a coloured key (held, in the chord zone) is that colour all
+/// over, its slope a darker shade of it, never black.
+pub fn black_key_shades(body: Color32) -> BlackShades {
+    if body == EBONY {
+        return BlackShades {
+            top: EBONY_TOP,
+            sheen: EBONY_SHEEN,
+            slope: EBONY,
+        };
+    }
+    BlackShades {
+        top: body,
+        sheen: body.lerp_to_gamma(Color32::WHITE, 0.14),
+        slope: body.lerp_to_gamma(Color32::BLACK, 0.35),
+    }
+}
 
 /// An alpha from a value in 0–255.
 fn alpha(v: f32) -> u8 {
@@ -476,21 +505,33 @@ impl KeyboardView {
                     );
                 }
             }
+            // The key's colour, all over it: ebony, tinted in the chord
+            // zone, the accent as it goes down.
+            let base = if chord_zone && note < shown {
+                EBONY.lerp_to_gamma(theme::LIT, 0.38)
+            } else {
+                EBONY
+            };
+            let body = if k > 0.0 {
+                base.lerp_to_gamma(theme::ACCENT, 0.85 * k)
+            } else {
+                base
+            };
+            let shades = black_key_shades(body);
             // A key going down tilts: its face is shorter, and the gap it
-            // leaves at the front is in its own shadow.
+            // leaves at the front shows its slope.
             let r = if d > 0.0 {
                 let face = held_face(board, note, d).unwrap_or(r);
                 painter.rect_filled(
                     Rect::from_min_max(pos2(r.left(), face.bottom() - 1.0), r.max),
                     round,
-                    CASE,
+                    shades.slope.lerp_to_gamma(Color32::BLACK, 0.3),
                 );
                 face
             } else {
                 r
             };
-            let body = tint(note, EBONY).lerp_to_gamma(theme::ACCENT, 0.55 * k);
-            painter.rect_filled(r, round, body);
+            painter.rect_filled(r, round, shades.slope);
             // The top face, lit from above and fading to its front slope;
             // a key going down shows less of its slope.
             let slope = 0.11 - 0.05 * k;
@@ -498,11 +539,7 @@ impl KeyboardView {
                 pos2(r.left() + w * 0.07, r.top()),
                 pos2(r.right() - w * 0.07, r.bottom() - r.height() * slope),
             );
-            let (top, bottom) = (
-                tint(note, EBONY_TOP).lerp_to_gamma(theme::ACCENT, 0.45 * k),
-                tint(note, EBONY_SHEEN).lerp_to_gamma(theme::ACCENT, 0.65 * k),
-            );
-            gradient(&painter, face, top, bottom);
+            gradient(&painter, face, shades.top, shades.sheen);
         }
         self.lit.sort_unstable();
         // The felt strip under the fallboard, over the back of the keys.
