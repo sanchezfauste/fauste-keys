@@ -4,7 +4,7 @@ Fauste Keys is a Cargo workspace (spec §2.1). Implemented so far:
 
 | Crate | Status | Content |
 |---|---|---|
-| `fk-model` | partial | `config` (every user value with default and range), `mixer` (the part mixer: `ChannelMix`, the override rule R69; `MixMemory`, the memory per file R70; `MixTarget`), `control` (`ControlAction`, bindings, `Switch`, default shortcuts, the assignment rules `bind_control`/`bind_key`, `control_owner`/`key_owner`, `default_control`/`default_key`), `note` (`KeySet`, `PitchClass`), `chord` (the 34-type chord dictionary, `Chord`), `recognize` (fingered, single-finger and full-keyboard chord recognition, R6–R10, and the full-keyboard `ChordWindow`), `touch` (`VelocityCurve`, R5), `zones` (`KeyboardRouter`, R1–R3), `section` (`Section`, `SectionSet` with the R20/R22 fallbacks), `transport` (the section state machine, R13–R28), `tap` (`TapTempo`, R24), `transpose` (`transpose_note`, `ChannelRules`, `retrigger`, R29–R31), `soundmap` (`SoundMap`, request resolution, velocity zones), `insert` (`InsertKind`, `InsertSettings`), `pads` (`pad_key`, R38; the render's `Pads` in `fk-engine` plays four `Phrase`s, read by the loader's `Job::Pad` from the first channel with notes of a MIDI file, on keyboard channels 5–8, started on the sequencer's next beat (`frames_to_beat`), stopped at the end of the bar, with the style, on Panic and `PadsStop`, R39; replaced phrases leave through the garbage queue; telemetry `pads` bits), `harmony` (`HarmonyType`, `EchoValue`, `harmony_notes`, `harmony_velocity`, `echo_velocity`, `echo_frames`, R35–R36; the render's `Keyboard` keeps each held Right 1 key's harmony keys and echo in fixed arrays, ends them with the key, on Panic and on a repeated press, R37, and plays echo repeats in `tick`), `registration` (`Registration`, `PartSettings` with its `insert`, `organ` and `arp`, `Bank`, `FreezeGroup`), `organ` (`OrganSettings`, `drawbar_gain`, R59), `arpeggio` (`ArpSettings`, `Arp`, R60; see [Organ and arpeggiator](#organ-and-arpeggiator)), `setlist` (`Setlist`, `SetlistEntry`), `score` (`engrave`, `estimate_key`, `melody_channel`; see [Score](#score)) |
+| `fk-model` | partial | `config` (every user value with default and range), `mixer` (the part mixer: `ChannelMix`, the override rule R69; `MixMemory`, the memory per file R70; `MixTarget`), `control` (`ControlAction`, with `FillTo` and `AutoFill`, bindings, `Switch`, default shortcuts, the assignment rules `bind_control`/`bind_key`, `control_owner`/`key_owner`, `default_control`/`default_key`), `note` (`KeySet`, `PitchClass`), `chord` (the 34-type chord dictionary, `Chord`), `recognize` (fingered, single-finger and full-keyboard chord recognition, R6–R10, and the full-keyboard `ChordWindow`), `touch` (`VelocityCurve`, R5), `zones` (`KeyboardRouter`, R1–R3), `section` (`Section`, `SectionSet` with the R20/R22 fallbacks), `transport` (the section state machine, R13–R28 and R73), `tap` (`TapTempo`, R24), `transpose` (`transpose_note`, `ChannelRules`, `retrigger`, R29–R31), `soundmap` (`SoundMap`, request resolution, velocity zones), `insert` (`InsertKind`, `InsertSettings`), `pads` (`pad_key`, R38; the render's `Pads` in `fk-engine` plays four `Phrase`s, read by the loader's `Job::Pad` from the first channel with notes of a MIDI file, on keyboard channels 5–8, started on the sequencer's next beat (`frames_to_beat`), stopped at the end of the bar, with the style, on Panic and `PadsStop`, R39; replaced phrases leave through the garbage queue; telemetry `pads` bits), `harmony` (`HarmonyType`, `EchoValue`, `harmony_notes`, `harmony_velocity`, `echo_velocity`, `echo_frames`, R35–R36; the render's `Keyboard` keeps each held Right 1 key's harmony keys and echo in fixed arrays, ends them with the key, on Panic and on a repeated press, R37, and plays echo repeats in `tick`), `registration` (`Registration`, `PartSettings` with its `insert`, `organ` and `arp`, `Bank`, `FreezeGroup`), `organ` (`OrganSettings`, `drawbar_gain`, R59), `arpeggio` (`ArpSettings`, `Arp`, R60; see [Organ and arpeggiator](#organ-and-arpeggiator)), `setlist` (`Setlist`, `SetlistEntry`), `score` (`engrave`, `estimate_key`, `melody_channel`; see [Score](#score)) |
 | `fk-midi` | done for Phase 1; Phase 3: songs and lyrics | `MidiMessage` (live input parsing, wire bytes), `parse_smf` (format 0 and 1, total, with warnings for damaged tracks), `trailing_chunks` (the chunks after the tracks, used for style files), `Song` (merged events, tempo, meter and key maps (`KeyChange`), `Chase` with checkpoints), `Lyrics` (with `melody`, the channel the lyrics' track plays; `LyricLine`, `Syllable`, `decode_text`); `testing::SmfWriter` behind the `testing` feature |
 | `fk-library` | Phase 2; Phase 3: songs | `FileKind`, `ScanLimits`, `Index` (SQLite, never fails to open: rebuilt when damaged or of another layout, in memory as the last resort), `scan` (incremental, cancellable, with progress), `search` and `folders`, `fold`; the `fk-library` thread (`spawn_library`, `LibraryRequest`, `LibraryView`) |
 | `fk-store` | partial | `AppPaths` (`FAUSTE_KEYS_HOME`), `write_atomic` with backups, `load_config`/`save_config` (lenient, quarantine, newer-version protection), `load_sound_map`/`save_sound_map`, `load_favourites`/`save_favourites`, `load_mixes`/`save_mixes`, `load_banks`/`save_bank`/`bank_file_name`, `load_setlists`/`save_setlist` (both on `named_files`: listing, backups, set-aside, names kept apart), `AppPaths::favourites_file`, `mixes_file`, `library_file`, `plugins_file`, `registrations_dir` and `setlists_dir` |
@@ -114,7 +114,7 @@ key before the window ends reads the keys the tap struck.
 ## Section transport
 
 `Transport` is a value the render will own. The player's requests
-(`Request`: start/stop, variations, fills, break, intros, endings, sync
+(`Request`: start/stop, variations, fills, `FillTo`, break, intros, endings, sync
 start and stop, tempo, transpose, part mutes, panic) and the chord zone's
 events change it and return an `Action` for the sequencer (`Start`, `Stop`,
 or `Enter` a fill part-way through a bar). The sequencer reports every bar
@@ -130,7 +130,13 @@ silences, and `TransportView` carries the solos for the UI. `SetMutes`
 
 Later presses and pending requests follow one rule set: a pending ending
 is cancelled only by Start/Stop or Panic; a variation press while a fill
-plays or waits retargets that fill; `NextVariation` steps to the next main
+plays or waits retargets that fill; a variation press plays the fill
+toward its main only when `fill_on_change` (AUTO FILL, off by default)
+is set, else it switches at the bar line; `FillTo(v)` (R73) always
+plays the fill toward `v` and then Main `v` (the playing main's own fill
+when `v` plays), retargets a fill already playing, only selects `v`
+while stopped, switches at the bar when the style has no fills, and
+keeps a pending ending; `NextVariation` steps to the next main
 the style has; loading a style while running keeps what is pending when
 the new style has it (R13).
 
@@ -1455,6 +1461,9 @@ and publishes an `AppSnapshot` through `ArcSwap` when something changed.
   recalled, by any means). Each `Setlist` carries its file and a
   `revision`, like a bank.
 - **Stage mode**: the `StageMode` action toggles `ui.stage_mode`.
+- **Auto fill**: the `AutoFill` action toggles
+  `config.arranger.fill_on_change` through `set_config`, as `Harmony`
+  toggles the harmony.
 - **Insert effects**: `Command::SetInsert { part, settings }` sanitizes
   the settings, stores them in `config.sound.inserts` (a new revision)
   and sends `RenderCommand::SetInsert`; a `SetConfig` sends one for each
