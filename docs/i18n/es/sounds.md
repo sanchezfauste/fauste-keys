@@ -142,8 +142,8 @@ partes del teclado; las partes del estilo y las canciones MIDI siempre
 tocan tus bibliotecas de sonidos. Los registros guardan el plugin que
 toca una parte y sus ajustes.
 
-Para cambiar el sonido de un plugin, pulsa **Ver** junto al botón de
-sonido de su parte: se abre la ventana del propio plugin (en Linux
+Para cambiar el sonido de un plugin, pulsa **Ver** en la tarjeta de su
+parte en la pantalla: se abre la ventana del propio plugin (en Linux
 funciona a través de X11, que los escritorios Wayland ofrecen). Cambia lo
 que quieras y cierra la ventana, con su botón de cierre o con **Ver** otra
 vez: la parte conserva el cambio, también tras un reinicio. Salir de

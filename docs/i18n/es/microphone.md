@@ -5,12 +5,12 @@ interfaz de audio USB) y elígelo en **Ajustes › Audio › Micrófono**. La
 entrada debe grabar a la frecuencia de muestreo de la aplicación (la del
 dispositivo de audio); si no puede, un mensaje lo indica.
 
-El botón **MIC** de la cabecera activa y desactiva tu voz. Está
+El botón **MIC** de arriba a la derecha activa y desactiva tu voz. Está
 **desactivado cada vez que arranca la aplicación**, para que un micrófono
 olvidado cerca de un altavoz nunca acople por sí solo. Por el mismo
 motivo se desactiva cada vez que eliges otro micrófono o se desenchufa el
 micrófono, y no hace nada mientras no hay ningún micrófono abierto. La
-barrita a su lado muestra el nivel de entrada incluso con la voz
+barrita de su parte inferior muestra el nivel de entrada incluso con la voz
 desactivada: canta y comprueba que se mueve antes de activarla.
 
 Tu voz sale en el centro de la mezcla con el teclado y el estilo, pasa

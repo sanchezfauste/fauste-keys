@@ -5,10 +5,11 @@ los tocas en una actuación, cada uno con una nota (una tonalidad, una
 cejilla, un recordatorio). Con un pedal asignado a «Siguiente canción del
 repertorio», puedes tocar toda la actuación sin tocar el ordenador.
 
-## La línea del repertorio {#the-setlist-line}
+## Las teclas del repertorio {#the-setlist-keys}
 
-Bajo la barra de registros, la línea muestra el repertorio en uso, la
-canción actual entre dos flechas y **Repertorios…**.
+**REPERTORIO**, abajo del ala de interpretación, tiene dos flechas y
+**REPERTORIOS…**; la línea inferior de la pantalla muestra el
+repertorio en uso y su canción actual.
 
 - **◀ / ▶** van a la canción anterior o siguiente. Cada una selecciona el
   banco de la canción y recupera su registro (consulta

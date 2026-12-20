@@ -2,29 +2,33 @@
 
 Un registro guarda toda la configuración del panel en una posición para
 que una sola pulsación la recupere: el estilo y su tempo, la variación
-Principal y las partes silenciadas, el inicio y la parada sincronizados,
+Principal, las partes silenciadas y los faders de las partes, el inicio y la parada sincronizados,
 el acompañamiento activado o no, la transposición, el sonido de cada
 parte del teclado (o el plugin, con sus ajustes, o el órgano de
 drawbars, con sus drawbars), su volumen, octava, activación, efecto de
 inserción (FX) y arpegiador, el punto de división, los acordes de la mano
 izquierda, el modo de acordes, y la reverberación, el chorus y la
 ecualización; y, cuando se guarda con una canción MIDI delante, la
-canción con su proporción de tempo, silencios y solos (consulta
+canción con su proporción de tempo, silencios, solos y faders de los
+canales (consulta
 [Canciones MIDI](songs.md#songs-in-registrations-and-setlists)).
 
-## La barra de registros {#the-registration-bar}
+## Los registros {#the-registrations}
 
-La barra bajo los botones de sección muestra el **banco** seleccionado con
-sus flechas, un botón **+** que añade un banco, un botón por posición (su
-número y su nombre; una posición vacía aparece en gris), **Guardar** y
-**Congelar**.
+**REGISTROS**, en el ala de interpretación a la derecha de la pantalla,
+muestra el nombre del **banco** seleccionado, una tecla por posición en
+dos filas (su número sobre su nombre; una posición vacía aparece en
+gris, y la última recuperada está iluminada), las flechas del banco, una
+tecla **+** que añade un banco, **GUARDAR** y **CONGELAR**. La línea
+superior de la pantalla muestra el último registro recuperado, y su
+línea inferior el banco.
 
 - **Recuperar**: pulsa una posición. Todo lo que guarda se aplica a la
   vez. Mientras el estilo suena, un estilo distinto entra en la siguiente
   barra de compás y el estilo sigue sonando; recuperar nunca lo inicia
   ni lo detiene. Si el archivo de estilo de una posición ya no está, se
   queda el estilo actual y se aplica el resto.
-- **Guardar**: pulsa **Guardar** (se ilumina: modo guardar) y luego una
+- **Guardar**: pulsa **GUARDAR** (se ilumina: modo guardar) y luego una
   posición (o la tecla de su número). Una ventana pide un nombre,
   rellenado con el nombre del estilo; **Guardar** conserva la
   configuración actual en esa posición, reemplazando lo que tenía.
@@ -37,7 +41,7 @@ El número de registros por banco se fija en **Ajustes › Acompañamiento**
 
 ## Congelar {#freeze}
 
-**Congelar** lista las partes de un registro que la recuperación puede
+**CONGELAR** (iluminado mientras haya algo congelado) lista las partes de un registro que la recuperación puede
 dejar como están: *Estilo, tempo y variación* (con las partes
 silenciadas y la canción MIDI), *Sonidos del teclado* (con sus efectos de
 inserción y plugins), *División y modo de acordes*, *Transposición* y
