@@ -190,3 +190,30 @@ fn a_click_on_the_position_seeks_once() {
         .count();
     assert_eq!(seeks, 1);
 }
+
+#[test]
+fn a_song_in_front_shows_its_channels_in_the_bank() {
+    let (mut h, fake) = harness();
+    with_song(&fake);
+    fake.set(|s| {
+        if let Some(song) = s.song.as_mut() {
+            for c in &mut song.channels {
+                c.has_notes = true;
+            }
+        }
+    });
+    h.run_steps(2);
+    let master = h.get_by_label("Master volume").rect();
+    let right2 = h.get_by_label("Right 2 volume").rect();
+    let mut faders: Vec<egui::Rect> = (1..=16)
+        .map(|n| h.get_by_label(&format!("Channel {n} volume")).rect())
+        .collect();
+    faders.sort_by(|a, b| a.left().total_cmp(&b.left()));
+    // All sixteen sit between the keyboard parts and the volumes, in
+    // order, none over another.
+    assert!(faders[0].left() > right2.right(), "{:?}", faders[0]);
+    assert!(faders[15].right() < master.left(), "{:?}", faders[15]);
+    for w in faders.windows(2) {
+        assert!(w[1].left() >= w[0].right(), "{w:?}");
+    }
+}
