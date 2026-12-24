@@ -29,6 +29,8 @@ class P(HTMLParser):
             self.refs.append(a["src"])
         if tag in ("a", "link") and a.get("href"):
             self.refs.append(a["href"])
+        if tag == "a" and "data-asset" in a and a.get("href", "").endswith("/releases/latest"):
+            self.refs.append("!placeholder:" + a["data-asset"])
 
 pages = {}
 for d, _, files in os.walk(out):
@@ -43,6 +45,10 @@ for d, _, files in os.walk(out):
 for page, parser in pages.items():
     rel = os.path.relpath(page, out)
     for ref in parser.refs:
+        if ref.startswith("!placeholder:"):
+            print(f"{rel}: download link not filled in ({ref[13:]})")
+            bad += 1
+            continue
         u = urlsplit(ref)
         if u.scheme or u.netloc or ref.startswith(("mailto:", "javascript:")):
             continue

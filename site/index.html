@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ index.title }}</title>
+<meta name="description" content="{{ attr:index.description }}">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="{{ root }}favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="{{ root }}style.css">
+{{ alternates }}
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./"><img src="{{ root }}favicon.svg" alt="" width="28" height="28"> Fauste Keys</a>
+  <nav aria-label="{{ attr:common.nav }}">
+    <a href="#download">{{ common.nav-download }}</a>
+    <a href="{{ guide }}">{{ common.nav-guide }}</a>
+    <a href="https://github.com/sanchezfauste/fauste-keys">{{ common.nav-source }}</a>
+    {{ menu }}
+  </nav>
+</header>
+
+<main>
+  {{ notice }}
+  <section class="hero">
+    <h1>Fauste Keys</h1>
+    <p class="pitch">{{ index.pitch }}</p>
+    <p class="cta">
+      <a class="button" href="#download">{{ index.cta-download }} <span data-version></span></a>
+      <a class="button secondary" href="{{ guide }}">{{ index.cta-guide }}</a>
+    </p>
+    <img class="shot" src="{{ shot }}" width="1280" height="800"
+         alt="{{ attr:index.shot-alt }}">
+  </section>
+
+  <section aria-labelledby="features">
+    <h2 id="features">{{ index.features }}</h2>
+    <ul class="features">
+      <li><h3>{{ index.styles-title }}</h3>
+        <p>{{ index.styles }}</p></li>
+      <li><h3>{{ index.sounds-title }}</h3>
+        <p>{{ index.sounds }}</p></li>
+      <li><h3>{{ index.organ-title }}</h3>
+        <p>{{ index.organ }}</p></li>
+      <li><h3>{{ index.songs-title }}</h3>
+        <p>{{ index.songs }}</p></li>
+      <li><h3>{{ index.registrations-title }}</h3>
+        <p>{{ index.registrations }}</p></li>
+      <li><h3>{{ index.stage-title }}</h3>
+        <p>{{ index.stage }}</p></li>
+      <li><h3>{{ index.editor-title }}</h3>
+        <p>{{ index.editor }}</p></li>
+      <li><h3>{{ index.record-title }}</h3>
+        <p>{{ index.record }}</p></li>
+      <li><h3>{{ index.control-title }}</h3>
+        <p>{{ index.control }}</p></li>
+      <li><h3>{{ index.survive-title }}</h3>
+        <p>{{ index.survive }}</p></li>
+      <li><h3>{{ index.languages-title }}</h3>
+        <p>{{ index.languages }}</p></li>
+    </ul>
+  </section>
+
+  <section aria-labelledby="download" class="downloads">
+    <h2 id="download">{{ index.download }} <span class="version" data-version></span></h2>
+    <!-- Shown while the latest release has no packages (scripts/site/build.sh). -->
+    <p data-pending>{{ index.pending-before }} <a href="https://github.com/sanchezfauste/fauste-keys#build-from-source">{{ index.pending-link }}</a>{{ index.pending-after }}</p>
+    <!-- downloads -->
+    <p>{{ index.download-intro }}</p>
+
+    <div id="tabs" data-tablist-label="{{ attr:index.os-tabs }}">
+      <section id="dl-windows" data-os="windows" aria-labelledby="h-windows">
+        <h3 id="h-windows">Windows</h3>
+        <p>{{ index.windows-systems }}</p>
+        <ul class="files">
+          <li data-row><a data-asset="\.msi$" href="https://github.com/sanchezfauste/fauste-keys/releases/latest">{{ index.windows-msi }}</a></li>
+          <li data-row><a data-asset="-pc-windows-msvc\.zip$" href="https://github.com/sanchezfauste/fauste-keys/releases/latest">{{ index.windows-zip }}</a></li>
+        </ul>
+        <p><a href="https://github.com/sanchezfauste/fauste-keys/releases/latest">{{ index.all-files }}</a></p>
+      </section>
+
+      <section id="dl-macos" data-os="macos" aria-labelledby="h-macos">
+        <h3 id="h-macos">macOS</h3>
+        <p>{{ index.macos-systems }}</p>
+        <ul class="files">
+          <li data-row><a data-asset="macos-universal\.dmg$" href="https://github.com/sanchezfauste/fauste-keys/releases/latest">{{ index.macos-dmg }}</a></li>
+          <li data-row><a data-asset="x86_64-apple-darwin\.tar\.gz$" href="https://github.com/sanchezfauste/fauste-keys/releases/latest">{{ index.macos-intel }}</a></li>
+          <li data-row><a data-asset="aarch64-apple-darwin\.tar\.gz$" href="https://github.com/sanchezfauste/fauste-keys/releases/latest">{{ index.macos-arm }}</a></li>
+        </ul>
+        <p><a href="https://github.com/sanchezfauste/fauste-keys/releases/latest">{{ index.all-files }}</a></p>
+      </section>
+
+      <section id="dl-linux" data-os="linux" aria-labelledby="h-linux">
+        <h3 id="h-linux">Linux</h3>
+        <p>{{ index.linux-systems }}</p>
+        <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th scope="col">{{ index.architecture }}</th><th scope="col">.deb</th><th scope="col">.rpm</th><th scope="col">AppImage</th><th scope="col">Flatpak</th><th scope="col">.tar.gz</th></tr>
+          </thead>
+          <tbody>
+            <tr data-row>
+              <th scope="row">x86_64</th>
+              <td><a data-asset="_amd64\.deb$" href="https://github.com/sanchezfauste/fauste-keys/releases/latest">.deb</a></td>
+              <td><a data-asset="\.x86_64\.rpm$" href="https://github.com/sanchezfauste/fauste-keys/releases/latest">.rpm</a></td>
+              <td><a data-asset="-x86_64\.AppImage$" href="https://github.com/sanchezfauste/fauste-keys/releases/latest">AppImage</a></td>
+              <td><a data-asset="-x86_64\.flatpak$" href="https://github.com/sanchezfauste/fauste-keys/releases/latest">Flatpak</a></td>
+              <td><a data-asset="-x86_64-unknown-linux-gnu\.tar\.gz$" href="https://github.com/sanchezfauste/fauste-keys/releases/latest">.tar.gz</a></td>
+            </tr>
+            <tr data-row>
+              <th scope="row">aarch64</th>
+              <td><a data-asset="_arm64\.deb$" href="https://github.com/sanchezfauste/fauste-keys/releases/latest">.deb</a></td>
+              <td><a data-asset="\.aarch64\.rpm$" href="https://github.com/sanchezfauste/fauste-keys/releases/latest">.rpm</a></td>
+              <td><a data-asset="-aarch64\.AppImage$" href="https://github.com/sanchezfauste/fauste-keys/releases/latest">AppImage</a></td>
+              <td><a data-asset="-aarch64\.flatpak$" href="https://github.com/sanchezfauste/fauste-keys/releases/latest">Flatpak</a></td>
+              <td><a data-asset="-aarch64-unknown-linux-gnu\.tar\.gz$" href="https://github.com/sanchezfauste/fauste-keys/releases/latest">.tar.gz</a></td>
+            </tr>
+          </tbody>
+        </table>
+        </div>
+        <p><a href="https://github.com/sanchezfauste/fauste-keys/releases/latest">{{ index.all-files }}</a></p>
+      </section>
+    </div>
+
+    <p>{{ index.getting-started-before }}
+    <a href="{{ guide }}getting-started.html">{{ index.getting-started-link }}</a>{{ index.getting-started-after }}</p>
+    <!-- /downloads -->
+  </section>
+</main>
+
+<footer>
+  <p><a href="{{ guide }}" title="{{ attr:other-languages }}">{{ common.nav-guide }}</a>
+  {{ index.footer-guide-languages }} ·
+  <a href="https://github.com/sanchezfauste/fauste-keys">{{ common.footer-repository }}</a> ·
+  <a href="https://github.com/sanchezfauste/fauste-keys/releases">{{ common.footer-releases }}</a> ·
+  <a href="https://github.com/sanchezfauste/fauste-keys/blob/master/LICENSE">{{ common.footer-licence }}</a> ·
+  <a href="https://github.com/sanchezfauste/fauste-keys#disclaimer">{{ common.footer-disclaimer }}</a> ·
+  <a href="privacy.html">{{ common.footer-privacy }}</a></p>
+</footer>
+<script src="{{ root }}site-language.js"></script>
+<script src="{{ root }}landing-language.js"></script>
+<script src="{{ root }}download.js"></script>
+</body>
+</html>

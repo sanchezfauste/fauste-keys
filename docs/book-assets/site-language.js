@@ -1,7 +1,7 @@
-// The language choice of the website: one storage key, so a language chosen
-// on any page of the user guide (language-menu.js) is kept on every other,
-// and one decision for an English page: stay, or go to the visitor's
-// language.
+// The language choice shared by the whole website: the user guide
+// (language-menu.js) and the landing page (site/landing-language.js). One
+// storage key, so a language chosen anywhere is kept everywhere, and one
+// decision for an English page: stay, or go to the visitor's language.
 // Tested by scripts/site/tests/site-language.test.js. Uses no external
 // resources.
 (function (root) {
