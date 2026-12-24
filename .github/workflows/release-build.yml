@@ -31,7 +31,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing release tag or any ref (for example v0.2.0)
+        description: Existing release tag or any ref (for example v0.3.0)
         required: true
         type: string
       dry_run:
@@ -108,6 +108,8 @@ jobs:
         shell: bash
         run: |
           version="${TAG#v}"
+          # Not a version (a dry run of a branch): the one in Cargo.toml.
+          case "${version}" in [0-9]*.[0-9]*.[0-9]*) ;; *) version="" ;; esac
           archive="$(scripts/package-release.sh "${{ matrix.target }}" "${version}" | tail -n1)"
           files=("${archive}")
           case "$RUNNER_OS" in
@@ -175,7 +177,9 @@ jobs:
         id: package
         run: |
           # Assigned first: a failure of the script fails the step.
-          out="$(scripts/package/macos.sh "${TAG#v}")"
+          version="${TAG#v}"
+          case "${version}" in [0-9]*.[0-9]*.[0-9]*) ;; *) version="" ;; esac
+          out="$(scripts/package/macos.sh "${version}")"
           echo "dmg=$(printf '%s\n' "${out}" | tail -n1)" >> "$GITHUB_OUTPUT"
         env:
           TAG: ${{ inputs.tag }}

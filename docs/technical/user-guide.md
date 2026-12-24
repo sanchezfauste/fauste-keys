@@ -36,10 +36,10 @@ by `scripts/site/mdbook.sh`, which downloads the release for the host into
 any `src` or relative `href` that does not resolve inside the site, and on
 a missing `#anchor`.
 
-`pages.yml` builds on pull requests that touch the guide, the interface,
-the locales or the site scripts (build, links and translations checked,
+`pages.yml` builds on pull requests that touch the landing page, its icon,
+the guide, the interface, the locales or the site scripts (build, links and translations checked,
 nothing deployed), and builds and deploys on pushes to `master` that touch
-them. `ci.yml` also runs clippy with the `screenshots` feature on Linux, so
+them and after each release's packages are attached. `ci.yml` also runs clippy with the `screenshots` feature on Linux, so
 any change that stops the scene compiling fails its pull request. One-time setup: Settings → Pages → Source: GitHub Actions.
 The site is served at <https://sanchezfauste.com/fauste-keys/>.
 

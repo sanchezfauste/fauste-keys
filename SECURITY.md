@@ -25,7 +25,8 @@ Fauste Keys is a local desktop application:
   application down, but that process is not a security sandbox: load only
   plugins you trust. Scanning a plugin folder loads the plugins in it.
 - Apart from plugins nothing it reads is executed, and nothing is written
-  outside the application's own folder or a place the user chooses.
+  outside the application's own folder, a private temporary folder (the memory
+  shared with plugin processes) or a place the user chooses.
 - `unsafe` code is forbidden in every crate except `fk-plugins`, which hosts
   the plugins. Dependencies are checked by `cargo deny` (advisories,
   licences, sources) in CI.

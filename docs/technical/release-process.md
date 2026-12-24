@@ -112,9 +112,10 @@ chords, a song plays, a plugin loads, and nothing plays after a restart.
 - **Notices:** `cargo-about` writes `THIRD-PARTY.html` from `about.toml` and
   `about.hbs`. A licence new to the dependencies must be accepted both there
   and in `deny.toml`.
-- **Pinned tools:** appimagetool, flatpak-cargo-generator and cargo-about are
-  downloaded at a fixed version and checked against a SHA-256; bump each
-  with its checksum.
+- **Pinned tools:** the scripts download appimagetool,
+  flatpak-cargo-generator and, for the Flatpak, cargo-about at a fixed
+  version checked against a SHA-256; bump each with its checksum. The other
+  jobs install the current cargo-about and packaging tools.
 
 **Locally:** `scripts/package/linux.sh x86_64-unknown-linux-gnu [version] [deb,rpm,appimage]`,
 `scripts/package/windows.sh x86_64-pc-windows-msvc` (Git Bash) or
@@ -122,7 +123,8 @@ chords, a song plays, a plugin loads, and nothing plays after a restart.
 
 **Dry run:** a pull request that touches the packaging runs `release-build`
 without uploading anything. It can also be started by hand with `dry_run`
-and any ref as `tag`.
+and any ref as `tag` (a ref that is not a version takes the one in
+`Cargo.toml`).
 
 **Rebuilding a release's packages:** Actions → release-build → Run workflow
 with the tag, then Actions → pages → Run workflow. The tag must hold the

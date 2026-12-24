@@ -7,13 +7,15 @@
 | Device callback | set by the backend | real time (cpal's `realtime` feature) | calls the [render](audio-engine.md#the-render), which it only `try_lock`s | **never** |
 | Virtual clock, while there is no device | `fk-virtual-clock` | the highest the system allows | runs the same render at real-time pace | sleeps between blocks |
 | Null output | `fk-null-audio` | normal | paces the `Null` backend | sleeps between blocks |
-| MIDI input, one per port | set by `midir` | set by the system | feeds the `InputHub`, whose short lock only MIDI threads take | that lock |
+| Microphone callback, once a microphone is chosen | set by the backend | real time (cpal's `realtime` feature) | queues the input for the render | **never** |
+| MIDI input, one per port | set by `midir` | set by the system | feeds the `InputHub`, whose short locks it shares with the UI (on-screen and computer keyboards) and the services thread, never with the audio | those locks |
 | MIDI output | `fk-midi-out` | normal | sends what the render and the hub queue to the output port | port I/O |
-| Conductor | `fk-conductor` | normal | owns the application state; commands, assets, snapshots | no |
+| Conductor | `fk-conductor` | normal | owns the application state; commands, assets, snapshots | briefly: it opens audio and microphone streams, starts plugin processes and waits for a plugin's state (up to `STATE_TIMEOUT`), creates recordings and saves the edited style |
 | Loaders | `fk-loader-styles`, `fk-loader-<n>` | normal | parse styles and songs; decode sound libraries | file I/O |
 | Disk streaming | `fk-stream` | normal | fills the rings of [streamed samples](synth.md#disk-streaming) | file I/O |
 | Recorder, while recording | `fk-recorder` | normal | writes the WAV and the MIDI file | file I/O |
 | Plugin scan, plugin end | `fk-plugin-scan`, `fk-plugin-end` | normal | ask helper processes for plugins; wait for a helper to end | yes, by design |
+| Plugin replies, one per helper process | unnamed | normal | reads what the helper prints | yes, by design |
 | Services | `fk-services` | normal | saves, MIDI port rescans, device lists | file I/O |
 | Dialogs | `fk-dialogs` | normal | the native file dialogs | yes, by design |
 | Library | `fk-library` | normal | the [index](library.md), its scan and its searches | file I/O |
@@ -66,6 +68,11 @@ thread and only read there.
 | Conductor → render | `rtrb` queue of `RenderCommand` |
 | Render → conductor | `rtrb` queues of `RenderEvent` and of `Garbage` |
 | Render → MIDI output | `rtrb` queue |
+| Input hub → MIDI output | bounded `crossbeam-channel` (local echo) |
+| Microphone → render | `rtrb` queue of samples |
+| Render → recorder | `rtrb` queues, of the sound and of the MIDI events |
+| Disk streaming ↔ render | the `Rings` of the streamed samples |
+| UI → services, UI → library | `crossbeam-channel` of requests |
 | Conductor → UI and services | an immutable `AppSnapshot` swapped through `arc-swap` |
 | Render → UI | `Telemetry`, atomics |
 | Conductor ↔ loaders | `crossbeam-channel` of jobs and results |

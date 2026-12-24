@@ -52,7 +52,8 @@ release is not signed and notarised, macOS refuses the first start:
   to the message about Fauste Keys and choose **Open Anyway**.
 - macOS 14 and earlier: right-click the app, choose **Open**, then confirm.
 
-macOS asks for permission the first time the microphone is switched on.
+macOS asks for permission when you first choose a microphone in
+**Settings › Audio**.
 
 ### Build from source
 
@@ -312,6 +313,7 @@ window, the library or the registration name window is open (Escape closes it), 
 | System | Folder |
 |---|---|
 | Linux | `~/.local/share/fauste-keys` |
+| Linux, Flatpak | `~/.var/app/com.sanchezfauste.FausteKeys/data/fauste-keys` |
 | Windows | `%APPDATA%\fauste-keys\data` |
 | macOS | `~/Library/Application Support/fauste-keys` |
 
