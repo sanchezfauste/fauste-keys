@@ -8,9 +8,8 @@ hand plays sounds from SF2, SF3 and SFZ libraries.
 
 Download a package for your system from the project's
 [Releases](https://github.com/sanchezfauste/fauste-keys/releases) page.
-Packages come with every release after 0.2.0; until then, or for another
-system, [build it](#build-from-source). Every file has a `.sha256` next to
-it: to check a download, run `sha256sum -c <file>.sha256` on Linux, or
+For another system, [build it from source](#build-from-source). Every file
+has a `.sha256` next to it: to check a download, run `sha256sum -c <file>.sha256` on Linux, or
 `shasum -a 256 -c <file>.sha256` on macOS.
 
 ### Linux

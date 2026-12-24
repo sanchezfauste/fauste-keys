@@ -127,10 +127,8 @@ instrument plugins.
 ## Install
 
 Download a package from
-[Releases](https://github.com/sanchezfauste/fauste-keys/releases). They come
-with every release after 0.2.0; until then,
-[build it from source](#build-from-source). Each file has a `.sha256` next
-to it.
+[Releases](https://github.com/sanchezfauste/fauste-keys/releases). Each file
+has a `.sha256` next to it.
 
 | Platform | Packages |
 |---|---|
