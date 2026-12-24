@@ -12,8 +12,9 @@ mod services;
 pub mod session;
 pub mod ui;
 
-/// The application's identifier: window and data-folder names.
-pub const APP_ID: &str = "fauste-keys";
+/// The application's identifier: the window's app id and the name of the
+/// desktop entry in `packaging/linux`.
+pub const APP_ID: &str = "com.sanchezfauste.FausteKeys";
 
 /// What `main` runs once logging is up: the configuration's warnings go to
 /// the log, the devices are made from the configuration, and the session

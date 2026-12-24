@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Version=1.4
+Name=Fauste Keys
+GenericName=Arranger Keyboard
+GenericName[es]=Teclado arreglista
+Comment=Turn a MIDI keyboard into an arranger with styles, sounds and songs
+Comment[es]=Convierte un teclado MIDI en un arreglista con estilos, sonidos y canciones
+Exec=fauste-keys
+Icon=com.sanchezfauste.FausteKeys
+Terminal=false
+Categories=AudioVideo;Audio;Midi;Music;
+Keywords=arranger;keyboard;midi;style;accompaniment;soundfont;
+Keywords[es]=arreglista;teclado;midi;estilo;acompañamiento;soundfont;
+StartupNotify=true
+StartupWMClass=com.sanchezfauste.FausteKeys

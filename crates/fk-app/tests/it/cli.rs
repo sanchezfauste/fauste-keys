@@ -21,3 +21,17 @@ fn unknown_flag_is_an_error() {
     let e = parse(args(&["--bogus"])).unwrap_err();
     assert!(e.contains("--bogus"), "{e}");
 }
+
+#[test]
+fn the_window_has_the_application_icon() {
+    let icon = fk_app::cli::window_icon().expect("the icon decodes");
+    assert_eq!((icon.width, icon.height), (256, 256));
+}
+
+#[test]
+fn the_app_id_names_the_desktop_entry() {
+    let packaging = concat!(env!("CARGO_MANIFEST_DIR"), "/../../packaging/linux");
+    let entry = std::fs::read_to_string(format!("{packaging}/{}.desktop", fk_app::APP_ID))
+        .expect("a desktop entry named after the app id");
+    assert!(entry.contains(&format!("StartupWMClass={}", fk_app::APP_ID)));
+}

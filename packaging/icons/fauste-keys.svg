@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="1024" height="1024">
+  <defs>
+    <linearGradient id="fk-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2d2a2c"/>
+      <stop offset="1" stop-color="#14161d"/>
+    </linearGradient>
+    <linearGradient id="fk-lit" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f2a962"/>
+      <stop offset="1" stop-color="#e08a3c"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="92" height="92" rx="21" fill="url(#fk-bg)"/>
+  <rect x="4.5" y="4.5" width="91" height="91" rx="20.5" fill="none" stroke="#ffffff" stroke-opacity="0.08"/>
+  <!-- One light per beat, the first one lit. -->
+  <circle cx="24.5" cy="22" r="4" fill="#f2a962"/>
+  <circle cx="41.5" cy="22" r="4" fill="#4a4e5a"/>
+  <circle cx="58.5" cy="22" r="4" fill="#4a4e5a"/>
+  <circle cx="75.5" cy="22" r="4" fill="#4a4e5a"/>
+  <!-- C to F, with the E held. -->
+  <rect x="17" y="34" width="15" height="48" rx="3" fill="#f0eff7"/>
+  <rect x="34" y="34" width="15" height="48" rx="3" fill="#f0eff7"/>
+  <rect x="51" y="34" width="15" height="48" rx="3" fill="url(#fk-lit)"/>
+  <rect x="68" y="34" width="15" height="48" rx="3" fill="#f0eff7"/>
+  <rect x="27.5" y="33" width="11" height="29" rx="2.5" fill="#14161d"/>
+  <rect x="44.5" y="33" width="11" height="29" rx="2.5" fill="#14161d"/>
+</svg>
