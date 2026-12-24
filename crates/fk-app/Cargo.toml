@@ -65,3 +65,81 @@ fk-synth = { workspace = true, features = ["testing"] }
 
 [lints]
 workspace = true
+
+# Linux packages. `scripts/package/linux.sh` stages
+# `dist/staging/` (versioned metainfo, notices) before these run.
+[package.metadata.deb]
+name = "fauste-keys"
+maintainer = "Marc Sánchez Fauste <sanchezfauste@gmail.com>"
+copyright = "Marc Sánchez Fauste"
+extended-description = """\
+Turns a computer and any MIDI keyboard into an arranger keyboard: styles \
+that follow your chords, SF2 and SFZ sound libraries, plugin instruments, \
+MIDI songs with lyrics and score, registrations and setlists."""
+section = "sound"
+priority = "optional"
+# `$auto` sees only linked libraries; the window system ones are loaded at
+# run time (winit, glow), so they are listed by hand.
+depends = "$auto, libxkbcommon0, libegl1 | libgl1, libwayland-client0 | libx11-6"
+recommends = "libasound2-plugins, libwayland-egl1, libxkbcommon-x11-0, libx11-xcb1, libxcursor1, libxi6"
+assets = [
+    ["target/release/fauste-keys", "usr/bin/", "755"],
+    # The app starts it from its own folder for plugins.
+    ["target/release/fauste-keys-plugin-host", "usr/bin/", "755"],
+    ["../../packaging/linux/com.sanchezfauste.FausteKeys.desktop", "usr/share/applications/", "644"],
+    ["../../dist/staging/com.sanchezfauste.FausteKeys.metainfo.xml", "usr/share/metainfo/", "644"],
+    ["../../packaging/icons/fauste-keys.svg", "usr/share/icons/hicolor/scalable/apps/com.sanchezfauste.FausteKeys.svg", "644"],
+    ["../../packaging/icons/fauste-keys-16.png", "usr/share/icons/hicolor/16x16/apps/com.sanchezfauste.FausteKeys.png", "644"],
+    ["../../packaging/icons/fauste-keys-32.png", "usr/share/icons/hicolor/32x32/apps/com.sanchezfauste.FausteKeys.png", "644"],
+    ["../../packaging/icons/fauste-keys-48.png", "usr/share/icons/hicolor/48x48/apps/com.sanchezfauste.FausteKeys.png", "644"],
+    ["../../packaging/icons/fauste-keys-64.png", "usr/share/icons/hicolor/64x64/apps/com.sanchezfauste.FausteKeys.png", "644"],
+    ["../../packaging/icons/fauste-keys-128.png", "usr/share/icons/hicolor/128x128/apps/com.sanchezfauste.FausteKeys.png", "644"],
+    ["../../packaging/icons/fauste-keys-256.png", "usr/share/icons/hicolor/256x256/apps/com.sanchezfauste.FausteKeys.png", "644"],
+    ["../../packaging/icons/fauste-keys-512.png", "usr/share/icons/hicolor/512x512/apps/com.sanchezfauste.FausteKeys.png", "644"],
+    ["../../README.md", "usr/share/doc/fauste-keys/", "644"],
+    ["../../LICENSE", "usr/share/doc/fauste-keys/", "644"],
+    ["../../NOTICE", "usr/share/doc/fauste-keys/", "644"],
+    ["../../dist/staging/THIRD-PARTY.html", "usr/share/doc/fauste-keys/", "644"],
+    ["assets/fonts/OFL.txt", "usr/share/doc/fauste-keys/Inter-OFL.txt", "644"],
+    ["assets/fonts/NotoMusic-OFL.txt", "usr/share/doc/fauste-keys/NotoMusic-OFL.txt", "644"],
+    ["assets/licenses/Phosphor-MIT.txt", "usr/share/doc/fauste-keys/Phosphor-MIT.txt", "644"],
+]
+
+[package.metadata.generate-rpm]
+name = "fauste-keys"
+summary = "Turns a MIDI keyboard into an arranger keyboard"
+license = "GPL-3.0-or-later"
+url = "https://github.com/sanchezfauste/fauste-keys"
+assets = [
+    { source = "target/release/fauste-keys", dest = "/usr/bin/fauste-keys", mode = "755" },
+    { source = "target/release/fauste-keys-plugin-host", dest = "/usr/bin/fauste-keys-plugin-host", mode = "755" },
+    { source = "../../packaging/linux/com.sanchezfauste.FausteKeys.desktop", dest = "/usr/share/applications/com.sanchezfauste.FausteKeys.desktop", mode = "644" },
+    { source = "../../dist/staging/com.sanchezfauste.FausteKeys.metainfo.xml", dest = "/usr/share/metainfo/com.sanchezfauste.FausteKeys.metainfo.xml", mode = "644" },
+    { source = "../../packaging/icons/fauste-keys.svg", dest = "/usr/share/icons/hicolor/scalable/apps/com.sanchezfauste.FausteKeys.svg", mode = "644" },
+    { source = "../../packaging/icons/fauste-keys-16.png", dest = "/usr/share/icons/hicolor/16x16/apps/com.sanchezfauste.FausteKeys.png", mode = "644" },
+    { source = "../../packaging/icons/fauste-keys-32.png", dest = "/usr/share/icons/hicolor/32x32/apps/com.sanchezfauste.FausteKeys.png", mode = "644" },
+    { source = "../../packaging/icons/fauste-keys-48.png", dest = "/usr/share/icons/hicolor/48x48/apps/com.sanchezfauste.FausteKeys.png", mode = "644" },
+    { source = "../../packaging/icons/fauste-keys-64.png", dest = "/usr/share/icons/hicolor/64x64/apps/com.sanchezfauste.FausteKeys.png", mode = "644" },
+    { source = "../../packaging/icons/fauste-keys-128.png", dest = "/usr/share/icons/hicolor/128x128/apps/com.sanchezfauste.FausteKeys.png", mode = "644" },
+    { source = "../../packaging/icons/fauste-keys-256.png", dest = "/usr/share/icons/hicolor/256x256/apps/com.sanchezfauste.FausteKeys.png", mode = "644" },
+    { source = "../../packaging/icons/fauste-keys-512.png", dest = "/usr/share/icons/hicolor/512x512/apps/com.sanchezfauste.FausteKeys.png", mode = "644" },
+    { source = "../../README.md", dest = "/usr/share/doc/fauste-keys/README.md", mode = "644", doc = true },
+    { source = "../../LICENSE", dest = "/usr/share/doc/fauste-keys/LICENSE", mode = "644", doc = true },
+    { source = "../../NOTICE", dest = "/usr/share/doc/fauste-keys/NOTICE", mode = "644", doc = true },
+    { source = "../../dist/staging/THIRD-PARTY.html", dest = "/usr/share/doc/fauste-keys/THIRD-PARTY.html", mode = "644", doc = true },
+    { source = "assets/fonts/OFL.txt", dest = "/usr/share/doc/fauste-keys/Inter-OFL.txt", mode = "644", doc = true },
+    { source = "assets/fonts/NotoMusic-OFL.txt", dest = "/usr/share/doc/fauste-keys/NotoMusic-OFL.txt", mode = "644", doc = true },
+    { source = "assets/licenses/Phosphor-MIT.txt", dest = "/usr/share/doc/fauste-keys/Phosphor-MIT.txt", mode = "644", doc = true },
+]
+
+# Window system libraries loaded at run time, by soname so any distribution
+# resolves them.
+[package.metadata.generate-rpm.requires]
+"libxkbcommon.so.0()(64bit)" = "*"
+"libEGL.so.1()(64bit)" = "*"
+
+[package.metadata.generate-rpm.recommends]
+alsa-plugins-pulseaudio = "*"
+"libwayland-client.so.0()(64bit)" = "*"
+"libxkbcommon-x11.so.0()(64bit)" = "*"
+"libX11-xcb.so.1()(64bit)" = "*"

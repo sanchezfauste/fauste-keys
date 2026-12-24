@@ -81,7 +81,10 @@ cargo +nightly fuzz run --fuzz-dir fuzz sfz                                    #
 scripts/check-commits.sh origin/master                                         # commit subjects vs Conventional Commits
 scripts/site/screenshots.sh --out /tmp/shots                                   # take the README and guide screenshots to look at a change (needs a GPU or Mesa's lavapipe); docs/images is the workflow's
 scripts/site/compare-screenshots.sh /tmp/shots                                 # which screenshots really changed against docs/images
-scripts/site/build.sh && scripts/site/check-links.sh target/site && scripts/site/check-translations.sh target/site   # build and check the website (the guide in every language)
+scripts/site/build.sh && scripts/site/check-links.sh target/site && scripts/site/check-translations.sh target/site   # build and check the website (the landing page and the guide in every language)
+python3 -m unittest discover -s scripts/site/tests -p 'test_*.py' && node --test 'scripts/site/tests/*.test.js'   # the site scripts' tests
+python3 scripts/site/landing.py hash                                           # the [source-hash] of site/locales/en.toml, for its translations
+scripts/package/linux.sh x86_64-unknown-linux-gnu                              # build the archive, .deb, .rpm and AppImage into dist/
 python3 scripts/site/guide.py changed                                          # English guide pages changed since each translation
 ```
 
@@ -160,7 +163,8 @@ locally.
 A change is not done until everything that describes it says the same:
 `README.md`, the user guide in `docs/user/` (the translations in
 `docs/i18n/` are regenerated before a release, see
-`docs/technical/user-guide.md`), the technical docs in
+`docs/technical/user-guide.md`), the landing page in `site/` (every
+`site/locales` file in the same change), the technical docs in
 `docs/technical/`, the spec when behaviour changes, the plan, this file
 when the workflow, commands or layout change, and UI strings in every
 locale file.
@@ -202,8 +206,10 @@ locale file.
 | `docs/i18n`, `docs/images`, `docs/book.toml`, `docs/book-assets` | The guide's AI translations, its screenshots, and the mdBook set-up with the language menu |
 | `test-data/` | Local corpora for opt-in tests (git-ignored except its README) |
 | `fuzz/` | cargo-fuzz targets (`smf`, `style`, `sf2`, `sfz`), a workspace of their own built with nightly |
-| `.github/` | CI (`ci.yml`: fmt, clippy and tests on Linux, Windows and macOS, cargo-deny, the fuzz build), `commits.yml` (Conventional Commits for PR titles and commits), `release-please.yml`, nightly `fuzz.yml`, `pages.yml` (the website on GitHub Pages), `screenshots.yml` (a pull request when the screenshots change), Dependabot, the PR and issue templates, `actions/apt-install` (cached Ubuntu packages) |
-| `scripts/` | `check-commits.sh`; `site/`: the screenshots, the website build and its checks (see `docs/technical/user-guide.md`) |
+| `.github/` | CI (`ci.yml`: fmt, clippy and tests on Linux, Windows and macOS, cargo-deny, the fuzz build, the Linux packages on the release image, the release version bump), `commits.yml` (Conventional Commits for PR titles and commits), `release-please.yml`, `release-build.yml` (the packages of a release; a dry run on pull requests that touch them), nightly `fuzz.yml`, `pages.yml` (the website on GitHub Pages), `screenshots.yml` (a pull request when the screenshots change), Dependabot, the PR and issue templates, `actions/apt-install` (cached Ubuntu packages) |
+| `site/` | The landing page and the privacy policy, with their texts in `site/locales` |
+| `packaging/` | Icons, desktop entry, AppStream metainfo, macOS, Windows and Flatpak packaging files |
+| `scripts/` | `check-*.sh` (commit subjects, start-up libraries, the Windows GUI subsystem, the release bump); `package-release.sh` and `package/` (the release packages, see `docs/technical/release-process.md`); `site/`: the screenshots, the website build and its checks (see `docs/technical/user-guide.md`) |
 
 ## Testing notes
 

@@ -1,13 +1,15 @@
 # The user guide, its translations and the website
 
-The user guide in [`docs/user`](../user/README.md) is an
+The website is a landing page with a privacy policy ([`site/`](../../site))
+and the user guide in [`docs/user`](../user/README.md), an
 [mdBook](https://rust-lang.github.io/mdBook/), published on GitHub Pages
-with its translations and with screenshots taken from the real interface
+with their translations and with screenshots taken from the real interface
 in each language. This page describes how.
 
 | Path | Content |
 |---|---|
 | `docs/user/` | The English guide: the only source; `SUMMARY.md` is the book's table of contents |
+| `site/` | The landing page and the privacy policy: templates, styles and scripts; `site/locales/<lang>.toml` holds their texts |
 | `docs/i18n/<lang>/` | A translation, generated with AI, with `translation.toml` |
 | `docs/images/` | The English screenshots: `main-screen.png` (README and guide) and `guide/*.png` |
 | `docs/book.toml`, `docs/book-assets/` | The book's settings, the language menu and the AI notice |
@@ -24,7 +26,8 @@ in each language. This page describes how.
   `/guide/<lang>/`;
 - `/images/`: the screenshots (`docs/images`, or the ones taken for the
   build; see below);
-- `/index.html`: a start page that opens the guide.
+- `/` and `/privacy.html`: the landing page and the privacy policy, and
+  each translation under `/<lang>/`.
 
 It refuses to replace a folder it did not build (outside the repository)
 or anything in the repository but `target/…` and `_site`. mdBook is pinned
@@ -33,12 +36,32 @@ by `scripts/site/mdbook.sh`, which downloads the release for the host into
 any `src` or relative `href` that does not resolve inside the site, and on
 a missing `#anchor`.
 
-`pages.yml` builds on pull requests that touch the guide, the interface,
-the locales or the site scripts (build, links and translations checked,
+`pages.yml` builds on pull requests that touch the landing page, its icon,
+the guide, the interface, the locales or the site scripts (build, links and translations checked,
 nothing deployed), and builds and deploys on pushes to `master` that touch
-them. `ci.yml` also runs clippy with the `screenshots` feature on Linux, so
+them and after each release's packages are attached. `ci.yml` also runs clippy with the `screenshots` feature on Linux, so
 any change that stops the scene compiling fails its pull request. One-time setup: Settings → Pages → Source: GitHub Actions.
 The site is served at <https://sanchezfauste.com/fauste-keys/>.
+
+### The landing page
+
+- **Texts:** `site/index.html` and `site/privacy.html` are templates;
+  `scripts/site/landing.py` fills `{{ table.key }}` from
+  `site/locales/<lang>.toml`. `en.toml` is the only source. Each translation
+  records, in `[source-hash]`, the hash of the English texts it was made
+  from (`python3 scripts/site/landing.py hash`).
+- **The rule:** unlike the guide, these translations never lag behind: a
+  pull request that changes `en.toml` updates every translation with it, and
+  `check-translations.sh` fails otherwise. A new guide language needs its
+  file in `site/locales`.
+- **Downloads:** `build.sh` links each package of the latest release (from
+  `gh release view`, or the file named by `FK_RELEASE_JSON`) by the pattern
+  in `data-asset`. A row without packages is left out. A release that has
+  none shows a note that points at building from source. The
+  [release](release-process.md) rebuilds the site once its packages are
+  attached.
+- **The language** is shared with the guide (see "The visitor's language"
+  below).
 
 ## The screenshots
 
@@ -138,7 +161,7 @@ building.
   decides. Choosing a language in the menu, or the notice's link to
   English, stores the choice. Translated pages never redirect, and nothing
   moves without JavaScript. The decision is unit-tested with
-  `node --test scripts/site/tests/site-language.test.js`.
+  `node --test 'scripts/site/tests/*.test.js'`.
 - **The build:** `scripts/site/guide.py build` copies `docs/` to a staging
   folder, writes `book-assets/languages.js` for each book, and runs mdBook
   with `src`, `language` and `title` overridden (`MDBOOK_BOOK__…`

@@ -37,3 +37,9 @@ pub fn usage() -> String {
         env!("CARGO_PKG_VERSION")
     )
 }
+
+/// The application icon, for the window and the task bar.
+pub fn window_icon() -> Option<egui::IconData> {
+    const PNG: &[u8] = include_bytes!("../../../packaging/icons/fauste-keys-256.png");
+    eframe::icon_data::from_png_bytes(PNG).ok()
+}

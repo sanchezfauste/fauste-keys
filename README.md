@@ -1,19 +1,24 @@
+<p align="center">
+  <img src="packaging/icons/fauste-keys-128.png" alt="Fauste Keys icon" width="128" height="128">
+</p>
+
 <h1 align="center">Fauste Keys</h1>
 
 <p align="center"><strong>An arranger keyboard on your computer: styles that follow your chords, layered sounds, MIDI songs with lyrics.</strong></p>
 
 <p align="center">
+  <a href="https://github.com/sanchezfauste/fauste-keys/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/sanchezfauste/fauste-keys?display_name=tag&sort=semver"></a>
   <a href="https://github.com/sanchezfauste/fauste-keys/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/sanchezfauste/fauste-keys/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="Licence: GPL-3.0-or-later" src="https://img.shields.io/badge/licence-GPL--3.0--or--later-blue.svg"></a>
   <img alt="Platforms: Linux, Windows, macOS" src="https://img.shields.io/badge/platforms-Linux%20%7C%20Windows%20%7C%20macOS-lightgrey.svg">
 </p>
 
 <p align="center">
+  <a href="https://github.com/sanchezfauste/fauste-keys/releases/latest"><strong>Download</strong></a>
+  &middot;
+  <a href="https://sanchezfauste.com/fauste-keys/"><strong>Website</strong></a>
+  &middot;
   <a href="https://sanchezfauste.com/fauste-keys/guide/"><strong>User guide</strong></a>
-  &middot;
-  <a href="docs/technical/README.md"><strong>Technical documentation</strong></a>
-  &middot;
-  <a href="docs/superpowers/specs/2026-12-08-fauste-keys-design.md"><strong>Design spec</strong></a>
 </p>
 
 **Fauste Keys** is a desktop application for Linux, Windows and macOS,
@@ -37,7 +42,7 @@ The user guide is in English, with an AI translation into Español.
 
 ## Contents
 
-[Features](#features) · [Platform support](#platform-support) · [Build from source](#build-from-source) · [Develop](#develop) · [How it is built](#how-it-is-built) · [Versioning and releases](#versioning-and-releases) · [Roadmap](#roadmap) · [Documentation](#documentation) · [Working with AI agents](#working-with-ai-agents) · [Disclaimer](#disclaimer) · [Licence](#licence)
+[Features](#features) · [Platform support](#platform-support) · [Install](#install) · [Build from source](#build-from-source) · [Develop](#develop) · [How it is built](#how-it-is-built) · [Versioning and releases](#versioning-and-releases) · [Roadmap](#roadmap) · [Documentation](#documentation) · [Working with AI agents](#working-with-ai-agents) · [Contributing](#contributing) · [Security](#security) · [Disclaimer](#disclaimer) · [Licence](#licence)
 
 ## Features
 
@@ -105,9 +110,9 @@ The user guide is in English, with an AI translation into Español.
 
 | OS | Audio | MIDI |
 |---|---|---|
-| Linux (x86-64) | ALSA (PipeWire and PulseAudio desktops through their ALSA plugin) | ALSA sequencer |
+| Linux (x86-64, ARM64) | ALSA (PipeWire and PulseAudio desktops through their ALSA plugin) | ALSA sequencer |
 | Windows 10/11 (x86-64) | WASAPI | Windows MIDI |
-| macOS (Apple silicon) | Core Audio | Core MIDI |
+| macOS (Intel, Apple silicon) | Core Audio | Core MIDI |
 
 MIDI ports are found as they are plugged in. With no audio device the
 app keeps running on a virtual clock and picks the device up when it
@@ -119,11 +124,30 @@ Standard MIDI Files with a `CASM` chord table), Standard MIDI Files
 instruments with WAV, FLAC and Ogg Vorbis samples, and CLAP and VST3
 instrument plugins.
 
+## Install
+
+Download a package from
+[Releases](https://github.com/sanchezfauste/fauste-keys/releases). Each file
+has a `.sha256` next to it.
+
+| Platform | Packages |
+|---|---|
+| Debian, Ubuntu | `fauste-keys_<version>_amd64.deb` / `_arm64.deb`: `sudo apt install ./fauste-keys_*.deb` |
+| Fedora, openSUSE | `fauste-keys-<version>-1.x86_64.rpm` / `.aarch64.rpm`: `sudo dnf install ./fauste-keys-*.rpm` |
+| Any Linux | `fauste-keys-<version>-x86_64.AppImage` / `-aarch64.AppImage`, or the Flatpak bundle `fauste-keys-<version>-x86_64.flatpak` |
+| Windows | `fauste-keys-<version>-x86_64-pc-windows-msvc.msi` |
+| macOS | `fauste-keys-<version>-macos-universal.dmg` (Apple silicon and Intel) |
+| All | Portable archives (`.tar.gz`, `.zip`) per target |
+
+See [getting started](docs/user/getting-started.md#install) for installing,
+updating and removing each one, and for the first start of unsigned builds
+on macOS and Windows.
+
 ## Build from source
 
-There are no packages yet. The toolchain is pinned in
-`rust-toolchain.toml` (Rust 1.98.1, edition 2024). Install
-[rustup](https://rustup.rs); it picks the right version by itself.
+The toolchain is pinned in `rust-toolchain.toml` (Rust 1.98.1, edition
+2024). Install [rustup](https://rustup.rs); it picks the right version by
+itself.
 
 ### Linux
 
@@ -193,7 +217,8 @@ cargo test -p fk-engine --test it conductor::          # one test file
 cargo deny check                                       # licences, advisories, sources
 RUST_LOG=debug cargo run -p fk-app                     # verbose logs
 scripts/site/screenshots.sh                            # retake the README and guide screenshots
-scripts/site/build.sh                                  # build the website (the guide in every language) into target/site
+scripts/site/build.sh                                  # build the website (landing page and guide) into target/site
+scripts/package/linux.sh x86_64-unknown-linux-gnu      # build the Linux packages into dist/
 git config core.hooksPath .githooks                    # enable the Conventional Commits hook
 ```
 
@@ -252,9 +277,13 @@ Details are in the [technical documentation](docs/technical/README.md).
   [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)
   (`feat(engine): …`, `fix(app): …`, `docs: …`).
 - [release-please](https://github.com/googleapis/release-please) keeps a
-  release PR that bumps the version and writes the changelog. Merging it
-  tags `vX.Y.Z` and publishes the GitHub release; release binaries and
-  packages come later.
+  release PR that bumps the version and writes the
+  [changelog](CHANGELOG.md).
+- Merging the release PR tags `vX.Y.Z`, publishes the GitHub release, and
+  attaches packages for Linux (x86-64, ARM64), Windows (x86-64) and macOS
+  (Intel, Apple silicon), with checksums and third-party licence notices.
+
+See [Release process](docs/technical/release-process.md).
 
 ## Roadmap
 
@@ -305,6 +334,14 @@ Code (`/plugin` → *superpowers*). Use them as follows:
 | After a plan | `superpowers:requesting-code-review` | A fresh reviewer on the most capable model reviews the whole branch |
 | Handling review findings | `superpowers:receiving-code-review` | Verify each finding, then fix it test-first |
 | Finishing | `superpowers:finishing-a-development-branch` | Green suite, then a pull request |
+
+## Contributing
+
+Issues and pull requests are welcome: see [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
+## Security
+
+Report vulnerabilities privately: see [`SECURITY.md`](SECURITY.md).
 
 ## Disclaimer
 

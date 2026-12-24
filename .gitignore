@@ -23,3 +23,8 @@
 /fuzz/coverage
 _site/
 __pycache__/
+
+# Release packages (scripts/package*)
+/dist
+/packaging/flatpak/cargo-sources.json
+/packaging/flatpak/THIRD-PARTY.html

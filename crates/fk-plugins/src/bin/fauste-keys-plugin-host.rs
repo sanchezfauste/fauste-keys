@@ -2,6 +2,10 @@
 //! plugin that crashes or stalls never takes the app or its audio down.
 //! See `fk_plugins::client` for the protocol.
 
+// The app starts it on Windows: as a console program each plugin would open
+// a console window.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;

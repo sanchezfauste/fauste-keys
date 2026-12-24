@@ -74,12 +74,15 @@ fn run() -> Result<(), String> {
         clock: ClockMode::Thread,
     });
     let controller = Arc::new(session.controller());
-    let viewport = egui::ViewportBuilder::default()
+    let mut viewport = egui::ViewportBuilder::default()
         .with_title(i18n.tr("app-name"))
         // Matches the desktop entry, so the window gets its icon and name.
         .with_app_id(APP_ID)
         .with_inner_size([1280.0, 800.0])
         .with_min_inner_size([960.0, 640.0]);
+    if let Some(icon) = cli::window_icon() {
+        viewport = viewport.with_icon(icon);
+    }
     let options = eframe::NativeOptions {
         viewport,
         // The window's size and position come back at the next start.

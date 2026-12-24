@@ -4,10 +4,59 @@ Fauste Keys turns a computer and a MIDI keyboard into an arranger: the
 left hand plays chords, a style plays the accompaniment, and the right
 hand plays sounds from SF2, SF3 and SFZ libraries.
 
-## Build and run
+## Install
 
-Fauste Keys is in early development and has no packages yet. With a
-Rust toolchain (1.98 or newer):
+Download a package for your system from the project's
+[Releases](https://github.com/sanchezfauste/fauste-keys/releases) page.
+For another system, [build it from source](#build-from-source). Every file
+has a `.sha256` next to it: to check a download, run `sha256sum -c <file>.sha256` on Linux, or
+`shasum -a 256 -c <file>.sha256` on macOS.
+
+### Linux
+
+| Package | Install | Update | Remove |
+|---|---|---|---|
+| `.deb` (Debian, Ubuntu) | `sudo apt install ./fauste-keys_<version>_amd64.deb` | install the newer `.deb` the same way | `sudo apt remove fauste-keys` |
+| `.rpm` (Fedora, openSUSE) | `sudo dnf install ./fauste-keys-<version>-1.x86_64.rpm` | install the newer `.rpm` | `sudo dnf remove fauste-keys` |
+| AppImage (any distribution) | `chmod +x fauste-keys-<version>-x86_64.AppImage`, then run it | replace the file | delete the file |
+| Flatpak bundle | `flatpak install --user fauste-keys-<version>-x86_64.flatpak` | install the newer bundle | `flatpak uninstall com.sanchezfauste.FausteKeys` |
+| Archive | extract it and run `fauste-keys` | extract the newer one | delete the folder |
+
+- **ARM64:** the `.deb`, the `.rpm`, the AppImage and the archive also come
+  for ARM64 (`arm64` or `aarch64` in the name).
+- **AppImage:** if it does not start because FUSE is missing, run it with
+  `--appimage-extract-and-run`.
+- **Flatpak:** the bundle needs the freedesktop runtime from Flathub (`flatpak
+  remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo`).
+  It reads the files in your home folder, but not the plugins and
+  SoundFonts installed with the system: use another package for those.
+
+### Windows
+
+Run `fauste-keys-<version>-x86_64-pc-windows-msvc.msi`. It installs for all
+users under *Program Files* and adds a Start menu entry. A newer installer
+replaces the installed version; **Settings → Apps** removes it. If the
+release is not signed, SmartScreen warns about an unknown publisher: choose
+**More info → Run anyway**. The `.zip` is a portable alternative: extract it
+all and run `fauste-keys.exe`.
+
+### macOS
+
+Open `fauste-keys-<version>-macos-universal.dmg` and drag **Fauste Keys** to
+**Applications**. The same app runs on Apple silicon and Intel (macOS 11 or
+later). Update it the same way; to remove it, move it to the Bin. If the
+release is not signed and notarised, macOS refuses the first start:
+
+- macOS 15 and later: open **System Settings → Privacy & Security**, scroll
+  to the message about Fauste Keys and choose **Open Anyway**.
+- macOS 14 and earlier: right-click the app, choose **Open**, then confirm.
+
+macOS asks for permission when you first choose a microphone in
+**Settings › Audio**.
+
+### Build from source
+
+With a Rust toolchain (1.98 or newer):
 
 ```sh
 cargo build --release --workspace
@@ -15,7 +64,8 @@ cargo run --release -p fk-app
 ```
 
 The first command also builds `fauste-keys-plugin-host`, the helper that
-runs CLAP and VST3 plugins, next to the app; without it, plugin instruments do not
+runs CLAP and VST3 plugins, next to the app (keep the two together; every
+package has both); without it, plugin instruments do not
 start (everything else works).
 
 On Linux the build needs the ALSA development package (`libasound2-dev`
@@ -262,6 +312,7 @@ window, the library or the registration name window is open (Escape closes it), 
 | System | Folder |
 |---|---|
 | Linux | `~/.local/share/fauste-keys` |
+| Linux, Flatpak | `~/.var/app/com.sanchezfauste.FausteKeys/data/fauste-keys` |
 | Windows | `%APPDATA%\fauste-keys\data` |
 | macOS | `~/Library/Application Support/fauste-keys` |
 

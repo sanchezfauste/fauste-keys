@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.sanchezfauste.FausteKeys</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Fauste Keys</name>
+  <summary>Turn a MIDI keyboard into an arranger keyboard</summary>
+  <summary xml:lang="es">Convierte un teclado MIDI en un teclado arreglista</summary>
+  <developer id="com.sanchezfauste">
+    <name>Marc Sánchez Fauste</name>
+  </developer>
+  <description>
+    <p>
+      Fauste Keys turns a computer and any MIDI keyboard into an arranger
+      keyboard: the left hand plays chords, an automatic accompaniment built
+      from style files follows them, and the right hand plays layered sounds
+      from your own sound libraries.
+    </p>
+    <ul>
+      <li>Styles with intros, mains, fills and endings that follow your chords, and an editor to make them</li>
+      <li>SF2, SF3 and SFZ sound libraries, a drawbar organ, and CLAP and VST3 instruments</li>
+      <li>MIDI songs with lyrics and a written score</li>
+      <li>Registrations, setlists and a stage view for live performance</li>
+      <li>Keeps time when the audio device is lost, and plays nothing by itself after a crash</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">com.sanchezfauste.FausteKeys.desktop</launchable>
+  <url type="homepage">https://sanchezfauste.com/fauste-keys/</url>
+  <url type="bugtracker">https://github.com/sanchezfauste/fauste-keys/issues</url>
+  <url type="help">https://sanchezfauste.com/fauste-keys/guide/</url>
+  <!-- The stores show these; docs/images is kept current by the screenshots workflow. -->
+  <screenshots>
+    <screenshot type="default">
+      <caption>The main screen: styles, the display, registrations and the keyboard</caption>
+      <image>https://raw.githubusercontent.com/sanchezfauste/fauste-keys/master/docs/images/main-screen.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The stage view</caption>
+      <image>https://raw.githubusercontent.com/sanchezfauste/fauste-keys/master/docs/images/guide/stage.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The style editor</caption>
+      <image>https://raw.githubusercontent.com/sanchezfauste/fauste-keys/master/docs/images/guide/style-editor.png</image>
+    </screenshot>
+  </screenshots>
+  <!-- The theme's accent (light scheme) and background (dark scheme). -->
+  <branding>
+    <color type="primary" scheme_preference="light">#e08a3c</color>
+    <color type="primary" scheme_preference="dark">#14161d</color>
+  </branding>
+  <recommends>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </recommends>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Audio</category>
+  </categories>
+  <provides>
+    <binary>fauste-keys</binary>
+    <binary>fauste-keys-plugin-host</binary>
+  </provides>
+  <content_rating type="oars-1.1"/>
+  <!-- <releases> is added by scripts/package/metainfo.sh with the version being packaged. -->
+</component>

@@ -1,13 +1,17 @@
 name: pages
 
-# Builds the website (the user guide in docs/user, with its translations in
-# docs/i18n, as mdBooks) and deploys it to GitHub Pages. The screenshots of
-# the guide are taken in the app, in English and in every guide language,
-# each time the site is built (never committed; the committed English set in
-# docs/images is kept up to date by screenshots.yml).
-#   - push to master touching the guide, the interface or its strings:
+# Builds the website (the landing page in site/ and the user guide in
+# docs/user, with its translations in docs/i18n, as mdBooks) and deploys it to
+# GitHub Pages. The landing page's download links are filled from the latest
+# release. The screenshots of the guide are taken in the app, in English and
+# in every guide language, each time the site is built (never committed; the
+# committed English set in docs/images is kept up to date by screenshots.yml).
+#   - push to master touching the site, the guide, the interface or its strings:
 #     build and deploy;
 #   - pull requests touching them: build, check links and translations only;
+#   - release-please calls this workflow after its release build, because
+#     releases created with GITHUB_TOKEN trigger no other workflow, so the
+#     links point at the new release;
 #   - workflow_dispatch: a manual rebuild.
 # One-time setup: Settings → Pages → Source: GitHub Actions.
 
@@ -21,6 +25,8 @@ on:
       - docs/images/**
       - docs/book.toml
       - scripts/site/**
+      - site/**
+      - packaging/icons/fauste-keys.svg
       - crates/fk-app/src/ui/**
       - crates/fk-app/locales/**
       - crates/fk-app/tests/it/screenshots.rs
@@ -33,10 +39,13 @@ on:
       - docs/images/**
       - docs/book.toml
       - scripts/site/**
+      - site/**
+      - packaging/icons/fauste-keys.svg
       - crates/fk-app/src/ui/**
       - crates/fk-app/locales/**
       - crates/fk-app/tests/it/screenshots.rs
       - .github/workflows/pages.yml
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -65,7 +74,7 @@ jobs:
       - name: Test the site scripts
         run: |
           python3 -m unittest discover -s scripts/site/tests -p 'test_*.py'
-          node --test scripts/site/tests/site-language.test.js
+          node --test 'scripts/site/tests/*.test.js'
       # The screenshots are rendered off screen with wgpu; Mesa's lavapipe
       # is the Vulkan driver on a runner without a GPU.
       - name: Install the screenshot tools
@@ -93,6 +102,7 @@ jobs:
       - name: Build the site
         run: scripts/site/build.sh _site
         env:
+          GH_TOKEN: ${{ github.token }}
           FK_SHOTS_DIR: ${{ runner.temp }}/shots
       - name: Check links
         run: scripts/site/check-links.sh _site

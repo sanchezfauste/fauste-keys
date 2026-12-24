@@ -20,8 +20,9 @@ env:
 jobs:
   changes:
     name: changes
-    # A pull request that changes only documentation skips the Rust steps
-    # below. Pushes to master run everything, and so does a pull request
+    # A pull request that changes only documentation (the guide, the site,
+    # Markdown files) skips the Rust steps below; the pages workflow still
+    # checks the guide and the site. Pushes to master run everything, and so does a pull request
     # when the filter fails (the jobs test for 'false').
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -44,6 +45,8 @@ jobs:
               - '!*.md'
               - '!.github/**/*.md'
               - '!crates/**/*.md'
+              - '!site/**'
+              - '!scripts/site/**'
 
   test:
     name: test (${{ matrix.os }})
@@ -83,6 +86,42 @@ jobs:
         if: env.CODE == 'true' && runner.os == 'Linux'
       - run: cargo test --workspace --locked --no-fail-fast
         if: env.CODE == 'true'
+      # The packaging check for the Windows GUI subsystem, on the shells
+      # that run it (Git Bash on the Windows release runner).
+      - name: Self-test the Windows GUI subsystem check
+        if: env.CODE == 'true' && runner.os != 'macOS'
+        run: scripts/check-windows-gui.sh --self-test
+        shell: bash
+
+  release-baseline:
+    name: release build and Linux packages on the release image
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    # The Linux archives and packages are built on ubuntu-22.04 (the oldest
+    # glibc they support). This builds them all as a release would, which
+    # catches a dependency that needs newer system packages, a library the
+    # binary would need just to start, and broken package metadata.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/apt-install
+        with:
+          packages: pkg-config libasound2-dev desktop-file-utils appstream
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about,cargo-binstall
+      - run: cargo binstall -y --locked cargo-deb cargo-generate-rpm
+      - name: Validate the desktop entry and AppStream metadata
+        run: |
+          desktop-file-validate packaging/linux/com.sanchezfauste.FausteKeys.desktop
+          scripts/package/metainfo.sh 0.0.0 metainfo.xml
+          appstreamcli validate --no-net metainfo.xml
+      - name: Build the archive and the packages
+        run: scripts/package/linux.sh x86_64-unknown-linux-gnu
 
   deny:
     runs-on: ubuntu-latest
@@ -90,6 +129,21 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: EmbarkStudios/cargo-deny-action@v2
+
+  release-config:
+    name: release bump keeps --locked builds working
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - run: scripts/check-release-bump.sh
 
   fuzz-build:
     name: fuzz targets build
