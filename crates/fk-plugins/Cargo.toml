@@ -16,8 +16,9 @@ vst3.workspace = true
 libloading.workspace = true
 memmap2.workspace = true
 # The helper's audio thread asks for real-time priority (no D-Bus: on
-# Linux without it, the request fails and the thread keeps its priority).
-audio_thread_priority = { version = "0.35", default-features = false }
+# Linux it asks the kernel for SCHED_FIFO, which needs an RTPRIO limit or
+# CAP_SYS_NICE; without them the thread keeps its priority).
+audio_thread_priority = { version = "0.38", default-features = false }
 # The helper's window for a plugin's view (X11 on Linux, through XWayland).
 winit = { workspace = true, features = ["rwh_06", "x11"] }
 
