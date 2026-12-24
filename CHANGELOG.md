@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.3.0](https://github.com/sanchezfauste/fauste-keys/compare/v0.2.0...v0.3.0) (2026-12-24)
+
+
+### Features
+
+* add a landing page and a privacy policy to the website ([11d89c7](https://github.com/sanchezfauste/fauste-keys/commit/11d89c76ff2e10791a722f55c22e6021b5ecc33e))
+* **app:** give the window an icon and its desktop entry's id ([079961d](https://github.com/sanchezfauste/fauste-keys/commit/079961d9d80b46f30df0dd336dc0d3436f919dd4))
+* build packages for every release ([550b198](https://github.com/sanchezfauste/fauste-keys/commit/550b19862a7b81651c28967ef4127d1dc76586fa))
+* release packages, a landing page and the missing docs ([4a3a43c](https://github.com/sanchezfauste/fauste-keys/commit/4a3a43cfe626196b3777d3641b84330f0024a91f))
+
+
+### Documentation
+
+* correct the privacy, security and thread descriptions ([9b387ae](https://github.com/sanchezfauste/fauste-keys/commit/9b387aef470b09c9d36d14361be55be6b504f726))
+* **plugins:** say how the helper gets real-time priority on Linux ([e2d2ab4](https://github.com/sanchezfauste/fauste-keys/commit/e2d2ab4299a7183854a5306b3e2549a2a64bd26f))
+* retake screenshots ([eaafe87](https://github.com/sanchezfauste/fauste-keys/commit/eaafe87874c2c635828e110d8065ce0aa47504b9))
+* retake screenshots ([446d853](https://github.com/sanchezfauste/fauste-keys/commit/446d8537b7992490b326703340bc15aa89b860c3))
+* split the technical docs and add the missing guides ([79558f9](https://github.com/sanchezfauste/fauste-keys/commit/79558f9b65682139d00927b9c08662748b006cf8))
+* **user:** point straight at the release packages ([a6b9778](https://github.com/sanchezfauste/fauste-keys/commit/a6b97780415d85d1502f2123e86f97405bbd6102))
+* **user:** regenerate the Spanish guide ([40dc287](https://github.com/sanchezfauste/fauste-keys/commit/40dc28776f0ddbc8c5d6c1fa12e488889142759a))
+* **user:** regenerate the Spanish guide ([ea77893](https://github.com/sanchezfauste/fauste-keys/commit/ea77893470b36525c7e9bb6c56fd1daa8beb2a8c))
+
+
+### Build System
+
+* **deps:** Bump audio_thread_priority from 0.35.1 to 0.38.0 ([920f116](https://github.com/sanchezfauste/fauste-keys/commit/920f116dc228cf629006f8c64bc43671fa40d9c8))
+* **deps:** Bump audio_thread_priority from 0.35.1 to 0.38.0 ([8284796](https://github.com/sanchezfauste/fauste-keys/commit/8284796c580def38a1d1dd2a1da00783c77614f1))
+* **deps:** Bump the cargo-patch group with 3 updates ([186bd6a](https://github.com/sanchezfauste/fauste-keys/commit/186bd6a4cce3bb7d10d1aaed1e13f25923be5868))
+* **deps:** Bump the cargo-patch group with 3 updates ([ec1000e](https://github.com/sanchezfauste/fauste-keys/commit/ec1000e1fb5d447fcedfb63bcc97978732db57b6))
+
 ## [0.2.0](https://github.com/sanchezfauste/fauste-keys/compare/v0.1.0...v0.2.0) (2026-12-20)
 
 
