@@ -5,10 +5,65 @@ arreglista: la mano izquierda toca acordes, un estilo toca el
 acompañamiento y la mano derecha toca sonidos de bibliotecas SF2, SF3 y
 SFZ.
 
-## Compilar y ejecutar {#build-and-run}
+## Instalar {#install}
 
-Fauste Keys está en una fase temprana de desarrollo y todavía no tiene
-paquetes. Con una cadena de herramientas de Rust (1.98 o posterior):
+Descarga un paquete para tu sistema desde la página de
+[versiones](https://github.com/sanchezfauste/fauste-keys/releases) del
+proyecto. Para otro sistema,
+[compílala desde el código fuente](#build-from-source). Cada archivo tiene un
+`.sha256` al lado: para comprobar una descarga, ejecuta
+`sha256sum -c <file>.sha256` en Linux, o `shasum -a 256 -c <file>.sha256` en
+macOS.
+
+### Linux {#linux}
+
+| Paquete | Instalar | Actualizar | Quitar |
+|---|---|---|---|
+| `.deb` (Debian, Ubuntu) | `sudo apt install ./fauste-keys_<version>_amd64.deb` | instala el `.deb` nuevo de la misma forma | `sudo apt remove fauste-keys` |
+| `.rpm` (Fedora, openSUSE) | `sudo dnf install ./fauste-keys-<version>-1.x86_64.rpm` | instala el `.rpm` nuevo | `sudo dnf remove fauste-keys` |
+| AppImage (cualquier distribución) | `chmod +x fauste-keys-<version>-x86_64.AppImage` y ejecútala | sustituye el archivo | borra el archivo |
+| Paquete Flatpak | `flatpak install --user fauste-keys-<version>-x86_64.flatpak` | instala el paquete nuevo | `flatpak uninstall com.sanchezfauste.FausteKeys` |
+| Archivo comprimido | extráelo y ejecuta `fauste-keys` | extrae el nuevo | borra la carpeta |
+
+- **ARM64:** el `.deb`, el `.rpm`, la AppImage y el archivo comprimido
+  también existen para ARM64 (`arm64` o `aarch64` en el nombre).
+- **AppImage:** si no arranca porque falta FUSE, ejecútala con
+  `--appimage-extract-and-run`.
+- **Flatpak:** el paquete necesita el runtime de freedesktop de Flathub (`flatpak
+  remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo`).
+  Lee los archivos de tu carpeta personal, pero no los plugins ni las
+  SoundFonts instalados con el sistema: para esos, usa otro paquete.
+
+### Windows {#windows}
+
+Ejecuta `fauste-keys-<version>-x86_64-pc-windows-msvc.msi`. Se instala para
+todos los usuarios en *Archivos de programa* y añade una entrada al menú
+Inicio. Un instalador más nuevo sustituye la versión instalada;
+**Configuración → Aplicaciones** la quita. Si la versión no está firmada,
+SmartScreen avisa de un editor desconocido: elige **Más información →
+Ejecutar de todas formas**. El `.zip` es una alternativa portable: extráelo
+entero y ejecuta `fauste-keys.exe`.
+
+### macOS {#macos}
+
+Abre `fauste-keys-<version>-macos-universal.dmg` y arrastra **Fauste Keys** a
+**Aplicaciones**. La misma aplicación funciona en Apple silicon y en Intel
+(macOS 11 o posterior). Actualízala de la misma forma; para quitarla,
+muévela a la Papelera. Si la versión no está firmada y notarizada, macOS
+rechaza el primer arranque:
+
+- macOS 15 y posteriores: abre **Ajustes del Sistema → Privacidad y
+  seguridad**, baja hasta el mensaje sobre Fauste Keys y elige **Abrir
+  igualmente**.
+- macOS 14 y anteriores: haz clic derecho en la aplicación, elige **Abrir**
+  y confirma.
+
+macOS pide permiso la primera vez que eliges un micrófono en
+**Ajustes › Audio**.
+
+### Compilar desde el código fuente {#build-from-source}
+
+Con una cadena de herramientas de Rust (1.98 o posterior):
 
 ```sh
 cargo build --release --workspace
@@ -16,8 +71,8 @@ cargo run --release -p fk-app
 ```
 
 La primera orden también compila `fauste-keys-plugin-host`, el programa
-auxiliar que ejecuta los plugins CLAP y VST3, junto a la aplicación; sin
-él, los instrumentos plugin no arrancan (todo lo demás funciona).
+auxiliar que ejecuta los plugins CLAP y VST3, junto a la aplicación
+(mantén los dos juntos; todos los paquetes llevan ambos); sin él, los instrumentos plugin no arrancan (todo lo demás funciona).
 
 En Linux, la compilación necesita el paquete de desarrollo de ALSA
 (`libasound2-dev` en Debian y Ubuntu, `alsa-lib-devel` en Fedora).
@@ -288,6 +343,7 @@ cambian en [Ajustes › Controles](settings.md#controls).
 | Sistema | Carpeta |
 |---|---|
 | Linux | `~/.local/share/fauste-keys` |
+| Linux, Flatpak | `~/.var/app/com.sanchezfauste.FausteKeys/data/fauste-keys` |
 | Windows | `%APPDATA%\fauste-keys\data` |
 | macOS | `~/Library/Application Support/fauste-keys` |
 
