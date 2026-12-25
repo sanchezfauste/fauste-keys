@@ -9,7 +9,7 @@ english-link = "Leer el original en inglés"
 
 [source-hash]
 common = "d4080e3e671d2848255cc4caff571e1565669fb8973eb65bfe44b4d6319765dd"
-index = "750cc23a65f52eac86e559680bb72d78e6ec274c82e82c7fed674ff560550038"
+index = "f4f765be54ff27de974003dada0207eda1e4058761435b3653877d5e273f9f87"
 privacy = "903025006b47ca18ab732e5c7417dd388eab064b9328d14162779b29851e9030"
 [common]
 nav = "Principal"
@@ -72,6 +72,11 @@ getting-started-before = "La instalación, las actualizaciones y el primer arran
 getting-started-link = "Primeros pasos"
 getting-started-after = "."
 footer-guide-languages = "(también en inglés, el original)"
+family = "La familia Fauste"
+family-player = "emisión de radio"
+family-keys = "un teclado arreglista"
+family-live = "cues de sonido para espectáculos"
+family-core = "las bibliotecas de audio que comparten"
 
 [privacy]
 title = "Política de privacidad — Fauste Keys"

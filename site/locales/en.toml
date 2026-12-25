@@ -70,6 +70,11 @@ getting-started-before = "Installing, updating and the first start of unsigned b
 getting-started-link = "Getting started"
 getting-started-after = "."
 footer-guide-languages = "(also in Spanish, translated with AI)"
+family = "The Fauste family"
+family-player = "radio playout"
+family-keys = "an arranger keyboard"
+family-live = "sound cues for live shows"
+family-core = "the audio libraries they share"
 
 [privacy]
 title = "Privacy policy — Fauste Keys"
