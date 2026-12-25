@@ -725,6 +725,12 @@ impl Conductor {
                         // after this round took its commands: one more
                         // round applies and publishes them.
                         self.step(Instant::now());
+                        // The flag can arrive without its command, which
+                        // publishes what the player was still changing.
+                        if !self.shutdown {
+                            self.command(Command::Shutdown, Instant::now());
+                            self.step(Instant::now());
+                        }
                         break;
                     }
                 }
