@@ -340,6 +340,7 @@ Code (`/plugin` → *superpowers*). Use them as follows:
 - [**Fauste Player**](https://github.com/sanchezfauste/fauste-player): radio playout for the desktop.
 - **Fauste Keys**: an arranger keyboard for the desktop.
 - [**Fauste Live**](https://github.com/sanchezfauste/fauste-live): sound cues for theatre, dance and events (no release yet).
+- [**Fauste Audio Inspector**](https://github.com/sanchezfauste/fauste-audio-inspector): what an audio file really holds, explained (no release yet).
 - [**Fauste Core**](https://github.com/sanchezfauste/fauste-core): the audio libraries they share.
 
 ## Contributing
