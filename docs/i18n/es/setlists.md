@@ -83,6 +83,6 @@ otra tecla en **Ajustes › Controles**.
 
 Cada repertorio es un archivo en la carpeta `setlists` de la carpeta de
 datos de la aplicación (consulta
-[primeros pasos](getting-started.md#where-the-app-keeps-its-files)), con
+[Datos y copias de seguridad](data-and-backups.md#where-the-app-keeps-its-files)), con
 algunas copias de seguridad. Una entrada que no se puede leer se deja
 fuera y las demás se cargan.

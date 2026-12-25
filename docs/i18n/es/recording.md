@@ -23,7 +23,7 @@ en que empezó (`2026-12-11 21-04-37.wav` y `.mid`):
 
 Las grabaciones van a una carpeta **Recordings** de la carpeta de datos de
 la aplicación (consulta
-[dónde guarda la aplicación sus archivos](getting-started.md#where-the-app-keeps-its-files)).
+[dónde guarda la aplicación sus archivos](data-and-backups.md#where-the-app-keeps-its-files)).
 Para grabar en otro sitio, fija `recording.folder` en `config.json`.
 
 La grabación nunca empieza sola: después de un arranque o un reinicio

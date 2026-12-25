@@ -66,7 +66,7 @@ guarda en el acto, con el nombre del estilo.
 
 Cada banco es un archivo en la carpeta `registrations` de la carpeta de
 datos de la aplicación (consulta
-[primeros pasos](getting-started.md#where-the-app-keeps-its-files)), con
+[Datos y copias de seguridad](data-and-backups.md#where-the-app-keeps-its-files)), con
 el nombre del banco y algunas copias de seguridad; solo se escribe un
 banco que ha cambiado. Un archivo de banco copiado cuyo banco se llama
 igual que otro aparece como *Nombre (2)*. Una posición que no se puede

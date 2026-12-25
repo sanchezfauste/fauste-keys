@@ -12,3 +12,6 @@
 - [El editor de estilos](style-editor.md)
 - [Encontrar mejores sonidos](sounds.md)
 - [Ajustes](settings.md)
+- [Teclado](keyboard.md)
+- [Datos y copias de seguridad](data-and-backups.md)
+- [Solución de problemas](troubleshooting.md)

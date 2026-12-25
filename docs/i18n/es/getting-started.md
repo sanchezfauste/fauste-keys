@@ -309,58 +309,13 @@ cualquier otro pedal, tecla o control.
 
 ## Atajos del teclado del ordenador {#computer-keyboard-shortcuts}
 
-| Tecla | Acción |
-|---|---|
-| Espacio | Inicio/Parada (de la canción cuando está delante, consulta [Canciones MIDI](songs.md)) |
-| F1–F4 | Principal A–D |
-| F5 | Relleno |
-| F6 | Pausa |
-| F7 | Intro 1 |
-| F8 | Final 1 |
-| F9 | Marcar tempo |
-| ↑ / ↓ | Subir / bajar el tempo (la proporción de tempo de la canción cuando está delante) |
-| → / ← | Transponer arriba / abajo |
-| Escape | Pánico |
-| L | Abrir la biblioteca en los estilos |
-| M | Abrir la biblioteca en las canciones |
-| Inicio | Parar la canción MIDI |
-| J / K | Compás anterior / siguiente de la canción MIDI |
-| 1–8 | Registro 1–8 del banco seleccionado |
-| Re Pág / Av Pág | Banco de registros anterior / siguiente |
-| S | Modo guardar (el siguiente registro guarda) |
-| . / , | Canción siguiente / anterior del repertorio |
-| F11 | Activar o desactivar el modo escenario |
-| R | Altavoz rotatorio lento / rápido |
-
-Los atajos no hacen nada mientras escribes en un campo de texto, mientras
-está abierta la ventana Acerca de, la biblioteca o la ventana del nombre
-del registro (Escape la cierra), mientras está abierta la ventana
-Repertorios (ciérrala con su ✕), o en los ajustes (Escape vuelve). Se
-cambian en [Ajustes › Controles](settings.md#controls).
+El espacio inicia y detiene el estilo, F1–F4 eligen la variación y Escape
+lo silencia todo. En [Teclado](keyboard.md) están todos.
 
 ## Dónde guarda la aplicación sus archivos {#where-the-app-keeps-its-files}
 
-| Sistema | Carpeta |
-|---|---|
-| Linux | `~/.local/share/fauste-keys` |
-| Linux, Flatpak | `~/.var/app/com.sanchezfauste.FausteKeys/data/fauste-keys` |
-| Windows | `%APPDATA%\fauste-keys\data` |
-| macOS | `~/Library/Application Support/fauste-keys` |
-
-La carpeta contiene `config.json` (todos los ajustes), `soundmap.json`
-(las sustituciones de sonidos), `favourites.json` (los estilos
-favoritos), `mixes.json` (los faders de cada estilo y cada canción),
-`registrations/` (un archivo por banco de registros) y
-`setlists/` (un archivo por repertorio), cada uno con algunas copias de
-seguridad, `library.sqlite` (el índice de la biblioteca, que se
-reconstruye si se borra), `window.ron` (el tamaño y la posición de la
-ventana), `Recordings/` (tus [grabaciones](recording.md)) y `logs/` (el
-registro de la aplicación, y un informe de fallo si la interfaz falla
-alguna vez). Si la variable de entorno `FAUSTE_KEYS_HOME` apunta a otra
-carpeta, la aplicación arranca con un estado aparte allí.
-
-Si la interfaz tiene algún error, la música sigue sonando y una franja
-ofrece **Reiniciar interfaz**.
+En una sola carpeta de tu usuario: consulta
+[Datos y copias de seguridad](data-and-backups.md#where-the-app-keeps-its-files).
 
 ## Acerca de {#about}
 
