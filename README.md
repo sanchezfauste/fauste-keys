@@ -42,7 +42,7 @@ The user guide is in English, with an AI translation into Español.
 
 ## Contents
 
-[Features](#features) · [Platform support](#platform-support) · [Install](#install) · [Build from source](#build-from-source) · [Develop](#develop) · [How it is built](#how-it-is-built) · [Versioning and releases](#versioning-and-releases) · [Roadmap](#roadmap) · [Documentation](#documentation) · [Working with AI agents](#working-with-ai-agents) · [Contributing](#contributing) · [Security](#security) · [Disclaimer](#disclaimer) · [Licence](#licence)
+[Features](#features) · [Platform support](#platform-support) · [Install](#install) · [Build from source](#build-from-source) · [Develop](#develop) · [How it is built](#how-it-is-built) · [Versioning and releases](#versioning-and-releases) · [Roadmap](#roadmap) · [Documentation](#documentation) · [Working with AI agents](#working-with-ai-agents) · [The Fauste family](#the-fauste-family) · [Contributing](#contributing) · [Security](#security) · [Disclaimer](#disclaimer) · [Licence](#licence)
 
 ## Features
 
@@ -187,7 +187,7 @@ runs CLAP and VST3 plugins; without it plugin instruments do not start
 
 `FAUSTE_KEYS_HOME` keeps every file of the application in one folder (a
 scratch or portable state). Without it, the OS locations are used; see
-[where the app keeps its files](docs/user/getting-started.md#where-the-app-keeps-its-files).
+[where the app keeps its files](docs/user/data-and-backups.md#where-the-app-keeps-its-files).
 
 ## Develop
 
@@ -334,6 +334,14 @@ Code (`/plugin` → *superpowers*). Use them as follows:
 | After a plan | `superpowers:requesting-code-review` | A fresh reviewer on the most capable model reviews the whole branch |
 | Handling review findings | `superpowers:receiving-code-review` | Verify each finding, then fix it test-first |
 | Finishing | `superpowers:finishing-a-development-branch` | Green suite, then a pull request |
+
+## The Fauste family
+
+- [**Fauste Player**](https://github.com/sanchezfauste/fauste-player): radio playout for the desktop.
+- **Fauste Keys**: an arranger keyboard for the desktop.
+- [**Fauste Live**](https://github.com/sanchezfauste/fauste-live): sound cues for theatre, dance and events (no release yet).
+- [**Fauste Audio Inspector**](https://github.com/sanchezfauste/fauste-audio-inspector): what an audio file really holds, explained (no release yet).
+- [**Fauste Core**](https://github.com/sanchezfauste/fauste-core): the audio libraries they share.
 
 ## Contributing
 
