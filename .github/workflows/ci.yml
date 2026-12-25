@@ -79,7 +79,7 @@ jobs:
       - run: cargo fmt --all --check
         if: env.CODE == 'true'
       - name: Test the scripts
-        if: runner.os == 'Linux'
+        if: env.CODE == 'true' && runner.os == 'Linux'
         run: python3 -m unittest discover -s scripts/tests
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
         if: env.CODE == 'true'
