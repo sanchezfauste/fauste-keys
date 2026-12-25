@@ -1446,7 +1446,7 @@ checksum = "5905ec755cc8386d7928353e4d356d2be3e89e81e5ca01fe630a1ca4d08dc175"
 
 [[package]]
 name = "fk-app"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "arc-swap",
  "crossbeam-channel",
@@ -1481,7 +1481,7 @@ dependencies = [
 
 [[package]]
 name = "fk-backends"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "cpal",
  "fk-model",
@@ -1490,7 +1490,7 @@ dependencies = [
 
 [[package]]
 name = "fk-control"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "arc-swap",
  "crossbeam-channel",
@@ -1503,7 +1503,7 @@ dependencies = [
 
 [[package]]
 name = "fk-engine"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "arc-swap",
  "assert_no_alloc",
@@ -1525,7 +1525,7 @@ dependencies = [
 
 [[package]]
 name = "fk-library"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "arc-swap",
  "crossbeam-channel",
@@ -1539,7 +1539,7 @@ dependencies = [
 
 [[package]]
 name = "fk-midi"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "fk-midi",
  "proptest",
@@ -1548,7 +1548,7 @@ dependencies = [
 
 [[package]]
 name = "fk-model"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "assert_no_alloc",
  "proptest",
@@ -1559,7 +1559,7 @@ dependencies = [
 
 [[package]]
 name = "fk-plugins"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "audio_thread_priority 0.38.0",
  "base64",
@@ -1579,7 +1579,7 @@ dependencies = [
 
 [[package]]
 name = "fk-plugins-test-sine"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "clap-sys",
  "vst3",
@@ -1587,7 +1587,7 @@ dependencies = [
 
 [[package]]
 name = "fk-store"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "directories",
  "fk-model",
@@ -1600,7 +1600,7 @@ dependencies = [
 
 [[package]]
 name = "fk-style"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "fk-midi",
  "fk-model",
@@ -1610,7 +1610,7 @@ dependencies = [
 
 [[package]]
 name = "fk-synth"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "assert_no_alloc",
  "fk-midi",
