@@ -74,6 +74,7 @@ family = "The Fauste family"
 family-player = "radio playout"
 family-keys = "an arranger keyboard"
 family-live = "sound cues for live shows"
+family-inspector = "what an audio file really holds"
 family-core = "the audio libraries they share"
 
 [privacy]

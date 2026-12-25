@@ -9,7 +9,7 @@ english-link = "Leer el original en inglés"
 
 [source-hash]
 common = "d4080e3e671d2848255cc4caff571e1565669fb8973eb65bfe44b4d6319765dd"
-index = "f4f765be54ff27de974003dada0207eda1e4058761435b3653877d5e273f9f87"
+index = "a7b5f6bfde5e28f3e0cc98fc3c9c1030d81bd4eff2b27f6b08444bda11bcd57e"
 privacy = "903025006b47ca18ab732e5c7417dd388eab064b9328d14162779b29851e9030"
 [common]
 nav = "Principal"
@@ -76,6 +76,7 @@ family = "La familia Fauste"
 family-player = "emisión de radio"
 family-keys = "un teclado arreglista"
 family-live = "cues de sonido para espectáculos"
+family-inspector = "qué contiene de verdad un archivo de audio"
 family-core = "las bibliotecas de audio que comparten"
 
 [privacy]
