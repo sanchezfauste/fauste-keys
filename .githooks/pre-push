@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Old builds go when they take too much. It never stops a push.
+"$(git rev-parse --show-toplevel)/scripts/prune_target.py" --over 10 || true

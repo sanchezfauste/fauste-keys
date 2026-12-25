@@ -77,6 +77,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         if: env.CODE == 'true'
       - run: cargo fmt --all --check
+      - name: Test the scripts
+        if: runner.os == 'Linux'
+        run: python3 -m unittest discover -s scripts/tests
         if: env.CODE == 'true'
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
         if: env.CODE == 'true'
