@@ -56,7 +56,7 @@ control in store mode stores at once, named after the style.
 ## Where banks are kept
 
 Each bank is a file in the `registrations` folder of the app's data
-folder (see [getting started](getting-started.md#where-the-app-keeps-its-files)),
+folder (see [Data and backups](data-and-backups.md#where-the-app-keeps-its-files)),
 named after the bank, with a few backups; only a bank that changed is
 written. A copied bank file whose bank has the same name as another
 shows up as *Name (2)*. A slot that cannot be read

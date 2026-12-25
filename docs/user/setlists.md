@@ -78,6 +78,6 @@ Controls**.
 ## Where setlists are kept
 
 Each setlist is a file in the `setlists` folder of the app's data folder
-(see [getting started](getting-started.md#where-the-app-keeps-its-files)),
+(see [Data and backups](data-and-backups.md#where-the-app-keeps-its-files)),
 with a few backups. An entry that cannot be read is left out, and the
 others load.

@@ -79,7 +79,7 @@ Pedals, controls and computer keys are set in **Controls**.
 - **Restore all defaults** brings back the shipped controls and keys:
   the soft pedal for the next variation, the sostenuto pedal for
   Start/Stop, and the keys listed in
-  [getting started](getting-started.md#computer-keyboard-shortcuts).
+  [Keyboard](keyboard.md).
 - Then one line per action: its MIDI control and its computer key, or
   "–". For each, the crosshair or keyboard button **learns** it (press
   the pedal, controller, MIDI key or computer key next; Escape or

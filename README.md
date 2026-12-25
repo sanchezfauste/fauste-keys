@@ -187,7 +187,7 @@ runs CLAP and VST3 plugins; without it plugin instruments do not start
 
 `FAUSTE_KEYS_HOME` keeps every file of the application in one folder (a
 scratch or portable state). Without it, the OS locations are used; see
-[where the app keeps its files](docs/user/getting-started.md#where-the-app-keeps-its-files).
+[where the app keeps its files](docs/user/data-and-backups.md#where-the-app-keeps-its-files).
 
 ## Develop
 

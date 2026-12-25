@@ -20,7 +20,7 @@ began (`2026-12-11 21-04-37.wav` and `.mid`):
   held when you stop is ended there.
 
 Recordings go to a **Recordings** folder in the app's data folder (see
-[where the app keeps its files](getting-started.md#where-the-app-keeps-its-files)). To record somewhere
+[where the app keeps its files](data-and-backups.md#where-the-app-keeps-its-files)). To record somewhere
 else, set `recording.folder` in `config.json`.
 
 Recording never starts on its own: after a start or a restart it is off.
