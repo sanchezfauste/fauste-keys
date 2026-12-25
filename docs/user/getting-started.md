@@ -280,56 +280,13 @@ these and binds any other pedal, key or controller.
 
 ## Computer-keyboard shortcuts
 
-| Key | Action |
-|---|---|
-| Space | Start/Stop (of the song when it is in front, see [MIDI songs](songs.md)) |
-| F1–F4 | Main A–D |
-| F5 | Fill |
-| F6 | Break |
-| F7 | Intro 1 |
-| F8 | Ending 1 |
-| F9 | Tap tempo |
-| ↑ / ↓ | Tempo up / down (the song's tempo ratio when it is in front) |
-| → / ← | Transpose up / down |
-| Escape | Panic |
-| L | Open the library on styles |
-| M | Open the library on songs |
-| Home | Stop the MIDI song |
-| J / K | Previous / next bar of the MIDI song |
-| 1–8 | Registration 1–8 of the selected bank |
-| Page Up / Page Down | Previous / next registration bank |
-| S | Store mode (the next slot stores) |
-| . / , | Next / previous setlist song |
-| F11 | Stage mode on or off |
-| R | Rotary speaker slow / fast |
-
-Shortcuts do nothing while you type in a text field, while the About
-window, the library or the registration name window is open (Escape closes it), while the Setlists window is open (close it with its ✕), or in the settings (Escape goes back). Change them in
-[Settings › Controls](settings.md#controls).
+Space starts and stops the style, F1–F4 choose the variation and Escape silences
+everything. [Keyboard](keyboard.md) has them all.
 
 ## Where the app keeps its files
 
-| System | Folder |
-|---|---|
-| Linux | `~/.local/share/fauste-keys` |
-| Linux, Flatpak | `~/.var/app/com.sanchezfauste.FausteKeys/data/fauste-keys` |
-| Windows | `%APPDATA%\fauste-keys\data` |
-| macOS | `~/Library/Application Support/fauste-keys` |
-
-The folder holds `config.json` (every setting), `soundmap.json` (the
-sound substitutions), `favourites.json` (the favourite styles), `mixes.json` (each style's
-and song's faders) and
-`registrations/` (one file per registration bank) and `setlists/` (one
-file per setlist), each with a few
-backups, `library.sqlite` (the library's index, rebuilt
-if deleted), `window.ron` (the window's size and place), `Recordings/`
-(your [recordings](recording.md)) and `logs/`
-(the log, and a crash report if the interface ever fails). Setting the
-environment variable `FAUSTE_KEYS_HOME` to another folder starts the app
-with a separate state there.
-
-If the interface ever hits an error, the music keeps playing and a
-banner offers **Restart interface**.
+In one folder of your user: see
+[Data and backups](data-and-backups.md#where-the-app-keeps-its-files).
 
 ## About
 
