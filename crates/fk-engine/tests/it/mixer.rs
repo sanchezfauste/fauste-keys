@@ -325,6 +325,28 @@ fn a_shutdown_publishes_a_fader_still_moving() {
 }
 
 #[test]
+fn a_shutdown_with_a_full_queue_still_publishes_the_fader() {
+    let mut cfg = Config::default();
+    cfg.tuning.conductor_queue_capacity = 16;
+    let mut rig = loaded(cfg);
+    let a = rig.file("A.sty", &style(90, 110));
+    rig.send(Command::OpenStyle(a));
+    steps(&mut rig, 3);
+    set(&rig, MixTarget::Style(PART), Some(40));
+    rig.tick(10);
+    let Rig { c, h, r, .. } = rig;
+    // The queue refuses the Shutdown command: only the flag arrives.
+    while h.send(Command::SetPorts(Vec::new())) {}
+    h.shutdown();
+    let Ok(thread) = c.spawn(std::time::Duration::from_millis(10)) else {
+        panic!("no thread");
+    };
+    assert!(thread.join().is_ok());
+    assert_eq!(h.snapshot.load().mixes.entries().len(), 1);
+    drop(r);
+}
+
+#[test]
 fn lowering_the_remembered_files_trims_the_memory() {
     use fk_model::mixer::{MixEntry, MixMemory};
     let mut rig = Rig::new(Config::default());
