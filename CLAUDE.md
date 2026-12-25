@@ -73,6 +73,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace                          # no audio device, MIDI port or display needed
 cargo test -p <crate> --test it <file>::<name>  # focused run (one integration binary per crate)
 cargo deny check                                # after dependency changes
+scripts/prune_target.py                         # free disk: old builds (`pre-push` runs it over 10 GB)
+python3 -m unittest discover -s scripts/tests    # its tests
 cargo build --workspace && cargo run -p fk-app  # run the app (FAUSTE_KEYS_HOME=<dir> for a scratch state); the build puts the plugin helper next to it
 cargo test --release -p fk-style --test it corpus:: -- --ignored --nocapture   # parse a style collection and round-trip it through the writer (FK_TEST_STYLES=<dir>)
 cargo test --release -p fk-library --test it corpus:: -- --ignored --nocapture # index and search a style collection (FK_TEST_STYLES=<dir>)

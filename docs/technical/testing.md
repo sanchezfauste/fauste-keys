@@ -178,3 +178,13 @@
   `FakeController` with kittest's wgpu renderer and writes the README and
   guide screenshots; run it through `scripts/site/screenshots.sh` (see
   [The user guide and the website](user-guide.md#the-screenshots)).
+
+## Disk space
+
+Cargo never deletes what it built before, and `target/` grows by gigabytes a
+day. `scripts/prune_target.py` deletes the executables and incremental caches
+that no build has written for an hour, and all that belongs to crates that no
+build has used for two days. It touches nothing else, and what is missing is
+built again when it is needed. `--minutes` and `--days` change the times.
+
+With the git hooks on, `pre-push` runs it when `target/` is over 10 GB.
