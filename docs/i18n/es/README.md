@@ -1,6 +1,6 @@
 # Fauste Keys — Guía del usuario
 
-<div class="ai-notice" role="note">Esta guía se ha traducido con IA a partir de la guía en inglés (v0.2.0-17-g4a3a43c, commit 4a3a43c) y puede contener errores. Ante cualquier diferencia, vale la versión en inglés. <a href="../index.html" hreflang="en">Leer el original en inglés</a></div>
+<div class="ai-notice" role="note">Esta guía se ha traducido con IA a partir de la guía en inglés (v0.3.0-20-g797ac14, commit 797ac14) y puede contener errores. Ante cualquier diferencia, vale la versión en inglés. <a href="../index.html" hreflang="en">Leer el original en inglés</a></div>
 
 Fauste Keys convierte un ordenador y cualquier teclado MIDI, incluso un
 piano digital sencillo sin funciones de acompañamiento, en un **teclado
@@ -20,7 +20,7 @@ en directo.
 
 | Guía | Qué trata |
 |---|---|
-| [Primeros pasos](getting-started.md) | Compilar y ejecutar, el primer arranque, añadir una biblioteca de sonidos, abrir un estilo, tocar, los efectos de inserción de las partes, el órgano de drawbars y el arpegiador, los pedales, los atajos, dónde guarda la aplicación sus archivos, la ventana Acerca de |
+| [Primeros pasos](getting-started.md) | Compilar y ejecutar, el primer arranque, añadir una biblioteca de sonidos, abrir un estilo, tocar, los efectos de inserción de las partes, el órgano de drawbars y el arpegiador, los pedales, la ventana Acerca de |
 | [La biblioteca](library.md) | Añadir carpetas, estilos y canciones MIDI, buscar por nombre, carpeta o título, favoritos, escuchar, las teclas de la biblioteca |
 | [Registros](registrations.md) | Guardar la configuración del panel en una posición, recuperarla, bancos, congelar partes de ella, las teclas |
 | [Repertorios y modo escenario](setlists.md) | Ordenar registros y canciones MIDI para una actuación, notas, recorrer las canciones con un pedal, la vista de escenario a pantalla completa |
@@ -30,6 +30,9 @@ en directo.
 | [El editor de estilos](style-editor.md) | Hacer un estilo: nuevo o una copia, las secciones y su longitud, grabar una parte con entrada, clic y cuantización, editar notas en una rejilla, tocar una sección mientras se edita, reglas de transposición, deshacer y rehacer, acordes de origen, copiar partes y secciones de otro estilo, el sonido de cada parte, guardar |
 | [Encontrar mejores sonidos](sounds.md) | SoundFonts General MIDI e instrumentos SFZ, qué hace buena una biblioteca, licencias, dónde se publican las bibliotecas gratuitas, añadirlas, una configuración sugerida |
 | [Ajustes](settings.md) | El dispositivo de audio y su reinicio, las entradas MIDI, la respuesta a la pulsación, la salida MIDI y el eco local, los pedales, los controles MIDI y las teclas del ordenador (aprender, quitar, restablecer), las opciones del acompañamiento, las bibliotecas de sonidos y el mapa de sonidos, las carpetas de la biblioteca, el idioma, la escala, el modo escenario, el tamaño de la letra en el escenario y la partitura |
+| [Teclado](keyboard.md) | Los atajos del teclado del ordenador |
+| [Datos y copias de seguridad](data-and-backups.md) | Dónde guarda la aplicación sus archivos, y sus copias |
+| [Solución de problemas](troubleshooting.md) | Qué hacer si no hay sonido, si hay cortes o si algo no se carga |
 
 La interfaz está disponible en inglés y en español. Sigue el idioma del
 sistema operativo salvo que elijas uno en

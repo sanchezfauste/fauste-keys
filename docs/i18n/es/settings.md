@@ -85,7 +85,7 @@ Los pedales, los controles y las teclas del ordenador se configuran en
 - **Restablecer todo** recupera los controles y las teclas de fábrica: el
   pedal suave para la siguiente variación, el pedal tonal para
   Inicio/Parada, y las teclas de
-  [primeros pasos](getting-started.md#computer-keyboard-shortcuts).
+  [Teclado](keyboard.md).
 - Después, una línea por acción: su control MIDI y su tecla del
   ordenador, o «–». Para cada uno, el botón de la diana o del teclado lo
   **aprende** (pulsa a continuación el pedal, el control, la tecla MIDI o
