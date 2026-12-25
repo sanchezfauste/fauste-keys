@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.3.1](https://github.com/sanchezfauste/fauste-keys/compare/v0.3.0...v0.3.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **engine:** keep the last mixer change when quitting ([e5c20c5](https://github.com/sanchezfauste/fauste-keys/commit/e5c20c5c5c069e8410be1043f83174a4400ca322))
+* **engine:** keep the last mixer change when quitting ([9da2609](https://github.com/sanchezfauste/fauste-keys/commit/9da2609cbf184e3fba26a7199a2120940826854b))
+
+
+### Documentation
+
+* add Fauste Audio Inspector to the family ([dd3a9bb](https://github.com/sanchezfauste/fauste-keys/commit/dd3a9bb08087d93f491316965777c559e43e137d))
+* add Fauste Audio Inspector to the family ([90ea6ba](https://github.com/sanchezfauste/fauste-keys/commit/90ea6ba5e08dbe0df09836e4dfc3e02d140dc86e))
+* add the pages Keyboard, Data and backups and Troubleshooting ([c1f4f8b](https://github.com/sanchezfauste/fauste-keys/commit/c1f4f8be6c724467bdf9c3c189c1adb54c873c44))
+* add the pages Keyboard, Data and backups and Troubleshooting ([a4b2dd4](https://github.com/sanchezfauste/fauste-keys/commit/a4b2dd4446e48c86ad48cf3c82781b91d3d8d1b5))
+* link the Fauste family ([2b06563](https://github.com/sanchezfauste/fauste-keys/commit/2b06563e27fe7c29e6a6de17fabd2c4214b3b32d))
+* link the Fauste family ([3de2ce7](https://github.com/sanchezfauste/fauste-keys/commit/3de2ce7e6f2ba0b99c5e224ac084e7701b4f5fa9))
+* link the websites of the family from the footer ([93986c6](https://github.com/sanchezfauste/fauste-keys/commit/93986c6f0b07380546891fa334291d51610cdf7c))
+* link the websites of the family from the footer ([c97b389](https://github.com/sanchezfauste/fauste-keys/commit/c97b3898cf31835aa8b8a4718b89582a15594a57))
+* retake screenshots ([d8271de](https://github.com/sanchezfauste/fauste-keys/commit/d8271de4d6a58a42846374552b957f596a11693f))
+* retake screenshots ([b4a3bb7](https://github.com/sanchezfauste/fauste-keys/commit/b4a3bb7473a4c9620940317eb59d98be59a79212))
+* say where the shared code lives ([dc11c21](https://github.com/sanchezfauste/fauste-keys/commit/dc11c21b938a6d5c36945040088d176f789e23e6))
+* say where the shared code lives ([41eced6](https://github.com/sanchezfauste/fauste-keys/commit/41eced6fff31ea0d65dd4c1adddab79ddb18c1a8))
+* **user:** regenerate the Spanish guide ([4a46236](https://github.com/sanchezfauste/fauste-keys/commit/4a46236712e1861640d4b25012d3cad99205540c))
+* **user:** regenerate the Spanish guide ([9b6ebb3](https://github.com/sanchezfauste/fauste-keys/commit/9b6ebb346fd489c30607f9a0af944b2356a4f016))
+
+
+### Build System
+
+* delete old builds from target by themselves ([797ac14](https://github.com/sanchezfauste/fauste-keys/commit/797ac14a03714ed1720f82f5575f2c88c078b760))
+* delete old builds from target by themselves ([552a6cc](https://github.com/sanchezfauste/fauste-keys/commit/552a6ccd61016a694a723aa3e98ab8ab393511d9))
+
 ## [0.3.0](https://github.com/sanchezfauste/fauste-keys/compare/v0.2.0...v0.3.0) (2026-12-24)
 
 
