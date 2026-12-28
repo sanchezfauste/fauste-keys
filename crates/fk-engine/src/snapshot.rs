@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use fk_model::config::{ArrangerConfig, Config};
-use fk_model::control::{Binding, ControlAction};
+use fk_model::control::{Binding, ControlAction, SoundChoice};
 use fk_model::registration::Bank;
 use fk_model::section::Section;
 use fk_model::setlist::Setlist;
@@ -31,6 +31,9 @@ pub struct AppSnapshot {
     pub sources: Vec<SourceInfo>,
     /// Preset name per keyboard part (Right 1, Right 2, Right 3, Left).
     pub keyboard: [Option<String>; 4],
+    /// The preset each keyboard part plays, chosen or its default; `None`
+    /// when there is no sound for it.
+    pub keyboard_choices: [Option<SoundChoice>; 4],
     /// Requests the sound map could not answer exactly.
     pub substitutions: Vec<Substitution>,
     pub loading: Vec<PathBuf>,
@@ -178,6 +181,7 @@ impl Default for AppSnapshot {
             style_sounds: Vec::new(),
             sources: Vec::new(),
             keyboard: [None, None, None, None],
+            keyboard_choices: [None, None, None, None],
             substitutions: Vec::new(),
             loading: Vec::new(),
             messages: Vec::new(),

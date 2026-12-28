@@ -269,6 +269,10 @@ and publishes an `AppSnapshot` through `ArcSwap` when something changed.
   oldest dropped first, which the status bar shows. The log gets English
   text; the app words each `LoadError` variant in the interface language
   (`notice_text`).
+- **Keyboard sounds**: `config.sound.keyboard` holds what the player
+  chose (`None` until then). The snapshot's `keyboard` and
+  `keyboard_choices` hold the name and the preset each part really plays:
+  the choice, or the part's General MIDI default.
 - **Volumes and zones**: the snapshot keeps the zones (`SetZones`), the
   CC7 volume per part (`SetPartVolume`, default 100) and the volume per
   group (`SetGroupVolume`, default 1.0).

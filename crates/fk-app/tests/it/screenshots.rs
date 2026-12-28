@@ -33,6 +33,7 @@ use fk_library::{FileKind, LibraryView, StyleHit};
 use fk_midi::{LyricLine, Lyrics, Syllable};
 use fk_model::chord::ChordType;
 use fk_model::config::Config;
+use fk_model::control::SoundChoice;
 use fk_model::organ::OrganSettings;
 use fk_model::registration::{Bank, Registration};
 use fk_model::score::ScoreNote;
@@ -373,6 +374,13 @@ fn stage_the_scene(fake: &FakeController) {
             None,
             Some("Fingered Bass".to_owned()),
         ];
+        s.keyboard_choices = [Some(0), Some(48), None, Some(33)].map(|program| {
+            program.map(|program| SoundChoice {
+                source: "General MIDI set".into(),
+                bank: 0,
+                program,
+            })
+        });
         s.style_sounds = [
             (8, 0, "Standard Kit"),
             (9, 0, "Standard Kit"),

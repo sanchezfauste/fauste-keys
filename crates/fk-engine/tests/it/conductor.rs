@@ -150,6 +150,13 @@ fn keyboard_sound_choice_installs_and_persists_in_config() {
     let snap = rig.snap();
     assert_eq!(snap.keyboard[0].as_deref(), Some("Piano"));
     assert_eq!(snap.keyboard[1].as_deref(), Some("Strings"));
+    // Which presets they are is published, but not chosen for the player.
+    let programs = snap
+        .keyboard_choices
+        .each_ref()
+        .map(|c| c.as_ref().map(|c| c.program));
+    assert_eq!(programs[..2], [Some(0), Some(48)]);
+    assert_eq!(snap.config.sound.keyboard, [None, None, None, None]);
     assert_eq!(
         snap.config.sound.sources,
         vec![path.to_string_lossy().into_owned()]
@@ -167,6 +174,7 @@ fn keyboard_sound_choice_installs_and_persists_in_config() {
     rig.tick(10);
     let snap = rig.snap();
     assert_eq!(snap.keyboard[0].as_deref(), Some("Strings"));
+    assert_eq!(snap.keyboard_choices[0].as_ref(), Some(&choice));
     assert_eq!(snap.config.sound.keyboard[0], Some(choice));
     assert!(snap.config_revision > rev);
 }
@@ -754,6 +762,8 @@ fn removing_a_source_in_use_falls_back() {
     let snap = rig.snap();
     assert_eq!(snap.sources.len(), 1);
     assert_eq!(snap.keyboard[0].as_deref(), Some("Piano"));
+    let plays = snap.keyboard_choices[0].as_ref().unwrap();
+    assert_eq!((plays.source.as_str(), plays.program), ("gm.sf2", 0));
 }
 
 /// Telemetry's chord value of C major (root 0, type 0, + 1).

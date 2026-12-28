@@ -402,11 +402,8 @@ pub(crate) fn display_of(
         .unwrap_or_else(|| t.tr("part-no-sound"));
     let entries = super::picker::entries(&f.snap.sources);
     let groups = super::picker::group(&entries, &f.snap.config.sound.drum_bank_msbs, "");
-    let chosen = f.snap.config.sound.keyboard.get(index).cloned().flatten();
-    match chosen
-        .as_ref()
-        .and_then(|c| super::picker::position(&groups, c))
-    {
+    let plays = f.snap.keyboard_choices.get(index).and_then(Option::as_ref);
+    match plays.and_then(|c| super::picker::position(&groups, c)) {
         Some((family, n, count)) => {
             let (icon, color) = super::picker::family_icon(family);
             let line = t.tr_args(
@@ -435,11 +432,11 @@ pub(crate) fn step_sound(f: &Frame<'_>, part: KeyboardPart, forward: bool) {
     let index = part_index(part);
     // A plugin or organ part steps from the start of the list.
     let current = if plugin_none(f, index) && super::tone::organ_of(f, part).is_none() {
-        f.snap.config.sound.keyboard.get(index).cloned().flatten()
+        f.snap.keyboard_choices.get(index).and_then(Option::as_ref)
     } else {
         None
     };
-    if let Some(e) = super::picker::step(&groups, current.as_ref(), forward) {
+    if let Some(e) = super::picker::step(&groups, current, forward) {
         super::picker::choose_for_part(f, part, e);
     }
 }

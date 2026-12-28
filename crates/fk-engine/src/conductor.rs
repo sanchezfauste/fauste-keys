@@ -370,6 +370,7 @@ pub struct Conductor {
     programs: [[Option<(u16, u8)>; 16]; crate::GROUPS],
     style_sounds: Vec<PartSound>,
     keyboard: [Option<String>; 4],
+    keyboard_choices: [Option<SoundChoice>; 4],
     substitutions: Vec<Substitution>,
     reported: HashSet<(u16, u8)>,
     loading: Vec<PathBuf>,
@@ -537,6 +538,7 @@ impl Conductor {
             pad_flags: [(false, true); 4],
             style_sounds: Vec::new(),
             keyboard: [None, None, None, None],
+            keyboard_choices: [None, None, None, None],
             substitutions: Vec::new(),
             reported: HashSet::new(),
             loading: Vec::new(),
@@ -2760,6 +2762,9 @@ impl Conductor {
                 .resolve(&req, &self.config.sound.drum_bank_msbs, &self.sources)
                 .sound
         });
+        if let Some(slot) = self.keyboard_choices.get_mut(i) {
+            *slot = sound.and_then(|s| self.sources.choice(s));
+        }
         if let Some(slot) = self.keyboard.get_mut(i) {
             *slot = sound.and_then(|s| self.sources.describe(s)).map(|d| d.1);
         }
@@ -3067,6 +3072,7 @@ impl Conductor {
                 })
                 .collect(),
             keyboard: self.keyboard.clone(),
+            keyboard_choices: self.keyboard_choices.clone(),
             substitutions: self.substitutions.clone(),
             loading: self.loading.clone(),
             preview: self.preview.clone(),
