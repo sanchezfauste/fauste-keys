@@ -149,4 +149,37 @@ fn controls_table() {
     h.get_by_label("Learn a key for Fill").click();
     h.run_steps(2);
     assert_no_lamp(&h, &["Cancel"]);
+    // F6 is Break's: the window asks.
+    h.key_press(egui::Key::F6);
+    h.run_steps(2);
+    assert_no_lamp(&h, &["Move", "Keep"]);
+}
+
+#[test]
+fn a_pads_clear_key() {
+    let (mut h, fake) = harness();
+    fake.set(|s| {
+        let mut c = (*s.config).clone();
+        c.pads.files[0] = Some("/pads/riff.mid".into());
+        s.config = Arc::new(c);
+    });
+    ui_settings::open(&mut h, "Arranger");
+    assert_no_lamp(&h, &["Clear pad 1"]);
+}
+
+/// Keys with and without a light window share a row's height.
+#[test]
+fn mixed_rows_are_even() {
+    let height = |h: &Harness<'_, AppUi>, l: &str| h.get_by_label(l).rect().height();
+    let (mut h, _fake) = harness();
+    ui_settings::open(&mut h, "Controls");
+    assert_eq!(
+        height(&h, "Learn a key for Fill"),
+        height(&h, "Remove the key of Fill")
+    );
+    let (mut h, fake) = harness();
+    ui_setlists::with_setlist(&fake);
+    h.run_steps(2);
+    ui_setlists::open_editor(&mut h);
+    assert_eq!(height(&h, "Text for entry 2"), height(&h, "Remove entry 2"));
 }

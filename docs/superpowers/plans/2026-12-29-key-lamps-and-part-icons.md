@@ -59,5 +59,5 @@ and `fk-app/tests/it/{ui_strips,screenshots}.rs`.
 
 ### Task 3: Verify and merge
 
-- [ ] fmt, clippy, the whole suite; look at a screenshot set; docs that
+- [x] fmt, clippy, the whole suite; look at a screenshot set; docs that
   describe the snapshot or the keys; review; PR.

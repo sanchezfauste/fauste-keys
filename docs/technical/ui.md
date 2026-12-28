@@ -100,9 +100,10 @@ and Left (ON/OFF under the last two), the eight style parts with M and
 S (`ToggleMute`, `ToggleSolo`) or the song's channels, and the
 keyboard, style and master volumes with `format::db`. The panels the
 parts open (FX, organ, arpeggiator) are drawn by `parts::panels`. Panel
-keys (`ui/key.rs`) light only where they show a state (`widgets::button`; a key that only
-acts is `widgets::action` or `icon_action`); a key given a
-width shrinks its text to fit. The keyboard: held keys from
+keys (`ui/key.rs`) light only where they show a state
+(`widgets::button`; a key that only acts is `widgets::action` or
+`icon_action`); a key given a width shrinks its text to fit. The
+keyboard: held keys from
 `Telemetry::keys`, the chord zone tinted, a held or tinted black key
 coloured whole, the split point dragged with one `SetZones` on release;
 and the status bar

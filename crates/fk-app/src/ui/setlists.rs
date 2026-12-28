@@ -9,7 +9,8 @@ use super::app::Frame;
 use super::theme;
 use super::widgets::{Look, action, button};
 
-const SMALL: egui::Vec2 = egui::Vec2::new(26.0, 26.0);
+/// As high as a key with a light window, so a row is even.
+const SMALL: egui::Vec2 = egui::Vec2::new(26.0, 30.0);
 
 /// What an entry plays: its note, else its registration's name or its
 /// song's file name; `None` when its bank or slot is gone.

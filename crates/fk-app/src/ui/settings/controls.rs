@@ -17,7 +17,8 @@ use crate::ui::format::{action_name, bindable_actions, source_name};
 use crate::ui::theme;
 use crate::ui::widgets::{self, Look, edit_config, gesture_number};
 
-const ICON: egui::Vec2 = egui::Vec2::new(26.0, 22.0);
+/// As high as a key with a light window, so a row is even.
+const ICON: egui::Vec2 = egui::Vec2::new(26.0, 30.0);
 
 /// What a question would do when answered Move.
 #[derive(Clone, Debug)]
