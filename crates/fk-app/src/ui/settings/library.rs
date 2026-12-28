@@ -7,7 +7,7 @@ use fk_library::LibraryRequest;
 use crate::i18n::Arg;
 use crate::session::ServiceRequest;
 use crate::ui::app::Frame;
-use crate::ui::widgets::{self, Look};
+use crate::ui::widgets;
 
 pub(super) fn show(ui: &mut Ui, f: &Frame<'_>) {
     let folders = &f.snap.config.library.folders;
@@ -36,20 +36,11 @@ pub(super) fn show(ui: &mut Ui, f: &Frame<'_>) {
     }
     ui.horizontal(|ui| {
         let add = f.t.tr("library-add-folder");
-        if widgets::button(ui, &add, &add, true, Look::Plain, egui::Vec2::ZERO).clicked() {
+        if widgets::action(ui, &add, &add, true, egui::Vec2::ZERO).clicked() {
             f.request(ServiceRequest::AddLibraryFolder);
         }
         let rescan = f.t.tr("library-rescan");
-        if widgets::button(
-            ui,
-            &rescan,
-            &rescan,
-            !folders.is_empty(),
-            Look::Plain,
-            egui::Vec2::ZERO,
-        )
-        .clicked()
-        {
+        if widgets::action(ui, &rescan, &rescan, !folders.is_empty(), egui::Vec2::ZERO).clicked() {
             let sent = f.c.library(LibraryRequest::Rescan {
                 roots: folders.iter().map(std::path::PathBuf::from).collect(),
                 limits: fk_library::ScanLimits::from_config(&f.snap.config),

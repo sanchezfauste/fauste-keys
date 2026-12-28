@@ -128,8 +128,42 @@ mod on_screen {
                 bank: 0,
                 program: 1,
             });
+            s.keyboard_choices[0].clone_from(&cfg.sound.keyboard[0]);
             s.config = std::sync::Arc::new(cfg);
         });
+    }
+
+    /// A first start: nothing chosen, the part plays its default.
+    fn with_the_default_sound(fake: &FakeController) {
+        with_sources(fake);
+        fake.set(|s| {
+            s.config = std::sync::Arc::default();
+            s.keyboard_choices[0] = Some(SoundChoice {
+                source: "gm.sf2".into(),
+                bank: 0,
+                program: 0,
+            });
+        });
+    }
+
+    #[test]
+    fn a_default_sound_shows_its_family() {
+        let (mut h, fake) = harness();
+        with_the_default_sound(&fake);
+        h.run_steps(2);
+        assert!(h.query_by_label_contains("Piano · 1 / 2").is_some());
+    }
+
+    #[test]
+    fn the_arrow_steps_from_the_default_sound() {
+        let (mut h, fake) = harness();
+        with_the_default_sound(&fake);
+        h.run_steps(2);
+        h.get_by_label("Next sound for Right 1").click();
+        h.run_steps(2);
+        let sent = sounds(&fake);
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert_eq!(sent[0].1.program, 1);
     }
 
     #[test]

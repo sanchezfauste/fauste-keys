@@ -26,7 +26,7 @@ fn entry(bank: &str, slot: u8, note: &str) -> SetlistEntry {
 
 /// Bank Gig (slots 0 "Ballad", 1 "Rock"); setlist Friday: Gig 1 "Opener",
 /// Gig 2, a missing bank; at the first entry.
-fn with_setlist(fake: &FakeController) {
+pub fn with_setlist(fake: &FakeController) {
     let mut b = Bank::new("Gig");
     let reg = |n: &str| {
         Some(Registration {
@@ -66,7 +66,7 @@ fn edits(fake: &FakeController) -> Vec<Command> {
         .collect()
 }
 
-fn open_editor(h: &mut egui_kittest::Harness<'static, fk_app::ui::app::AppUi>) {
+pub fn open_editor(h: &mut egui_kittest::Harness<'static, fk_app::ui::app::AppUi>) {
     h.get_by_label("Setlists…").click();
     h.run_steps(2);
 }

@@ -7,9 +7,10 @@ use fk_model::setlist::{Setlist, SetlistEntry};
 
 use super::app::Frame;
 use super::theme;
-use super::widgets::{Look, button};
+use super::widgets::{Look, action, button};
 
-const SMALL: egui::Vec2 = egui::Vec2::new(26.0, 26.0);
+/// As high as a key with a light window, so a row is even.
+const SMALL: egui::Vec2 = egui::Vec2::new(26.0, 30.0);
 
 /// What an entry plays: its note, else its registration's name or its
 /// song's file name; `None` when its bank or slot is gone.
@@ -289,15 +290,8 @@ impl SetlistPanel {
                                 commit = true;
                             }
                             let up = t.tr_args("setlist-move-up", &[("n", number.into())]);
-                            if button(
-                                ui,
-                                egui_phosphor::regular::ARROW_UP,
-                                &up,
-                                i > 0,
-                                Look::Plain,
-                                SMALL,
-                            )
-                            .clicked()
+                            if action(ui, egui_phosphor::regular::ARROW_UP, &up, i > 0, SMALL)
+                                .clicked()
                             {
                                 actions.push(Command::MoveSetlistEntry {
                                     file: file.clone(),
@@ -306,12 +300,11 @@ impl SetlistPanel {
                                 });
                             }
                             let down = t.tr_args("setlist-move-down", &[("n", number.into())]);
-                            if button(
+                            if action(
                                 ui,
                                 egui_phosphor::regular::ARROW_DOWN,
                                 &down,
                                 i + 1 < n,
-                                Look::Plain,
                                 SMALL,
                             )
                             .clicked()
@@ -323,15 +316,7 @@ impl SetlistPanel {
                                 });
                             }
                             let remove = t.tr_args("setlist-remove", &[("n", number.into())]);
-                            if button(
-                                ui,
-                                egui_phosphor::regular::X,
-                                &remove,
-                                true,
-                                Look::Plain,
-                                SMALL,
-                            )
-                            .clicked()
+                            if action(ui, egui_phosphor::regular::X, &remove, true, SMALL).clicked()
                             {
                                 actions.push(Command::RemoveSetlistEntry {
                                     file: file.clone(),

@@ -11,7 +11,7 @@ use crate::session::ServiceRequest;
 use crate::ui::app::Frame;
 use crate::ui::picker::{PickFor, Picker};
 use crate::ui::status::fallback_key;
-use crate::ui::widgets::{self, Look, edit_config};
+use crate::ui::widgets::{self, edit_config};
 
 fn mib(bytes: u64) -> String {
     format!("{:.1} MiB", bytes as f64 / f64::from(1u32 << 20))
@@ -55,20 +55,11 @@ fn plugins(ui: &mut Ui, f: &Frame<'_>) {
     let scanning = f.snap.plugin_scan_running;
     ui.horizontal(|ui| {
         let add = t.tr("settings-plugins-add-folder");
-        if widgets::button(ui, &add, &add, true, Look::Plain, egui::Vec2::ZERO).clicked() {
+        if widgets::action(ui, &add, &add, true, egui::Vec2::ZERO).clicked() {
             f.request(ServiceRequest::AddPluginFolder);
         }
         let rescan = t.tr("settings-plugins-rescan");
-        if widgets::button(
-            ui,
-            &rescan,
-            &rescan,
-            !scanning,
-            Look::Plain,
-            egui::Vec2::ZERO,
-        )
-        .clicked()
-        {
+        if widgets::action(ui, &rescan, &rescan, !scanning, egui::Vec2::ZERO).clicked() {
             f.send(Command::ScanPlugins);
         }
     });
@@ -126,7 +117,7 @@ fn sources(ui: &mut Ui, f: &Frame<'_>) {
     }
     ui.horizontal(|ui| {
         let add = f.t.tr("picker-add-sources");
-        if widgets::button(ui, &add, &add, true, Look::Plain, egui::Vec2::ZERO).clicked() {
+        if widgets::action(ui, &add, &add, true, egui::Vec2::ZERO).clicked() {
             f.request(ServiceRequest::AddSources);
         }
         let used: u64 = f.snap.sources.iter().map(|s| s.memory).sum();
@@ -164,12 +155,11 @@ fn substitutions(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
                 "settings-choose-sound-for",
                 &[("bank", Arg::from(s.bank)), ("program", Arg::from(program))],
             );
-            if widgets::button(
+            if widgets::action(
                 ui,
                 &text,
                 &name,
                 !f.snap.sources.is_empty(),
-                Look::Plain,
                 egui::Vec2::ZERO,
             )
             .clicked()

@@ -9,7 +9,7 @@ use fk_model::transport::Request;
 
 use super::app::Frame;
 use super::setlists::{active, entry_text, next_entry};
-use super::widgets::{Look, button, caption};
+use super::widgets::{Look, action, button, caption};
 use super::{fonts, format, theme};
 
 /// At least 64 px, for feet-and-fingers playing (spec §2.3).
@@ -28,7 +28,7 @@ pub fn show(ui: &mut Ui, f: &Frame<'_>) {
         ui.label(RichText::new(list).font(fonts::semibold(16.0)));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let leave = t.tr("stage-leave");
-            if button(ui, &leave, &leave, true, Look::Plain, vec2(180.0, 40.0)).clicked() {
+            if action(ui, &leave, &leave, true, vec2(180.0, 40.0)).clicked() {
                 f.send(Command::Control(ControlAction::StageMode));
             }
         });

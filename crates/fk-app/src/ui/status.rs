@@ -7,7 +7,7 @@ use fk_engine::conductor::Command;
 use fk_model::control::ControlAction;
 
 use super::app::Frame;
-use super::widgets::{Look, button};
+use super::widgets::action;
 use super::{fonts, theme};
 use crate::i18n::notice_text;
 
@@ -61,7 +61,7 @@ pub fn show(ui: &mut Ui, f: &Frame<'_>, list: &mut StatusList) {
                 egui_phosphor::regular::CARET_RIGHT
             );
             let name = t.tr_args("status-substituted", &[("n", subs.into())]);
-            if button(ui, &text, &name, true, Look::Plain, vec2(0.0, 22.0)).clicked() {
+            if action(ui, &text, &name, true, vec2(0.0, 22.0)).clicked() {
                 *list = toggle(*list, StatusList::Substitutions);
             }
         }
@@ -76,22 +76,13 @@ pub fn show(ui: &mut Ui, f: &Frame<'_>, list: &mut StatusList) {
             ui.add_space(8.0);
             small(ui, notice_text(t, last), theme::PENDING);
             let all = t.tr("status-notices");
-            if button(ui, &all, &all, true, Look::Plain, vec2(0.0, 22.0)).clicked() {
+            if action(ui, &all, &all, true, vec2(0.0, 22.0)).clicked() {
                 *list = toggle(*list, StatusList::Notices);
             }
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let panic = t.tr("status-panic");
-            if button(
-                ui,
-                &panic.to_uppercase(),
-                &panic,
-                true,
-                Look::Plain,
-                vec2(80.0, 24.0),
-            )
-            .clicked()
-            {
+            if action(ui, &panic.to_uppercase(), &panic, true, vec2(80.0, 24.0)).clicked() {
                 f.send(Command::Control(ControlAction::Panic));
             }
         });

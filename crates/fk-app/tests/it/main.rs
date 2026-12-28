@@ -13,6 +13,7 @@ mod ui_display;
 mod ui_editor;
 mod ui_fader;
 mod ui_key;
+mod ui_lamps;
 mod ui_library;
 mod ui_lyrics;
 mod ui_main;

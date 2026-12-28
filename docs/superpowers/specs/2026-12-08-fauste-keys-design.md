@@ -362,12 +362,14 @@ The main screen is laid out as a **cockpit**; the full design is
   (sections, switches, pads, registrations): unlit, lit, dim (the main
   chosen while stopped), blinking with the beat (pending, waiting),
   flashing on the beat (Start/Stop), red (muted) or blue (soloed).
-  Action keys (presets, steppers, arrows, Tap, Reset) have no window. A
+  Action keys (presets, steppers, arrows, Tap, Reset, Panic, the
+  settings' and the setlist editor's actions) have no window. A
   key given a width shrinks its text to fit. Play, pause and stop icons
   are filled.
 - **Part tiles.** Right 1, Right 2 and Left each have a tile on the
   display: the sound's family icon and colour, its name and its place in
-  its family ("Piano · 2 / 8"); a click opens the picker (or the organ
+  its family ("Piano · 2 / 8"), for a part's default sound as for a
+  chosen one; a click opens the picker (or the organ
   panel); ◀ and ▶ step to the previous and next preset across families,
   so a sound can be found while playing; OCT −/+, FX (View for a
   plugin) and ARP (not on Left). A part that is off is dimmed.

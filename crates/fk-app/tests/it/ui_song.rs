@@ -23,7 +23,7 @@ fn sent(fake: &FakeController, r: SongRequest) -> bool {
 }
 
 /// "Ballad", 12 bars, notes on channels 1 and 10, in front, stopped.
-fn with_song(fake: &FakeController) {
+pub fn with_song(fake: &FakeController) {
     let mut channels = vec![SongChannel::default(); 16];
     channels[0] = SongChannel {
         has_notes: true,
