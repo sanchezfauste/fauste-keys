@@ -93,7 +93,7 @@ pub(crate) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) -> Out
     let mut outcome = Outcome::Stay;
     ui.horizontal(|ui| {
         let back = f.t.tr("settings-back");
-        if widgets::button(ui, &back, &back, true, Look::Plain, egui::vec2(0.0, 0.0)).clicked() {
+        if widgets::action(ui, &back, &back, true, egui::vec2(0.0, 0.0)).clicked() {
             outcome = Outcome::Leave;
         }
         ui.add_space(12.0);

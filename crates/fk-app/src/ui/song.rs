@@ -11,7 +11,7 @@ use fk_engine::{SongRequest, SongState};
 use fk_model::mixer::MixTarget;
 
 use super::app::Frame;
-use super::widgets::{Look, button, caption};
+use super::widgets::{Look, button, caption, icon_action, icon_key};
 use super::{fonts, theme};
 
 fn state(f: &Frame<'_>) -> SongState {
@@ -27,27 +27,14 @@ fn position(f: &Frame<'_>, song: &SongInfo) -> String {
     )
 }
 
-/// A transport key showing one filled icon.
-fn glyph_key(ui: &mut Ui, glyph: &str, name: &str, look: Look, size: egui::Vec2) -> egui::Response {
-    super::widgets::icon_key(ui, &[glyph], "", name, true, look, size)
-}
-
 /// Stop, bar back, play or pause, bar forward, each `size`.
 fn transport(ui: &mut Ui, f: &Frame<'_>, size: egui::Vec2) {
     let t = f.t;
     let send = |r| f.send(Command::Song(r));
-    if glyph_key(ui, icon::STOP, &t.tr("song-stop"), Look::Plain, size).clicked() {
+    if icon_action(ui, &[icon::STOP], &t.tr("song-stop"), size).clicked() {
         send(SongRequest::Stop);
     }
-    if glyph_key(
-        ui,
-        icon::SKIP_BACK,
-        &t.tr("song-bar-back"),
-        Look::Plain,
-        size,
-    )
-    .clicked()
-    {
+    if icon_action(ui, &[icon::SKIP_BACK], &t.tr("song-bar-back"), size).clicked() {
         send(SongRequest::BarBack);
     }
     let playing = state(f) == SongState::Playing;
@@ -56,18 +43,10 @@ fn transport(ui: &mut Ui, f: &Frame<'_>, size: egui::Vec2) {
     } else {
         (icon::PLAY, t.tr("song-play"), Look::Plain)
     };
-    if glyph_key(ui, glyph, &name, look, size).clicked() {
+    if icon_key(ui, &[glyph], "", &name, true, look, size).clicked() {
         send(SongRequest::PlayPause);
     }
-    if glyph_key(
-        ui,
-        icon::SKIP_FORWARD,
-        &t.tr("song-bar-forward"),
-        Look::Plain,
-        size,
-    )
-    .clicked()
-    {
+    if icon_action(ui, &[icon::SKIP_FORWARD], &t.tr("song-bar-forward"), size).clicked() {
         send(SongRequest::BarForward);
     }
 }

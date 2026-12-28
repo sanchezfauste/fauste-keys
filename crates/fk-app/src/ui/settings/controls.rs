@@ -136,7 +136,7 @@ pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut ControlsState) {
     pedals(ui, f, state);
     ui.separator();
     let restore = f.t.tr("settings-restore-controls");
-    if widgets::button(ui, &restore, &restore, true, Look::Plain, egui::Vec2::ZERO).clicked() {
+    if widgets::action(ui, &restore, &restore, true, egui::Vec2::ZERO).clicked() {
         state.cancel();
         if f.snap.learn.is_some() {
             f.send(Command::Learn(None));
@@ -210,7 +210,7 @@ fn learning(ui: &mut Ui, f: &Frame<'_>, state: &mut ControlsState) {
     ui.horizontal(|ui| {
         ui.colored_label(theme::PENDING, text);
         let cancel = f.t.tr("settings-cancel");
-        if widgets::button(ui, &cancel, &cancel, true, Look::Plain, egui::Vec2::ZERO).clicked() {
+        if widgets::action(ui, &cancel, &cancel, true, egui::Vec2::ZERO).clicked() {
             if f.snap.learn.is_some() {
                 f.send(Command::Learn(None));
             }
@@ -285,12 +285,11 @@ fn table(ui: &mut Ui, f: &Frame<'_>, state: &mut ControlsState) {
                     f.send(Command::Learn(Some(action)));
                 }
                 let remove = arg("settings-remove-control");
-                if widgets::button(
+                if widgets::action(
                     ui,
                     egui_phosphor::regular::TRASH,
                     &remove,
                     control.is_some(),
-                    Look::Plain,
                     ICON,
                 )
                 .clicked()
@@ -323,12 +322,11 @@ fn table(ui: &mut Ui, f: &Frame<'_>, state: &mut ControlsState) {
                     state.key_learn = Some(action);
                 }
                 let remove = arg("settings-remove-key");
-                if widgets::button(
+                if widgets::action(
                     ui,
                     egui_phosphor::regular::TRASH,
                     &remove,
                     key.is_some(),
-                    Look::Plain,
                     ICON,
                 )
                 .clicked()
@@ -338,12 +336,11 @@ fn table(ui: &mut Ui, f: &Frame<'_>, state: &mut ControlsState) {
                     f.send(Command::SetShortcuts(list));
                 }
                 let reset = arg("settings-reset-action");
-                if widgets::button(
+                if widgets::action(
                     ui,
                     egui_phosphor::regular::ARROW_COUNTER_CLOCKWISE,
                     &reset,
                     true,
-                    Look::Plain,
                     ICON,
                 )
                 .clicked()
@@ -389,11 +386,11 @@ fn ask(ctx: &egui::Context, f: &Frame<'_>, state: &mut ControlsState) {
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             let mv = t.tr("settings-move");
-            if widgets::button(ui, &mv, &mv, true, Look::Plain, vec2(90.0, 26.0)).clicked() {
+            if widgets::action(ui, &mv, &mv, true, vec2(90.0, 26.0)).clicked() {
                 answer = Some(true);
             }
             let keep = t.tr("settings-keep");
-            if widgets::button(ui, &keep, &keep, true, Look::Plain, vec2(90.0, 26.0)).clicked() {
+            if widgets::action(ui, &keep, &keep, true, vec2(90.0, 26.0)).clicked() {
                 answer = Some(false);
             }
         });

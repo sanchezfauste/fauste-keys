@@ -10,7 +10,7 @@ use crate::i18n::Arg;
 use crate::session::ServiceRequest;
 use crate::ui::app::Frame;
 use crate::ui::status::latency;
-use crate::ui::widgets::{self, Look, edit_config};
+use crate::ui::widgets::{self, edit_config};
 
 const RATES: [u32; 3] = [44_100, 48_000, 96_000];
 const BUFFERS: [u32; 5] = [64, 128, 256, 512, 1024];
@@ -57,7 +57,7 @@ pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
             d.device = Some(None);
         }
         let refresh = f.t.tr("settings-refresh");
-        if widgets::button(ui, &refresh, &refresh, true, Look::Plain, egui::Vec2::ZERO).clicked() {
+        if widgets::action(ui, &refresh, &refresh, true, egui::Vec2::ZERO).clicked() {
             f.request(ServiceRequest::ListAudioDevices);
         }
     });
@@ -116,7 +116,7 @@ pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
     });
     let changed = host != cfg.host || device != cfg.device;
     let apply = f.t.tr("settings-apply-audio");
-    if widgets::button(ui, &apply, &apply, changed, Look::Plain, egui::Vec2::ZERO).clicked() {
+    if widgets::action(ui, &apply, &apply, changed, egui::Vec2::ZERO).clicked() {
         edit_config(f, |c| {
             c.audio.host.clone_from(&host);
             c.audio.device.clone_from(&device);

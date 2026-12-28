@@ -9,7 +9,7 @@ use fk_model::harmony::{EchoValue, HarmonyType};
 use super::{SettingsState, combo, row};
 use crate::ui::app::Frame;
 use crate::ui::format::midi_note_name;
-use crate::ui::widgets::{Look, button, edit_config, gesture_number, gesture_slider};
+use crate::ui::widgets::{action, edit_config, gesture_number, gesture_slider};
 
 pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
     let a = &f.snap.config.arranger;
@@ -181,12 +181,11 @@ fn pads(ui: &mut Ui, f: &Frame<'_>) {
             ui.label(shown);
             let choose = f.t.tr_args("settings-pad-choose", &[("n", number.into())]);
             let small = egui::vec2(0.0, 0.0);
-            if button(
+            if action(
                 ui,
                 &f.t.tr("settings-pad-choose-short"),
                 &choose,
                 true,
-                Look::Plain,
                 small,
             )
             .clicked()
@@ -195,16 +194,7 @@ fn pads(ui: &mut Ui, f: &Frame<'_>) {
             }
             if file.is_some() {
                 let clear = f.t.tr_args("settings-pad-clear", &[("n", number.into())]);
-                if button(
-                    ui,
-                    &f.t.tr("settings-pad-clear-short"),
-                    &clear,
-                    true,
-                    Look::Plain,
-                    small,
-                )
-                .clicked()
-                {
+                if action(ui, &f.t.tr("settings-pad-clear-short"), &clear, true, small).clicked() {
                     f.send(Command::SetPadFile {
                         pad: n as u8,
                         file: None,
