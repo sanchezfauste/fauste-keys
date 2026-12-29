@@ -208,4 +208,34 @@ mod on_screen {
         assert!(h.query_by_label("Bass, soloed").is_some());
         assert!(h.query_by_label("Solo Bass").is_none());
     }
+
+    /// With the staves shown the tiles are low: the sound's place still
+    /// keeps clear of the octave keys and the arrows.
+    #[test]
+    fn the_position_never_covers_a_key() {
+        for live_staff in [false, true] {
+            let (mut h, fake) = harness();
+            with_sources(&fake);
+            if live_staff {
+                fake.set(|s| {
+                    let mut cfg = (*s.config).clone();
+                    cfg.score.show_live = true;
+                    s.config = std::sync::Arc::new(cfg);
+                });
+            }
+            h.run_steps(3);
+            let line = h.get_by_label("Piano · 2 / 2").rect();
+            for key in [
+                "Right 1 octave down",
+                "Next sound for Right 1",
+                "Previous sound for Right 1",
+            ] {
+                let key = h.get_by_label(key).rect();
+                assert!(
+                    !line.intersects(key),
+                    "staff {live_staff}: {line:?} covers {key:?}"
+                );
+            }
+        }
+    }
 }
