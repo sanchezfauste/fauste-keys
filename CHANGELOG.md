@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.3.2](https://github.com/sanchezfauste/fauste-keys/compare/v0.3.1...v0.3.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **app:** a low part tile keeps its lines apart ([cef8988](https://github.com/sanchezfauste/fauste-keys/commit/cef898891810182afa58e5326f3dc7df3a6db63c))
+* **app:** a low part tile keeps its lines apart ([05b758b](https://github.com/sanchezfauste/fauste-keys/commit/05b758b4db812412c8124ec039beb581117b054f))
+* **app:** keep rows of small keys even ([5d8e923](https://github.com/sanchezfauste/fauste-keys/commit/5d8e9236442a39b4e8f167296f456825454c0fba))
+* **app:** lights only on keys with a state, part icons on the first start ([727cc2b](https://github.com/sanchezfauste/fauste-keys/commit/727cc2b3ef5780c84e5c10c1e2123ab2e2aa36a8))
+* **app:** no light on keys without a state ([ee2ac96](https://github.com/sanchezfauste/fauste-keys/commit/ee2ac960182b51b583784073be742dadf4757aac))
+* **app:** show a part's icon before a sound is chosen ([a2606bd](https://github.com/sanchezfauste/fauste-keys/commit/a2606bd7c5e7925f73f57bf5225dc994fbe57f6a))
+
+
+### Documentation
+
+* retake screenshots ([7f766da](https://github.com/sanchezfauste/fauste-keys/commit/7f766da16632d573fb66eae850f82560161270fc))
+* retake screenshots ([d8839a5](https://github.com/sanchezfauste/fauste-keys/commit/d8839a561f2f2f7fed550e55c863ea288e6c50b8))
+
+
+### Build System
+
+* **deps:** update zbus to 5.19.1 ([be4e68b](https://github.com/sanchezfauste/fauste-keys/commit/be4e68b872acc7f800e42728ebcd8af1b8f85062))
+
 ## [0.3.1](https://github.com/sanchezfauste/fauste-keys/compare/v0.3.0...v0.3.1) (2026-12-25)
 
 
