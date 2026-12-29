@@ -752,6 +752,9 @@ fn chip(ui: &mut Ui, rect: Rect, id: &str, text: &str, label: &str, lit: bool, o
     r.clicked()
 }
 
+/// The height of a tile's line with the sound's place in its family.
+const LINE_H: f32 = 14.0;
+
 fn tile(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, part: KeyboardPart, rect: Rect) {
     let t = f.t;
     let index = parts::part_index(part);
@@ -827,7 +830,7 @@ fn tile(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, part: KeyboardPart, 
         pos2(tx, rect.top()),
         pos2(rect.right() - 8.0, rect.bottom()),
     ));
-    painter.text(
+    let caption = painter.text(
         pos2(tx, top),
         Align2::LEFT_TOP,
         part_name.to_uppercase(),
@@ -843,22 +846,23 @@ fn tile(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, part: KeyboardPart, 
         font,
         dim(theme::TEXT),
     );
-    let line_y = top + 32.0;
+    let ky = rect.bottom() - 7.0 - CHIP_H;
     if !line.is_empty() {
         let lf = fonts::medium(10.5);
-        let l = fit(ui, &line, &lf, rect.right() - 8.0 - tx);
-        let at = painter.text(
-            pos2(tx, line_y),
-            Align2::LEFT_TOP,
-            l,
-            lf,
-            theme::GLASS_LABEL,
-        );
+        // Under the name; beside the part's name in a tile too low for it.
+        let line_y = top + 32.0;
+        let (at, align, right) = if line_y + LINE_H <= ky {
+            (pos2(tx, line_y), Align2::LEFT_TOP, rect.right() - 8.0)
+        } else {
+            let at = pos2(caption.right() + 8.0, caption.center().y);
+            (at, Align2::LEFT_CENTER, arrows_x - 6.0)
+        };
+        let l = fit(ui, &line, &lf, right - at.x);
+        let at = painter.text(at, align, l, lf, theme::GLASS_LABEL);
         let li = ui.interact(at, r.id.with("position"), Sense::hover());
         li.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &line));
     }
     // The keys row: octave − value +, FX, ARP.
-    let ky = rect.bottom() - 7.0 - CHIP_H;
     let mut kx = tx;
     let octave = f.snap.octaves.get(index).copied().unwrap_or(0);
     ui.painter().text(
