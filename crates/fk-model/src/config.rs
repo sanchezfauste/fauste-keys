@@ -51,6 +51,7 @@ pub struct Config {
     pub editor: EditorConfig,
     pub mixer: MixerConfig,
     pub panel: PanelConfig,
+    pub chord_loop: ChordLoopConfig,
 }
 
 /// Which input channel the microphone is read from (Phase 6, R48).
@@ -160,6 +161,49 @@ impl Grid {
             Grid::SixteenthTriplet => q / 6,
             Grid::ThirtySecond => q / 8,
             Grid::ThirtySecondTriplet => q / 12,
+        }
+    }
+}
+
+/// What a recorded chord snaps to (R76).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ChordGrid {
+    Off,
+    Quarter,
+    #[default]
+    Eighth,
+    Sixteenth,
+}
+
+impl ChordGrid {
+    /// The step in [`LOOP_TPQ`](crate::chord_loop::LOOP_TPQ) per quarter
+    /// note; 0 when off.
+    pub fn step(self) -> u32 {
+        let q = crate::chord_loop::LOOP_TPQ;
+        match self {
+            ChordGrid::Off => 0,
+            ChordGrid::Quarter => q,
+            ChordGrid::Eighth => q / 2,
+            ChordGrid::Sixteenth => q / 4,
+        }
+    }
+}
+
+/// The chord loop (R75–R80).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ChordLoopConfig {
+    /// The bars a recording may last. Default 64; 1..=256.
+    pub max_bars: u32,
+    /// What recorded chords snap to. Default eighths.
+    pub quantise: ChordGrid,
+}
+
+impl Default for ChordLoopConfig {
+    fn default() -> Self {
+        Self {
+            max_bars: 64,
+            quantise: ChordGrid::Eighth,
         }
     }
 }
@@ -370,6 +414,7 @@ impl Default for Config {
             editor: EditorConfig::default(),
             mixer: MixerConfig::default(),
             panel: PanelConfig::default(),
+            chord_loop: ChordLoopConfig::default(),
         }
     }
 }
@@ -1369,6 +1414,13 @@ impl Config {
             4,
             64,
             "arpeggiator.max_notes",
+            &mut w,
+        );
+        clamp_to(
+            &mut self.chord_loop.max_bars,
+            1,
+            crate::chord_loop::MAX_BARS,
+            "chord_loop.max_bars",
             &mut w,
         );
         clamp_to(

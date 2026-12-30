@@ -17,6 +17,7 @@ use arc_swap::ArcSwap;
 use crossbeam_channel::{Receiver, Sender, TrySendError};
 use fk_midi::{MidiMessage, Song};
 use fk_model::chord::{Chord, ChordType};
+use fk_model::chord_loop::{ChordLoop, LoopRequest};
 use fk_model::config::Config;
 use fk_model::control::{
     ActionState, Binding, ControlAction, ControlEvent, PluginSound, Shortcut, SoundChoice,
@@ -41,8 +42,8 @@ use crate::loader::{Job, LoadError, Loaded, Loader, SongFile};
 use crate::plugins::{PartNews, Plugins};
 use crate::render::RenderLink;
 use crate::snapshot::{
-    AppSnapshot, AudioHost, DEFAULT_PART_VOLUME, Front, Notice, PartSound, SongChannel, SongInfo,
-    SourceInfo, StyleInfo, Substitution, TransportView,
+    AppSnapshot, AudioHost, DEFAULT_PART_VOLUME, Front, LoopInfo, LoopView, Notice, PartSound,
+    SongChannel, SongInfo, SourceInfo, StyleInfo, Substitution, TransportView,
 };
 use crate::song::{SONG_RATIO_MAX, SONG_RATIO_MIN, SongRequest, SongSound, SongSounds, SongState};
 use crate::sounds::{Resolution, Sources, resolve_sound};
@@ -152,6 +153,8 @@ pub enum Command {
     StoreRegistration {
         slot: usize,
         name: String,
+        /// Keeps the chord loop in it (R80).
+        chord_loop: bool,
     },
     /// Adds an empty bank (`Bank N`) and selects it.
     AddBank,
@@ -426,6 +429,14 @@ pub struct Conductor {
     panel: panel::PanelKeeper,
     /// The bank name and slot last recalled.
     recalled: Option<(String, u8)>,
+    /// The chord loop the render plays, and whether it was recorded since
+    /// the last recall (R80).
+    chord_loop: Option<Arc<ChordLoop>>,
+    loop_fresh: bool,
+    /// Loops sent to the render so far.
+    loop_loads: u32,
+    /// The loop waits: a preview or the style editor plays.
+    loop_suspended: bool,
     setlists: Vec<Setlist>,
     /// The setlists as the snapshot shows them; replaced on every change.
     shown_setlists: Arc<Vec<Setlist>>,
@@ -574,6 +585,10 @@ impl Conductor {
             mix_unsaved: false,
             panel: panel::PanelKeeper::default(),
             recalled: None,
+            chord_loop: None,
+            loop_fresh: false,
+            loop_loads: 0,
+            loop_suspended: false,
             setlists: Vec::new(),
             shown_setlists: Arc::new(Vec::new()),
             setlist: 0,
@@ -683,8 +698,10 @@ impl Conductor {
         self.follow_mic(now);
         // Dropped here, never on the audio thread.
         while let Ok(g) = self.link.garbage.pop() {
-            if let crate::Garbage::PluginLink(link) = g {
-                crate::plugins::discard_link(link);
+            match g {
+                crate::Garbage::PluginLink(link) => crate::plugins::discard_link(link),
+                crate::Garbage::RecordedLoop(l, loads) => self.loop_recorded(l, loads),
+                _ => {}
             }
         }
         if self.transport() != self.shown {
@@ -872,7 +889,11 @@ impl Conductor {
                 self.bank = 0;
                 self.shown_banks = Arc::new(self.banks.clone());
             }
-            Command::StoreRegistration { slot, name } => self.store(slot, name),
+            Command::StoreRegistration {
+                slot,
+                name,
+                chord_loop,
+            } => self.store(slot, name, chord_loop),
             Command::SetStoreMode(on) => self.memory = on,
             Command::SetSetlists(lists) => {
                 let active = &self.config.setlists.active;
@@ -1193,7 +1214,8 @@ impl Conductor {
                         .style
                         .as_ref()
                         .map_or_else(|| format!("Registration {}", slot + 1), |s| s.name.clone());
-                    self.store(slot, name);
+                    let keeps = self.stores_loop(slot);
+                    self.store(slot, name, keeps);
                 } else {
                     self.recall(slot);
                 }
@@ -1268,6 +1290,14 @@ impl Conductor {
                 let mut cfg = self.config.clone();
                 cfg.arranger.fill_on_change = !cfg.arranger.fill_on_change;
                 self.set_config(cfg);
+                return;
+            }
+            ControlAction::ChordRecord => {
+                self.press_loop(LoopRequest::Record);
+                return;
+            }
+            ControlAction::ChordLoop => {
+                self.press_loop(LoopRequest::Loop);
                 return;
             }
             ControlAction::StylePreset(n) => {
@@ -1494,6 +1524,10 @@ impl Conductor {
         }
         if cfg.arranger != self.config.arranger {
             self.send(RenderCommand::SetArranger(cfg.arranger.clone()));
+        }
+        if cfg.chord_loop != self.config.chord_loop {
+            self.send(RenderCommand::SetLoopConfig(cfg.chord_loop));
+            self.send_loop_blank(cfg.chord_loop.max_bars);
         }
         if cfg.midi.touch != self.config.midi.touch {
             self.send(RenderCommand::SetTouch(Box::new(cfg.midi.touch.clone())));
@@ -1939,12 +1973,15 @@ impl Conductor {
     }
 
     /// Keeps the current set-up in `slot` of the selected bank.
-    fn store(&mut self, slot: usize, name: String) {
+    fn store(&mut self, slot: usize, name: String, chord_loop: bool) {
         self.memory = false;
         if !self.slot_in_range(slot) {
             return;
         }
-        let reg = self.capture(name);
+        let mut reg = self.capture(name);
+        if chord_loop {
+            reg.chord_loop = self.chord_loop.as_deref().cloned();
+        }
         let Some(bank) = self.banks.get_mut(self.bank) else {
             return;
         };
@@ -2027,6 +2064,69 @@ impl Conductor {
             // Without a style there is no mix to keep (R71).
             style_volumes: self.style.is_some().then_some(self.style_overrides),
             song_volumes: song_front.then_some(self.song_overrides),
+            chord_loop: None,
+        }
+    }
+
+    /// The chord loop the render just recorded and plays: kept for the
+    /// registrations; the next recording needs a blank (R75).
+    /// A recording ended, unless a recall since then replaces it: `loads`
+    /// is the last loop the render had by then.
+    fn loop_recorded(&mut self, l: Arc<ChordLoop>, loads: u32) {
+        if loads == self.loop_loads {
+            self.chord_loop = Some(l);
+            self.loop_fresh = true;
+            self.changed = true;
+        }
+        self.send_loop_blank(self.config.chord_loop.max_bars);
+    }
+
+    fn send_loop_blank(&mut self, max_bars: u32) {
+        let blank = Arc::new(ChordLoop::blank(max_bars));
+        self.send(RenderCommand::SetLoopBlank(blank));
+    }
+
+    /// A kept chord loop comes back (R80).
+    fn load_loop(&mut self, l: ChordLoop) {
+        let l = Arc::new(l);
+        self.chord_loop = Some(Arc::clone(&l));
+        self.changed = true;
+        self.loop_loads = self.loop_loads.wrapping_add(1);
+        self.send(RenderCommand::LoadChordLoop(l, self.loop_loads));
+    }
+
+    /// Whether storing a registration keeps the chord loop unless told
+    /// otherwise (R80).
+    fn stores_loop(&self, slot: usize) -> bool {
+        let looping = LoopView::from_bits(self.link.telemetry.chord_loop()).looping;
+        let slot = self
+            .banks
+            .get(self.bank)
+            .and_then(|b| b.slots.get(slot)?.as_ref());
+        self.loop_info().is_some_and(|l| l.stores(looping, slot))
+    }
+
+    fn loop_info(&self) -> Option<LoopInfo> {
+        self.chord_loop.as_ref().map(|l| LoopInfo {
+            chords: Arc::clone(l),
+            fresh: self.loop_fresh,
+        })
+    }
+
+    /// A press of one of the loop's keys; the loop is the style's, so with a
+    /// song in front they do nothing.
+    fn press_loop(&mut self, r: LoopRequest) {
+        if self.front == Front::Style {
+            self.send(RenderCommand::ChordLoop(r));
+        }
+    }
+
+    /// The chord loop waits while a preview or the style editor plays.
+    fn sync_loop_suspension(&mut self) {
+        let wanted = self.previewing() || self.editor.is_some();
+        if wanted != self.loop_suspended {
+            self.loop_suspended = wanted;
+            self.send(RenderCommand::SuspendLoop(wanted));
         }
     }
 
@@ -2229,7 +2329,11 @@ impl Conductor {
         }
         if style {
             self.recall_song(&reg);
+            if let Some(l) = reg.chord_loop.clone() {
+                self.load_loop(l);
+            }
         }
+        self.loop_fresh = false;
         if transpose {
             self.request(Request::SetTranspose(reg.transpose));
         }
@@ -2412,6 +2516,7 @@ impl Conductor {
                 .map(|s| (s.path.clone(), tempo, variation));
         }
         self.preview_loading = Some(path.clone());
+        self.sync_loop_suspension();
         self.open_style(path);
     }
 
@@ -2425,6 +2530,7 @@ impl Conductor {
         self.send(RenderCommand::SetChord(None));
         self.preview = None;
         self.preview_loading = None;
+        self.sync_loop_suspension();
         let before = self.preview_restore.take();
         if restore && let Some((p, tempo, variation)) = before {
             self.on_load = Some((
@@ -3104,6 +3210,7 @@ impl Conductor {
             memory: self.memory,
             banks_revision: self.banks_revision,
             recalled: self.recalled.clone(),
+            chord_loop: self.loop_info(),
             setlists: Arc::clone(&self.shown_setlists),
             setlist: self.setlist,
             setlist_entry: self.setlist_entry,

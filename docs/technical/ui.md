@@ -67,7 +67,9 @@ sending `Request::FillTo`, BREAK, AUTO FILL sending
 song's keys (`song::wing`). The **display** (`ui/display.rs::show`): a
 bezel and glass; a top line with the style and its meter, the
 registration last recalled (`snap.recalled`) and the MIDI and audio
-dots; on the left the chord from telemetry (`chord_size` fits it), bar
+dots; on the left the chord from telemetry (`chord_size` fits it), the
+chord loop's line (`format::loop_line`; beside the caption on a short
+display), bar
 and beat with `beat_lights` for the style's `time_signature` (beside
 it, or under it on a narrow display, `light_row`), tempo,
 transpose, and the section now and next with `section_cells` (or the
@@ -82,7 +84,7 @@ About (it returns an `Ask` the app acts on); the registrations
 with the recalled one lit, bank arrows, `+` for `AddBank`, STORE lit in
 store mode, a FREEZE switch whose menu edits `registration.freeze`; in
 store mode a slot opens a name window, prefilled with the style's name,
-whose Store sends `StoreRegistration` and whose Cancel leaves store
+with a tick for the chord loop, whose Store sends `StoreRegistration` and whose Cancel leaves store
 mode); the pads; the setlist keys (`ui/setlists.rs::wing`: ◀ ▶ and
 **Setlists…**, a window to choose or add a setlist, rename it, edit
 entry notes, move or remove entries and add the registration last
@@ -91,8 +93,10 @@ field is sent when it loses focus, when the window closes, or before a
 button pressed in the same frame). The stage view closes the windows it
 does not draw when it opens, sending what was typed. The **transport
 block** (`transport_block`): ACMP, SYNC START (blinking while it
-waits), SYNC STOP, HARMONY, START/STOP, TEMPO −/TAP/+ and TRANSPOSE −/+
-on a fixed grid. The **fader bank** (`ui/parts.rs::fader_bank`): columns
+waits), SYNC STOP, HARMONY, START/STOP, TEMPO −/TAP/+, TRANSPOSE −/+ and
+the chord loop's keys (`sections::loop_keys`: REC CHORDS, CHORD LOOP,
+SECTION; the first two greyed out with a song in front, in a preview and in
+the style editor) on a fixed grid. The **fader bank** (`ui/parts.rs::fader_bank`): columns
 of one width (`COLUMN_W`, 34 for song channels past eight, the middle
 group's columns narrowing to share its room down to a fader's 28; song
 channels that still do not fit are paged with ◀ ▶ in their header,
@@ -106,7 +110,7 @@ keys (`ui/key.rs`) light only where they show a state
 (`widgets::button`; a key that only acts is `widgets::action` or
 `icon_action`); a key given a width shrinks its text to fit. The
 keyboard: held keys from
-`Telemetry::keys`, the chord zone tinted, a held or tinted black key
+`Telemetry::keys`, the chord zone tinted (not while the chord loop plays), a held or tinted black key
 coloured whole, the split point dragged with one `SetZones` on release;
 and the status bar
 (the Computer keyboard and Live staff switches, voices, load, latency,
@@ -120,7 +124,8 @@ the **stage screen** (`ui/stage.rs`) instead: the window goes full screen
 (`ViewportCommand::Fullscreen`, sent when the setting changes), the
 current song large (the entry's note, else its registration's name), the
 next usable entry, Start/Stop, Main A–D, Fill and Break at 96 × 72 px,
-chord, tempo and bar, the setlist with the current entry marked, and
+chord, tempo and bar, the chord loop's line (not with a song in front),
+the setlist with the current entry marked, and
 Leave stage mode; the cockpit and the status bar are hidden.
 Shortcuts keep working (F11 leaves, Escape stays Panic). The **library browser**
 (`ui/library.rs`, a modal window) opens from the style button or when

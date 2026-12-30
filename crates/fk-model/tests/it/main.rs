@@ -6,6 +6,7 @@ static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 
 mod arpeggio;
 mod chord;
+mod chord_loop;
 mod config;
 mod control;
 mod harmony;

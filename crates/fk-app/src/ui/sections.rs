@@ -3,6 +3,8 @@
 
 use egui::{Ui, Vec2, vec2};
 use fk_engine::conductor::Command;
+use fk_engine::snapshot::Front;
+use fk_model::chord_loop::LoopLight;
 use fk_model::control::ControlAction;
 use fk_model::section::{BREAK, Section, Variation};
 use fk_model::transport::Request;
@@ -262,13 +264,22 @@ pub fn switches(ui: &mut Ui, f: &Frame<'_>, width: f32, key_h: f32) {
         } else {
             (Look::Plain, sync_start.clone())
         };
-        if button(ui, &sync_start.to_uppercase(), &name, true, look, size).clicked() {
+        if button(
+            ui,
+            &t.tr("transport-sync-start-key").to_uppercase(),
+            &name,
+            true,
+            look,
+            size,
+        )
+        .clicked()
+        {
             f.send(Command::Transport(Request::SyncStart));
         }
         let sync_stop = t.tr("transport-sync-stop");
         switch(
             ui,
-            sync_stop.to_uppercase(),
+            t.tr("transport-sync-stop-key").to_uppercase(),
             sync_stop,
             tr.sync_stop,
             Request::SetSyncStop(!tr.sync_stop),
@@ -278,6 +289,52 @@ pub fn switches(ui: &mut Ui, f: &Frame<'_>, width: f32, key_h: f32) {
         let look = if on { Look::On } else { Look::Plain };
         if button(ui, &harmony.to_uppercase(), &harmony, true, look, size).clicked() {
             f.send(Command::Control(ControlAction::Harmony));
+        }
+    });
+}
+
+/// *Rec chords*, *Chord loop* and *Section* over `width` (R75–R79).
+pub fn loop_keys(ui: &mut Ui, f: &Frame<'_>, width: f32, key_h: f32) {
+    let t = f.t;
+    let view = f.loop_view();
+    // The loop is the player's style's (R75–R80).
+    let usable =
+        f.snap.front == Front::Style && f.snap.preview.is_none() && f.snap.editor.is_none();
+    let size = vec2(share(width, 3), key_h);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = KEY_GAP;
+        let mut key = |text: &str, name: &str, light: LoopLight, enabled: bool, a| {
+            let name = t.tr(name);
+            let (look, name) = match light {
+                LoopLight::Off => (Look::Plain, name),
+                LoopLight::On => (Look::On, name),
+                LoopLight::Waiting => (
+                    Look::Waiting,
+                    t.tr_args("transport-waiting", &[("name", name.into())]),
+                ),
+            };
+            if button(ui, &t.tr(text).to_uppercase(), &name, enabled, look, size).clicked() {
+                f.send(Command::Control(a));
+            }
+        };
+        key(
+            "transport-chord-record",
+            "action-chord-record",
+            view.recording,
+            usable,
+            ControlAction::ChordRecord,
+        );
+        key(
+            "transport-chord-loop",
+            "action-chord-loop",
+            view.looping,
+            usable && (view.bars > 0 || view.recording == LoopLight::On),
+            ControlAction::ChordLoop,
+        );
+        let text = t.tr("transport-restart-section").to_uppercase();
+        let name = t.tr("action-restart-section");
+        if action(ui, &text, &name, true, size).clicked() {
+            f.send(Command::Control(ControlAction::RestartSection));
         }
     });
 }

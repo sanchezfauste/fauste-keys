@@ -70,6 +70,9 @@ impl Conductor {
                 Some((path.clone(), p.song_tempo_ratio, p.song_mutes, p.song_solos));
             self.open_song(path);
         }
+        if let Some(l) = p.chord_loop {
+            self.load_loop(l);
+        }
         let mut zones = self.zones;
         zones.accompaniment = p.left_chords;
         for (part, kept) in KeyboardPart::ALL.into_iter().zip(p.parts) {
@@ -130,6 +133,7 @@ impl Conductor {
             song_tempo_ratio: song.map_or(100, |_| self.song_ratio),
             song_mutes: song.map_or(0, |_| self.song_mutes),
             song_solos: song.map_or(0, |_| self.song_solos),
+            chord_loop: self.chord_loop.as_deref().cloned(),
         };
         p.sanitize();
         p

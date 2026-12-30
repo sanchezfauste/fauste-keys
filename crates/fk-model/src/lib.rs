@@ -3,6 +3,7 @@
 #![deny(clippy::indexing_slicing)]
 pub mod arpeggio;
 pub mod chord;
+pub mod chord_loop;
 pub mod config;
 pub mod control;
 pub mod harmony;

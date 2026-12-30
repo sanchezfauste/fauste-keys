@@ -88,6 +88,7 @@ the synth up to the message's frame, so style events are sample-accurate.
   keyboard's keys (`ui::keyboard::key_depth`);
   the volume each part mixer fader shows, a byte per channel
   (`style_volumes`, `song_volumes_low`, `song_volumes_high`);
+  the chord loop's state (`chord_loop`, a `LoopView`);
   and, from the streaming reader, `stream_frames` and
   `stream_underruns`.
   Queue drops are counted by
@@ -215,7 +216,8 @@ input, the loader and the render. `step(now)` drains the `Command`
 channel (bounded, `tuning.conductor_queue_capacity`; a full channel
 drops at the sender and counts in `ConductorHandle::commands_dropped`),
 the control events from the input hub, the loader's results, the
-render's events and its garbage (dropped here), steps the audio output,
+render's events and its garbage (dropped here, but for a recorded chord
+loop, which it keeps), steps the audio output,
 and publishes an `AppSnapshot` through `ArcSwap` when something changed.
 `spawn` runs it on a thread, woken by commands or every tick.
 
@@ -329,7 +331,7 @@ and publishes an `AppSnapshot` through `ArcSwap` when something changed.
   them with `memory` and `banks_revision` (grows with every store and
   `AddBank`). `Registration(slot)` recalls the slot, or in store mode
   stores into it with the loaded style's name; the UI stores with a
-  typed name through `StoreRegistration { slot, name }`. A slot at or
+  typed name through `StoreRegistration { slot, name, chord_loop }`. A slot at or
   past `registration.slots_per_bank` does nothing. `NextBank` and
   `PreviousBank` wrap. Capture reads the conductor's own state (style,
   telemetry tempo, the transport view, keyboard sounds, part volumes,
@@ -341,7 +343,7 @@ and publishes an `AppSnapshot` through `ArcSwap` when something changed.
   Style (the registration's overrides made the remembered mix of its
   style and song, applied at once to a file already loaded (R71);
   `SetMutes`, then the style through `OpenStyle` with `SetTempo`
-  and `Variation` once loaded, or at once when it is the loaded one), Sounds (`SetKeyboardSound`, volume, octave, parts on),
+  and `Variation` once loaded, or at once when it is the loaded one, and `LoadChordLoop`), Sounds (`SetKeyboardSound`, volume, octave, parts on),
   Split (split point, left-hand chords, chord mode), Transpose
   (`SetTranspose`), Effects (through `SetConfig`). Sync
   start/stop and accompaniment are always recalled. Recall never sends
@@ -383,6 +385,23 @@ and publishes an `AppSnapshot` through `ArcSwap` when something changed.
   recalled, by any means). Each `Setlist` carries its file and a
   `revision`, like a bank.
 - **Stage mode**: the `StageMode` action toggles `ui.stage_mode`.
+- **The chord loop** (R75–R80): `ChordRecord` and `ChordLoop` become
+  `RenderCommand::ChordLoop`. In the render the sequencer asks the
+  `ChordLooper` for the chord at each segment of a pass and splits the pass
+  where it changes, so a change lands on its frame; while the loop plays,
+  `sync_zones` divides the keyboard as with the accompaniment off and
+  `Keyboard::chord_locked` keeps the keys away from the chord. A finished
+  recording comes back as `Garbage::RecordedLoop` (the garbage queue never
+  loses one): the conductor keeps it for the registrations and the panel and
+  sends the next `SetLoopBlank`. `LoadChordLoop` is numbered and the
+  recording comes back with the last number the render had, so one that ended
+  before a recall was applied does not replace the recalled loop. A recall sends `LoadChordLoop` unless the
+  Style group is frozen. `LoopInfo::stores` is the default of a store:
+  a loop recorded since the last recall (`fresh`), on, or already in that
+  slot; `StoreRegistration`
+  says it outright. `SuspendLoop` holds it while a preview or the style
+  editor plays. `Telemetry::chord_loop` carries a `LoopView` for the screen;
+  the snapshot's `chord_loop` the loop and `fresh`.
 - **Auto fill**: the `AutoFill` action toggles
   `config.arranger.fill_on_change` through `set_config`, as `Harmony`
   toggles the harmony.

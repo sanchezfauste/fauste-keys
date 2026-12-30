@@ -134,6 +134,8 @@ telemetry! {
     /// channel c's (0–7 low, 8–15 high).
     song_volumes_low: AtomicU64 => u64,
     song_volumes_high: AtomicU64 => u64,
+    /// The chord loop (`LoopView::bits`).
+    chord_loop: AtomicU64 => u64,
 }
 
 /// Each input key's note-on velocity and pressure (polyphonic or

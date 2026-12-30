@@ -265,14 +265,14 @@ fn at(ui: &mut Ui, rect: Rect, add: impl FnOnce(&mut Ui)) {
 }
 
 /// The transport block over `rect`: the switches on top; Start/Stop
-/// under the first, the tempo steps and Tap and the transpose steps
-/// under the others.
+/// under the first, the tempo steps and Tap, the transpose steps and the
+/// chord loop's keys under the others.
 pub fn transport_block(ui: &mut Ui, f: &Frame<'_>, rect: Rect) {
     let t = f.t;
     super::parts::well(ui, rect);
-    let inner = rect.shrink2(vec2(12.0, 10.0));
-    let gap = 8.0;
-    let key_h = ((inner.height() - 2.0 * gap) / 3.0).clamp(36.0, 46.0);
+    let inner = rect.shrink2(vec2(12.0, 8.0));
+    let gap = 6.0;
+    let key_h = ((inner.height() - 3.0 * gap) / 4.0).clamp(30.0, 46.0);
     let col = share(inner.width(), 4);
     let cell = |c: usize, row: usize, span: usize| {
         Rect::from_min_size(
@@ -283,7 +283,7 @@ pub fn transport_block(ui: &mut Ui, f: &Frame<'_>, rect: Rect) {
     at(ui, cell(0, 0, 4), |ui| {
         sections::switches(ui, f, inner.width(), key_h)
     });
-    let start = cell(0, 1, 1).union(cell(0, 2, 1));
+    let start = cell(0, 1, 1).union(cell(0, 3, 1));
     at(ui, start, |ui| sections::start_stop(ui, f, start.size()));
     let tempo = t.tr("readout-tempo").to_uppercase();
     let step = |ui: &mut Ui, text: &str, sub: &str, key: &str, a: ControlAction, size| {
@@ -352,4 +352,6 @@ pub fn transport_block(ui: &mut Ui, f: &Frame<'_>, rect: Rect) {
             half,
         )
     });
+    let row = cell(1, 3, 3);
+    at(ui, row, |ui| sections::loop_keys(ui, f, row.width(), key_h));
 }

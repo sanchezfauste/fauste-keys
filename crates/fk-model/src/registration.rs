@@ -4,6 +4,7 @@
 use crate::insert::InsertSettings;
 use serde::{Deserialize, Serialize};
 
+use crate::chord_loop::ChordLoop;
 use crate::config::{ChordMode, ChorusType, ReverbType};
 use crate::control::SoundChoice;
 use crate::section::Variation;
@@ -12,7 +13,8 @@ use crate::transport::{TEMPO_MAX, TEMPO_MIN};
 /// A part of a registration that recall can leave alone ("frozen").
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum FreezeGroup {
-    /// The style, its tempo, variation and part mutes, and the MIDI song.
+    /// The style, its tempo, variation and part mutes, the chord loop and
+    /// the MIDI song.
     Style,
     /// Each keyboard part's sound, volume, octave and on/off.
     Sounds,
@@ -120,6 +122,9 @@ pub struct Registration {
     pub style_volumes: Option<[Option<u8>; 8]>,
     #[serde(deserialize_with = "lenient_volumes")]
     pub song_volumes: Option<[Option<u8>; 16]>,
+    /// The chord loop (R80); `None` leaves the loop alone.
+    #[serde(deserialize_with = "crate::chord_loop::lenient")]
+    pub chord_loop: Option<ChordLoop>,
 }
 
 /// A part mixer list as a hand-edited file may hold it: a value that is
@@ -184,6 +189,7 @@ impl Default for Registration {
             song_solos: 0,
             style_volumes: None,
             song_volumes: None,
+            chord_loop: None,
         }
     }
 }
@@ -207,6 +213,9 @@ impl Registration {
         let volumes = self.style_volumes.iter_mut().flatten();
         for v in volumes.chain(self.song_volumes.iter_mut().flatten()) {
             *v = v.map(|v| v.min(127));
+        }
+        if self.chord_loop.as_mut().is_some_and(|l| !l.sanitize()) {
+            self.chord_loop = None;
         }
         for db in [
             &mut self.eq_low_db,

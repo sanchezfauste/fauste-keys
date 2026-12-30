@@ -347,6 +347,7 @@ fn registrations_keep_the_plugin_and_its_state() {
     rig.send(Command::StoreRegistration {
         slot: 0,
         name: "Synth".into(),
+        chord_loop: false,
     });
     rig.tick();
     let stored = rig.snap().banks[0].slots[0].clone().unwrap();

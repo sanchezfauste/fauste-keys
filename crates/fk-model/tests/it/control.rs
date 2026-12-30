@@ -355,3 +355,14 @@ fn fill_to_maps_to_its_request_and_auto_fill_to_none() {
     );
     assert_eq!(A::AutoFill.request(&state()), None);
 }
+
+#[test]
+fn the_loop_keys_are_no_transport_requests_and_restart_is() {
+    use fk_model::control::ControlAction as A;
+    assert_eq!(A::ChordRecord.request(&state()), None);
+    assert_eq!(A::ChordLoop.request(&state()), None);
+    assert_eq!(
+        A::RestartSection.request(&state()),
+        Some(Request::RestartSection)
+    );
+}

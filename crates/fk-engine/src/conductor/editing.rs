@@ -66,6 +66,7 @@ impl Conductor {
         };
         let undo = self.config.editor.undo_steps as usize;
         self.editor = Some(Editor::new(style.clone(), name, restore, undo));
+        self.sync_loop_suspension();
         self.play_edited(style);
         self.refresh_editor();
     }
@@ -100,6 +101,7 @@ impl Conductor {
         }
         self.request(Request::StopNow);
         self.send(RenderCommand::SetChord(None));
+        self.sync_loop_suspension();
         self.editor_view = None;
         self.changed = true;
         if let Some(p) = e.restore {

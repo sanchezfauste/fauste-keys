@@ -15,8 +15,8 @@ loaded (stopped) at start-up.
   tempo, Main variation and part mutes, the MIDI song when one was in front
   (with its tempo ratio, mutes and solos), accompaniment on or off,
   transpose, left-hand chords, each keyboard part's volume, octave, on/off,
-  drawbar organ and arpeggiator, the keyboard and style group faders, and
-  the registration bank. Everything is stopped (R28); sync start and sync
+  drawbar organ and arpeggiator, the keyboard and style group faders,
+  the chord loop (switched off, R80) and the registration bank. Everything is stopped (R28); sync start and sync
   stop follow the configuration.
 - The panel is kept in its own file, `panel.json`
   (`fk_model::panel::Panel`). It holds only what no other file keeps:

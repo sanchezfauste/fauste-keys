@@ -9,7 +9,7 @@ english-link = "Leer el original en inglés"
 
 [source-hash]
 common = "d4080e3e671d2848255cc4caff571e1565669fb8973eb65bfe44b4d6319765dd"
-index = "a7b5f6bfde5e28f3e0cc98fc3c9c1030d81bd4eff2b27f6b08444bda11bcd57e"
+index = "35fe51ea4106ff0a9b5063d39e13c0e10f3b1ee96324712bb776c00dd0a3dc89"
 privacy = "903025006b47ca18ab732e5c7417dd388eab064b9328d14162779b29851e9030"
 [common]
 nav = "Principal"
@@ -31,7 +31,7 @@ cta-guide = "Leer la guía del usuario"
 shot-alt = "La pantalla principal de Fauste Keys: las secciones del estilo, la pantalla con el acorde y las partes del teclado, los registros, los faders y el teclado en pantalla."
 features = "Qué hace"
 styles-title = "Estilos que siguen tus acordes"
-styles = "Intros, mains, fills, breaks y endings de archivos de estilo, llevados al acorde que mantienes, con fader, silencio y solo para cada parte."
+styles = "Intros, mains, fills, breaks y endings de archivos de estilo, llevados al acorde que mantienes o a un bucle de acordes que has grabado, con fader, silencio y solo para cada parte."
 sounds-title = "Tus propias bibliotecas de sonidos"
 sounds = "SoundFonts SF2 y SF3 e instrumentos SFZ, por capas en cuatro partes de teclado, o instrumentos CLAP y VST3, cada uno en su propio proceso. La aplicación no incluye sonidos."
 organ-title = "Órgano de drawbars y arpegiador"
