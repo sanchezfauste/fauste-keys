@@ -60,6 +60,7 @@ fields, unknown fields are ignored with a warning, and then
 | `arranger.late_fill_threshold` | 0.75 | 0.0..=1.0 |
 | `arranger.tap_taps` | 4 | 2..=8 |
 | `arranger.chord_window_ms` | 50 | 0..=500 |
+| `arranger.late_chord_ms` | 80 | 0..=500; 0 never corrects a late chord (R83) |
 | `arranger.harmony.enabled` | false | — |
 | `arranger.harmony.kind` | `Duet` | `Duet`, `Trio`, `Block`, `Octave`, `Echo` |
 | `arranger.harmony.volume` | 80 | 0..=100 |

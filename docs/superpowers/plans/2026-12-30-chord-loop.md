@@ -129,5 +129,5 @@ every file in `crates/fk-app/locales/`; tests in `ui_loop.rs`,
   design. Commit `docs: chord loop and section restart`.
 - [x] `rt-safety-reviewer`, `docs-sync-checker` and a fresh code reviewer;
   fix findings test-first.
-- [ ] Whole suite, clippy, fmt; run the application; pull request; CI green
+- [x] Whole suite, clippy, fmt; run the application; pull request; CI green
   on the three systems; merge.

@@ -566,6 +566,23 @@ pub enum Retrigger {
     Restrike(u8),
 }
 
+/// What the note `played` (from `source_note`) does when the hand changes
+/// the chord to `chord` a moment after its attack (R83): it attacks again as
+/// the pattern would have played it, whatever its retrigger rule.
+pub fn correct(
+    played: u8,
+    source_note: u8,
+    source_chord: Chord,
+    chord: Chord,
+    rules: &NoteRules,
+) -> Retrigger {
+    match transpose_note(source_note, source_chord, chord, rules) {
+        None => Retrigger::Release,
+        Some(k) if k == played => Retrigger::Keep,
+        Some(k) => Retrigger::Restrike(k),
+    }
+}
+
 /// What the note `played` (from `source_note`) does when the chord becomes
 /// `chord` (R31). "To root" means the pitch of the chord's root (its bass
 /// note with `bass_on`) nearest to `played`, a tie down.

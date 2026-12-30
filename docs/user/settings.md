@@ -114,7 +114,14 @@ Pedals, controls and computer keys are set in **Controls**.
 - **Chord window (ms)**: in single-finger and full-keyboard modes, how
   long after the last key goes down the chord is read, so a chord struck
   over a few milliseconds is read once and the accompaniment does not
-  stutter through other chords on the way (0–500, default 50).
+  stutter through other chords on the way (0–500, default 50). A complete
+  triad in single finger is read at once. While a chord is being read, the
+  bass and chord notes that are due wait for it, never the drums, so a
+  chord struck on the beat sounds right from its first note.
+- **Late chord (ms)**: when you change the chord a moment after the beat,
+  the notes that have just started play again on the new chord instead of
+  sliding to it or falling silent. This is how long before your first key
+  they may have started (0–500, default 80; 0 turns it off).
 - **Split point**: the lowest key of the right-hand zone (also dragged on
   the on-screen keyboard).
 - **Harmony type**: what the HARMONY switch adds to each Right 1 note

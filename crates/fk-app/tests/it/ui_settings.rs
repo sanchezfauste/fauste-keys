@@ -727,3 +727,13 @@ fn r55_the_score_quantum_is_set_in_interface() {
             .is_some()
     );
 }
+
+#[test]
+fn r83_the_late_chord_is_set_in_arranger_settings() {
+    let (mut h, fake) = harness();
+    open(&mut h, "Arranger");
+    drag_spin(&mut h, "Late chord (ms)");
+    let sent = configs(&fake);
+    assert_eq!(sent.len(), 1);
+    assert_ne!(sent[0].arranger.late_chord_ms, 80);
+}

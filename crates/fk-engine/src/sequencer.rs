@@ -10,14 +10,14 @@ use fk_model::chord_loop::{ChordLooper, LOOP_TPQ};
 use fk_model::config::ArrangerConfig;
 use fk_model::section::Section;
 use fk_model::transport::{Action, BarLine, Transport};
-use fk_model::transpose::{ChannelRules, Retrigger, retrigger, transpose_note};
+use fk_model::transpose::{ChannelRules, Retrigger, correct, retrigger, transpose_note};
 use fk_style::{SectionData, Style, StyleEvent, StyleEventKind};
 
 use crate::ACCOMPANIMENT;
 use crate::command::{Garbage, RenderEvent};
 use crate::keyboard::Keyboard;
 use crate::output::Output;
-use crate::parts::{FIRST_CHANNEL, Feel, PARTS, Sounding, is_rhythm};
+use crate::parts::{FIRST_CHANNEL, Feel, Held, Late, PARTS, Sounding, is_rhythm};
 
 /// The section being played.
 #[derive(Clone, Copy, Debug)]
@@ -175,8 +175,15 @@ impl Sequencer {
     /// The chord changed (R29, R31): each sounding note of the playing
     /// section follows its chord table's mutes and retrigger rule. Clearing
     /// the chord changes nothing (left hold and accompaniment off take
-    /// care of it).
-    pub fn chord_changed(&mut self, chord: Option<Chord>, frame: usize, out: &mut Output) {
+    /// care of it). Notes that attacked just before a `late` one are
+    /// corrected (R83).
+    pub fn chord_changed(
+        &mut self,
+        chord: Option<Chord>,
+        late: Option<Late>,
+        frame: usize,
+        out: &mut Output,
+    ) {
         let Some(chord) = chord else {
             return;
         };
@@ -196,6 +203,16 @@ impl Sequencer {
                     Retrigger::Release
                 } else if is_rhythm(part) {
                     Retrigger::Keep
+                } else if let Some(late) = late.filter(|l| i64::from(e.age) <= i64::from(l.frames))
+                {
+                    let rule = rules.rules_for(e.source);
+                    match correct(e.played, e.source, rules.source_chord, chord, rule) {
+                        // One new attack at most for each chord struck.
+                        Retrigger::Restrike(k) if late.landing || e.corrected => {
+                            Retrigger::Shift(k)
+                        }
+                        d => d,
+                    }
                 } else {
                     retrigger(
                         e.played,
@@ -369,6 +386,12 @@ impl Sequencer {
         (at.max(0.0) as u32, (bar / unit).round() as u32)
     }
 
+    /// `frames` at `tempo` (BPM × 100), as the chord loop counts.
+    pub fn loop_units(&self, frames: u32, tempo: u32) -> u32 {
+        let quarters = f64::from(frames) * f64::from(tempo) / 6000.0 / self.rate;
+        (quarters * f64::from(LOOP_TPQ)).round() as u32
+    }
+
     /// The loop's chord at this position, if it differs (R77): the
     /// sounding accompaniment follows it.
     fn follow_loop(
@@ -385,7 +408,7 @@ impl Sequencer {
         let c = Some(c.transposed(transpose));
         if chords.keyboard.follow_loop(c) {
             out.event(RenderEvent::ChordChanged(c));
-            self.chord_changed(c, frame, out);
+            self.chord_changed(c, None, frame, out);
         }
     }
 
@@ -399,6 +422,25 @@ impl Sequencer {
         }
     }
 
+    /// The notes held back that need not wait any more play now (R82), and
+    /// those that ended meanwhile keep their length.
+    fn play_held(&mut self, feel: Feel, out: &mut Output) {
+        self.sounding.end_due(out);
+        let data = self.playing.and_then(|p| p.data);
+        let data = data.and_then(|i| self.style.as_deref()?.sections.get(i));
+        while let Some(h) = self.sounding.next_due(feel.wait) {
+            let rules = data.and_then(|d| d.channels.get(usize::from(h.src)).copied().flatten());
+            if let Some(rules) = rules {
+                attack(&h, &rules, 0, feel, &mut self.sounding, out);
+            }
+        }
+    }
+
+    /// A pass of `frames` is over: the notes grow older.
+    pub fn tick_notes(&mut self, frames: usize) {
+        self.sounding.tick(frames);
+    }
+
     /// Plays `len` frames of the running section at the transport's tempo.
     /// The chord loop changes the chord on its frame.
     pub fn advance(
@@ -409,6 +451,7 @@ impl Sequencer {
         chords: &mut Chords<'_>,
         out: &mut Output,
     ) {
+        self.play_held(feel, out);
         let mut f = 0;
         while f < len {
             if t.accompaniment() {
@@ -569,27 +612,23 @@ fn play(
     }
     match msg {
         MidiMessage::NoteOn { key, vel, .. } if vel > 0 => {
-            if feel.mutes & (1 << part) != 0 || !rules.plays(feel.chord) {
+            let waits = feel.wait.is_some() && !is_rhythm(part);
+            if waits && sounding.hold(src, key, vel, frame) {
                 return;
             }
-            let played = if is_rhythm(part) {
-                key
-            } else {
-                // Without accompaniment or before the first chord only the
-                // rhythm plays (R2b, R15).
-                let (true, Some(chord)) = (feel.accompaniment, feel.chord) else {
-                    return;
-                };
-                let Some(k) = transpose_note(key, rules.source_chord, chord, rules.rules_for(key))
-                else {
-                    return;
-                };
-                k
-            };
-            sounding.note_on(part, src, key, played, vel, frame, out);
+            attack(
+                &Held::now(src, key, vel),
+                &rules,
+                frame,
+                feel,
+                sounding,
+                out,
+            );
         }
         MidiMessage::NoteOn { key, .. } | MidiMessage::NoteOff { key, .. } => {
-            sounding.note_off(part, src, key, frame, out);
+            if !sounding.end_held(part, src, key, frame) {
+                sounding.note_off(part, src, key, frame, out);
+            }
         }
         other => out.emit(
             frame,
@@ -597,6 +636,37 @@ fn play(
             with_channel(other, FIRST_CHANNEL + rules.part),
         ),
     }
+}
+
+/// Plays the style's note `h` at `frame`, on the chord of now.
+fn attack(
+    h: &Held,
+    rules: &ChannelRules,
+    frame: usize,
+    feel: Feel,
+    sounding: &mut Sounding,
+    out: &mut Output,
+) {
+    let part = usize::from(rules.part);
+    if part >= PARTS || feel.mutes & (1 << part) != 0 || !rules.plays(feel.chord) {
+        return;
+    }
+    let played = if is_rhythm(part) {
+        h.key
+    } else {
+        // Without accompaniment or before the first chord only the rhythm
+        // plays (R2b, R15).
+        let (true, Some(chord)) = (feel.accompaniment, feel.chord) else {
+            return;
+        };
+        let rule = rules.rules_for(h.key);
+        let Some(k) = transpose_note(h.key, rules.source_chord, chord, rule) else {
+            return;
+        };
+        k
+    };
+    sounding.note_on(part, h.src, h.key, played, h.vel, frame, out);
+    sounding.end_later(part, h);
 }
 
 /// `msg` on channel `ch`.
