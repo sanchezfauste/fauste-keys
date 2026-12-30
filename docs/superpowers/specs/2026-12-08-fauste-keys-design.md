@@ -398,6 +398,8 @@ The main screen is laid out as a **cockpit**; the full design is
 
 ### 6.3 Settings (Phase 1)
 
+Laid out as cards that fill the window: [`2026-12-30-wide-settings-editor-design.md`](2026-12-30-wide-settings-editor-design.md).
+
 Audio (backend/host, device, sample rate, buffer size, measured output latency, real-time priority state), MIDI (input ports, touch response with a curve preview; local echo comes with MIDI output in Phase 6), Controls (Phase 2: switch threshold, hysteresis, debounce; every bindable action's MIDI control and computer key, with learn, remove and reset; Restore all defaults), Arranger (chord mode, split point, sync stop, fill on change, late-fill threshold, tempo hold, left hold, bass inversion, tap tempo), Sound (sound sources: add/remove SF2/SF3/SFZ files, memory used; sound map: view substitutions, edit an entry by picking a sound; max voices; reverb and chorus type), Interface (language, scale).
 
 ### 6.4 Panic isolation

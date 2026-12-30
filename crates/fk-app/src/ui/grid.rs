@@ -176,7 +176,9 @@ pub(crate) fn show(ui: &mut Ui, f: &Frame<'_>, st: &mut GridState, g: &GridPart<
         .filter(|n| st.selected.contains(&(n.start, n.key)))
         .copied()
         .collect();
-    ui.horizontal(|ui| {
+    // Before the rows of controls, which must not decide the grid's scale.
+    let view = ui.available_width();
+    ui.horizontal_wrapped(|ui| {
         if ui.button(t.tr("editor-lower-keys")).clicked() {
             st.low = st.low.min(highest).saturating_sub(12);
         }
@@ -188,11 +190,14 @@ pub(crate) fn show(ui: &mut Ui, f: &Frame<'_>, st: &mut GridState, g: &GridPart<
             .logarithmic()
             .show(ui, &mut st.zoom);
         ui.label(zoom);
-        if let Some(first) = selected.first() {
+    });
+    // Always there, so that selecting a note does not move the grid under
+    // the pointer.
+    ui.add_enabled_ui(!selected.is_empty(), |ui| {
+        ui.horizontal(|ui| {
             let name = t.tr("editor-velocity");
-            if let Some(v) =
-                gesture_number(ui, &mut st.velocity, u32::from(first.vel), 1..=127, &name)
-            {
+            let vel = selected.first().map_or(VELOCITY, |n| n.vel);
+            if let Some(v) = gesture_number(ui, &mut st.velocity, u32::from(vel), 1..=127, &name) {
                 let vel = u8::try_from(v).unwrap_or(127);
                 send(
                     g.notes
@@ -208,10 +213,10 @@ pub(crate) fn show(ui: &mut Ui, f: &Frame<'_>, st: &mut GridState, g: &GridPart<
                 );
             }
             ui.label(name);
-        }
+        });
     });
     let quarters = (g.len as f32 / tpq).max(0.25);
-    let quarter = ((ui.available_width() - LABEL_W) / quarters).max(QUARTER);
+    let quarter = ((view - LABEL_W) / quarters).max(QUARTER);
     let px = quarter * st.zoom / tpq;
     let width = LABEL_W + g.len as f32 * px;
     let label = t.tr_args("editor-grid", &[("part", Arg::from(g.name))]);

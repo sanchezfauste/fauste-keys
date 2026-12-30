@@ -614,10 +614,11 @@ fn the_notes_cannot_be_edited_while_a_part_is_recorded() {
     assert!(notes_sent(&fake).is_empty());
 }
 
-/// With a style to copy from and source chords, a part's row is at its
-/// longest.
+/// With a style to copy from, long source chords and many notes, a part's
+/// row is at its longest.
 #[test]
 fn a_full_parts_row_keeps_to_its_side() {
+    use fk_app::ui::format::chord_name;
     use fk_model::chord::{Chord, ChordType};
     let mut v = view();
     v.source = Some(SourceView {
@@ -625,26 +626,63 @@ fn a_full_parts_row_keeps_to_its_side() {
         path: PathBuf::from("/s/Other.sty"),
         sections: vec![MAIN_B],
     });
-    v.sections[0].chords = [Some(Chord {
-        root: fk_model::note::PitchClass::new(1),
-        kind: ChordType::ALL[ChordType::ALL.len() - 1],
-        bass: None,
-    }); 8];
-    for size in [egui::vec2(1040.0, 800.0), egui::vec2(1280.0, 800.0)] {
-        let (h, _fake) = editor_in("es-ES", "Editor de estilos", Some(v.clone()), size);
-        let grid = h.get_by_label("Rejilla de notas de Ritmo 1").rect();
+    let longest = ChordType::ALL
+        .map(|kind| Chord {
+            root: fk_model::note::PitchClass::new(1),
+            kind,
+            bass: None,
+        })
+        .into_iter()
+        .max_by_key(|c| chord_name(*c).chars().count())
+        .unwrap();
+    v.sections[0].chords = [Some(longest); 8];
+    v.sections[0].notes[3] = (0..1240).map(|i| n(i, i + 1, 60, 100)).collect();
+    for width in [1056.0, 1296.0] {
+        let size = egui::vec2(width, 800.0);
+        let (mut h, _fake) = editor_in("es-ES", "Editor de estilos", Some(v.clone()), size);
+        h.run_steps(2);
+        let notes = h.get_by_label("NOTAS DE Ritmo 1").rect();
+        // The two cards' margins and the gap between them.
+        let edge = notes.left() - 36.0;
+        let mut seen = 0;
         for role in [Role::Button, Role::ComboBox, Role::SpinButton] {
-            for n in h.query_all_by_role(role) {
-                let r = n.rect();
-                assert!(
-                    r.right() < grid.left() || r.left() >= grid.left() || r.bottom() < 200.0,
-                    "{size} {role:?} {r:?} {grid:?}"
-                );
+            for node in h.query_all_by_role(role) {
+                let r = node.rect();
+                if r.top() > notes.top() && r.bottom() < 740.0 && r.left() < notes.left() {
+                    seen += 1;
+                    assert!(r.right() <= edge + 0.5, "{width} {role:?} {r:?} {edge}");
+                }
             }
         }
+        assert!(seen > 24, "{seen}");
         let copy = h
             .get_by_role_and_label(Role::Button, "Copiar Main B a este estilo")
             .rect();
         assert!(copy.bottom() < 760.0, "{copy:?}");
+    }
+}
+
+/// Selecting a note must not move or rescale the grid under the pointer.
+#[test]
+fn a_selection_leaves_the_grid_where_it_is() {
+    for width in [1056.0, 1296.0] {
+        let size = egui::vec2(width, 800.0);
+        let (mut h, fake) = editor_in("es-ES", "Editor de estilos", Some(view()), size);
+        h.get_by_label("Bajo").click();
+        h.run_steps(3);
+        let grid = |h: &Harness<'static, AppUi>| h.get_by_label("Rejilla de notas de Bajo").rect();
+        let before = grid(&h);
+        assert!(before.right() < width, "{before:?}");
+        let quarter = (before.width() - LABEL_W) / 16.0;
+        let note = egui::pos2(
+            before.left() + LABEL_W + quarter / 2.0,
+            before.bottom() - 4.5 * ROW_H,
+        );
+        drag(&mut h, note, egui::vec2(12.0 * quarter, 0.0));
+        assert_eq!(
+            notes_sent(&fake).last(),
+            Some(&vec![n(5760, 6240, 40, 100)])
+        );
+        assert_eq!(grid(&h), before, "{width}");
     }
 }

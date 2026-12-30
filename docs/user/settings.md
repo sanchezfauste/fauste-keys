@@ -7,6 +7,9 @@ and answers Keep in the Move / Keep window). While the settings are open the
 computer-keyboard shortcuts are off, but the MIDI keyboard and the pedals
 keep playing. Every change is saved on its own.
 
+Each page groups its settings in titled cards, side by side in a large
+window and one under the other in a narrow one.
+
 Most settings apply at once. Three size the sound engine and apply at the
 next start, and say so next to them: the sample rate, the buffer size and
 the maximum number of voices.
@@ -124,6 +127,9 @@ Pedals, controls and computer keys are set in **Controls**.
   they may have started (0–500, default 80; 0 turns it off).
 - **Split point**: the lowest key of the right-hand zone (also dragged on
   the on-screen keyboard).
+- Under them, the switches for keeping the chord when the left hand lets
+  go and for bass inversion (the lowest key of the chord zone is the bass
+  note).
 - **Harmony type**: what the HARMONY switch adds to each Right 1 note
   while a chord is held: **Duet** (the nearest chord note below),
   **Trio** (the two nearest, neither the melody's own note), **Block**
@@ -142,17 +148,16 @@ Pedals, controls and computer keys are set in **Controls**.
   default; turn it off for a phrase that should play as written). A pad
   plays the first channel of its file that has notes, with that
   channel's sound.
-- **Late fill point**: how far into the bar a fill may still start; a
-  fill asked for later waits for the next bar.
-- **Registration slots per bank**: how many slots the registrations show (1–16, default 8). Lowering it hides slots; it does not delete
-  what they hold.
-- **Taps for tap tempo**, and the switches: sync stop, a fill when the
+- **Fills and tempo**: the **late fill point** is how far into the bar a
+  fill may still start (a fill asked for later waits for the next bar);
+  the **taps for tap tempo**; and the switches for a fill when the
   variation changes (*auto fill*, off by default, also **AUTO FILL** on
   the panel; a configuration saved by an earlier version keeps it on),
-  keeping the tempo when another style loads, keeping
-  the chord when the left hand lets go, bass inversion (the lowest key of
-  the chord zone is the bass note), tapping while stopped starts the
-  style, Stop plays the ending.
+  keeping the tempo when another style loads, and tapping while stopped
+  starts the style.
+- **Stopping**: sync stop, and Stop plays the ending.
+- **Registration slots per bank**: how many slots the registrations show (1–16, default 8). Lowering it hides slots; it does not delete
+  what they hold.
 - **Remember the panel when the app closes** (on by default): the next
   start brings back the style, tempo, volumes and the rest of the panel,
   stopped ([Coming back](getting-started.md#coming-back)). Off, the app
@@ -185,11 +190,11 @@ Pedals, controls and computer keys are set in **Controls**.
   left out; the line below says how many were found. The list is kept
   between runs (`plugins.json`) and shows in the sound picker under
   **Plugins**.
+- **Maximum voices** (next start), **Reverb** and **Chorus** types.
 - **Substituted style sounds**: the sounds a style asked for that no
   library has, and what plays instead. **Choose sound…** opens the sound
   picker; the sound chosen plays for that request from then on, in every
   style, and is kept in `soundmap.json`.
-- **Maximum voices** (next start), **Reverb** and **Chorus** types.
 
 ## Library
 

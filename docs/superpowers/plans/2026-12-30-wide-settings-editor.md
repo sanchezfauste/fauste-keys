@@ -58,7 +58,8 @@ per column. `ui/editor.rs` splits its body in two scrolling sides, and
 ### Task 3: documents, look, review
 
 - [x] `docs/technical/ui.md`, `docs/user/style-editor.md`,
-  `docs/user/settings.md`, `docs/i18n/es` before the release.
+  `docs/user/settings.md` (`docs/i18n/es` in its own pull request, before
+  the release).
 - [x] Render every tab and the editor at 960×640, 1280×800, 1366×728,
   1920×1040 and 3440×1400 in Spanish and look at them.
 - [ ] Gate, docs-sync and code review, pull request, merge, release.

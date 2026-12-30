@@ -25,8 +25,8 @@ use the room they have.
 
 **Style editor**
 
-- From 1000 points of width the screen has two sides under its header,
-  sections and recording rows. Left: the parts of the section, the chosen
+- From 1000 points of width the screen has two sides under its header
+  and sections. Left: the recording options, the parts of the section, the chosen
   part's sound and what is copied from another style. Right: the chosen
   part's notes and its transposition rules. Each side scrolls on its own.
   A narrower window stacks them, as before.

@@ -26,8 +26,8 @@ are changes to save.
 
 ## The screen
 
-The sections are at the top. Below them, the left side has the chosen
-section's **parts**, the style to copy from and the chosen part's
+The sections are at the top. Below them, the left side has the recording options, the
+chosen section's **parts**, the style to copy from and the chosen part's
 **sound**; the right side has the chosen part's **notes** and its
 transposition rules, and takes the rest of the window. In a narrow window
 they are one under the other.
@@ -86,7 +86,7 @@ as in General MIDI).
   drag the last points of a note to make the selection longer or
   shorter. Notes stay inside the section.
 - **Delete** (or Backspace) removes the selection; **Velocity of the
-  selected notes** sets how hard they play.
+  selected notes**, above the grid, sets how hard they play.
 - At zoom 1 the whole section fits the grid's width (a very long one
   scrolls). **Zoom** widens the grid; **Lower keys** and **Higher keys** move it an
   octave.

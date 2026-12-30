@@ -168,7 +168,7 @@ next"), which the tests query.
 
 **The style editor** (`ui/editor.rs`) has the header and the sections on
 top and, from 1000 points of width, two sides that scroll on their own:
-the parts, the style to copy from and the chosen part's sound on the left;
+the recording options, the parts, the style to copy from and the chosen part's sound on the left;
 its note grid (`ui/grid.rs`) and transposition rules (`ui/rules.rs`) on the
 right. The grid shows as many keys as the height left by the rest of its
 side, measured in the last frame, and never fewer than 25; at zoom 1 the

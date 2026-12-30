@@ -75,6 +75,8 @@ pub(crate) struct EditorState {
 
 /// The least width that shows the parts and the notes side by side.
 const WIDE: f32 = 1000.0;
+/// The width of a source chord's button; a longer name shows on hover.
+const CHORD_W: f32 = 78.0;
 /// The least and the most the parts' side takes.
 const PARTS_W: (f32, f32) = (460.0, 600.0);
 
@@ -599,6 +601,8 @@ fn chord_picker(ui: &mut Ui, f: &Frame<'_>, section: Section, part: u8, name: &s
     let mut chosen = chord;
     let title = t.tr_args("editor-chord", &[("part", Arg::from(name))]);
     egui::ComboBox::from_id_salt(("editor-chord", section.index(), part))
+        .width(CHORD_W)
+        .truncate()
         .selected_text(chord_name(chord))
         .show_ui(ui, |ui| {
             ui.label(&title);
@@ -619,7 +623,7 @@ fn chord_picker(ui: &mut Ui, f: &Frame<'_>, section: Section, part: u8, name: &s
             }
         })
         .response
-        .on_hover_text(&title);
+        .on_hover_text(format!("{title}: {}", chord_name(chord)));
     if chosen != chord {
         f.send(Command::Editor(EditorEdit::SetSourceChord {
             section,
