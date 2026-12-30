@@ -4,6 +4,7 @@
 
 use egui::{Response, RichText, Ui, Vec2};
 
+use super::fader::Ranged;
 use super::key::Key;
 pub use super::key::{Beat, Look, set_beat};
 use super::{fonts, theme};
@@ -150,7 +151,7 @@ pub(crate) fn edit_config(
     }
 }
 
-/// A slider that reports its value once per gesture: on release, or on a
+/// A fader that reports its value once per gesture: on release, or on a
 /// click or keyboard change. `held` keeps the value while it is dragged;
 /// `saved` is the value in the configuration.
 pub(crate) fn gesture_slider(
@@ -165,8 +166,7 @@ pub(crate) fn gesture_slider(
         *held = None;
     }
     let mut value = held.unwrap_or(saved);
-    let r = ui.add(egui::Slider::new(&mut value, range).step_by(step));
-    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, name));
+    let r = Ranged::new(name, range, step).show(ui, &mut value);
     if r.changed() {
         *held = Some(value);
     }

@@ -1,6 +1,6 @@
 //! Keyboard parts, style parts and volumes (spec §6.2, middle band).
 
-use egui::{RichText, Slider, Ui, pos2, vec2};
+use egui::{RichText, Ui, pos2, vec2};
 use fk_engine::conductor::Command;
 use fk_engine::snapshot::DEFAULT_PART_VOLUME;
 use fk_model::control::ControlAction;
@@ -10,7 +10,7 @@ use fk_model::transport::Request;
 use fk_model::zones::KeyboardPart;
 
 use super::app::Frame;
-use super::fader::{Axis, fader, fader_u8};
+use super::fader::{Axis, Ranged, fader, fader_u8};
 use super::widgets::{Look, action, button, caption};
 use super::{fonts, theme};
 
@@ -232,7 +232,7 @@ fn fx_panel(
                         }
                     } else {
                         let mut v = value;
-                        let r = slider(ui, &mut v, 1.0, &label);
+                        let r = percent(&label).show(ui, &mut v);
                         let changed = r.changed().then(|| {
                             let mut s = drag.unwrap_or(current);
                             if let Some(p) = s.params.get_mut(i) {
@@ -247,7 +247,7 @@ fn fx_panel(
                 let label = t.tr("fx-mix");
                 ui.label(RichText::new(&label).font(fonts::regular(12.0)));
                 let mut mix = current.mix;
-                let r = slider(ui, &mut mix, 1.0, &label);
+                let r = percent(&label).show(ui, &mut mix);
                 let changed = r.changed().then(|| InsertSettings {
                     mix,
                     ..drag.unwrap_or(current)
@@ -279,14 +279,9 @@ fn fx_panel(
     open
 }
 
-fn slider(ui: &mut Ui, value: &mut f32, max: f32, name: &str) -> egui::Response {
-    let r = ui.add_sized(
-        vec2(140.0, 18.0),
-        Slider::new(value, 0.0..=max).show_value(false),
-    );
-    let v = f64::from(*value);
-    r.widget_info(|| egui::WidgetInfo::slider(true, v, name));
-    r
+/// An effect parameter's fader.
+fn percent(name: &str) -> Ranged<'_> {
+    Ranged::new(name, 0.0..=1.0, 0.0).bare(|v| format!("{:.0}%", v * 100.0))
 }
 
 /// A channel strip's size, and its volume fader's length.

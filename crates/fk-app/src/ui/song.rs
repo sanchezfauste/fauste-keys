@@ -11,6 +11,7 @@ use fk_engine::{SongRequest, SongState};
 use fk_model::mixer::MixTarget;
 
 use super::app::Frame;
+use super::fader::Ranged;
 use super::widgets::{Look, button, caption, icon_action, icon_key};
 use super::{fonts, theme};
 
@@ -80,8 +81,8 @@ pub fn wing(ui: &mut Ui, f: &Frame<'_>, key_h: f32) {
     });
     ui.horizontal(|ui| {
         ui.label(RichText::new(position(f, song)).font(fonts::medium(13.0)));
-        ui.spacing_mut().slider_width = (ui.available_width() - 8.0).max(40.0);
-        seek(ui, f, song);
+        let length = (ui.available_width() - 8.0).max(40.0);
+        seek(ui, f, song, length);
     });
     ui.horizontal(|ui| {
         let ratio = f.snap.song_ratio;
@@ -115,16 +116,14 @@ pub fn wing(ui: &mut Ui, f: &Frame<'_>, key_h: f32) {
     });
 }
 
-fn seek(ui: &mut Ui, f: &Frame<'_>, song: &SongInfo) {
+fn seek(ui: &mut Ui, f: &Frame<'_>, song: &SongInfo, length: f32) {
     let id = ui.make_persistent_id("song-seek");
     let held: Option<u32> = ui.data(|d| d.get_temp(id));
     let mut bar = held.unwrap_or_else(|| f.c.telemetry().song_bar().max(1));
-    let r = ui.add(
-        egui::Slider::new(&mut bar, 1..=song.bars.max(1))
-            .show_value(false)
-            .clamping(egui::SliderClamping::Always),
-    );
-    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, f.t.tr("song-seek")));
+    let r = Ranged::new(&f.t.tr("song-seek"), 1..=song.bars.max(1), 1.0)
+        .length(length)
+        .bare(|v| format!("{v}"))
+        .show(ui, &mut bar);
     if r.dragged() {
         ui.data_mut(|d| d.insert_temp(id, bar));
     }
