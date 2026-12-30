@@ -187,7 +187,7 @@ allocation-free render code sized from configuration.
   next pass. Panic and switching the arpeggiator off end its notes.
 - The conductor keeps the parts' organs and arpeggiators (snapshot
   `organs`, `arps`), captures and recalls them with the Sounds group, and
-  starts with both off. `ControlAction::Drawbar(n)` is continuous: a
+  starts with both off (since R74, as they were left). `ControlAction::Drawbar(n)` is continuous: a
   binding to it sends `ControlEvent::Value` with every controller value,
   rounded to 0–8 on every part playing the organ.
 - The parts band shows an **ARP** button on Right 1 and Right 2; the

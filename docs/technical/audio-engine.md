@@ -314,6 +314,16 @@ and publishes an `AppSnapshot` through `ArcSwap` when something changed.
   bumps the snapshot's `open_library` counter, which the UI watches.
 - **Octaves**: `SetOctave` is remembered and published as the
   snapshot's `octaves`, so a registration can keep it.
+- **The panel** (R74, `conductor/panel.rs`): `RestorePanel` at start,
+  after the banks and the mixes, sends what `panel.json` kept, with the
+  tempo and variation again once the style has loaded. From then on each
+  round captures the panel and compares it with the last one; once it has
+  rested for `tuning.mix_save_delay_ms`, or at `Command::Shutdown`, a
+  changed panel is published (`panel`, `panel_revision`) for the services
+  thread to save. Nothing is captured until the restored panel has loaded,
+  the render has played a block since (the audio device may take a while
+  to open) and the panel has rested, nor while a style or song loads, a preview plays or the
+  style editor is open.
 - **Registrations**: the conductor owns the banks (`SetBanks` at start;
   none gives one empty `Bank 1`) and the selected bank, and publishes
   them with `memory` and `banks_revision` (grows with every store and

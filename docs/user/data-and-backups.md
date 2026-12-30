@@ -11,7 +11,7 @@
 
 The folder holds `config.json` (every setting), `soundmap.json` (the
 sound substitutions), `favourites.json` (the favourite styles), `mixes.json` (each style's
-and song's faders) and
+and song's faders), `panel.json` (the panel as you left it) and
 `registrations/` (one file per registration bank) and `setlists/` (one
 file per setlist), each with a few
 backups, `library.sqlite` (the library's index, rebuilt
@@ -24,7 +24,7 @@ with a separate state there.
 ## Backups
 
 Everything is saved by itself. The settings, the sound substitutions, the favourites,
-the mixes and each registration bank and setlist keep their previous versions next to
+the mixes, the panel and each registration bank and setlist keep their previous versions next to
 them, as `.bak1` (the newest), `.bak2` and so on. If one is damaged, the app sets it
 aside with `.corrupt` in its name, opens the newest good copy and a notice says so.
 

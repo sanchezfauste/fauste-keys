@@ -75,7 +75,8 @@ on Debian and Ubuntu, `alsa-lib-devel` on Fedora).
 
 ## The first start
 
-Nothing plays when the app starts, or after a restart or a crash. The
+Nothing plays when the app starts, or after a restart or a crash. From the
+second start on, the panel [comes back as you left it](#coming-back). The
 first start has no style. On Linux it adds a General MIDI SoundFont
 installed with the system, if there is one (in `/usr/share/sounds/sf2`
 or `/usr/share/soundfonts`); otherwise, and on Windows and macOS, it has
@@ -103,6 +104,21 @@ no sound library either:
    styles and songs once, then search and load. **Open file…** there opens a single
    style file (`.sty`, `.prs`, `.sst`, `.bcs`, `.pst`, `.pcs`). The
    sections the style has light up.
+
+## Coming back
+
+Close the app and open it again, and it is as you left it, stopped: the
+style with its tempo, variation and muted parts, the MIDI song if one was
+in front, the sounds (or drawbar organ), volumes, octaves and
+arpeggiators of the keyboard parts, the transpose, and the registration bank. You do not have to save anything;
+what you changed is kept about a second after you stop touching the panel.
+Sync start and sync stop start as set in the settings. If the style's file
+is not there (on a drive that is not connected, say), a notice says so and
+the rest comes back.
+
+To start with an empty panel every time, switch off **Remember the panel
+when the app closes** in [Settings › Arranger](settings.md#arranger). To
+keep several set-ups, use [registrations](registrations.md).
 
 ## Playing
 
@@ -240,8 +256,8 @@ no sound library either:
   press new keys. Velocity is as you played or fixed. Right 1 plays no
   harmony while its arpeggiator is on. Switching the part off stops it.
   The button is lit when it is on.
-  Registrations keep the organ and the arpeggiator; both are off when
-  the app starts.
+  Registrations keep the organ and the arpeggiator, and both
+  [come back](#coming-back) when the app starts.
 - **PANIC** silences everything at once (and stops a latched
   arpeggiator).
 

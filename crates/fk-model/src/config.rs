@@ -50,6 +50,7 @@ pub struct Config {
     pub arpeggiator: ArpeggiatorConfig,
     pub editor: EditorConfig,
     pub mixer: MixerConfig,
+    pub panel: PanelConfig,
 }
 
 /// Which input channel the microphone is read from (Phase 6, R48).
@@ -368,6 +369,7 @@ impl Default for Config {
             arpeggiator: ArpeggiatorConfig::default(),
             editor: EditorConfig::default(),
             mixer: MixerConfig::default(),
+            panel: PanelConfig::default(),
         }
     }
 }
@@ -706,6 +708,23 @@ impl Default for MixerConfig {
     }
 }
 
+/// The panel as the player left it (R74).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PanelConfig {
+    /// The panel is kept when the application closes and returns, stopped,
+    /// at the next start. Default true.
+    pub restore_at_start: bool,
+}
+
+impl Default for PanelConfig {
+    fn default() -> Self {
+        Self {
+            restore_at_start: true,
+        }
+    }
+}
+
 /// Registration banks (Phase 2 design §2.2).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -854,8 +873,8 @@ pub struct Tuning {
     /// How long one plugin file has to answer a scan. Default 10 000;
     /// 1000..=120 000 ms.
     pub plugin_scan_timeout_ms: u32,
-    /// How long the part mixer's faders rest before their memory is
-    /// saved. Default 1000; 100..=10 000 ms.
+    /// How long the part mixer's faders, and the panel (R74), rest before
+    /// they are saved. Default 1000; 100..=10 000 ms.
     pub mix_save_delay_ms: u32,
 }
 

@@ -50,6 +50,9 @@ pub(crate) struct Services {
     /// last failed.
     saved_mixes_revision: u64,
     failed_mixes_revision: Option<u64>,
+    /// The same for the panel (R74).
+    saved_panel_revision: u64,
+    failed_panel_revision: Option<u64>,
     saved_plugins_revision: u64,
     /// Each bank file's revision as last saved (or loaded, 0).
     saved_banks: std::collections::HashMap<String, u64>,
@@ -107,6 +110,8 @@ impl Services {
             saved_banks_revision: snap.banks_revision,
             saved_mixes_revision: snap.mixes_revision,
             failed_mixes_revision: None,
+            saved_panel_revision: snap.panel_revision,
+            failed_panel_revision: None,
             saved_plugins_revision: snap.plugins_revision,
             saved_banks: std::collections::HashMap::new(),
             failed_banks: std::collections::HashMap::new(),
@@ -148,6 +153,7 @@ impl Services {
                 self.save_map();
                 self.save_banks();
                 self.save_mixes();
+                self.save_panel();
                 self.save_setlists();
                 self.save_plugins();
             })
@@ -220,6 +226,7 @@ impl Services {
         self.save_map();
         self.save_banks();
         self.save_mixes();
+        self.save_panel();
         self.save_setlists();
         self.save_plugins();
     }
@@ -242,6 +249,26 @@ impl Services {
                     != Some(snap.mixes_revision)
                 {
                     tracing::warn!("cannot save the part mixes: {e}");
+                }
+            }
+        }
+    }
+
+    /// Saves the panel when the conductor publishes it (it rested, or the
+    /// app is quitting), as the mixes are.
+    fn save_panel(&mut self) {
+        let snap = self.handle.snapshot.load_full();
+        if snap.panel_revision == self.saved_panel_revision {
+            return;
+        }
+        let backups = snap.config.limits.backup_count as usize;
+        match fk_store::save_panel(&self.paths.panel_file(), &snap.panel, backups) {
+            Ok(()) => self.saved_panel_revision = snap.panel_revision,
+            Err(e) => {
+                if self.failed_panel_revision.replace(snap.panel_revision)
+                    != Some(snap.panel_revision)
+                {
+                    tracing::warn!("cannot save the panel: {e}");
                 }
             }
         }

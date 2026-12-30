@@ -233,6 +233,15 @@ impl Session {
         if !handle.send(Command::SetMixes(mixes)) {
             tracing::warn!("the part mixes could not reach the conductor");
         }
+        // After the banks and the mixes, which it leans on.
+        let (panel, warnings) =
+            fk_store::load_panel(&paths.panel_file(), config.limits.backup_count as usize);
+        for w in &warnings {
+            tracing::warn!("{w}");
+        }
+        if !handle.send(Command::RestorePanel(panel.map(Box::new))) {
+            tracing::warn!("the panel could not reach the conductor");
+        }
         let plugins = fk_engine::plugins::read_list(&paths.plugins_file());
         if !plugins.is_empty() && !handle.send(Command::SetPluginList(plugins)) {
             tracing::warn!("the plugin list could not reach the conductor");

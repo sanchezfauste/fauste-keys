@@ -362,6 +362,7 @@ settings-left-hold = Keep the chord when the left hand lets go
 settings-bass-inversion = Bass inversion
 settings-tap-starts = Tapping while stopped starts the style
 settings-stop-with-ending = Stop plays the ending
+settings-restore-panel = Remember the panel when the app closes
 settings-sources = Sound libraries
 settings-plugins = Plugin instruments (CLAP, VST3)
 settings-plugins-add-folder = Add plugin folder…
