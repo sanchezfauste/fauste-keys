@@ -9,11 +9,12 @@ use crate::ui::theme;
 use crate::ui::widgets::{edit_config, gesture_number};
 
 pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
-    inputs(ui, f);
-    ui.separator();
-    touch(ui, f, state);
-    ui.separator();
-    output(ui, f);
+    let titles = ["card-midi-input", "card-touch", "card-midi-output"];
+    super::cards(ui, f, &titles, |ui, i| match i {
+        0 => inputs(ui, f),
+        1 => touch(ui, f, state),
+        _ => output(ui, f),
+    });
 }
 
 /// The output port, where each channel group goes, and local echo
@@ -104,8 +105,7 @@ fn inputs(ui: &mut Ui, f: &Frame<'_>) {
     });
     if let Some(chosen) = inputs {
         for (name, connected) in &f.snap.ports {
-            ui.horizontal(|ui| {
-                ui.add_space(232.0);
+            row(ui, "", |ui| {
                 let mut on = chosen.contains(name);
                 if ui.checkbox(&mut on, name).changed() {
                     let mut list = chosen.clone();
@@ -159,8 +159,7 @@ fn touch(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
             edit_config(f, |c| c.midi.touch = chosen);
         }
     });
-    ui.horizontal(|ui| {
-        ui.add_space(232.0);
+    row(ui, "", |ui| {
         preview(ui, curve, &f.t.tr("settings-touch-curve"));
     });
 }

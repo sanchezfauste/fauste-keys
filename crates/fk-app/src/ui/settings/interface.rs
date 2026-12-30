@@ -10,6 +10,15 @@ use crate::ui::widgets::{edit_config, gesture_slider};
 use fk_model::config::Quantum;
 
 pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
+    let titles = ["card-language-size", "card-stage", "card-scores"];
+    super::cards(ui, f, &titles, |ui, i| match i {
+        0 => language_and_size(ui, f, state),
+        1 => stage(ui, f, state),
+        _ => scores(ui, f, state),
+    });
+}
+
+fn language_and_size(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
     let language = f.t.tr("settings-language");
     let current = f.snap.config.ui.language.clone();
     let system = f.t.tr("settings-language-system");
@@ -42,6 +51,9 @@ pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
             edit_config(f, |c| c.ui.scale = v);
         }
     });
+}
+
+fn stage(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
     let mut stage = f.snap.config.ui.stage_mode;
     if ui
         .checkbox(&mut stage, f.t.tr("settings-stage-mode"))
@@ -62,6 +74,9 @@ pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
             edit_config(f, |c| c.ui.lyrics_scale = v);
         }
     });
+}
+
+fn scores(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
     let shortest = f.t.tr("settings-score-quantum");
     let names = [
         (Quantum::Eighth, f.t.tr("settings-score-eighth")),

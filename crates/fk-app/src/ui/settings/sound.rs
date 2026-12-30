@@ -18,23 +18,27 @@ fn mib(bytes: u64) -> String {
 }
 
 pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
-    sources(ui, f);
-    ui.separator();
-    plugins(ui, f);
-    ui.separator();
-    substitutions(ui, f, state);
-    ui.separator();
-    voices_and_effects(ui, f, state);
+    let titles = [
+        "settings-sources",
+        "settings-plugins",
+        "card-voices-effects",
+        "settings-substitutions",
+    ];
+    super::cards(ui, f, &titles, |ui, i| match i {
+        0 => sources(ui, f),
+        1 => plugins(ui, f),
+        2 => voices_and_effects(ui, f, state),
+        _ => substitutions(ui, f, state),
+    });
 }
 
 /// The plugin folders, the scan, and how many instruments it found.
 fn plugins(ui: &mut Ui, f: &Frame<'_>) {
     let t = f.t;
-    ui.label(t.tr("settings-plugins"));
     let folders = &f.snap.config.plugins.folders;
     let mut remove = None;
     for folder in folders {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(folder);
             let name = t.tr_args(
                 "settings-plugins-remove-folder",
@@ -53,7 +57,7 @@ fn plugins(ui: &mut Ui, f: &Frame<'_>) {
         f.send(Command::RemovePluginFolder(folder.into()));
     }
     let scanning = f.snap.plugin_scan_running;
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         let add = t.tr("settings-plugins-add-folder");
         if widgets::action(ui, &add, &add, true, egui::Vec2::ZERO).clicked() {
             f.request(ServiceRequest::AddPluginFolder);
@@ -74,16 +78,13 @@ fn plugins(ui: &mut Ui, f: &Frame<'_>) {
 }
 
 fn sources(ui: &mut Ui, f: &Frame<'_>) {
-    ui.horizontal(|ui| {
-        ui.label(f.t.tr("settings-sources"));
-        ui.hyperlink_to(
-            f.t.tr("settings-sounds-guide"),
-            crate::ui::about::sounds_guide_url(),
-        );
-    });
+    ui.hyperlink_to(
+        f.t.tr("settings-sounds-guide"),
+        crate::ui::about::sounds_guide_url(),
+    );
     let mut remove = None;
     for (i, s) in f.snap.sources.iter().enumerate() {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(&s.name);
             ui.weak(f.t.tr_args(
                 "settings-source-detail",
@@ -115,7 +116,7 @@ fn sources(ui: &mut Ui, f: &Frame<'_>) {
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
         ui.weak(f.t.tr_args("settings-loading", &[("file", Arg::from(file.as_str()))]));
     }
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         let add = f.t.tr("picker-add-sources");
         if widgets::action(ui, &add, &add, true, egui::Vec2::ZERO).clicked() {
             f.request(ServiceRequest::AddSources);
@@ -135,13 +136,12 @@ fn sources(ui: &mut Ui, f: &Frame<'_>) {
 }
 
 fn substitutions(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
-    ui.label(f.t.tr("settings-substitutions"));
     if f.snap.substitutions.is_empty() {
         ui.weak(f.t.tr("settings-no-substitutions"));
     }
     for s in &f.snap.substitutions {
         let program = u16::from(s.program) + 1;
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(f.t.tr_args(
                 "status-substitution",
                 &[

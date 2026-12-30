@@ -166,10 +166,24 @@ toggles a favourite (`ServiceRequest::ToggleFavourite`), Escape closes
 and stops a preview. Buttons carry accessible names with their state ("Main B,
 next"), which the tests query.
 
+**The style editor** (`ui/editor.rs`) has the header and the sections on
+top and, from 1000 points of width, two sides that scroll on their own:
+the parts, the style to copy from and the chosen part's sound on the left;
+its note grid (`ui/grid.rs`) and transposition rules (`ui/rules.rs`) on the
+right. The grid shows as many keys as the height left by the rest of its
+side, measured in the last frame, and never fewer than 25; at zoom 1 the
+section fills its width, with at least 24 points a quarter note. A narrower
+window stacks the two sides with a 25-key grid. While a part is recorded
+the grid and the rules are drawn disabled.
+
 **The settings** (`ui/settings/`, spec §6.3) replace the main screen's
 central area when the gear button is pressed: one module per tab (Audio,
 MIDI, Controls, Arranger, Sound, Library, Interface), each a function of the frame and a
-`SettingsState`. A change is a `SetConfig` built by `edit_config` from the
+`SettingsState`. A tab is made of titled cards (`ui/cards.rs`): `cards::show`
+lays them out in up to three columns of at least 420 points, dealing them
+in turn so that a card never changes column when another grows; `settings::row`
+puts a caption and its control in a card, both wrapping. The bindings of
+Controls run down columns of at least 500 points. A change is a `SetConfig` built by `edit_config` from the
 snapshot's copy (faders and drag values send once per gesture), or the
 tab's own command: `RestartAudio` after a host or device change (the
 `AudioOut` drops its stream, hands the choice to `Device::configure`,

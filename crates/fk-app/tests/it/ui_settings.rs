@@ -770,3 +770,80 @@ fn settings_use_the_desk_faders() {
     assert_eq!(sent.len(), 2, "{sent:?}");
     assert_eq!(sent[1].score.live_bars, 16);
 }
+
+/// The settings open on `tab` in a window of `size` points.
+fn open_sized(lang: &str, size: egui::Vec2, settings: &str, tab: &str) -> H {
+    let (mut h, _fake) = crate::fake::harness_sized(lang, size);
+    h.get_by_label(settings).click();
+    h.run_steps(2);
+    h.get_by_role_and_label(egui::accesskit::Role::Button, tab)
+        .click();
+    h.run_steps(3);
+    h
+}
+
+#[test]
+fn a_wide_window_shows_the_settings_in_columns() {
+    let h = open_sized("en-US", egui::vec2(1600.0, 870.0), "Settings", "Arranger");
+    let left = |name: &str| h.get_by_label(name).rect().left();
+    let chords = left("Chords");
+    let harmony = left("Harmony settings");
+    let pads = left("Phrase pads");
+    assert!(chords + 420.0 < harmony && harmony + 420.0 < pads);
+    // Nothing needs scrolling.
+    for name in ["Stop plays the ending", "Clear pad 4", "Loop"] {
+        for n in h.query_all_by_label(name) {
+            assert!(n.rect().bottom() < 810.0, "{name}: {:?}", n.rect());
+        }
+    }
+}
+
+#[test]
+fn a_narrow_window_shows_the_settings_in_one_column() {
+    let h = open_sized("en-US", egui::vec2(800.0, 640.0), "Settings", "Arranger");
+    let left = |name: &str| h.get_by_label(name).rect().left();
+    assert_eq!(left("Chords"), left("Harmony settings"));
+}
+
+/// Long translations wrap inside their card.
+#[test]
+fn a_caption_never_meets_its_control() {
+    for size in [
+        egui::vec2(960.0, 640.0),
+        egui::vec2(1280.0, 800.0),
+        egui::vec2(1600.0, 870.0),
+    ] {
+        let h = open_sized("es-ES", size, "Ajustes", "Acompañamiento");
+        let name = "Punto de relleno tardío (fracción del compás)";
+        let caption = h
+            .get_all_by_role_and_label(egui::accesskit::Role::Label, name)
+            .next()
+            .unwrap()
+            .rect();
+        let slider = h
+            .get_by_role_and_label(egui::accesskit::Role::Slider, name)
+            .rect();
+        assert!(
+            caption.right() < slider.left(),
+            "{size}: {caption:?} {slider:?}"
+        );
+    }
+}
+
+#[test]
+fn the_bindings_run_down_several_columns() {
+    let h = open_sized("en-US", egui::vec2(1600.0, 870.0), "Settings", "Controls");
+    let actions = fk_app::ui::format::bindable_actions();
+    let t = fk_app::i18n::I18n::new(Some("en-US"));
+    let reset = |a: &ControlAction| {
+        let name = fk_app::ui::format::action_name(&t, *a);
+        h.get_by_label(&format!("Reset {name}")).rect()
+    };
+    let first = reset(&actions[0]);
+    let second = reset(&actions[1]);
+    let last = reset(actions.last().unwrap());
+    assert_eq!(first.left(), second.left());
+    assert!(second.top() > first.top());
+    assert!(last.left() > first.left() + 500.0);
+    assert!(last.right() < 1600.0);
+}

@@ -640,7 +640,6 @@ editor-source = COPIAR DE
 editor-open-source = Abrir un estilo del que copiar…
 editor-copy-part = Copiar { $part } de { $section }
 editor-copy-section = Copiar { $section } a este estilo
-editor-sound = Sonido de { $part }
 editor-program = Programa de { $part }
 editor-bank-msb = Banco MSB de { $part }
 editor-bank-lsb = Banco LSB de { $part }
@@ -693,3 +692,36 @@ rtr-pitch-shift-root = Cambio de altura a la raíz
 rtr-retrigger = Volver a tocar
 rtr-retrigger-root = Volver a tocar en la raíz
 rtr-note-generator = Generador de notas
+
+# The titles of the cards in the settings
+card-audio-output = Salida de audio
+card-audio-now = Ahora mismo
+card-voice = Micrófono y voz
+card-midi-input = Entrada MIDI
+card-touch = Pulsación
+card-midi-output = Salida MIDI
+card-switches = Pedales como interruptores
+card-chords = Acordes
+card-harmony = Armonía
+card-pads = Pads de frases
+card-fills-tempo = Rellenos y tempo
+card-start-stop = Parada
+card-registrations = Registros y panel
+card-voices-effects = Voces y efectos
+card-folders = Carpetas
+card-language-size = Idioma y tamaño
+card-stage = Escenario
+card-scores = Partituras
+
+# The style editor's sound panel and short keys
+editor-sound-title = SONIDO DE { $part }
+editor-notes-title = NOTAS DE { $part }
+editor-clear-short = Vaciar
+editor-copy-short = Copiar
+editor-program-short = Programa
+editor-bank-msb-short = Banco MSB
+editor-bank-lsb-short = Banco LSB
+editor-volume-short = Volumen
+editor-pan-short = Panorama
+editor-reverb-short = Reverb
+editor-chorus-short = Chorus

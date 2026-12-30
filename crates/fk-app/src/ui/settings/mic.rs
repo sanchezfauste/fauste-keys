@@ -25,10 +25,7 @@ pub(crate) struct MicDraft {
 
 /// A switch under the captions, lined up with the values.
 fn switch(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
-    ui.horizontal(|ui| {
-        ui.add_space(232.0);
-        add(ui);
-    });
+    row(ui, "", add);
 }
 
 fn edit_mic(f: &Frame<'_>, change: impl FnOnce(&mut MicConfig)) {

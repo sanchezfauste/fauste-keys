@@ -148,15 +148,34 @@ pub(crate) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) -> Out
     outcome
 }
 
-/// A row: a caption on the left, the control on the right.
+/// A row: a caption on the left, the control on the right. Both wrap when
+/// their card is narrow.
 pub(crate) fn row(ui: &mut Ui, caption: &str, add: impl FnOnce(&mut Ui)) {
+    let width = (ui.available_width() * 0.42).min(220.0);
+    row_with(ui, caption, width, add);
+}
+
+/// A row whose caption takes `width` points.
+pub(crate) fn row_with(ui: &mut Ui, caption: &str, width: f32, add: impl FnOnce(&mut Ui)) {
     ui.horizontal(|ui| {
-        ui.add_sized(
-            egui::vec2(220.0, 20.0),
-            egui::Label::new(RichText::new(caption).color(theme::NEUTRAL_400)).selectable(false),
-        );
-        add(ui);
+        ui.vertical(|ui| {
+            ui.set_width(width);
+            if !caption.is_empty() {
+                ui.add(
+                    egui::Label::new(RichText::new(caption).color(theme::NEUTRAL_400))
+                        .wrap()
+                        .selectable(false),
+                );
+            }
+        });
+        ui.horizontal_wrapped(add);
     });
+}
+
+/// The cards of a tab, their titles given by message.
+fn cards(ui: &mut Ui, f: &Frame<'_>, titles: &[&str], add: impl FnMut(&mut Ui, usize)) {
+    let titles: Vec<String> = titles.iter().map(|k| f.t.tr(k)).collect();
+    crate::ui::cards::show(ui, &titles, add);
 }
 
 /// A combo box named `name` for accessibility, showing `selected`.

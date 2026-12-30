@@ -6,12 +6,51 @@ use fk_engine::conductor::Command;
 use fk_model::config::{ArrangerConfig, ChordMode};
 use fk_model::harmony::{EchoValue, HarmonyType};
 
-use super::{SettingsState, combo, row};
+use super::{SettingsState, combo, row, row_with};
 use crate::ui::app::Frame;
 use crate::ui::format::midi_note_name;
 use crate::ui::widgets::{action, edit_config, gesture_number, gesture_slider};
 
 pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
+    let titles = [
+        "card-chords",
+        "card-harmony",
+        "card-pads",
+        "card-fills-tempo",
+        "card-start-stop",
+        "card-registrations",
+    ];
+    super::cards(ui, f, &titles, |ui, i| match i {
+        0 => chords(ui, f, state),
+        1 => harmony(ui, f, state),
+        2 => pads(ui, f),
+        3 => fills_and_tempo(ui, f, state),
+        4 => switches(
+            ui,
+            f,
+            &[
+                ("settings-sync-stop", |c| &mut c.sync_stop),
+                ("settings-stop-with-ending", |c| &mut c.stop_with_ending),
+            ],
+        ),
+        _ => registrations(ui, f, state),
+    });
+}
+
+type Field = fn(&mut ArrangerConfig) -> &mut bool;
+
+fn switches(ui: &mut Ui, f: &Frame<'_>, list: &[(&str, Field)]) {
+    for (key, field) in list {
+        let mut copy = f.snap.config.arranger.clone();
+        let mut on = *field(&mut copy);
+        if ui.checkbox(&mut on, f.t.tr(key)).changed() {
+            edit_config(f, |c| *field(&mut c.arranger) = on);
+        }
+    }
+}
+
+/// How chords are read, the split point and what the left hand does.
+fn chords(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
     let a = &f.snap.config.arranger;
     let name = f.t.tr("settings-chord-mode");
     let mode_name = |m: ChordMode| match m {
@@ -56,8 +95,18 @@ pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
         }
     });
     split(ui, f, state);
-    harmony(ui, f, state);
-    pads(ui, f);
+    switches(
+        ui,
+        f,
+        &[
+            ("settings-left-hold", |c| &mut c.left_hold),
+            ("settings-bass-inversion", |c| &mut c.bass_inversion),
+        ],
+    );
+}
+
+fn fills_and_tempo(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
+    let a = &f.snap.config.arranger;
     let late = f.t.tr("settings-late-fill");
     row(ui, &late, |ui| {
         if let Some(v) = gesture_slider(
@@ -77,6 +126,18 @@ pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
             edit_config(f, |c| c.arranger.tap_taps = n);
         }
     });
+    switches(
+        ui,
+        f,
+        &[
+            ("settings-fill-on-change", |c| &mut c.fill_on_change),
+            ("settings-tempo-hold", |c| &mut c.tempo_hold),
+            ("settings-tap-starts", |c| &mut c.tap_starts),
+        ],
+    );
+}
+
+fn registrations(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
     let slots = f.t.tr("settings-slots-per-bank");
     row(ui, &slots, |ui| {
         let saved = u8::try_from(f.snap.config.registration.slots_per_bank).unwrap_or(16);
@@ -84,23 +145,6 @@ pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
             edit_config(f, |c| c.registration.slots_per_bank = u32::from(n));
         }
     });
-    type Field = fn(&mut ArrangerConfig) -> &mut bool;
-    let switches: [(&str, Field); 7] = [
-        ("settings-sync-stop", |c| &mut c.sync_stop),
-        ("settings-fill-on-change", |c| &mut c.fill_on_change),
-        ("settings-tempo-hold", |c| &mut c.tempo_hold),
-        ("settings-left-hold", |c| &mut c.left_hold),
-        ("settings-bass-inversion", |c| &mut c.bass_inversion),
-        ("settings-tap-starts", |c| &mut c.tap_starts),
-        ("settings-stop-with-ending", |c| &mut c.stop_with_ending),
-    ];
-    for (key, field) in switches {
-        let mut copy = a.clone();
-        let mut on = *field(&mut copy);
-        if ui.checkbox(&mut on, f.t.tr(key)).changed() {
-            edit_config(f, |c| *field(&mut c.arranger) = on);
-        }
-    }
     let mut keep = f.snap.config.panel.restore_at_start;
     if ui
         .checkbox(&mut keep, f.t.tr("settings-restore-panel"))
@@ -183,7 +227,7 @@ fn pads(ui: &mut Ui, f: &Frame<'_>) {
     for n in 0..4usize {
         let number = u32::try_from(n + 1).unwrap_or(1);
         let name = f.t.tr_args("settings-pad", &[("n", number.into())]);
-        row(ui, &name, |ui| {
+        row_with(ui, &name, 56.0, |ui| {
             let file = p.files.get(n).cloned().flatten();
             let shown = file
                 .as_deref()

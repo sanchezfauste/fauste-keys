@@ -14,11 +14,16 @@ use fk_model::soundmap::Fallback;
 use crate::fake::{FakeController, harness};
 use crate::{ui_setlists, ui_settings, ui_song};
 
-/// Whether `shape` draws a dark light window inside `key`.
+/// Whether `shape` draws a dark light window of `key`: inside it and in its
+/// middle (a window over a table has the table's keys behind its own).
 fn dark_window(shape: &Shape, key: Rect) -> bool {
     match shape {
         Shape::Vec(list) => list.iter().any(|s| dark_window(s, key)),
-        Shape::Rect(r) => r.fill == theme::LAMP_OFF && key.contains_rect(r.rect),
+        Shape::Rect(r) => {
+            r.fill == theme::LAMP_OFF
+                && key.contains_rect(r.rect)
+                && (r.rect.center().x - key.center().x).abs() < 1.0
+        }
         _ => false,
     }
 }

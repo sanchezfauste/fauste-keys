@@ -20,12 +20,11 @@ use crate::i18n::Arg;
 /// The key column's width.
 pub(crate) const LABEL_W: f32 = 110.0;
 pub(crate) const ROW_H: f32 = 14.0;
-/// Keys shown at once.
+/// The least keys shown at once.
 pub(crate) const ROWS: u8 = 25;
-/// Points a quarter note takes at zoom 1 in a view `DESIGN_W` points wide,
-/// the least it takes.
-const QUARTER: f32 = 48.0;
-const DESIGN_W: f32 = 1248.0;
+/// The least points a quarter note takes at zoom 1; a section that would
+/// not fill the view so takes all of it.
+const QUARTER: f32 = 24.0;
 /// The points at a note's end that resize it.
 const EDGE: f32 = 5.0;
 const VELOCITY: u8 = 100;
@@ -137,7 +136,13 @@ fn snap_delta(ticks: f32, grid: u32) -> i64 {
     ((ticks / g).round() * g) as i64
 }
 
-pub(crate) fn show(ui: &mut Ui, f: &Frame<'_>, st: &mut GridState, g: &GridPart<'_>) {
+/// How many keys fit in `height` points: at least `ROWS`, at most all.
+pub(crate) fn rows_in(height: f32) -> u8 {
+    (height / ROW_H).clamp(f32::from(ROWS), 128.0) as u8
+}
+
+/// The grid, `rows` keys high.
+pub(crate) fn show(ui: &mut Ui, f: &Frame<'_>, st: &mut GridState, g: &GridPart<'_>, rows: u8) {
     let t = f.t;
     if st.shown != Some((g.section, g.part)) {
         st.shown = Some((g.section, g.part));
@@ -147,9 +152,10 @@ pub(crate) fn show(ui: &mut Ui, f: &Frame<'_>, st: &mut GridState, g: &GridPart<
             Some(k) => k.saturating_sub(4),
             None if g.drums => 35,
             None => 48,
-        }
-        .min(127 - (ROWS - 1));
+        };
     }
+    // The lowest first key that still fills the grid.
+    let highest = 128u8.saturating_sub(rows);
     let tpq = f32::from(g.ticks_per_quarter.max(1));
     let grid = f.snap.config.editor.quantise.ticks(g.ticks_per_quarter);
     let step = if grid == 0 {
@@ -172,10 +178,10 @@ pub(crate) fn show(ui: &mut Ui, f: &Frame<'_>, st: &mut GridState, g: &GridPart<
         .collect();
     ui.horizontal(|ui| {
         if ui.button(t.tr("editor-lower-keys")).clicked() {
-            st.low = st.low.saturating_sub(12);
+            st.low = st.low.min(highest).saturating_sub(12);
         }
         if ui.button(t.tr("editor-higher-keys")).clicked() {
-            st.low = st.low.saturating_add(12).min(127 - (ROWS - 1));
+            st.low = st.low.saturating_add(12).min(highest);
         }
         let zoom = t.tr("editor-zoom");
         Ranged::new(&zoom, 0.25..=4.0, 0.0)
@@ -204,8 +210,8 @@ pub(crate) fn show(ui: &mut Ui, f: &Frame<'_>, st: &mut GridState, g: &GridPart<
             ui.label(name);
         }
     });
-    // Wider in a window wider than the design's.
-    let quarter = QUARTER * (ui.available_width() / DESIGN_W).max(1.0);
+    let quarters = (g.len as f32 / tpq).max(0.25);
+    let quarter = ((ui.available_width() - LABEL_W) / quarters).max(QUARTER);
     let px = quarter * st.zoom / tpq;
     let width = LABEL_W + g.len as f32 * px;
     let label = t.tr_args("editor-grid", &[("part", Arg::from(g.name))]);
@@ -213,12 +219,12 @@ pub(crate) fn show(ui: &mut Ui, f: &Frame<'_>, st: &mut GridState, g: &GridPart<
         .id_salt("editor-grid")
         .show(ui, |ui| {
             let (rect, resp) = ui.allocate_exact_size(
-                vec2(width, f32::from(ROWS) * ROW_H),
+                vec2(width, f32::from(rows) * ROW_H),
                 Sense::click_and_drag(),
             );
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, &label));
-            let low = st.low;
-            let top_key = low + ROWS - 1;
+            let low = st.low.min(highest);
+            let top_key = low + rows - 1;
             let x_of = |tick: u32| rect.left() + LABEL_W + tick as f32 * px;
             let y_of = |key: u8| rect.top() + f32::from(top_key - key) * ROW_H;
             let note_rect = |n: &RecordedNote| {
@@ -420,6 +426,7 @@ pub(crate) fn show(ui: &mut Ui, f: &Frame<'_>, st: &mut GridState, g: &GridPart<
         });
     let typing = ui.ctx().egui_wants_keyboard_input();
     let delete = !typing
+        && ui.is_enabled()
         && !st.selected.is_empty()
         && ui.input(|i| i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace));
     if delete {

@@ -37,28 +37,28 @@ per column. `ui/editor.rs` splits its body in two scrolling sides, and
 `cards::columns(width: f32, min: f32, max: usize) -> usize` and
 `cards::show(ui, titles: &[String], add: impl FnMut(&mut Ui, usize))`.
 
-- [ ] Unit tests of `columns`: 400 → 1, 852 → 2, 1284 → 3, 4000 → 3.
-- [ ] UI tests: at 1600 × 870 the Arranger tab has "Chord mode" and "Bass
+- [x] Unit tests of `columns`: 400 → 1, 852 → 2, 1284 → 3, 4000 → 3.
+- [x] UI tests: at 1600 × 870 the Arranger tab has "Chord mode" and "Bass
   inversion" in different columns and everything above the status bar; no
   caption meets its control at 960 × 640 in Spanish; the last binding of
   Controls starts to the right of the first.
-- [ ] See them fail, implement, see them pass, commit.
+- [x] See them fail, implement, see them pass, commit.
 
 ### Task 2: editor sides and grid
 
 **Files:** modify `ui/editor.rs`, `ui/grid.rs`, locales; test `tests/it/ui_editor.rs`
 
-- [ ] UI tests: at 1600 × 870 the grid is right of the parts, whole, over
+- [x] UI tests: at 1600 × 870 the grid is right of the parts, whole, over
   half the window wide and over 25 keys high; stacked at 960; the sound
   panel follows the chosen part; opening the rules keeps the grid at 25
   keys or more; Delete while recording sends nothing.
-- [ ] Take the grid's geometry in the tests from its rectangle.
-- [ ] See them fail, implement, see them pass, commit.
+- [x] Take the grid's geometry in the tests from its rectangle.
+- [x] See them fail, implement, see them pass, commit.
 
 ### Task 3: documents, look, review
 
-- [ ] `docs/technical/ui.md`, `docs/user/style-editor.md`,
+- [x] `docs/technical/ui.md`, `docs/user/style-editor.md`,
   `docs/user/settings.md`, `docs/i18n/es` before the release.
-- [ ] Render every tab and the editor at 960×640, 1280×800, 1366×728,
+- [x] Render every tab and the editor at 960×640, 1280×800, 1366×728,
   1920×1040 and 3440×1400 in Spanish and look at them.
 - [ ] Gate, docs-sync and code review, pull request, merge, release.

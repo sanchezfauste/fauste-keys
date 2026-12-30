@@ -45,4 +45,4 @@ notes holds back and corrects the notes.
 - [x] The settings row with its string in every locale file; test.
 - [x] Main spec, user guide, technical docs.
 - [x] `rt-safety-reviewer`, `docs-sync-checker`, a fresh code reviewer.
-- [ ] Whole suite; pull request; CI green; merge.
+- [x] Whole suite; pull request; CI green; merge.
