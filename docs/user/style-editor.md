@@ -24,6 +24,14 @@ copy has no file until you choose one with **Save as…**; after that,
 **Save** writes to that file. The name shows *(not saved)* while there
 are changes to save.
 
+## The screen
+
+The sections are at the top. Below them, the left side has the recording options, the
+chosen section's **parts**, the style to copy from and the chosen part's
+**sound**; the right side has the chosen part's **notes** and its
+transposition rules, and takes the rest of the window. In a narrow window
+they are one under the other.
+
 ## Sections
 
 The section buttons choose the section you work on. Its **bars** field
@@ -36,8 +44,8 @@ two bars long.
 
 Each section has eight parts: Rhythm 1 and 2, Bass, Chord 1 and 2, Pad,
 Phrase 1 and 2. Choose **Replace** (what you record takes the place of
-the part's notes) or **Add** (it joins them), then press **Record** on a
-part's row:
+the part's notes) or **Add** (it joins them), then press the red
+**Record** button on a part's row:
 
 1. The style stops, and the section starts to loop on its own, after
    **Count-in bars** of clicks (one by default, 0 to 4).
@@ -51,7 +59,8 @@ part's row:
    when you stop ends there.
 
 While recording, the whole keyboard plays the part (no split, no chord
-recognition), so drum parts take every key.
+recognition), so drum parts take every key. The part's notes stay in view
+but cannot be edited until you stop.
 
 **Source chord.** The accompaniment transposes each part from the chord
 it was recorded in to the chord you play. A part's source chord is C
@@ -64,8 +73,8 @@ record in the chord you set there.
 
 ![The style editor: the sections of My Ballad, the parts of Main A with their note counts, record and clear buttons, and the note grid of the drum part](../images/guide/style-editor.png)
 
-Choose a part by its name in the parts list: below the list, its notes
-in the chosen section show on a **grid**, keys from bottom to top and
+Choose a part by its name in the parts list: its notes in the chosen
+section show on a **grid** beside the list, keys from bottom to top and
 time from left to right (on Rhythm 1 and 2 each row is a drum, named
 as in General MIDI).
 
@@ -77,8 +86,9 @@ as in General MIDI).
   drag the last points of a note to make the selection longer or
   shorter. Notes stay inside the section.
 - **Delete** (or Backspace) removes the selection; **Velocity of the
-  selected notes** sets how hard they play.
-- **Zoom** widens the grid; **Lower keys** and **Higher keys** move it an
+  selected notes**, above the grid, sets how hard they play.
+- At zoom 1 the whole section fits the grid's width (a very long one
+  scrolls). **Zoom** widens the grid; **Lower keys** and **Higher keys** move it an
   octave.
 
 **Play Main A** (or the chosen section) plays the section on its own, in
@@ -127,7 +137,7 @@ be redone.
 **Open a style to copy from…** loads a second style. Choose one of its
 sections, then:
 
-- **Copy … from …** on a part's row puts that part (its notes and its
+- **Copy** on a part's row puts that part (its notes and its
   chord rules) in place of the part of the section you work on;
 - **Copy … into this style** copies the whole section, under the same
   name, replacing it if the style has it.
@@ -137,8 +147,8 @@ to the edited style's.
 
 ## Sounds
 
-Each part's row has its sound in the style: bank MSB and LSB, program,
-volume, pan, and the reverb and chorus sends (0–127). Drum kits are bank
+The panel under the parts has the chosen part's sound in the style:
+program, bank MSB and LSB, volume, pan, and the reverb and chorus sends (0–127). Drum kits are bank
 MSB 127 (or another of the drum banks set in `sound.drum_bank_msbs`).
 
 ## Where the settings live

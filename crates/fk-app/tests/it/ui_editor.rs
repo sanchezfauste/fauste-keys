@@ -59,11 +59,26 @@ fn view() -> EditorView {
 }
 
 fn editor_harness(v: Option<EditorView>) -> (Harness<'static, AppUi>, Arc<FakeController>) {
-    let (mut h, fake) = crate::fake::harness_sized("en-US", egui::vec2(1280.0, 1600.0));
+    editor_sized(v, egui::vec2(1280.0, 800.0))
+}
+
+fn editor_sized(
+    v: Option<EditorView>,
+    size: egui::Vec2,
+) -> (Harness<'static, AppUi>, Arc<FakeController>) {
+    editor_in("en-US", "Style editor", v, size)
+}
+
+fn editor_in(
+    lang: &str,
+    open: &str,
+    v: Option<EditorView>,
+    size: egui::Vec2,
+) -> (Harness<'static, AppUi>, Arc<FakeController>) {
+    let (mut h, fake) = crate::fake::harness_sized(lang, size);
     fake.set(|s| s.editor = v.map(Arc::new));
     h.run_steps(2);
-    h.get_by_role_and_label(Role::Button, "Style editor")
-        .click();
+    h.get_by_role_and_label(Role::Button, open).click();
     h.run_steps(2);
     (h, fake)
 }
@@ -242,6 +257,10 @@ fn r63_a_part_is_copied_from_the_source_style() {
 #[test]
 fn r64_a_parts_sound_is_set() {
     let (mut h, fake) = editor_harness(Some(view()));
+    // The panel shows the chosen part's sound.
+    assert!(h.query_by_label("Program of Bass").is_none());
+    h.get_by_label("Bass").click();
+    h.run_steps(2);
     drag_up(&mut h, "Program of Bass");
     let sent = edits(&fake);
     assert_eq!(sent.len(), 1, "{:?}", text(&sent));
@@ -258,22 +277,30 @@ fn r64_a_parts_sound_is_set() {
     );
 }
 
-// The grid's geometry (ui/grid.rs): a 110-point key column, rows 14
-// points high, 25 rows from the lowest shown key up, 48 points a quarter.
+// The grid's geometry (ui/grid.rs): a 110-point key column, then the whole
+// section across the rest; rows 14 points high, from the lowest shown key up.
 const LABEL_W: f32 = 110.0;
 const ROW_H: f32 = 14.0;
-const ROWS: u8 = 25;
-const QUARTER: f32 = 48.0;
 /// The fixture's Bass note is key 40: the grid starts four keys below.
 const LOW: u8 = 36;
 
-fn grid_at(h: &Harness<'static, AppUi>, tick: u32, key: u8) -> egui::Pos2 {
+/// The points a quarter note takes in a section of `len` ticks.
+fn quarter(h: &Harness<'static, AppUi>, len: u32) -> f32 {
     let r = h.get_by_label("Note grid of Bass").rect();
-    let row = f32::from(LOW + ROWS - 1 - key);
+    (r.width() - LABEL_W) * 480.0 / len as f32
+}
+
+fn grid_in(h: &Harness<'static, AppUi>, len: u32, tick: u32, key: u8) -> egui::Pos2 {
+    let r = h.get_by_label("Note grid of Bass").rect();
     egui::pos2(
-        r.left() + LABEL_W + tick as f32 / 480.0 * QUARTER,
-        r.top() + row * ROW_H + ROW_H / 2.0,
+        r.left() + LABEL_W + tick as f32 / 480.0 * quarter(h, len),
+        r.bottom() - f32::from(key - LOW) * ROW_H - ROW_H / 2.0,
     )
+}
+
+/// A place in the four bars of Main A.
+fn grid_at(h: &Harness<'static, AppUi>, tick: u32, key: u8) -> egui::Pos2 {
+    grid_in(h, 7680, tick, key)
 }
 
 fn bass_grid() -> (Harness<'static, AppUi>, Arc<FakeController>) {
@@ -354,10 +381,11 @@ fn r66_a_selected_note_is_deleted() {
 fn r66_a_note_is_moved_and_lengthened_by_dragging() {
     let (mut h, fake) = bass_grid();
     let body = grid_at(&h, 240, 40);
-    drag(&mut h, body, egui::vec2(QUARTER, -2.0 * ROW_H));
+    let quarter = quarter(&h, 7680);
+    drag(&mut h, body, egui::vec2(quarter, -2.0 * ROW_H));
     assert_eq!(notes_sent(&fake), vec![vec![n(480, 960, 42, 100)]]);
     let edge = grid_at(&h, 470, 40);
-    drag(&mut h, edge, egui::vec2(QUARTER, 0.0));
+    drag(&mut h, edge, egui::vec2(quarter, 0.0));
     assert_eq!(notes_sent(&fake).get(1), Some(&vec![n(0, 960, 40, 100)]));
 }
 
@@ -436,7 +464,10 @@ fn r68_undo_and_redo_by_button_and_key() {
 
 #[test]
 fn r67_a_parts_rules_are_edited() {
-    let (mut h, fake) = bass_grid();
+    // Tall enough for the open rules without scrolling.
+    let (mut h, fake) = editor_sized(Some(view()), egui::vec2(1280.0, 1600.0));
+    h.get_by_label("Bass").click();
+    h.run_steps(2);
     h.get_by_label("Transposition rules of Bass").click();
     h.run_steps(2);
     h.get_by_label("Middle range: note table").click();
@@ -487,7 +518,8 @@ fn r66_a_selection_dragged_past_the_start_keeps_its_spacing() {
     click_at(&mut h, second);
     h.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
     h.run_steps(2);
-    drag(&mut h, first, egui::vec2(-2.0 * QUARTER, 0.0));
+    let quarter = quarter(&h, 7680);
+    drag(&mut h, first, egui::vec2(-2.0 * quarter, 0.0));
     assert_eq!(
         notes_sent(&fake).last(),
         Some(&vec![n(0, 480, 40, 100), n(960, 1440, 40, 100)])
@@ -497,7 +529,160 @@ fn r66_a_selection_dragged_past_the_start_keeps_its_spacing() {
 #[test]
 fn r66_a_note_stays_inside_a_section_shorter_than_its_bars() {
     let (mut h, fake) = grid_with(vec![n(0, 480, 40, 100)], 1000);
-    let body = grid_at(&h, 240, 40);
-    drag(&mut h, body, egui::vec2(2.0 * QUARTER, 0.0));
+    let body = grid_in(&h, 1000, 240, 40);
+    let by = 2.0 * quarter(&h, 1000);
+    drag(&mut h, body, egui::vec2(by, 0.0));
     assert_eq!(notes_sent(&fake).last(), Some(&vec![n(520, 1000, 40, 100)]));
+}
+
+#[test]
+fn the_grid_fills_its_side_of_a_large_window() {
+    let (mut h, _fake) = editor_sized(Some(view()), egui::vec2(1600.0, 870.0));
+    h.get_by_label("Bass").click();
+    h.run_steps(3);
+    let grid = h.get_by_label("Note grid of Bass").rect();
+    let parts = h
+        .get_by_role_and_label(Role::Button, "Clear Phrase 2")
+        .rect();
+    assert!(grid.left() > parts.right(), "{grid:?} {parts:?}");
+    assert!(grid.width() > 800.0 && grid.right() < 1600.0, "{grid:?}");
+    assert!(grid.height() > 30.0 * ROW_H, "{grid:?}");
+    // The rules' title is in view under it.
+    let rules = h.get_by_label("Transposition rules of Bass").rect();
+    assert!(
+        rules.top() >= grid.bottom() && rules.bottom() < 820.0,
+        "{rules:?}"
+    );
+}
+
+#[test]
+fn a_narrow_window_stacks_the_editor() {
+    let (mut h, _fake) = editor_sized(Some(view()), egui::vec2(960.0, 1400.0));
+    h.get_by_label("Bass").click();
+    h.run_steps(3);
+    let grid = h.get_by_label("Note grid of Bass").rect();
+    let parts = h
+        .get_by_role_and_label(Role::Button, "Clear Phrase 2")
+        .rect();
+    assert!(grid.top() > parts.bottom(), "{grid:?} {parts:?}");
+    assert!(grid.height() >= 25.0 * ROW_H, "{grid:?}");
+}
+
+#[test]
+fn the_grid_gives_way_to_the_open_rules() {
+    let (mut h, _fake) = editor_sized(Some(view()), egui::vec2(1600.0, 870.0));
+    h.get_by_label("Bass").click();
+    h.run_steps(3);
+    let before = h.get_by_label("Note grid of Bass").rect().height();
+    h.get_by_label("Transposition rules of Bass").click();
+    h.run_steps(30);
+    let after = h.get_by_label("Note grid of Bass").rect().height();
+    assert!(after < before && after >= 25.0 * ROW_H, "{before} {after}");
+}
+
+#[test]
+fn a_long_section_scrolls_instead_of_shrinking() {
+    let mut v = view();
+    v.sections[0].bars = 32;
+    v.sections[0].length_ticks = 32 * 1920;
+    let (mut h, _fake) = editor_harness(Some(v));
+    h.get_by_label("Bass").click();
+    h.run_steps(3);
+    assert_eq!(quarter(&h, 32 * 1920), 24.0);
+}
+
+#[test]
+fn the_notes_cannot_be_edited_while_a_part_is_recorded() {
+    let (mut h, fake) = bass_grid();
+    let note = grid_at(&h, 240, 40);
+    click_at(&mut h, note);
+    fake.set(|s| {
+        let mut v = view();
+        v.recording = Some(RecordTarget {
+            section: MAIN_A,
+            part: 2,
+            mode: RecordMode::Add,
+        });
+        s.editor = Some(Arc::new(v));
+    });
+    h.run_steps(2);
+    // The grid stays in view.
+    let empty = grid_at(&h, 1920, 45);
+    click_at(&mut h, empty);
+    h.key_press(egui::Key::Delete);
+    h.run_steps(2);
+    assert!(notes_sent(&fake).is_empty());
+}
+
+/// With a style to copy from, long source chords and many notes, a part's
+/// row is at its longest.
+#[test]
+fn a_full_parts_row_keeps_to_its_side() {
+    use fk_app::ui::format::chord_name;
+    use fk_model::chord::{Chord, ChordType};
+    let mut v = view();
+    v.source = Some(SourceView {
+        name: "Another style with quite a long name".into(),
+        path: PathBuf::from("/s/Other.sty"),
+        sections: vec![MAIN_B],
+    });
+    let longest = ChordType::ALL
+        .map(|kind| Chord {
+            root: fk_model::note::PitchClass::new(1),
+            kind,
+            bass: None,
+        })
+        .into_iter()
+        .max_by_key(|c| chord_name(*c).chars().count())
+        .unwrap();
+    v.sections[0].chords = [Some(longest); 8];
+    v.sections[0].notes[3] = (0..1240).map(|i| n(i, i + 1, 60, 100)).collect();
+    for width in [1056.0, 1296.0] {
+        let size = egui::vec2(width, 800.0);
+        let (mut h, _fake) = editor_in("es-ES", "Editor de estilos", Some(v.clone()), size);
+        h.run_steps(2);
+        let notes = h.get_by_label("NOTAS DE Ritmo 1").rect();
+        // The two cards' margins and the gap between them.
+        let edge = notes.left() - 36.0;
+        let mut seen = 0;
+        for role in [Role::Button, Role::ComboBox, Role::SpinButton] {
+            for node in h.query_all_by_role(role) {
+                let r = node.rect();
+                if r.top() > notes.top() && r.bottom() < 740.0 && r.left() < notes.left() {
+                    seen += 1;
+                    assert!(r.right() <= edge + 0.5, "{width} {role:?} {r:?} {edge}");
+                }
+            }
+        }
+        assert!(seen > 24, "{seen}");
+        let copy = h
+            .get_by_role_and_label(Role::Button, "Copiar Main B a este estilo")
+            .rect();
+        assert!(copy.bottom() < 760.0, "{copy:?}");
+    }
+}
+
+/// Selecting a note must not move or rescale the grid under the pointer.
+#[test]
+fn a_selection_leaves_the_grid_where_it_is() {
+    for width in [1056.0, 1296.0] {
+        let size = egui::vec2(width, 800.0);
+        let (mut h, fake) = editor_in("es-ES", "Editor de estilos", Some(view()), size);
+        h.get_by_label("Bajo").click();
+        h.run_steps(3);
+        let grid = |h: &Harness<'static, AppUi>| h.get_by_label("Rejilla de notas de Bajo").rect();
+        let before = grid(&h);
+        assert!(before.right() < width, "{before:?}");
+        let quarter = (before.width() - LABEL_W) / 16.0;
+        let note = egui::pos2(
+            before.left() + LABEL_W + quarter / 2.0,
+            before.bottom() - 4.5 * ROW_H,
+        );
+        drag(&mut h, note, egui::vec2(12.0 * quarter, 0.0));
+        assert_eq!(
+            notes_sent(&fake).last(),
+            Some(&vec![n(5760, 6240, 40, 100)])
+        );
+        assert_eq!(grid(&h), before, "{width}");
+    }
 }

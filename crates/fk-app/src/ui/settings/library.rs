@@ -10,13 +10,17 @@ use crate::ui::app::Frame;
 use crate::ui::widgets;
 
 pub(super) fn show(ui: &mut Ui, f: &Frame<'_>) {
+    super::cards(ui, f, &["card-folders"], |ui, _| folders(ui, f));
+}
+
+fn folders(ui: &mut Ui, f: &Frame<'_>) {
     let folders = &f.snap.config.library.folders;
     if folders.is_empty() {
         ui.label(f.t.tr("library-no-folders"));
     }
     let mut remove = None;
     for folder in folders {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(folder);
             let name = f.t.tr_args(
                 "library-remove-folder",
@@ -34,7 +38,7 @@ pub(super) fn show(ui: &mut Ui, f: &Frame<'_>) {
     if let Some(folder) = remove {
         f.send(Command::RemoveLibraryFolder(folder.into()));
     }
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         let add = f.t.tr("library-add-folder");
         if widgets::action(ui, &add, &add, true, egui::Vec2::ZERO).clicked() {
             f.request(ServiceRequest::AddLibraryFolder);

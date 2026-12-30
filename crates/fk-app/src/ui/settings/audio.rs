@@ -25,7 +25,16 @@ pub(crate) struct AudioDraft {
 }
 
 pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
-    let d = &mut state.audio;
+    let titles = ["card-audio-output", "card-audio-now", "card-voice"];
+    super::cards(ui, f, &titles, |ui, i| match i {
+        0 => device(ui, f, &mut state.audio),
+        1 => now(ui, f),
+        _ => super::mic::show(ui, f, &mut state.mic),
+    });
+}
+
+/// The output's choices, and applying them.
+fn device(ui: &mut Ui, f: &Frame<'_>, d: &mut AudioDraft) {
     if !d.listed {
         d.listed = true;
         f.request(ServiceRequest::ListAudioDevices);
@@ -125,7 +134,10 @@ pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
         d.host = None;
         d.device = None;
     }
-    ui.separator();
+}
+
+/// What the device does now.
+fn now(ui: &mut Ui, f: &Frame<'_>) {
     let report = f.snap.audio.as_ref();
     let status = match report.map(|a| &a.status) {
         Some(AudioStatus::Running { .. }) => f.t.tr("settings-audio-playing"),
@@ -151,6 +163,4 @@ pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
     row(ui, &f.t.tr("settings-xruns"), |ui| {
         ui.label(report.map_or(0, |a| a.xruns).to_string());
     });
-    ui.separator();
-    super::mic::show(ui, f, &mut state.mic);
 }

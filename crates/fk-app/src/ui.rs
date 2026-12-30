@@ -3,6 +3,7 @@
 
 pub mod about;
 pub mod app;
+mod cards;
 pub mod computer_keys;
 pub mod controller;
 pub mod display;

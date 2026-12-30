@@ -640,7 +640,6 @@ editor-source = COPY FROM
 editor-open-source = Open a style to copy from…
 editor-copy-part = Copy { $part } from { $section }
 editor-copy-section = Copy { $section } into this style
-editor-sound = Sound of { $part }
 editor-program = Program of { $part }
 editor-bank-msb = Bank MSB of { $part }
 editor-bank-lsb = Bank LSB of { $part }
@@ -693,3 +692,36 @@ rtr-pitch-shift-root = Pitch shift to root
 rtr-retrigger = Retrigger
 rtr-retrigger-root = Retrigger to root
 rtr-note-generator = Note generator
+
+# The titles of the cards in the settings
+card-audio-output = Audio output
+card-audio-now = Right now
+card-voice = Microphone and voice
+card-midi-input = MIDI input
+card-touch = Touch
+card-midi-output = MIDI output
+card-switches = Pedals as switches
+card-chords = Chords
+card-harmony = Harmony settings
+card-pads = Phrase pads
+card-fills-tempo = Fills and tempo
+card-start-stop = Stopping
+card-registrations = Registrations and panel
+card-voices-effects = Voices and effects
+card-folders = Folders
+card-language-size = Language and size
+card-stage = Stage
+card-scores = Scores
+
+# The style editor's sound panel and short keys
+editor-sound-title = SOUND OF { $part }
+editor-notes-title = NOTES OF { $part }
+editor-clear-short = Clear
+editor-copy-short = Copy
+editor-program-short = Program
+editor-bank-msb-short = Bank MSB
+editor-bank-lsb-short = Bank LSB
+editor-volume-short = Volume
+editor-pan-short = Pan
+editor-reverb-short = Reverb
+editor-chorus-short = Chorus

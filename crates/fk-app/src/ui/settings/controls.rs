@@ -13,12 +13,16 @@ use fk_model::control::{
 use super::row;
 use crate::i18n::Arg;
 use crate::ui::app::Frame;
+use crate::ui::cards;
 use crate::ui::format::{action_name, bindable_actions, source_name};
 use crate::ui::theme;
 use crate::ui::widgets::{self, Look, edit_config, gesture_number};
 
 /// As high as a key with a light window, so a row is even.
 const ICON: egui::Vec2 = egui::Vec2::new(26.0, 30.0);
+/// The width of a key's name, and the least a column of bindings takes.
+const KEY_W: f32 = 68.0;
+const LIST_MIN: f32 = 500.0;
 
 /// What a question would do when answered Move.
 #[derive(Clone, Debug)]
@@ -134,8 +138,7 @@ impl ControlsState {
 }
 
 pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut ControlsState) {
-    pedals(ui, f, state);
-    ui.separator();
+    super::cards(ui, f, &["card-switches"], |ui, _| pedals(ui, f, state));
     let restore = f.t.tr("settings-restore-controls");
     if widgets::action(ui, &restore, &restore, true, egui::Vec2::ZERO).clicked() {
         state.cancel();
@@ -161,36 +164,38 @@ pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut ControlsState) {
 
 fn pedals(ui: &mut Ui, f: &Frame<'_>, state: &mut ControlsState) {
     let c = &f.snap.config.controls;
-    let name = f.t.tr("settings-switch-threshold");
-    row(ui, &name, |ui| {
-        if let Some(v) =
-            gesture_number(ui, &mut state.threshold, c.switch_threshold, 1..=127, &name)
-        {
-            edit_config(f, |c| c.controls.switch_threshold = v);
-        }
-    });
-    let name = f.t.tr("settings-switch-hysteresis");
-    row(ui, &name, |ui| {
-        if let Some(v) = gesture_number(
-            ui,
-            &mut state.hysteresis,
-            c.switch_hysteresis,
-            0..=32,
-            &name,
-        ) {
-            edit_config(f, |c| c.controls.switch_hysteresis = v);
-        }
-    });
-    let name = f.t.tr("settings-switch-debounce");
-    row(ui, &name, |ui| {
-        if let Some(v) = gesture_number(
-            ui,
-            &mut state.debounce,
-            c.switch_debounce_ms,
-            0..=500,
-            &name,
-        ) {
-            edit_config(f, |c| c.controls.switch_debounce_ms = v);
+    let n = cards::columns(ui.available_width(), 280.0, 3);
+    cards::split(ui, n, |ui, column| {
+        for i in (column..3).step_by(n) {
+            match i {
+                0 => {
+                    let name = f.t.tr("settings-switch-threshold");
+                    let (held, saved) = (&mut state.threshold, c.switch_threshold);
+                    row(ui, &name, |ui| {
+                        if let Some(v) = gesture_number(ui, held, saved, 1..=127, &name) {
+                            edit_config(f, |c| c.controls.switch_threshold = v);
+                        }
+                    });
+                }
+                1 => {
+                    let name = f.t.tr("settings-switch-hysteresis");
+                    let (held, saved) = (&mut state.hysteresis, c.switch_hysteresis);
+                    row(ui, &name, |ui| {
+                        if let Some(v) = gesture_number(ui, held, saved, 0..=32, &name) {
+                            edit_config(f, |c| c.controls.switch_hysteresis = v);
+                        }
+                    });
+                }
+                _ => {
+                    let name = f.t.tr("settings-switch-debounce");
+                    let (held, saved) = (&mut state.debounce, c.switch_debounce_ms);
+                    row(ui, &name, |ui| {
+                        if let Some(v) = gesture_number(ui, held, saved, 0..=500, &name) {
+                            edit_config(f, |c| c.controls.switch_debounce_ms = v);
+                        }
+                    });
+                }
+            }
         }
     });
 }
@@ -253,19 +258,51 @@ fn read_key(ui: &mut Ui, f: &Frame<'_>, state: &mut ControlsState) {
     propose(f, state, action, Intent::Key(key.name().to_owned()));
 }
 
+/// The bindings, running down as many columns as fit.
 fn table(ui: &mut Ui, f: &Frame<'_>, state: &mut ControlsState) {
+    let actions = bindable_actions();
+    let n = cards::columns(ui.available_width(), LIST_MIN, 3);
+    let each = actions.len().div_ceil(n).max(1);
+    cards::split(ui, n, |ui, column| {
+        if let Some(part) = actions.chunks(each).nth(column) {
+            list(ui, f, state, column, part);
+        }
+    });
+}
+
+/// A text `width` points wide, cut (with the whole text on hover) when it
+/// is longer.
+fn cell(ui: &mut Ui, width: f32, text: String) {
+    ui.horizontal(|ui| {
+        ui.set_width(width);
+        ui.add(egui::Label::new(text).truncate());
+    });
+}
+
+fn list(
+    ui: &mut Ui,
+    f: &Frame<'_>,
+    state: &mut ControlsState,
+    column: usize,
+    actions: &[ControlAction],
+) {
     let cfg: &Config = &f.snap.config;
     let t = f.t;
-    egui::Grid::new("controls")
+    // What the buttons, the key and the seven gaps leave to the two names.
+    let gap = ui.spacing().item_spacing.x;
+    let room = (ui.available_width() - 5.0 * ICON.x - KEY_W - 7.0 * gap).max(160.0);
+    egui::Grid::new(("controls", column))
         .striped(true)
         .num_columns(8)
+        .min_col_width(0.0)
         .show(ui, |ui| {
-            for action in bindable_actions() {
+            for &action in actions {
                 let name = action_name(t, action);
                 let arg = |k: &str| t.tr_args(k, &[("action", Arg::from(name.as_str()))]);
-                ui.label(&name);
+                cell(ui, room * 0.55, name.clone());
                 let control = cfg.controls.bindings.iter().find(|b| b.action == action);
-                ui.label(control.map_or_else(|| "–".to_owned(), |b| source_name(t, &b.source)));
+                let source = control.map_or_else(|| "–".to_owned(), |b| source_name(t, &b.source));
+                cell(ui, room * 0.45, source);
                 let learn = arg("settings-learn-control");
                 let look = if f.snap.learn == Some(action) {
                     Look::Lit
@@ -300,7 +337,8 @@ fn table(ui: &mut Ui, f: &Frame<'_>, state: &mut ControlsState) {
                     f.send(Command::SetBindings(list));
                 }
                 let key = cfg.controls.shortcuts.iter().find(|s| s.action == action);
-                ui.label(key.map_or_else(|| "–".to_owned(), |s| canon(&s.key)));
+                let shown = key.map_or_else(|| "–".to_owned(), |s| canon(&s.key));
+                cell(ui, KEY_W, shown);
                 let learn = arg("settings-learn-key");
                 let look = if state.key_learn == Some(action) {
                     Look::Lit
