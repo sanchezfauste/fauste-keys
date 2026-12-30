@@ -48,6 +48,13 @@ pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
             }
         });
     }
+    let late = f.t.tr("settings-late-chord");
+    row(ui, &late, |ui| {
+        let ms = gesture_number(ui, &mut state.late_chord, a.late_chord_ms, 0..=500, &late);
+        if let Some(ms) = ms {
+            edit_config(f, |c| c.arranger.late_chord_ms = ms);
+        }
+    });
     split(ui, f, state);
     harmony(ui, f, state);
     pads(ui, f);

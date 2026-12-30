@@ -467,6 +467,10 @@ impl Render {
             chord: self.keyboard.chord(),
             mutes: self.transport.silenced(),
             accompaniment: self.transport.accompaniment(),
+            wait: self
+                .keyboard
+                .reading(&self.arranger, self.transport.transpose())
+                .then(|| self.window_frames()),
         };
         let mut chords = Chords {
             looper: &mut self.looper,
@@ -474,6 +478,7 @@ impl Render {
         };
         self.sequencer
             .advance(len, feel, &mut self.transport, &mut chords, &mut self.out);
+        self.sequencer.tick_notes(len);
         self.sync_zones();
         self.send_loops();
         self.sequencer.tidy(&mut self.out);
@@ -756,7 +761,7 @@ impl Render {
             }
             RenderCommand::SetChord(c) => {
                 if self.keyboard.set_chord(c) {
-                    self.chord_news(0);
+                    self.chord_news(None);
                 }
             }
             RenderCommand::SetZones(z) => {
@@ -806,7 +811,7 @@ impl Render {
                 // The chord being followed moves with the transpose (R25).
                 let delta = self.transport.transpose() - transpose;
                 if delta != 0 && self.keyboard.shift_chord(delta) {
-                    self.chord_news(0);
+                    self.chord_news(None);
                 }
                 if r == Request::Panic {
                     self.panic();
@@ -841,15 +846,27 @@ impl Render {
 
     /// The chord changed: the UI hears of it and the sounding
     /// accompaniment follows (R29, R31).
-    fn chord_news(&mut self, frame: usize) {
+    fn chord_news(&mut self, late: Option<u32>) {
         let chord = self.keyboard.chord();
         self.out.event(RenderEvent::ChordChanged(chord));
-        self.sequencer.chord_changed(chord, frame, &mut self.out);
+        self.sequencer.chord_changed(chord, late, 0, &mut self.out);
+    }
+
+    /// The hand changed the chord: a note that attacked a moment before its
+    /// first key is corrected (R83).
+    fn hand_changed_chord(&mut self, n: &KeyNews) {
+        let late = self.frames(self.arranger.late_chord_ms);
+        self.chord_news((late > 0).then_some(late.saturating_add(n.read_after)));
+        self.record_chord();
+    }
+
+    fn frames(&self, ms: u16) -> u32 {
+        (u64::from(ms) * u64::from(self.rate) / 1000) as u32
     }
 
     /// The full-keyboard window in frames (R9).
     fn window_frames(&self) -> u32 {
-        (u64::from(self.arranger.chord_window_ms) * u64::from(self.rate) / 1000) as u32
+        self.frames(self.arranger.chord_window_ms)
     }
 
     /// Frames in a quarter note: at the song's tempo while it plays, else
@@ -899,8 +916,7 @@ impl Render {
         };
         let n = self.keyboard.tick(len as u32, &mut ctx);
         if n.chord_changed {
-            self.chord_news(0);
-            self.record_chord();
+            self.hand_changed_chord(&n);
         }
         if !self.song.playing() {
             self.transport_news(n);
@@ -1022,8 +1038,7 @@ impl Render {
             }
             let n = self.keyboard.input(e.message, 0, &mut ctx);
             if n.chord_changed {
-                self.chord_news(0);
-                self.record_chord();
+                self.hand_changed_chord(&n);
             }
             // While a song plays, keys never start the style (R34).
             if !self.song.playing() {

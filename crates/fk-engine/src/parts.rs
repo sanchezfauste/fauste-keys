@@ -21,6 +21,42 @@ pub(crate) struct Entry {
     pub source: u8,
     pub played: u8,
     pub vel: u8,
+    /// Frames since its attack, from the start of the pass.
+    pub age: i32,
+}
+
+/// A note due while the chord is being read (R82).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Held {
+    pub src: u8,
+    pub key: u8,
+    pub vel: u8,
+    /// Frames since it was due, from the start of the pass.
+    waited: i32,
+    /// Its length, once the style ended it.
+    length: Option<i32>,
+}
+
+impl Held {
+    /// A note that does not wait.
+    pub fn now(src: u8, key: u8, vel: u8) -> Held {
+        Held {
+            src,
+            key,
+            vel,
+            waited: 0,
+            length: None,
+        }
+    }
+}
+
+/// The end of a note that ended while it was held back.
+#[derive(Clone, Copy, Debug)]
+struct Ending {
+    part: usize,
+    src: u8,
+    key: u8,
+    left: i32,
 }
 
 pub(crate) struct Sounding {
@@ -30,6 +66,8 @@ pub(crate) struct Sounding {
     /// One part's chord-change decisions and shifts (sized per part).
     decisions: Vec<Retrigger>,
     shifts: Vec<(u8, u8)>,
+    held: Vec<Held>,
+    endings: Vec<Ending>,
 }
 
 impl Sounding {
@@ -41,6 +79,8 @@ impl Sounding {
             per_part,
             decisions: vec![Retrigger::Keep; per_part],
             shifts: Vec::with_capacity(per_part),
+            held: Vec::with_capacity(per_part),
+            endings: Vec::with_capacity(per_part),
         }
     }
 
@@ -92,6 +132,7 @@ impl Sounding {
                 source,
                 played,
                 vel,
+                age: -(frame as i32),
             };
             *len += 1;
         }
@@ -140,6 +181,96 @@ impl Sounding {
         );
     }
 
+    /// Holds back a note due at `frame`; `false` without room.
+    pub fn hold(&mut self, src: u8, key: u8, vel: u8, frame: usize) -> bool {
+        // Every note held can end while it waits.
+        if self.held.len() + self.endings.len() >= self.held.capacity() {
+            return false;
+        }
+        self.held.push(Held {
+            src,
+            key,
+            vel,
+            waited: -(frame as i32),
+            length: None,
+        });
+        true
+    }
+
+    /// The style ends `key` of `src` at `frame`: `true` when it is one held
+    /// back, which then keeps its length. One sounding ends first.
+    pub fn end_held(&mut self, part: usize, src: u8, key: u8, frame: usize) -> bool {
+        let sounds = self.part(part).is_some_and(|(slice, len)| {
+            slice
+                .iter()
+                .take(*len)
+                .any(|e| e.src == src && e.source == key)
+        });
+        if sounds {
+            return false;
+        }
+        let Some(h) = self
+            .held
+            .iter_mut()
+            .find(|h| h.src == src && h.key == key && h.length.is_none())
+        else {
+            return false;
+        };
+        h.length = Some(h.waited.saturating_add(frame as i32).max(1));
+        true
+    }
+
+    /// The next note that need not wait any more: every one without `wait`,
+    /// else those that waited so many frames.
+    pub fn next_due(&mut self, wait: Option<u32>) -> Option<Held> {
+        let first = self.held.first()?;
+        if wait.is_some_and(|w| i64::from(first.waited) < i64::from(w)) {
+            return None;
+        }
+        Some(self.held.remove(0))
+    }
+
+    /// `h`, playing on `part` since the start of this pass, ends after its
+    /// length.
+    pub fn end_later(&mut self, part: usize, h: &Held) {
+        if let Some(left) = h.length
+            && self.endings.len() < self.endings.capacity()
+        {
+            self.endings.push(Ending {
+                part,
+                src: h.src,
+                key: h.key,
+                left,
+            });
+        }
+    }
+
+    /// Ends the notes whose length is over, at the start of a pass.
+    pub fn end_due(&mut self, out: &mut Output) {
+        while let Some(i) = self.endings.iter().position(|e| e.left <= 0) {
+            let e = self.endings.remove(i);
+            self.note_off(e.part, e.src, e.key, 0, out);
+        }
+    }
+
+    /// A pass of `frames` is over.
+    pub fn tick(&mut self, frames: usize) {
+        let n = frames as i32;
+        for part in 0..PARTS {
+            if let Some((slice, len)) = self.part(part) {
+                for e in slice.iter_mut().take(*len) {
+                    e.age = e.age.saturating_add(n);
+                }
+            }
+        }
+        for h in &mut self.held {
+            h.waited = h.waited.saturating_add(n);
+        }
+        for e in &mut self.endings {
+            e.left = e.left.saturating_sub(n);
+        }
+    }
+
     /// Releases every note of `part`.
     pub fn release_part(&mut self, part: usize, frame: usize, out: &mut Output) {
         let ch = FIRST_CHANNEL + part as u8;
@@ -158,6 +289,7 @@ impl Sounding {
             );
         }
         *len = 0;
+        self.endings.retain(|e| e.part != part);
     }
 
     /// A chord change (R29, R31): `decide` says what each sounding note of
@@ -240,6 +372,7 @@ impl Sounding {
     }
 
     pub fn release_all(&mut self, frame: usize, out: &mut Output) {
+        self.held.clear();
         for part in 0..PARTS {
             self.release_part(part, frame, out);
         }
@@ -259,4 +392,6 @@ pub(crate) struct Feel {
     /// Muted parts, one bit each (R26).
     pub mutes: u8,
     pub accompaniment: bool,
+    /// A chord is being read: how many frames a note may wait for it (R82).
+    pub wait: Option<u32>,
 }

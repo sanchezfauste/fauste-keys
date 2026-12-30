@@ -103,6 +103,11 @@ fn full_triad(keys: KeySet) -> Option<Chord> {
         .find_map(|root| fits(root).map(|t| major(PitchClass::new(root), t)))
 }
 
+/// Whether `keys` make a chord there is nothing to wait for (R81).
+pub fn is_full_triad(keys: KeySet) -> bool {
+    full_triad(keys).is_some()
+}
+
 /// `pcs` (bit n = pitch class n) seen from `root`: bit 0 is the root.
 fn relative(pcs: u16, root: u8) -> u16 {
     ((pcs >> root) | (pcs << (12 - root))) & ALL_PITCH_CLASSES
@@ -190,6 +195,7 @@ pub fn recognize_full(held: KeySet, fresh: KeySet, bass_inversion: bool) -> Reco
 pub struct ChordWindow {
     remaining: Option<u32>,
     fresh: KeySet,
+    age: u32,
 }
 
 impl ChordWindow {
@@ -212,6 +218,16 @@ impl ChordWindow {
         *self = Self::default();
     }
 
+    /// Frames since the first key of the pending window went down.
+    pub fn age(&self) -> u32 {
+        self.age
+    }
+
+    /// The keys that went down in the pending window.
+    pub fn fresh(&self) -> KeySet {
+        self.fresh
+    }
+
     pub fn pending(&self) -> bool {
         self.remaining.is_some()
     }
@@ -227,6 +243,7 @@ impl ChordWindow {
             }
             Some(left) => {
                 self.remaining = Some(left - frames);
+                self.age = self.age.saturating_add(frames);
                 None
             }
             None => None,

@@ -17,7 +17,8 @@ keys form a full triad (C-E-G is C, not G7; only exact major, minor,
 augmented or diminished triads, so the one-finger seventh shapes keep
 their meaning); with more than three keys
 it reads the chord as fingered. It reads the keys when the window below
-ends, so a chord struck key by key never passes through one-finger shapes.
+ends, so a chord struck key by key never passes through one-finger shapes;
+a full triad (`is_full_triad`) is read at once (R81).
 Full keyboard (R9) reads every held key, the split ignored while the
 accompaniment is on, as fingered, when a window
 (`arranger.chord_window_ms`) has passed since the last key-down
@@ -61,6 +62,10 @@ the new style has it (R13).
 `Request::RestartSection` (R79) returns `Action::Restart` while running:
 the sequencer takes the playing section to its first tick; what is pending
 stays pending.
+
+When the hand changes the chord, a note that attacked at most
+`arranger.late_chord_ms` before the first key follows `correct` instead of
+its retrigger rule: it attacks again at the new pitch (R83).
 
 ## Chord loop
 

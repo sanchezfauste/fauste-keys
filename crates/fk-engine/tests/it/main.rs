@@ -9,6 +9,7 @@ mod arp;
 mod audio;
 mod bindings;
 mod chord_loop;
+mod chord_timing;
 mod conductor;
 mod editor;
 mod keyboard;

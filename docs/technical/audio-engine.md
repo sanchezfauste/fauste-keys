@@ -385,6 +385,12 @@ and publishes an `AppSnapshot` through `ArcSwap` when something changed.
   recalled, by any means). Each `Setlist` carries its file and a
   `revision`, like a bank.
 - **Stage mode**: the `StageMode` action toggles `ui.stage_mode`.
+- **Chord changes in time** (R81–R83): `Keyboard::reading` says whether the
+  hand is landing on another chord; `Feel::wait` then makes the parts' note
+  table (`Sounding`) hold back the transposed notes due, in storage made
+  beforehand, until the chord is read or a window has passed. Each sounding
+  note has an age, which `chord_changed` compares with how long ago the
+  hand's first key came (`KeyNews::read_after`) to correct the late ones.
 - **The chord loop** (R75–R80): `ChordRecord` and `ChordLoop` become
   `RenderCommand::ChordLoop`. In the render the sequencer asks the
   `ChordLooper` for the chord at each segment of a pass and splits the pass
