@@ -1,6 +1,6 @@
 # Chord loop and section restart: design
 
-Status: proposed on 2026-12-30, waiting for the maintainer's approval.
+Approved by the maintainer on 2026-12-30.
 
 ## Intent
 
@@ -23,8 +23,6 @@ from a pedal.
   master tuning, and scales and temperaments, each with its own design.
 
 ## Rules
-
-Everything below is a proposal unless listed above.
 
 **R75 Recording.** *Record chords* while the style plays starts at the next
 bar line; while stopped, or during an intro, it waits for the first bar of
