@@ -25,6 +25,14 @@ nuevo o una copia no tiene archivo hasta que eliges uno con **Guardar
 como…**; después, **Guardar** escribe en ese archivo. El nombre muestra
 *(sin guardar)* mientras hay cambios por guardar.
 
+## La pantalla {#the-screen}
+
+Las secciones están arriba. Debajo, el lado izquierdo tiene las opciones
+de grabación, las **partes** de la sección elegida, el estilo del que
+copiar y el **sonido** de la parte elegida; el lado derecho tiene las
+**notas** de esa parte y sus reglas de transposición, y ocupa el resto de
+la ventana. En una ventana estrecha van uno debajo del otro.
+
 ## Secciones {#sections}
 
 Los botones de sección eligen la sección en la que trabajas. Su campo de
@@ -37,8 +45,8 @@ detiene ahí); **Borrar** la quita (un estilo conserva al menos una);
 
 Cada sección tiene ocho partes: Ritmo 1 y 2, Bajo, Acordes 1 y 2, Pad,
 Frase 1 y 2. Elige **Reemplazar** (lo que grabas ocupa el lugar de las
-notas de la parte) o **Añadir** (se suma a ellas), y luego pulsa
-**Grabar** en la fila de una parte:
+notas de la parte) o **Añadir** (se suma a ellas), y luego pulsa el botón
+rojo **Grabar** en la fila de una parte:
 
 1. El estilo se detiene y la sección empieza a repetirse sola, tras
    **Compases de entrada** de clics (uno por defecto, de 0 a 4).
@@ -54,7 +62,8 @@ notas de la parte) o **Añadir** (se suma a ellas), y luego pulsa
 
 Mientras graba, todo el teclado toca la parte (sin división ni
 reconocimiento de acordes), así que las partes de batería usan todas las
-teclas.
+teclas. Las notas de la parte siguen a la vista, pero no se pueden editar
+hasta que paras.
 
 **Acorde de origen.** El acompañamiento transpone cada parte del acorde
 en que se grabó al acorde que tocas. El acorde de origen de una parte es
@@ -67,8 +76,8 @@ graba en el acorde que pongas ahí.
 
 ![El editor de estilos: las secciones de My Ballad, las partes de Principal A con sus cuentas de notas, los botones de grabar y vaciar, y la rejilla de notas de la parte de batería](../../images/guide/style-editor.png)
 
-Elige una parte por su nombre en la lista de partes: debajo de la lista,
-sus notas en la sección elegida se muestran en una **rejilla**, con las
+Elige una parte por su nombre en la lista de partes: sus notas en la
+sección elegida se muestran en una **rejilla** junto a la lista, con las
 teclas de abajo arriba y el tiempo de izquierda a derecha (en Ritmo 1 y 2
 cada fila es un instrumento de batería, con su nombre General MIDI).
 
@@ -81,8 +90,9 @@ cada fila es un instrumento de batería, con su nombre General MIDI).
   alargar o acortar la selección. Las notas se quedan dentro de la
   sección.
 - **Supr** (o Retroceso) borra la selección; **Velocidad de las notas
-  seleccionadas** fija con qué fuerza suenan.
-- **Zoom** ensancha la rejilla; **Teclas más graves** y **Teclas más
+  seleccionadas**, encima de la rejilla, fija con qué fuerza suenan.
+- Con el zoom a 1, la sección entera cabe a lo ancho de la rejilla (una
+  muy larga se desplaza). **Zoom** ensancha la rejilla; **Teclas más graves** y **Teclas más
   agudas** la mueven una octava.
 
 **Tocar Principal A** (o la sección elegida) toca la sección sola, en
@@ -134,7 +144,7 @@ un cambio nuevo después de deshacer descarta lo que se podía rehacer.
 **Abrir un estilo del que copiar…** carga un segundo estilo. Elige una de
 sus secciones y luego:
 
-- **Copiar … de …** en la fila de una parte pone esa parte (sus notas y
+- **Copiar** en la fila de una parte pone esa parte (sus notas y
   sus reglas de acordes) en lugar de la parte de la sección en la que
   trabajas;
 - **Copiar … a este estilo** copia la sección entera, con el mismo
@@ -145,8 +155,8 @@ las del estilo editado.
 
 ## Sonidos {#sounds}
 
-La fila de cada parte tiene su sonido en el estilo: banco MSB y LSB,
-programa, volumen, panorama, y los envíos a reverberación y chorus
+El panel bajo las partes tiene el sonido de la parte elegida en el
+estilo: programa, banco MSB y LSB, volumen, panorama, y los envíos a reverberación y chorus
 (0–127). Las baterías son el banco MSB 127 (u otro de los bancos de
 batería fijados en `sound.drum_bank_msbs`).
 

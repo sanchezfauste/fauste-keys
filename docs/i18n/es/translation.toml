@@ -7,8 +7,8 @@ title = "Fauste Keys — Guía del usuario"
 label = "Idioma"
 # The commit of master whose docs/user this translation was made from, and
 # its `git describe --tags --always`.
-source-commit = "ad1a1e2b6f55735e3b2ed846bc674313ae459f73"
-source-version = "v0.4.0-5-gad1a1e2"
+source-commit = "089a76b92022927f2cdd06520560278954a5ae40"
+source-version = "v0.4.1-4-g089a76b"
 # The notice on every page; {version} and {commit} are replaced with the
 # fields above, and english-link links to the same page in English.
 notice = "Esta página se ha traducido con IA a partir de la guía en inglés ({version}, commit {commit}) y puede contener errores. Ante cualquier diferencia, vale la versión en inglés."
