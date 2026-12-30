@@ -68,7 +68,20 @@ fn edits(fake: &FakeController) -> Vec<Command> {
 
 pub fn open_editor(h: &mut egui_kittest::Harness<'static, fk_app::ui::app::AppUi>) {
     h.get_by_label("Setlists…").click();
-    h.run_steps(2);
+    // The table finds its columns' widths in its first frames, and the
+    // window its centre after it.
+    let mut last = egui::Rect::NOTHING;
+    for frame in 0.. {
+        h.run_steps(1);
+        let now = h
+            .query_by_label("Note for entry 1")
+            .map_or(last, |n| n.rect());
+        if frame > 1 && now == last {
+            break;
+        }
+        last = now;
+        assert!(frame < 6, "the window never settles");
+    }
 }
 
 #[test]
@@ -333,4 +346,16 @@ fn the_text_field_is_closed_when_the_editor_closes_for_stage() {
     h.run_steps(2);
     open_editor(&mut h);
     assert!(h.query_by_label("Text of entry 2").is_none());
+}
+
+/// The table must not squeeze a note down to a few letters.
+#[test]
+fn a_note_field_shows_its_note() {
+    let (mut h, fake) = harness();
+    with_setlist(&fake);
+    h.run_steps(2);
+    open_editor(&mut h);
+    h.run_steps(4);
+    let field = h.get_by_label("Note for entry 1").rect();
+    assert!(field.width() >= 200.0, "{field:?}");
 }

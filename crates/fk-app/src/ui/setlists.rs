@@ -258,10 +258,12 @@ impl SetlistPanel {
                             };
                             ui.label(text);
                             let note_name = t.tr_args("setlist-note", &[("n", number.into())]);
-                            let r = ui.add(
+                            // A size of its own: the table would squeeze it
+                            // into the column's last width.
+                            let r = ui.add_sized(
+                                vec2(220.0, ui.spacing().interact_size.y),
                                 egui::TextEdit::singleline(&mut e.note)
-                                    .hint_text(t.tr("setlist-note-hint"))
-                                    .desired_width(160.0),
+                                    .hint_text(t.tr("setlist-note-hint")),
                             );
                             r.widget_info(|| {
                                 egui::WidgetInfo::labeled(egui::Role::TextInput, true, &note_name)
