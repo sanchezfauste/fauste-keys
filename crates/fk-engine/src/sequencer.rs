@@ -17,7 +17,7 @@ use crate::ACCOMPANIMENT;
 use crate::command::{Garbage, RenderEvent};
 use crate::keyboard::Keyboard;
 use crate::output::Output;
-use crate::parts::{FIRST_CHANNEL, Feel, Held, PARTS, Sounding, is_rhythm};
+use crate::parts::{FIRST_CHANNEL, Feel, Held, Late, PARTS, Sounding, is_rhythm};
 
 /// The section being played.
 #[derive(Clone, Copy, Debug)]
@@ -175,11 +175,12 @@ impl Sequencer {
     /// The chord changed (R29, R31): each sounding note of the playing
     /// section follows its chord table's mutes and retrigger rule. Clearing
     /// the chord changes nothing (left hold and accompaniment off take
-    /// care of it). Notes at most `late` frames old attack again (R83).
+    /// care of it). Notes that attacked just before a `late` one are
+    /// corrected (R83).
     pub fn chord_changed(
         &mut self,
         chord: Option<Chord>,
-        late: Option<u32>,
+        late: Option<Late>,
         frame: usize,
         out: &mut Output,
     ) {
@@ -202,14 +203,16 @@ impl Sequencer {
                     Retrigger::Release
                 } else if is_rhythm(part) {
                     Retrigger::Keep
-                } else if late.is_some_and(|l| i64::from(e.age) <= i64::from(l)) {
-                    correct(
-                        e.played,
-                        e.source,
-                        rules.source_chord,
-                        chord,
-                        rules.rules_for(e.source),
-                    )
+                } else if let Some(late) = late.filter(|l| i64::from(e.age) <= i64::from(l.frames))
+                {
+                    let rule = rules.rules_for(e.source);
+                    match correct(e.played, e.source, rules.source_chord, chord, rule) {
+                        // One new attack at most for each chord struck.
+                        Retrigger::Restrike(k) if late.landing || e.corrected => {
+                            Retrigger::Shift(k)
+                        }
+                        d => d,
+                    }
                 } else {
                     retrigger(
                         e.played,
@@ -381,6 +384,12 @@ impl Sequencer {
         // own position reads as reached.
         let at = (p.pos % bar) / unit + 1e-6;
         (at.max(0.0) as u32, (bar / unit).round() as u32)
+    }
+
+    /// `frames` at `tempo` (BPM × 100), as the chord loop counts.
+    pub fn loop_units(&self, frames: u32, tempo: u32) -> u32 {
+        let quarters = f64::from(frames) * f64::from(tempo) / 6000.0 / self.rate;
+        (quarters * f64::from(LOOP_TPQ)).round() as u32
     }
 
     /// The loop's chord at this position, if it differs (R77): the

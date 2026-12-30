@@ -19,7 +19,7 @@ use rtrb::{Consumer, Producer, RingBuffer};
 use crate::command::{Garbage, InputEvent, LoggedEvent, RenderCommand, RenderEvent};
 use crate::keyboard::{self, Context, KeyNews, Keyboard};
 use crate::output::Output;
-use crate::parts::{FIRST_CHANNEL, Feel};
+use crate::parts::{FIRST_CHANNEL, Feel, Late};
 use crate::sequencer::{Chords, Sequencer};
 use crate::snapshot::{LoopView, TransportView};
 use crate::song::{SongSequencer, SongState};
@@ -470,7 +470,8 @@ impl Render {
             wait: self
                 .keyboard
                 .reading(&self.arranger, self.transport.transpose())
-                .then(|| self.window_frames()),
+                // Keys landing one after another each restart the window.
+                .then(|| self.window_frames().saturating_mul(2)),
         };
         let mut chords = Chords {
             looper: &mut self.looper,
@@ -846,7 +847,7 @@ impl Render {
 
     /// The chord changed: the UI hears of it and the sounding
     /// accompaniment follows (R29, R31).
-    fn chord_news(&mut self, late: Option<u32>) {
+    fn chord_news(&mut self, late: Option<Late>) {
         let chord = self.keyboard.chord();
         self.out.event(RenderEvent::ChordChanged(chord));
         self.sequencer.chord_changed(chord, late, 0, &mut self.out);
@@ -856,8 +857,11 @@ impl Render {
     /// first key is corrected (R83).
     fn hand_changed_chord(&mut self, n: &KeyNews) {
         let late = self.frames(self.arranger.late_chord_ms);
-        self.chord_news((late > 0).then_some(late.saturating_add(n.read_after)));
-        self.record_chord();
+        self.chord_news((late > 0).then(|| Late {
+            frames: late.saturating_add(n.read_after),
+            landing: n.landing,
+        }));
+        self.record_chord(n.read_after);
     }
 
     fn frames(&self, ms: u16) -> u32 {
@@ -958,11 +962,13 @@ impl Render {
         chords.sounding(self.transport.transpose())
     }
 
-    /// The keys gave a chord: a recording keeps it (R76).
-    fn record_chord(&mut self) {
+    /// The keys gave a chord, struck `ago` frames before: a recording keeps
+    /// it (R76).
+    fn record_chord(&mut self, ago: u32) {
         if let Some(c) = self.played_chord() {
             let (at, bar) = self.sequencer.loop_position();
-            self.looper.struck(c, at, bar);
+            let ago = self.sequencer.loop_units(ago, self.transport.tempo());
+            self.looper.struck(c, at, ago, bar);
         }
     }
 

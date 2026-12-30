@@ -141,10 +141,11 @@ transpose change moves the chord the accompaniment follows (R25).
 
 Each accompaniment part keeps a table of `tuning.sounding_notes_per_part`
 sounding notes, each with its source channel, the key the style wrote, the
-key that plays and the velocity. A full table releases its oldest note.
+key that plays, the velocity and its age. A full table releases its oldest note.
 Stop, section changes, a part's mute (R26) and accompaniment off (R2b)
 release from it. A style note-off releases the note of the same source
-channel and key, at the key it plays.
+channel and key, at the key it plays; for a note still held back it sets
+the length it will have when it plays (R82).
 
 - **Routing.** An event on source channel *c* follows the playing
   section's `channels[c]`. Its notes play on that table's part, and its
@@ -154,9 +155,13 @@ channel and key, at the key it plays.
   without a chord. The other parts play only with accompaniment on and a
   chord, at `transpose_note`'s key; a `None` drops the note. A note-on
   whose chord table mutes the current chord does not play (R29).
-- **Chord changes (R29, R31).** The render calls `Sequencer::chord_changed`
+- **Chord changes (R29, R31, R81–R83).** The render calls `Sequencer::chord_changed`
   whenever it reports a new chord. Every sounding note is then released,
-  kept, shifted or struck again as its table's mutes and `retrigger` say.
+  kept, shifted or struck again as its table's mutes and `retrigger` say;
+  when the hand changed the chord, a note that attacked at most
+  `arranger.late_chord_ms` before its first key follows `correct` instead
+  (R83). While a chord is being read, the transposed notes due are held
+  back, two chord windows at most (R82).
   A shift goes through `Output::shift`, which maps both keys through the
   channel's sound-map transpose, moves the synth voice
   (`Synth::shift_note`) and logs a note-off of the old key with

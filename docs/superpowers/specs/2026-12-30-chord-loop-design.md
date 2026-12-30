@@ -37,7 +37,8 @@ the loop off at once, so the first chord can be struck ahead of the bar
 line.
 
 **R76 Positions.** A chord is kept as bar, position in the bar and the
-chord as played, before transpose, so transposing moves the loop. Positions
+chord as played, before transpose, so transposing moves the loop. The
+position is where the chord's first key was struck. Positions
 snap to `chord_loop.quantise`; one struck just ahead of a bar line belongs
 to the next bar, and one struck just ahead of the closing bar line is the
 loop coming round and is not kept. With a style in another meter the bars

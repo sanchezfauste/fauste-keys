@@ -18,7 +18,8 @@ augmented or diminished triads, so the one-finger seventh shapes keep
 their meaning); with more than three keys
 it reads the chord as fingered. It reads the keys when the window below
 ends, so a chord struck key by key never passes through one-finger shapes;
-a full triad (`is_full_triad`) is read at once (R81).
+a full triad (`is_full_triad`) struck together is read at once (R81), and
+`ChordWindow::settle` leaves the window open only for keys that follow.
 Full keyboard (R9) reads every held key, the split ignored while the
 accompaniment is on, as fingered, when a window
 (`arranger.chord_window_ms`) has passed since the last key-down

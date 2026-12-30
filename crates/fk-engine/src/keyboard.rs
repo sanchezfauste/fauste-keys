@@ -46,6 +46,9 @@ pub(crate) struct KeyNews {
     pub chord_changed: bool,
     /// Frames from the first key of that chord to its reading (R83).
     pub read_after: u32,
+    /// The hand may still be landing: a note is not to attack again for
+    /// each finger (R83).
+    pub landing: bool,
 }
 
 pub(crate) struct Keyboard {
@@ -562,7 +565,7 @@ impl Keyboard {
             return news;
         }
         if now.is_empty() {
-            let age = self.window.age();
+            let age = self.read_after(ctx);
             let fresh = self.window.flush();
             if ctx.arranger.chord_mode == ChordMode::SingleFinger
                 && let Some(fresh) = fresh
@@ -590,14 +593,6 @@ impl Keyboard {
         if now.len() < before.len() {
             return news;
         }
-        if ctx.arranger.chord_mode == ChordMode::SingleFinger && is_full_triad(now) {
-            // Nothing to wait for (R81).
-            news.read_after = self.window.age();
-            self.window.cancel();
-            news.chord_zone_pressed |= std::mem::take(&mut self.zone_pending);
-            news.chord_changed = self.read_chord(now, ctx);
-            return news;
-        }
         if ctx.arranger.chord_mode != ChordMode::Fingered {
             // The hand lands over a few milliseconds: read the keys once
             // it has, so a struck chord never passes through one-finger
@@ -607,8 +602,19 @@ impl Keyboard {
                 self.window.key_down(key, ctx.window_frames);
             }
             self.zone_pending |= std::mem::take(&mut news.chord_zone_pressed);
+            let fresh = self.window.fresh();
+            let together = now.iter().all(|k| fresh.contains(k));
+            if ctx.arranger.chord_mode == ChordMode::SingleFinger && together && is_full_triad(now)
+            {
+                // Struck together: nothing to wait for (R81).
+                news.read_after = self.read_after(ctx);
+                self.window.settle();
+                news.chord_zone_pressed = std::mem::take(&mut self.zone_pending);
+                news.chord_changed = self.read_chord(now, ctx);
+            }
             return news;
         }
+        news.landing = now.pitch_classes().count_ones() < 3;
         news.chord_changed = self.read_chord(now, ctx);
         news
     }
@@ -625,7 +631,7 @@ impl Keyboard {
             m.1 = m.1.saturating_add(frames);
         }
         let mut news = KeyNews::default();
-        let age = self.window.age().saturating_add(frames);
+        let age = self.read_after(ctx);
         if let Some(fresh) = self.window.advance(frames) {
             news.read_after = age;
             let keys = self.router.chord_keys();
@@ -645,10 +651,16 @@ impl Keyboard {
         news
     }
 
+    /// How long ago the chord being read began: a run of melody notes before
+    /// it does not count for ever.
+    fn read_after(&self, ctx: &Context<'_>) -> u32 {
+        self.window.age().min(ctx.window_frames.saturating_mul(2))
+    }
+
     /// Whether the hand is landing on a chord other than the one that
     /// sounds: the accompaniment's notes wait for it (R82).
     pub fn reading(&self, arranger: &ArrangerConfig, transpose: i8) -> bool {
-        if self.chord_locked || !self.window.pending() {
+        if self.chord_locked || !self.window.unread() {
             return false;
         }
         let keys = self.router.chord_keys();

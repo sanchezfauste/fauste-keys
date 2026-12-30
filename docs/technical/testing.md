@@ -36,7 +36,7 @@
   (R74) in `fk-store` (`panel_io.rs`), `fk-engine` (`panel.rs`) and
   `fk-app` (`session.rs`: a second session has the first one's panel;
   `ui_settings.rs`: its switch). Chord changes in time (R81–R83):
-  `chord_timing.rs` in `fk-model` and `fk-engine`. The chord loop (R75–R80) in `fk-model`
+  `chord_timing.rs` in `fk-model` and `fk-engine`, and the setting in `ui_settings.rs`. The chord loop (R75–R80) in `fk-model`
   (`chord_loop.rs`: the rules), `fk-engine` (`chord_loop.rs`: from keys to
   the frame a chord changes on, registrations, panel, preview) and `fk-app`
   (`ui_loop.rs`, `ui_registrations.rs`).

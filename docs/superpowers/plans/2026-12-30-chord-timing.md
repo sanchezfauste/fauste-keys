@@ -36,7 +36,7 @@ notes holds back and corrects the notes.
 
 - [x] `tests/it/chord_timing.rs`: a bass on every beat; hand early, on the
   beat, late; the review focus above.
-- [x] `keyboard.rs`: read at once (R81), `reading(ctx) -> bool` (R82),
+- [x] `keyboard.rs`: read at once (R81), `reading(arranger, transpose) -> bool` (R82),
   `KeyNews::read_after`; `parts.rs`: held notes and note ages;
   `sequencer.rs`, `render.rs`: feed them.
 

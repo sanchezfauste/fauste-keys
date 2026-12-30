@@ -23,14 +23,18 @@ was complete. With a part whose table says *stop*, the bass note was lost.
 ## Rules
 
 **R81 A full triad is read at once.** In `SingleFinger`, when a key goes
-down and the held keys form a full triad (R8), the chord is read there and
-then. Fewer keys, and more, still wait for the chord window.
+down and the held keys, all struck together, form a full triad (R8), the
+chord is read there and then; moving from chord to chord finger by finger
+still waits. A key that follows within the window makes a larger chord,
+read as before. Fewer note names, and more, still wait for the chord window;
+a doubled note does not count as another.
 
 **R82 Notes due wait for the chord.** While the window is open and the keys
 held so far do not already say the chord that sounds, notes of the
 transposed parts that are due are held back. They attack when the chord is
-read, on the new chord, and no later than one chord window after their
-time. A note that would have ended meanwhile keeps its length. The rhythm
+read, on the new chord, and no later than two chord windows after their
+time (each key that lands restarts the window). A note that would have
+ended meanwhile, or right after its late attack, keeps its length. The rhythm
 parts never wait. In `FullKeyboard` this begins at the third new note name,
 so melody notes hold nothing back.
 
@@ -39,7 +43,13 @@ a transposed note whose attack came at most `arranger.late_chord_ms`
 (default 80, 0..=500; 0 turns it off) before the first key of the chord went
 down attacks again at the new chord's pitch, whatever its retrigger rule
 says. The same pitch goes on sounding; with no pitch in the new chord it
-stops. Older notes follow R31.
+stops. Older notes follow R31. `Fingered`, which
+reads at every key, counts from the key that changed the chord, and
+with fewer than three note names held moves the notes without a new attack.
+A note attacks again once at most for a late chord; later changes move it.
+
+**Recording (R76).** A chord is recorded where its first key was struck, not
+where it was read.
 
 The chord loop (R77) and transposing are not the hand's: they follow R31.
 
