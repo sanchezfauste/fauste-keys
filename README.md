@@ -78,6 +78,9 @@ The user guide is in English, with an AI translation into Español.
 - **Registrations:** the whole panel set-up in banks of slots, recalled
   in one press, with parts of it frozen. See
   [registrations](docs/user/registrations.md).
+- **As you left it:** the style, tempo, volumes and the rest of the panel
+  come back at the next start, stopped. See
+  [coming back](docs/user/getting-started.md#coming-back).
 - **Setlists and stage mode:** registrations and songs in the order of a
   gig, with notes, walked through with a pedal, and a full-screen stage
   view with large type. See [setlists](docs/user/setlists.md).

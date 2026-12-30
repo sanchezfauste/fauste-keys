@@ -547,3 +547,47 @@ fn quitting_without_a_change_leaves_the_mix_memory_alone() {
     s.shutdown();
     assert_eq!(listing(), before, "no new save, no new backup");
 }
+
+#[test]
+fn r74_the_next_session_has_the_panel_of_the_last_one() {
+    use fk_model::zones::KeyboardPart;
+    let dir = tempfile::tempdir().unwrap();
+    fast_config(dir.path(), |_| {});
+    let style = dir.path().join("A.sty");
+    std::fs::write(&style, style_file()).unwrap();
+    let w = world();
+    lock(&w).audio_present = true;
+    let s = Session::start(paths(&dir), devices(&w));
+    pump(&w, 400);
+    assert!(s.handle.send(Command::OpenStyle(style.clone())));
+    assert!(s.handle.send(Command::SetPartVolume {
+        part: KeyboardPart::Right1,
+        value: 33,
+    }));
+    let file = s.paths.panel_file();
+    let path = style.to_string_lossy().into_owned();
+    // Saved while the app runs, so a crash loses nothing.
+    assert!(until(|| {
+        pump(&w, 50);
+        fk_store::load_panel(&file, 0)
+            .0
+            .is_some_and(|p| p.style.as_ref() == Some(&path) && p.parts[0].volume == 33)
+    }));
+    // And what is still moving, on quitting.
+    assert!(s.handle.send(Command::SetPartVolume {
+        part: KeyboardPart::Right1,
+        value: 34,
+    }));
+    s.shutdown();
+
+    let w = world();
+    lock(&w).audio_present = true;
+    let s = Session::start(paths(&dir), devices(&w));
+    assert!(wait_for(&s.handle.snapshot, |x| {
+        x.style.as_ref().is_some_and(|st| st.path == style) && x.part_volumes[0] == 34
+    }));
+    pump(&w, 400);
+    assert_eq!(s.handle.telemetry.section(), u32::MAX);
+    assert_eq!(s.handle.telemetry.voices(), 0);
+    s.shutdown();
+}

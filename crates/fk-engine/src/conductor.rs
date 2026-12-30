@@ -51,6 +51,7 @@ use crate::{ACCOMPANIMENT, KEYBOARD, SONG};
 use fk_style::Style;
 
 mod editing;
+mod panel;
 
 /// The General MIDI program each keyboard part starts with when no sound
 /// was chosen: Right 1 piano, Right 2 strings, Right 3 piano, Left pad.
@@ -247,6 +248,10 @@ pub enum Command {
     },
     /// The mixes remembered per file, as loaded at start (R70).
     SetMixes(fk_model::mixer::MixMemory),
+    /// The panel as it was last left (`None`: none kept), at start, after
+    /// the banks and the mixes: it returns stopped, and changes are saved
+    /// from then on (R74).
+    RestorePanel(Option<Box<fk_model::panel::Panel>>),
     /// A new configuration; what the render can change live is applied.
     /// The fields the conductor owns (the sound sources, the keyboard
     /// sounds and their insert effects, the bindings and the split point)
@@ -417,6 +422,8 @@ pub struct Conductor {
     mixes_loaded: bool,
     /// Changed where no time is at hand (a recall): the next round dates it.
     mix_unsaved: bool,
+    /// The panel kept for the next start (R74).
+    panel: panel::PanelKeeper,
     /// The bank name and slot last recalled.
     recalled: Option<(String, u8)>,
     setlists: Vec<Setlist>,
@@ -565,6 +572,7 @@ impl Conductor {
             mix_dirty_at: None,
             mixes_loaded: false,
             mix_unsaved: false,
+            panel: panel::PanelKeeper::default(),
             recalled: None,
             setlists: Vec::new(),
             shown_setlists: Arc::new(Vec::new()),
@@ -661,6 +669,7 @@ impl Conductor {
         }
         self.editor_follow_transport();
         self.save_mixes_when_rested(now);
+        self.save_panel_when_rested(now);
         self.poll_plugins();
         if self
             .recording
@@ -1014,13 +1023,11 @@ impl Conductor {
                     .set_limit(self.config.mixer.remembered_files as usize);
                 self.shown_mixes = Arc::new(self.mixes.clone());
             }
+            Command::RestorePanel(p) => self.restore_panel(p.map(|p| *p), now),
             Command::SetInsert { part, settings } => self.set_insert(part, settings),
             Command::PreviewInsert { part, settings } => self.preview_insert(part, settings),
             Command::SetGroupVolume { group, gain } => {
-                if let Some(g) = self.group_volumes.get_mut(usize::from(group)) {
-                    *g = gain;
-                }
-                self.send(RenderCommand::SetGroupVolume { group, gain });
+                self.set_group_volume(group, gain);
             }
             Command::SetConfig(cfg) => self.set_config(*cfg),
             Command::Learn(a) => {
@@ -1057,6 +1064,7 @@ impl Conductor {
                     self.mix_dirty_at = None;
                     self.publish_mixes();
                 }
+                self.save_panel_now(now);
                 self.shutdown = true;
             }
             Command::SetMapEntry(entry) => self.set_map_entry(entry),
@@ -1903,6 +1911,13 @@ impl Conductor {
                 value,
             },
         });
+    }
+
+    fn set_group_volume(&mut self, group: u8, gain: f32) {
+        if let Some(g) = self.group_volumes.get_mut(usize::from(group)) {
+            *g = gain;
+        }
+        self.send(RenderCommand::SetGroupVolume { group, gain });
     }
 
     /// The selected bank changed: it is saved next round.
@@ -3109,6 +3124,8 @@ impl Conductor {
             song_overrides: self.song_overrides,
             mixes: Arc::clone(&self.shown_mixes),
             mixes_revision: self.mixes_revision,
+            panel: Arc::clone(&self.panel.shown),
+            panel_revision: self.panel.revision,
             pads: std::array::from_fn(|n| self.phrases.get(n).is_some_and(Option::is_some)),
             group_volumes: self.group_volumes,
             audio_devices: Arc::clone(&self.audio_devices),

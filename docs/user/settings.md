@@ -146,6 +146,11 @@ Pedals, controls and computer keys are set in **Controls**.
   the chord when the left hand lets go, bass inversion (the lowest key of
   the chord zone is the bass note), tapping while stopped starts the
   style, Stop plays the ending.
+- **Remember the panel when the app closes** (on by default): the next
+  start brings back the style, tempo, volumes and the rest of the panel,
+  stopped ([Coming back](getting-started.md#coming-back)). Off, the app
+  starts with no style and the panel at its defaults; the sounds are kept
+  either way.
 
 ## Sound
 

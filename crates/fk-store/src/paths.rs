@@ -56,6 +56,11 @@ impl AppPaths {
         self.data.join("mixes.json")
     }
 
+    /// The panel as the player left it (R74).
+    pub fn panel_file(&self) -> PathBuf {
+        self.data.join("panel.json")
+    }
+
     /// The setlists, one file each.
     pub fn setlists_dir(&self) -> PathBuf {
         self.data.join("setlists")

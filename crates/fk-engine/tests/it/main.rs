@@ -17,6 +17,7 @@ mod midi_out;
 mod mixer;
 mod pad_files;
 mod pads;
+mod panel;
 mod parts;
 mod plugins;
 mod presets;

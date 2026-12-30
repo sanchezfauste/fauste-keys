@@ -94,6 +94,13 @@ pub(super) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut SettingsState) {
             edit_config(f, |c| *field(&mut c.arranger) = on);
         }
     }
+    let mut keep = f.snap.config.panel.restore_at_start;
+    if ui
+        .checkbox(&mut keep, f.t.tr("settings-restore-panel"))
+        .changed()
+    {
+        edit_config(f, |c| c.panel.restore_at_start = keep);
+    }
 }
 
 /// Harmony on Right 1: its type, volume, and the echo's repeats and

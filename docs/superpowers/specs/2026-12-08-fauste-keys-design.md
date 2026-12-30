@@ -196,6 +196,7 @@ The chord types are the ones the style format's chord mute masks index, in the f
 - **R72** **Accompaniment part solos** (console panel design): while any part is soloed, only soloed parts sound; a muted part stays silent whether soloed or not; solos silence and restore parts as mutes do (R26). Setting the mutes (a registration recall) clears the solos, which registrations do not store.
 - **R27** **Panic** stops the style and the song, sends all-notes-off and all-sound-off to every channel, resets the controllers and the pedals' state, and clears held-key tracking. It never changes settings.
 - **R28** Nothing plays after start-up or a crash recovery until the user acts (Fauste Player rule 10): the style is loaded stopped, with sync start as configured.
+- **R74** **The panel is remembered** ([design](2026-12-30-remember-panel-design.md); `panel.restore_at_start`, on by default): at start-up the panel returns as it was last: the style with its tempo, variation and part mutes, the MIDI song when one was in front, accompaniment, transpose, left-hand chords, each keyboard part's volume, octave, on/off, organ and arpeggiator, the group faders and the registration bank; everything stopped (R28). What cannot be found is told and the rest returns.
 
 ### 3.5 Note transposition (accompaniment)
 
@@ -303,7 +304,7 @@ SMF formats 0 and 1, `.mid`/`.midi`/`.kar`, running status, all meta events (tem
 
 ### 5.3 App data (`fk-store`)
 
-In the platform data dir (`directories`), overridable with `FAUSTE_KEYS_HOME`: `config.json`, `soundmap.json`, `registrations/*.json` (Phase 2), `setlists/*.json` (Phase 2), `library.sqlite` (Phase 2, the library's index (styles, and MIDI songs from Phase 3) in `fk-library`, a rebuildable cache), `favourites.json` (Phase 2), `mixes.json` (the part mixer's volume overrides per style and song file, R70), `logs/`. Atomic writes (temp + rename), rotating backups, lenient loading, `schema_version` migrations — the Fauste Player store patterns.
+In the platform data dir (`directories`), overridable with `FAUSTE_KEYS_HOME`: `config.json`, `soundmap.json`, `registrations/*.json` (Phase 2), `setlists/*.json` (Phase 2), `library.sqlite` (Phase 2, the library's index (styles, and MIDI songs from Phase 3) in `fk-library`, a rebuildable cache), `favourites.json` (Phase 2), `mixes.json` (the part mixer's volume overrides per style and song file, R70), `panel.json` (the panel as last left, R74), `logs/`. Atomic writes (temp + rename), rotating backups, lenient loading, `schema_version` migrations — the Fauste Player store patterns.
 
 ---
 

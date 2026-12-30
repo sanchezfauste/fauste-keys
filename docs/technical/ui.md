@@ -31,7 +31,8 @@ when the snapshot's `sound_map_revision` moved, and saves to
 `registrations/` each bank, and to `setlists/` each setlist, whose
 `revision` moved (each failure logged once per revision, the others
 still saved), and saves `mixes.json` when `mixes_revision` moved (the
-faders rested, or the app is quitting with one still moving). A failing save is
+faders rested, or the app is quitting with one still moving) and
+`panel.json` when `panel_revision` did (R74). A failing save is
 retried each round and logged once per revision. `Session::shutdown` sends `Command::Shutdown` (the
 conductor ends after the round that publishes everything sent before
 it), then the services thread saves once more and ends, then the
@@ -39,7 +40,8 @@ it), then the services thread saves once more and ends, then the
 joined. The session starts the library thread on `library.sqlite`
 (`library`, a `LibraryHandle`), loads the favourites, and sends the
 banks from `registrations/` (`load_banks`) as `SetBanks`, the part
-mixes from `mixes.json` (`load_mixes`) as `SetMixes`, and the
+mixes from `mixes.json` (`load_mixes`) as `SetMixes`, the panel from
+`panel.json` (`load_panel`) as `RestorePanel`, and the
 setlists from `setlists/` (`load_setlists`) as `SetSetlists`. The loader's
 threads are not waited for: a library still loading cannot hold up
 quitting.

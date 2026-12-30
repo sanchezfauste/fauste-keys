@@ -290,6 +290,19 @@ fn arranger_toggles_send_config() {
 }
 
 #[test]
+fn r74_remembering_the_panel_is_switched_in_arranger_settings() {
+    let (mut h, fake) = harness();
+    open(&mut h, "Arranger");
+    h.get_by_label("Remember the panel when the app closes")
+        .scroll_to_me();
+    h.run_steps(2);
+    h.get_by_label("Remember the panel when the app closes")
+        .click();
+    h.run_steps(2);
+    assert!(!configs(&fake).pop().unwrap().panel.restore_at_start);
+}
+
+#[test]
 fn split_point_sends_zones_on_release() {
     let (mut h, fake) = harness();
     open(&mut h, "Arranger");

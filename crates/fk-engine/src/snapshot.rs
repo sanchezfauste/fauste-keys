@@ -65,6 +65,10 @@ pub struct AppSnapshot {
     /// when they are to be saved.
     pub mixes: Arc<fk_model::mixer::MixMemory>,
     pub mixes_revision: u64,
+    /// The panel as last left at rest (R74), and a revision that grows
+    /// when it is to be saved.
+    pub panel: Arc<fk_model::panel::Panel>,
+    pub panel_revision: u64,
     /// Each phrase pad has its phrase loaded (Phase 5).
     pub pads: [bool; 4],
     /// When the recording in progress began (Phase 6).
@@ -197,6 +201,8 @@ impl Default for AppSnapshot {
             song_overrides: [None; 16],
             mixes: Arc::default(),
             mixes_revision: 0,
+            panel: Arc::default(),
+            panel_revision: 0,
             pads: [false; 4],
             group_volumes: [1.0; 3],
             audio_devices: Arc::from([]),

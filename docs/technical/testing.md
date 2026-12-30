@@ -32,7 +32,9 @@
   or clamps bad `mixes.json` entries. The part mixer is tested in
   `fk-model` (`mixer.rs`: R69, R70), `fk-engine` (`mixer.rs`, and the
   `registrations::mix` tests for R71) and `fk-app` (`ui_fader.rs`,
-  `ui_mixer.rs`, and the session's load and save).
+  `ui_mixer.rs`, and the session's load and save); the remembered panel
+  (R74) in `fk-store` (`panel_io.rs`), `fk-engine` (`panel.rs`) and
+  `fk-app` (`session.rs`: a second session has the first one's panel).
 - **Plugins.** `fk-plugins`' tests build Test Sine
   (`crates/fk-plugins/test-sine`, a sine per key; key 1 makes its next
   block sleep 50 ms, key 2 aborts the process, key 3 hangs it, key 4

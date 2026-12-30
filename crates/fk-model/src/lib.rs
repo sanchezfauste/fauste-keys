@@ -11,6 +11,7 @@ pub mod mixer;
 pub mod note;
 pub mod organ;
 pub mod pads;
+pub mod panel;
 pub mod recognize;
 pub mod registration;
 pub mod score;

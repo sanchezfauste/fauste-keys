@@ -362,6 +362,7 @@ settings-left-hold = Mantener el acorde al soltar la mano izquierda
 settings-bass-inversion = Inversión del bajo
 settings-tap-starts = Marcar el tempo con el estilo parado lo inicia
 settings-stop-with-ending = Parar toca el final
+settings-restore-panel = Recordar el panel al cerrar la aplicación
 settings-sources = Bibliotecas de sonidos
 settings-plugins = Instrumentos plugin (CLAP, VST3)
 settings-plugins-add-folder = Añadir carpeta de plugins…
