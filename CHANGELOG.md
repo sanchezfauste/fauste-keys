@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.4.1](https://github.com/sanchezfauste/fauste-keys/compare/v0.4.0...v0.4.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **app:** fill a large window and never cut the score ([ad1a1e2](https://github.com/sanchezfauste/fauste-keys/commit/ad1a1e2b6f55735e3b2ed846bc674313ae459f73))
+* **app:** fill a large window and never cut the score ([0196185](https://github.com/sanchezfauste/fauste-keys/commit/01961859ca0fb3f25b8add29be779b3c9fe1ec9a))
+* **app:** show a setlist entry's whole note ([cc7c05d](https://github.com/sanchezfauste/fauste-keys/commit/cc7c05d810c53559e32bb4836ec99649619c0172))
+
+
+### Documentation
+
+* retake screenshots ([8e63eff](https://github.com/sanchezfauste/fauste-keys/commit/8e63eff788feceb6fb9b50fd92c156ce93b24082))
+* retake screenshots ([70fcb96](https://github.com/sanchezfauste/fauste-keys/commit/70fcb968ea6a9910bf79d82f50ee3b5430ca4c97))
+* retake screenshots ([c6d82a5](https://github.com/sanchezfauste/fauste-keys/commit/c6d82a5b5aa0903d85d6618ae132b5610fa1f863))
+* retake screenshots ([6125811](https://github.com/sanchezfauste/fauste-keys/commit/6125811ee0b8d5de67916f6a915f895921259e16))
+* **user:** regenerate the Spanish guide ([3005281](https://github.com/sanchezfauste/fauste-keys/commit/30052814f094a2583dac2665e705e2fcac741eb3))
+* **user:** regenerate the Spanish guide ([dc771c7](https://github.com/sanchezfauste/fauste-keys/commit/dc771c7264369806fa1c9bcbe90b9b1ba40058c8))
+
 ## [0.4.0](https://github.com/sanchezfauste/fauste-keys/compare/v0.3.2...v0.4.0) (2026-12-30)
 
 
