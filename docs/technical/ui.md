@@ -93,9 +93,10 @@ field is sent when it loses focus, when the window closes, or before a
 button pressed in the same frame). The stage view closes the windows it
 does not draw when it opens, sending what was typed. The **transport
 block** (`transport_block`): ACMP, SYNC START (blinking while it
-waits), waits), SYNC STOP, HARMONY, START/STOP, TEMPO −/TAP/+, TRANSPOSE −/+ and
+waits), SYNC STOP, HARMONY, START/STOP, TEMPO −/TAP/+, TRANSPOSE −/+ and
 the chord loop's keys (`sections::loop_keys`: REC CHORDS, CHORD LOOP,
-SECTION) on a fixed grid. The **fader bank** (`ui/parts.rs::fader_bank`): columns
+SECTION; the first two greyed out with a song in front, in a preview and in
+the style editor) on a fixed grid. The **fader bank** (`ui/parts.rs::fader_bank`): columns
 of one width (`COLUMN_W`, 34 for song channels past eight, the middle
 group's columns narrowing to share its room down to a fader's 28; song
 channels that still do not fit are paged with ◀ ▶ in their header,
@@ -109,7 +110,7 @@ keys (`ui/key.rs`) light only where they show a state
 (`widgets::button`; a key that only acts is `widgets::action` or
 `icon_action`); a key given a width shrinks its text to fit. The
 keyboard: held keys from
-`Telemetry::keys`, the chord zone tinted, a held or tinted black key
+`Telemetry::keys`, the chord zone tinted (not while the chord loop plays), a held or tinted black key
 coloured whole, the split point dragged with one `SetZones` on release;
 and the status bar
 (the Computer keyboard and Live staff switches, voices, load, latency,
@@ -123,7 +124,8 @@ the **stage screen** (`ui/stage.rs`) instead: the window goes full screen
 (`ViewportCommand::Fullscreen`, sent when the setting changes), the
 current song large (the entry's note, else its registration's name), the
 next usable entry, Start/Stop, Main A–D, Fill and Break at 96 × 72 px,
-chord, tempo and bar, the setlist with the current entry marked, and
+chord, tempo and bar, the chord loop's line (not with a song in front),
+the setlist with the current entry marked, and
 Leave stage mode; the cockpit and the status bar are hidden.
 Shortcuts keep working (F11 leaves, Escape stays Panic). The **library browser**
 (`ui/library.rs`, a modal window) opens from the style button or when

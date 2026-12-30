@@ -117,3 +117,28 @@ fn the_loop_line_follows_what_the_loop_does() {
     assert_eq!(line(Waiting, On, 1, 8, F).as_deref(), Some("REC · WAITING"));
     assert_eq!(line(On, Off, 5, 8, 0).as_deref(), Some("REC · BAR 5"));
 }
+
+#[test]
+fn the_loop_keys_are_greyed_out_when_they_do_nothing() {
+    use fk_engine::snapshot::{AppSnapshot, Front};
+    let cases: [fn(&mut AppSnapshot); 2] = [
+        |s| s.front = Front::Song,
+        |s| s.preview = Some("/styles/Swing.sty".into()),
+    ];
+    for case in cases {
+        let (mut h, fake) = harness();
+        fake.set(case);
+        let v = LoopView {
+            bars: 4,
+            ..LoopView::default()
+        };
+        show(&mut h, &fake, v);
+        for label in ["Record chords", "Chord loop"] {
+            let n = h.query_by_label(label);
+            assert!(
+                n.is_none_or(|n| n.accesskit_node().is_disabled()),
+                "{label}"
+            );
+        }
+    }
+}

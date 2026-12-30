@@ -5,10 +5,10 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use fk_model::chord_loop::LoopLight;
+use fk_model::chord_loop::{ChordLoop, LoopLight};
 use fk_model::config::{ArrangerConfig, Config};
 use fk_model::control::{Binding, ControlAction, SoundChoice};
-use fk_model::registration::Bank;
+use fk_model::registration::{Bank, Registration};
 use fk_model::section::Section;
 use fk_model::setlist::Setlist;
 use fk_model::soundmap::{Fallback, SoundMap};
@@ -368,11 +368,21 @@ impl Default for TransportView {
 }
 
 /// The chord loop as the conductor keeps it for the registrations.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LoopInfo {
-    pub bars: u32,
+    pub chords: Arc<ChordLoop>,
     /// Recorded since the last recall (R80).
     pub fresh: bool,
+}
+
+impl LoopInfo {
+    /// Whether storing over `slot` keeps the loop unless told otherwise
+    /// (R80): it is this tune's, being on, just recorded or already there.
+    pub fn stores(&self, looping: LoopLight, slot: Option<&Registration>) -> bool {
+        self.fresh
+            || looping != LoopLight::Off
+            || slot.is_some_and(|r| r.chord_loop.as_ref() == Some(&*self.chords))
+    }
 }
 
 /// The chord loop as the render plays it.

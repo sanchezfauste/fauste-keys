@@ -172,11 +172,10 @@ fn r75_without_a_blank_the_recording_waits_for_one() {
     p.request(Record);
     p.bar_line(Some(MAIN), Some(c(0)));
     assert_eq!(p.recording(), LoopLight::Waiting);
-    assert!(p.is_playing(), "the loop goes on meanwhile");
+    assert!(!p.is_playing(), "the left hand gives the chords");
     assert!(p.set_blank(Arc::new(ChordLoop::blank(4))).is_none());
     p.bar_line(Some(MAIN), Some(c(0)));
     assert_eq!(p.recording(), LoopLight::On);
-    assert!(!p.is_playing(), "the left hand plays the new one");
     assert!(p.set_blank(Arc::new(ChordLoop::blank(4))).is_some());
 }
 
@@ -282,22 +281,22 @@ fn r77_a_stop_rewinds_the_loop_and_leaves_it_waiting() {
 fn r79_the_loop_goes_to_the_nearest_bar_line() {
     let l = chords(3, &[at(0, 0, 0), at(1, 0, 5), at(2, 0, 7)]);
     let mut p = playing(l);
-    p.restarted(0.4, None);
+    p.restarted(MAIN, 0.4, None);
     assert_eq!(p.bar(), 0);
-    p.restarted(0.6, None);
+    p.restarted(MAIN, 0.6, None);
     assert_eq!(p.bar(), 1);
     p.request(Loop);
     p.request(Loop);
-    p.restarted(0.6, None);
+    p.restarted(MAIN, 0.6, None);
     assert_eq!(p.looping(), LoopLight::Waiting, "it still waits");
 }
 
 #[test]
 fn r79_the_recording_goes_to_the_nearest_bar_line() {
     let mut p = recording(&[(Q, 5)]);
-    p.restarted(0.3, Some(c(5)));
+    p.restarted(MAIN, 0.3, Some(c(5)));
     p.struck(c(7), 2 * Q, BAR);
-    p.restarted(0.7, Some(c(7)));
+    p.restarted(MAIN, 0.7, Some(c(7)));
     assert_eq!(p.bar(), 1);
     p.request(Record);
     p.bar_line(Some(MAIN), Some(c(7)));
@@ -321,7 +320,7 @@ fn r80_a_recalled_loop_is_ready_or_takes_over_at_the_bar_line() {
     p.bar_line(Some(MAIN), None);
     assert_eq!((p.chord_at(0, BAR), p.bar(), p.bars()), (Some(c(7)), 0, 3));
     assert_eq!(p.take_gone().unwrap().bars, 4);
-    assert!(!p.has_gone());
+    assert!(!p.has_unsent());
 }
 
 #[test]
@@ -405,4 +404,55 @@ fn chord_loop_configuration_is_clamped() {
     cfg.chord_loop.max_bars = 9999;
     cfg.validate();
     assert_eq!(cfg.chord_loop.max_bars, 256);
+}
+
+#[test]
+fn r80_a_recalled_loop_ends_a_recording_without_keeping_it() {
+    let other = chords(1, &[at(0, 0, 9)]);
+    // Under way.
+    let mut p = recording(&[(2 * Q, 5)]);
+    p.bar_line(Some(MAIN), Some(c(5)));
+    p.load(Arc::clone(&other));
+    assert_eq!(p.recording(), LoopLight::Off);
+    p.stopped();
+    assert!(p.take_recorded().is_none());
+    p.request(Loop);
+    p.started(MAIN, None);
+    assert_eq!(p.chord_at(0, BAR), Some(c(9)));
+    // Waiting.
+    let mut p = looper();
+    p.request(Record);
+    p.load(other);
+    assert_eq!(p.recording(), LoopLight::Off);
+}
+
+#[test]
+fn r77_a_recording_that_closes_into_an_intro_holds_the_first_chord() {
+    let mut p = recording(&[(2 * Q, 5)]);
+    p.request(Record);
+    p.bar_line(Some(Section::Intro(V::A)), Some(c(5)));
+    assert_eq!(p.chord_at(2 * Q, BAR), Some(c(0)));
+    p.bar_line(Some(MAIN), Some(c(0)));
+    assert_eq!((p.bar(), p.chord_at(2 * Q, BAR)), (0, Some(c(5))));
+}
+
+#[test]
+fn r75_recording_over_a_playing_loop_gives_the_chord_back_to_the_hand() {
+    let mut p = playing(chords(1, &[at(0, 0, 9)]));
+    p.request(Record);
+    assert!(!p.is_playing(), "the first chord can be struck ahead");
+    p.bar_line(Some(MAIN), Some(c(7)));
+    assert_eq!(p.recording(), LoopLight::On);
+    p.stopped();
+    assert_eq!(p.bars(), 1, "the loop before stays");
+}
+
+#[test]
+fn r80_a_loop_from_a_file_has_no_more_chords_than_one_recorded() {
+    let mut l = ChordLoop {
+        bars: 1,
+        chords: (0..100_000).map(|n| at(0, BAR + n, 0)).collect(),
+    };
+    assert!(l.sanitize());
+    assert_eq!(l.chords.len(), 4096);
 }

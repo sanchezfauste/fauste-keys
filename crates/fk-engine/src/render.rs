@@ -199,6 +199,8 @@ pub struct Render {
     arranger: ArrangerConfig,
     keyboard: Keyboard,
     looper: ChordLooper,
+    /// The number of the last loop loaded, for [`Garbage::RecordedLoop`].
+    loop_loads: u32,
     transport: Transport,
     plugin_deadline_ratio: f32,
     plugin_misses_to_drop: u32,
@@ -382,6 +384,7 @@ impl Render {
             arranger: s.arranger.clone(),
             keyboard: Keyboard::new(&s.arranger, s.input_transpose, s.arp_notes),
             looper: ChordLooper::new(s.chord_loop),
+            loop_loads: 0,
             transport: Transport::new(SectionSet::default(), DEFAULT_TEMPO, &s.arranger),
             plugin_deadline_ratio: s.plugin_deadline_ratio.clamp(0.0, 1.0),
             plugin_misses_to_drop: s.plugin_misses_to_drop.max(1),
@@ -585,8 +588,8 @@ impl Render {
             // The tap it replaces, if any.
             RenderCommand::Record(_) => (1, false),
             RenderCommand::SetMicInput(_) => (1, false),
-            RenderCommand::LoadChordLoop(_) => (0, self.looper.has_gone()),
-            RenderCommand::SetLoopBlank(_) => (1, false),
+            RenderCommand::LoadChordLoop(..) => (0, self.looper.has_unsent()),
+            RenderCommand::SetLoopBlank(_) => (1, self.looper.has_unsent()),
             _ => (0, false),
         }
     }
@@ -673,7 +676,10 @@ impl Render {
                 self.looper.request(r);
                 self.sync_zones();
             }
-            RenderCommand::LoadChordLoop(l) => self.looper.load(l),
+            RenderCommand::LoadChordLoop(l, n) => {
+                self.looper.load(l);
+                self.loop_loads = n;
+            }
             RenderCommand::SetLoopBlank(l) => {
                 if let Some(old) = self.looper.set_blank(l) {
                     self.out.discard(Garbage::ChordLoop(old));
@@ -917,7 +923,11 @@ impl Render {
         match action {
             Action::Start(s) => self.looper.started(s, chord),
             Action::Stop => self.looper.stopped(),
-            Action::Restart => self.looper.restarted(fraction, chord),
+            Action::Restart => {
+                if let Some((s, ..)) = self.sequencer.tick() {
+                    self.looper.restarted(s, fraction, chord);
+                }
+            }
             Action::None | Action::Enter { .. } => return,
         }
         self.sync_zones();
@@ -947,7 +957,7 @@ impl Render {
             if let Some(l) = self.looper.take_gone() {
                 self.out.discard(Garbage::ChordLoop(l));
             } else if let Some(l) = self.looper.take_recorded() {
-                self.out.discard(Garbage::RecordedLoop(l));
+                self.out.discard(Garbage::RecordedLoop(l, self.loop_loads));
             } else {
                 break;
             }

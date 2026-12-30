@@ -33,9 +33,9 @@ key before the window ends reads the keys the tap struck.
 
 `Transport` is a value the render will own. The player's requests
 (`Request`: start/stop, variations, fills, `FillTo`, break, intros, endings, sync
-start and stop, tempo, transpose, part mutes, panic) and the chord zone's
+start and stop, section restart, tempo, transpose, part mutes, panic) and the chord zone's
 events change it and return an `Action` for the sequencer (`Start`, `Stop`,
-or `Enter` a fill part-way through a bar). The sequencer reports every bar
+`Restart` the section, or `Enter` a fill part-way through a bar). The sequencer reports every bar
 line of the playing section with `bar_line(section_ended)`, and the
 transport answers `Continue`, `Switch(section)` or `Stop`. Every change
 except an early fill happens on a bar line (R23). Sections a style lacks

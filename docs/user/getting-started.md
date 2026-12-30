@@ -134,7 +134,8 @@ keep several set-ups, use [registrations](registrations.md).
 - The **display** gathers the keyboard's state. Its top line shows the
   style and its meter, the [registration](registrations.md) last
   recalled, and the MIDI and Audio dots. On its left are the chord you
-  play in large letters, the bar and beat with one light per beat (the
+  play in large letters, the [chord loop](#the-chord-loop) when there is
+  one, the bar and beat with one light per beat (the
   first in orange), the tempo, the transpose, and the section playing
   and the one waiting (with a cell for each section the style has). On
   its right a tile for each keyboard part shows its sound (see below).
@@ -283,6 +284,7 @@ play the melody.
 2. Play the chords. The line under the chord on the display counts the
    bars. A chord struck a little early or late is moved to the nearest
    eighth note.
+   Pressing **REC CHORDS** again while it still blinks cancels it.
 3. Press **REC CHORDS** or **CHORD LOOP** in the last bar. At the end of
    that bar the loop starts from its first chord.
 
@@ -307,7 +309,9 @@ recorded are kept and the loop stays off. A recording lasts 64 bars at most
 (`chord_loop.max_bars` in `config.json`, where `chord_loop.quantise` sets
 what the chords snap to).
 A new one replaces the loop: to keep a loop with its tune, store it in a
-[registration](registrations.md#the-chord-loop).
+[registration](registrations.md#the-chord-loop). Pressing **REC CHORDS**
+while a loop plays switches the loop off, so your left hand gives the chords
+of the new one.
 
 The three keys can be bound to a pedal, a MIDI control or a computer key in
 [Settings › Controls](settings.md#controls).

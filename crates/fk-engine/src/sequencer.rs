@@ -351,6 +351,8 @@ impl Sequencer {
         if let Some(p) = &mut self.playing {
             p.pos = 0.0;
             p.next = 0;
+            // The style editor's times go on growing.
+            p.laps = p.laps.wrapping_add(1);
         }
     }
 
@@ -381,7 +383,7 @@ impl Sequencer {
             return;
         };
         let c = Some(c.transposed(transpose));
-        if chords.keyboard.set_chord(c) {
+        if chords.keyboard.follow_loop(c) {
             out.event(RenderEvent::ChordChanged(c));
             self.chord_changed(c, frame, out);
         }

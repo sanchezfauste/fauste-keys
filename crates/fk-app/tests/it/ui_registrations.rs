@@ -12,7 +12,7 @@ use egui_kittest::kittest::Queryable;
 use fk_engine::conductor::Command;
 use fk_engine::snapshot::{LoopInfo, LoopView, StyleInfo};
 use fk_engine::telemetry_set as set;
-use fk_model::chord_loop::LoopLight;
+use fk_model::chord_loop::{ChordLoop, LoopLight};
 use fk_model::control::ControlAction;
 use fk_model::registration::{Bank, FreezeGroup, Registration};
 
@@ -191,16 +191,24 @@ fn the_recalled_slot_is_marked() {
     assert!(h.query_by_label_contains("current").is_none());
 }
 
+fn eight_bars() -> Arc<ChordLoop> {
+    Arc::new(ChordLoop {
+        bars: 8,
+        chords: Vec::new(),
+    })
+}
+
 fn ask_to_store(info: Option<LoopInfo>, looping: LoopLight) -> (H, Arc<FakeController>) {
     let (mut h, fake) = harness();
     with_bank(&fake);
+    let bars = info.as_ref().map_or(0, |l| l.chords.bars);
     fake.set(|s| {
         s.memory = true;
         s.chord_loop = info;
     });
     let view = LoopView {
         looping,
-        bars: info.map_or(0, |l| l.bars),
+        bars,
         ..LoopView::default()
     };
     set::chord_loop(&fake.telemetry, view.bits());
@@ -224,7 +232,12 @@ fn kept(h: &mut H, fake: &FakeController) -> bool {
 
 #[test]
 fn r80_the_store_window_offers_the_loop() {
-    let info = |fresh| Some(LoopInfo { bars: 8, fresh });
+    let info = |fresh| {
+        Some(LoopInfo {
+            chords: eight_bars(),
+            fresh,
+        })
+    };
     for (fresh, looping, want) in [
         (true, LoopLight::Off, true),
         (false, LoopLight::On, true),
@@ -241,4 +254,39 @@ fn r80_the_store_window_offers_the_loop() {
     let (mut h, fake) = ask_to_store(None, LoopLight::Off);
     assert!(h.query_by_label_contains("Chord loop (").is_none());
     assert!(!kept(&mut h, &fake));
+}
+
+#[test]
+fn r80_the_tick_follows_the_loop_until_it_is_touched() {
+    // The first recording ends with the window open.
+    let (mut h, fake) = ask_to_store(None, LoopLight::Off);
+    let info = Some(LoopInfo {
+        chords: eight_bars(),
+        fresh: true,
+    });
+    fake.set(|s| s.chord_loop = info);
+    h.run_steps(2);
+    assert!(kept(&mut h, &fake));
+}
+
+#[test]
+fn r80_storing_over_the_same_loop_keeps_it() {
+    let (mut h, fake) = harness();
+    with_bank(&fake);
+    fake.set(|s| {
+        s.memory = true;
+        let mut banks = (*s.banks).clone();
+        if let Some(r) = &mut banks[0].slots[0] {
+            r.chord_loop = Some((*eight_bars()).clone());
+        }
+        s.banks = Arc::new(banks);
+        s.chord_loop = Some(LoopInfo {
+            chords: eight_bars(),
+            fresh: false,
+        });
+    });
+    h.run_steps(2);
+    h.get_by_label("Registration 1: Ballad").click();
+    h.run_steps(2);
+    assert!(kept(&mut h, &fake));
 }

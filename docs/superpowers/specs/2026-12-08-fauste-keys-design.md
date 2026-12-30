@@ -197,7 +197,7 @@ The chord types are the ones the style format's chord mute masks index, in the f
 - **R72** **Accompaniment part solos** (console panel design): while any part is soloed, only soloed parts sound; a muted part stays silent whether soloed or not; solos silence and restore parts as mutes do (R26). Setting the mutes (a registration recall) clears the solos, which registrations do not store.
 - **R27** **Panic** stops the style and the song, sends all-notes-off and all-sound-off to every channel, resets the controllers and the pedals' state, and clears held-key tracking. It never changes settings.
 - **R28** Nothing plays after start-up or a crash recovery until the user acts (Fauste Player rule 10): the style is loaded stopped, with sync start as configured.
-- **R74** **The panel is remembered** ([design](2026-12-30-remember-panel-design.md); `panel.restore_at_start`, on by default): at start-up the panel returns as it was last: the style with its tempo, variation and part mutes, the MIDI song when one was in front, accompaniment, transpose, left-hand chords, each keyboard part's volume, octave, on/off, organ and arpeggiator, the group faders and the registration bank; everything stopped (R28). What cannot be found is told and the rest returns.
+- **R74** **The panel is remembered** ([design](2026-12-30-remember-panel-design.md); `panel.restore_at_start`, on by default): at start-up the panel returns as it was last: the style with its tempo, variation and part mutes, the MIDI song when one was in front, accompaniment, transpose, left-hand chords, each keyboard part's volume, octave, on/off, organ and arpeggiator, the group faders, the chord loop (switched off, R80) and the registration bank; everything stopped (R28). What cannot be found is told and the rest returns.
 - **R75–R80** **Chord loop and section restart** ([design](2026-12-30-chord-loop-design.md)): the chords played over the style are recorded from bar line to bar line (R75), kept before the transpose and snapped to a grid (R76), and played round so the left hand is free (R77, R78); *Restart section* takes the playing section to its first beat at once (R79); registrations and the remembered panel keep the loop (R80).
 
 ### 3.5 Note transposition (accompaniment)
@@ -335,6 +335,7 @@ The main screen is laid out as a **cockpit**; the full design is
 │ [SYNC STOP][HARMONY]│ R1 R2 L        Rh1 Rh2 Bass … Ph2             KBD STYLE MAIN│
 │ [▶■] [−][TAP][+]    │ faders, a strip display under each (name, value)  │
 │      [−][+] TRANSP. │    ON ON       [M][S] under each                    │
+│ [REC CHORDS][CHORD LOOP][SECTION] (a row of the transport block)     │
 ├─────────────────────┴──────────────────────────────────────────────────────┤
 │  pitch wheel ▕▏▏▕▏▏▏▕▏▏▕▏▏▏ (88 keys, held keys lit, chord zone tinted)  │
 │              ▲ split point (drag)                                         │

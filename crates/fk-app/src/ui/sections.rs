@@ -3,6 +3,7 @@
 
 use egui::{Ui, Vec2, vec2};
 use fk_engine::conductor::Command;
+use fk_engine::snapshot::Front;
 use fk_model::chord_loop::LoopLight;
 use fk_model::control::ControlAction;
 use fk_model::section::{BREAK, Section, Variation};
@@ -296,6 +297,9 @@ pub fn switches(ui: &mut Ui, f: &Frame<'_>, width: f32, key_h: f32) {
 pub fn loop_keys(ui: &mut Ui, f: &Frame<'_>, width: f32, key_h: f32) {
     let t = f.t;
     let view = f.loop_view();
+    // The loop is the player's style's (R75–R80).
+    let usable =
+        f.snap.front == Front::Style && f.snap.preview.is_none() && f.snap.editor.is_none();
     let size = vec2(share(width, 3), key_h);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = KEY_GAP;
@@ -317,14 +321,14 @@ pub fn loop_keys(ui: &mut Ui, f: &Frame<'_>, width: f32, key_h: f32) {
             "transport-chord-record",
             "action-chord-record",
             view.recording,
-            true,
+            usable,
             ControlAction::ChordRecord,
         );
         key(
             "transport-chord-loop",
             "action-chord-loop",
             view.looping,
-            view.bars > 0 || view.recording == LoopLight::On,
+            usable && (view.bars > 0 || view.recording == LoopLight::On),
             ControlAction::ChordLoop,
         );
         let text = t.tr("transport-restart-section").to_uppercase();

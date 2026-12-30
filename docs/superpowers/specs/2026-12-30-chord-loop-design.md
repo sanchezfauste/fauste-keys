@@ -31,7 +31,10 @@ chords* or *Chord loop* again ends the recording at the next bar line and
 the loop plays from there. A loop is whole bars, at least one.
 Recording also ends, and the loop plays, at `chord_loop.max_bars`. If the
 style stops or an ending starts, the whole bars recorded so far are kept
-and the loop stays off; with none, the previous loop stays.
+and the loop stays off; with none, the previous loop stays. A press while
+the recording waits cancels it. Over a playing loop, *Record chords* turns
+the loop off at once, so the first chord can be struck ahead of the bar
+line.
 
 **R76 Positions.** A chord is kept as bar, position in the bar and the
 chord as played, before transpose, so transposing moves the loop. Positions
@@ -61,9 +64,12 @@ still waits. While stopped it does nothing.
 
 **R80 Registrations.** A registration may hold a loop. Recalling one brings
 it ready: off if the loop was off; if it was on, the new one takes over at
-the next bar line. A registration without a loop leaves the loop alone. The
+the next bar line. A recalled loop ends a recording under
+way or waiting, which is not kept: it was the other tune's. A registration
+without a loop leaves the loop alone. The
 *Style* freeze group covers it. The Store window has a *Chord loop (N
-bars)* tick, on when the loop is on or was recorded since the last recall,
+bars)* tick, on when the loop is on, was recorded since the last recall or
+is the one the slot already holds,
 so one tune's chords do not slip into another's registration; storing from
 a control follows the same default.
 
@@ -98,7 +104,7 @@ The remembered panel (R74) keeps the loop, always off at start.
   is allocated beforehand from `max_bars`; loops come in and go out as the
   other assets do (rule 5).
 - The loop belongs to the style: it does nothing with a MIDI song playing,
-  a style preview or the style editor. With the accompaniment off it keeps
+  a style preview or the style editor, and its two keys are greyed out. With the accompaniment off it keeps
   its place and nothing follows it.
 - A loop read from a file is untrusted: chords out of range are dropped, and
   an empty loop is no loop. Older registrations have none.

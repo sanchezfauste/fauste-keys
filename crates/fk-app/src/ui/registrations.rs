@@ -3,7 +3,6 @@
 
 use egui::{Ui, vec2};
 use fk_engine::conductor::Command;
-use fk_model::chord_loop::LoopLight;
 use fk_model::control::ControlAction;
 use fk_model::registration::FreezeGroup;
 
@@ -16,7 +15,8 @@ pub struct RegistrationBar {
     /// The slot being stored and the name typed so far.
     naming: Option<(usize, String)>,
     /// The chord loop goes in with it (R80).
-    chord_loop: bool,
+    /// As the tick was set; `None` until it is touched.
+    chord_loop: Option<bool>,
     focus_name: bool,
 }
 
@@ -41,11 +41,7 @@ impl RegistrationBar {
             |s| s.name.clone(),
         );
         self.naming = Some((slot, name));
-        // The loop of this tune: playing, or recorded since the last recall.
-        self.chord_loop = f
-            .snap
-            .chord_loop
-            .is_some_and(|l| l.fresh || f.loop_view().looping != LoopLight::Off);
+        self.chord_loop = None;
         self.focus_name = true;
     }
 
@@ -209,6 +205,14 @@ impl RegistrationBar {
         };
         let t = f.t;
         let mut done: Option<bool> = None;
+        // What is stored there now: over the same loop, it stays (R80).
+        let bank = f.snap.banks.get(f.snap.bank);
+        let there = bank.and_then(|b| b.slots.get(*slot)?.as_ref());
+        let info = f.snap.chord_loop.as_ref();
+        let mut keeps = info.is_some_and(|l| {
+            self.chord_loop
+                .unwrap_or_else(|| l.stores(f.loop_view().looping, there))
+        });
         let modal = egui::Modal::new(egui::Id::unique("registration-name")).show(ctx, |ui| {
             ui.set_width(320.0);
             let label = ui.label(t.tr("registration-name"));
@@ -218,9 +222,11 @@ impl RegistrationBar {
             if std::mem::take(&mut self.focus_name) {
                 r.request_focus();
             }
-            if let Some(l) = f.snap.chord_loop {
-                let text = t.tr_args("registration-chord-loop", &[("bars", l.bars.into())]);
-                ui.checkbox(&mut self.chord_loop, text);
+            if let Some(l) = info {
+                let text = t.tr_args("registration-chord-loop", &[("bars", l.chords.bars.into())]);
+                if ui.checkbox(&mut keeps, text).changed() {
+                    self.chord_loop = Some(keeps);
+                }
             }
             let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             ui.horizontal(|ui| {
@@ -241,7 +247,7 @@ impl RegistrationBar {
                 f.send(Command::StoreRegistration {
                     slot: *slot,
                     name,
-                    chord_loop: self.chord_loop && f.snap.chord_loop.is_some(),
+                    chord_loop: keeps,
                 });
                 self.naming = None;
             }

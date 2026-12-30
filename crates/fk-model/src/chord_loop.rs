@@ -23,8 +23,9 @@ pub const MAX_BARS: u32 = 256;
 /// Chords a blank loop has room for in each of its bars.
 const CHORDS_PER_BAR: usize = 16;
 
-/// Loops that can wait to be sent away: a pass lets go of two at most (the
-/// one playing and the one waiting to take over).
+/// Loops that can wait to be sent away: loading one lets go of one, and a
+/// recording that ends of two more (the one playing and the one waiting to
+/// take over).
 const GONE: usize = 4;
 
 /// A chord of a loop, as played: before the transpose (R76).
@@ -62,6 +63,8 @@ impl ChordLoop {
         self.chords.retain(|c| c.bar < bars);
         self.chords.sort_by_key(|c| (c.bar, c.at));
         self.chords.dedup_by_key(|c| (c.bar, c.at));
+        // No more than a recording holds: the render looks through them.
+        self.chords.truncate(MAX_BARS as usize * CHORDS_PER_BAR);
         !self.chords.is_empty()
     }
 
@@ -242,7 +245,15 @@ impl ChordLooper {
                 self.recording = Recording::On { bar, closing: true };
             }
             (Recording::Waiting, LoopRequest::Record) => self.recording = Recording::Off,
-            (Recording::Off, LoopRequest::Record) => self.recording = Recording::Waiting,
+            (Recording::Off, LoopRequest::Record) => {
+                self.recording = Recording::Waiting;
+                // The hand gives the chords again, so the first one can be
+                // struck ahead of the bar line (R75).
+                if matches!(self.playing, Playing::On { .. }) {
+                    self.playing = Playing::Off;
+                    self.take_over();
+                }
+            }
             (_, LoopRequest::Loop) => {
                 self.recording = Recording::Off;
                 self.playing = match self.playing {
@@ -257,8 +268,11 @@ impl ChordLooper {
     }
 
     /// A recalled loop (R80): at the next bar line when one plays, else
-    /// now. The caller sent away what waited in [`Self::take_gone`].
+    /// now. It belongs to another tune than a recording waiting or under
+    /// way, which ends without being kept. The caller waited for
+    /// [`Self::has_unsent`] to be false.
     pub fn load(&mut self, l: Arc<ChordLoop>) {
+        self.recording = Recording::Off;
         if matches!(self.playing, Playing::On { .. }) {
             let old = self.next.replace(l);
             self.let_go(old);
@@ -320,7 +334,7 @@ impl ChordLooper {
             let bars = bar + 1;
             let ends = matches!(section, None | Some(Section::Ending(_)));
             if ends || closing || bars >= self.config.max_bars {
-                self.finish(bars, !ends);
+                self.finish(bars, section.filter(|_| !ends));
                 if !ends {
                     return;
                 }
@@ -359,13 +373,13 @@ impl ChordLooper {
 
     /// The section went back to its start from `fraction` of a bar: the
     /// loop goes to the nearest bar line (R79).
-    pub fn restarted(&mut self, fraction: f32, chord: Option<Chord>) {
+    pub fn restarted(&mut self, section: Section, fraction: f32, chord: Option<Chord>) {
         let forward = fraction >= 0.5;
         match (self.recording, self.playing) {
             (Recording::On { bar, closing }, _) if forward => {
                 let bars = bar + 1;
                 if closing || bars >= self.config.max_bars {
-                    self.finish(bars, true);
+                    self.finish(bars, Some(section));
                 } else {
                     self.recording = Recording::On { bar: bars, closing };
                 }
@@ -396,7 +410,7 @@ impl ChordLooper {
             return;
         }
         if let Recording::On { bar, .. } = self.recording {
-            self.finish(bar, false);
+            self.finish(bar, None);
         }
         self.take_over();
         if let Playing::On { .. } = self.playing {
@@ -447,9 +461,9 @@ impl ChordLooper {
         self.recorded.take()
     }
 
-    /// Whether a loop waits to be sent away.
-    pub fn has_gone(&self) -> bool {
-        self.gone.iter().any(Option::is_some)
+    /// Whether a loop let go of, or a recording, waits to be sent away.
+    pub fn has_unsent(&self) -> bool {
+        self.recorded.is_some() || self.gone.iter().any(Option::is_some)
     }
 
     /// A loop to free elsewhere.
@@ -463,7 +477,7 @@ impl ChordLooper {
         };
         match self.gone.iter_mut().find(|g| g.is_none()) {
             Some(free) => *free = Some(l),
-            // Not reachable (loads wait while one is here); leaking beats
+            // Not reachable (loads and blanks wait while one is here); leaking beats
             // freeing on the audio thread.
             None => std::mem::forget(l),
         }
@@ -514,9 +528,10 @@ impl ChordLooper {
         }
     }
 
-    /// The recording ends with `bars` whole bars and becomes the loop; with
-    /// no bar or no chord the previous one stays.
-    fn finish(&mut self, bars: u32, play: bool) {
+    /// The recording ends with `bars` whole bars and becomes the loop, which
+    /// plays into `section`, or stays off without one; with no bar or no
+    /// chord the previous one stays.
+    fn finish(&mut self, bars: u32, section: Option<Section>) {
         self.recording = Recording::Off;
         let Some(l) = self.blank.as_mut().and_then(Arc::get_mut) else {
             return;
@@ -535,13 +550,9 @@ impl ChordLooper {
         for l in [old, next, unsent] {
             self.let_go(l);
         }
-        self.playing = if play {
-            Playing::On {
-                bar: 0,
-                hold: false,
-            }
-        } else {
-            Playing::Off
-        };
+        self.playing = section.map_or(Playing::Off, |s| Playing::On {
+            bar: 0,
+            hold: holds(s),
+        });
     }
 }

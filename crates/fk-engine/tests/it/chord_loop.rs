@@ -130,7 +130,7 @@ fn view(h: &RenderHandle) -> LoopView {
 }
 
 fn start_loop(r: &mut Render, h: &mut RenderHandle, l: &Arc<ChordLoop>) -> u64 {
-    send(h, RenderCommand::LoadChordLoop(Arc::clone(l)));
+    send(h, RenderCommand::LoadChordLoop(Arc::clone(l), 0));
     send(h, RenderCommand::ChordLoop(LoopRequest::Loop));
     request(h, Request::StartStop);
     r.clear_event_log();
@@ -190,7 +190,7 @@ fn r75_a_recording_plays_again_and_comes_back() {
     let v = view(&h);
     assert_eq!((v.recording, v.looping), (LoopLight::Off, LoopLight::On));
     let recorded = std::iter::from_fn(|| h.garbage.pop().ok()).find_map(|g| match g {
-        Garbage::RecordedLoop(l) => Some(l),
+        Garbage::RecordedLoop(l, _) => Some(l),
         _ => None,
     });
     assert_eq!(recorded, Some(a_loop(1, &[(0, 0, 0), (0, 2, 5)])));
@@ -217,7 +217,7 @@ fn r76_transposing_moves_the_loop() {
     send(&mut h, RenderCommand::ChordLoop(LoopRequest::Loop));
     quiet_run(&mut r, 4 * BEAT);
     let recorded = std::iter::from_fn(|| h.garbage.pop().ok()).find_map(|g| match g {
-        Garbage::RecordedLoop(l) => Some(l),
+        Garbage::RecordedLoop(l, _) => Some(l),
         _ => None,
     });
     assert_eq!(recorded, Some(a_loop(1, &[(0, 0, 0)])));
@@ -241,18 +241,15 @@ fn r78_the_left_hand_is_free_while_the_loop_plays() {
         request(&mut h, Request::SetSyncStop(true));
         send(
             &mut h,
-            RenderCommand::LoadChordLoop(a_loop(1, &[(0, 0, 5)])),
+            RenderCommand::LoadChordLoop(a_loop(1, &[(0, 0, 5)]), 0),
         );
         // Sync start from the keys, which stay down.
         for k in [36, 40, 43] {
             key(&mut h, k, true);
         }
         request(&mut h, Request::SetSyncStart(true));
-        quiet_run(&mut r, 4 * BLOCK);
-        if !h.telemetry.section().eq(&u32::from(MAIN.index())) {
-            request(&mut h, Request::StartStop);
-        }
         quiet_run(&mut r, 40 * BLOCK);
+        assert!(r.position().is_some(), "{mode:?}: sync start");
         assert_eq!(r.chord(), Some(c(0)), "{mode:?}");
         send(&mut h, RenderCommand::ChordLoop(LoopRequest::Loop));
         quiet_run(&mut r, 4 * BEAT);
@@ -315,7 +312,7 @@ fn r78_keys_around_the_bar_line_change_nothing_after_it() {
     );
     send(
         &mut h,
-        RenderCommand::LoadChordLoop(a_loop(1, &[(0, 0, 5)])),
+        RenderCommand::LoadChordLoop(a_loop(1, &[(0, 0, 5)]), 0),
     );
     request(&mut h, Request::StartStop);
     quiet_run(&mut r, 4 * BEAT - 2 * BLOCK);
@@ -386,7 +383,7 @@ fn replaced_loops_leave_through_the_garbage_queue() {
     start_loop(&mut r, &mut h, &loops[0]);
     quiet_run(&mut r, BLOCK);
     for l in &loops[1..] {
-        send(&mut h, RenderCommand::LoadChordLoop(Arc::clone(l)));
+        send(&mut h, RenderCommand::LoadChordLoop(Arc::clone(l), 0));
     }
     quiet_run(&mut r, 4 * BEAT + 8 * BLOCK);
     assert_eq!(view(&h).bars, 5);
@@ -479,7 +476,10 @@ fn r80_a_registration_keeps_the_loop_and_brings_it_back() {
     let mut rig = rig_with(Config::default());
     record(&mut rig, 5);
     assert_eq!(
-        rig.snap().chord_loop.map(|l| (l.bars, l.fresh)),
+        rig.snap()
+            .chord_loop
+            .as_ref()
+            .map(|l| (l.chords.bars, l.fresh)),
         Some((1, true))
     );
     store(&mut rig, 0, true);
@@ -491,7 +491,7 @@ fn r80_a_registration_keeps_the_loop_and_brings_it_back() {
     record(&mut rig, 7);
     assert_eq!(rig.r.chord(), Some(c(7)));
     act(&mut rig, ControlAction::Registration(1));
-    assert_eq!(rig.snap().chord_loop.map(|l| l.fresh), Some(false));
+    assert_eq!(rig.snap().chord_loop.as_ref().map(|l| l.fresh), Some(false));
     run(&mut rig.r, BAR_FRAMES as usize);
     assert_eq!(rig.r.chord(), Some(c(7)), "none leaves the loop alone");
     act(&mut rig, ControlAction::Registration(0));
@@ -563,7 +563,10 @@ fn r80_the_panel_brings_the_loop_back_off() {
     next.tick(10);
     let v = rig_view(&next);
     assert_eq!((v.looping, v.bars), (LoopLight::Off, 1));
-    assert_eq!(next.snap().chord_loop.map(|l| l.fresh), Some(false));
+    assert_eq!(
+        next.snap().chord_loop.as_ref().map(|l| l.fresh),
+        Some(false)
+    );
 }
 
 #[test]
@@ -606,4 +609,102 @@ fn the_most_bars_can_change_while_playing() {
     }
     run(&mut rig.r, BAR_FRAMES as usize);
     assert_eq!(rig_view(&rig).looping, LoopLight::On);
+}
+
+#[test]
+fn r80_a_recall_right_after_a_recording_closes_keeps_the_recalled_loop() {
+    let mut rig = rig_with(Config::default());
+    record(&mut rig, 5);
+    store(&mut rig, 0, true);
+    act(&mut rig, ControlAction::ChordLoop);
+    for k in [43, 47, 50] {
+        rig_key(&mut rig, k, true);
+    }
+    rig.tick(10);
+    act(&mut rig, ControlAction::ChordRecord);
+    run(&mut rig.r, BAR_FRAMES as usize);
+    act(&mut rig, ControlAction::ChordRecord);
+    // It closes, and the conductor hears of the recall first.
+    run(&mut rig.r, BAR_FRAMES as usize);
+    act(&mut rig, ControlAction::Registration(0));
+    run(&mut rig.r, BAR_FRAMES as usize);
+    rig.tick(10);
+    assert_eq!(rig.r.chord(), Some(c(5)));
+    assert_eq!(rig.snap().chord_loop.as_ref().map(|l| l.fresh), Some(false));
+    store(&mut rig, 1, true);
+    assert_eq!(stored(&rig, 1), Some((*a_loop(1, &[(0, 0, 5)])).clone()));
+    for k in [43, 47, 50] {
+        rig_key(&mut rig, k, false);
+    }
+    // Another recording still has a blank to go in.
+    act(&mut rig, ControlAction::ChordLoop);
+    record(&mut rig, 2);
+    assert_eq!(rig.r.chord(), Some(c(2)));
+}
+
+#[test]
+fn r80_storing_again_in_the_loops_own_slot_keeps_it() {
+    let mut rig = rig_with(Config::default());
+    record(&mut rig, 5);
+    store(&mut rig, 0, true);
+    act(&mut rig, ControlAction::ChordLoop);
+    act(&mut rig, ControlAction::Registration(0));
+    for slot in [0, 1] {
+        act(&mut rig, ControlAction::StoreMode);
+        act(&mut rig, ControlAction::Registration(slot));
+    }
+    assert!(stored(&rig, 0).is_some());
+    assert!(stored(&rig, 1).is_none());
+}
+
+#[test]
+fn r35_harmony_follows_the_loops_chord_under_a_note_struck_ahead() {
+    let mut s = settings();
+    s.arranger.harmony.enabled = true;
+    s.arranger.harmony.kind = fk_model::harmony::HarmonyType::Duet;
+    let (mut r, mut h) = Render::new(&s);
+    send(
+        &mut h,
+        RenderCommand::LoadStyle(style(vec![(MAIN, BAR, Vec::new())])),
+    );
+    start_loop(&mut r, &mut h, &a_loop(1, &[(0, 0, 0), (0, 2, 5)]));
+    quiet_run(&mut r, 2 * BEAT - 4 * BLOCK);
+    r.clear_event_log();
+    key(&mut h, 77, true);
+    quiet_run(&mut r, 8 * BLOCK);
+    let sounding = |r: &Render| {
+        let mut on = std::collections::BTreeSet::new();
+        for e in r.event_log() {
+            match e.msg {
+                MidiMessage::NoteOn { ch: 0, key, vel } if vel > 0 => on.insert(key),
+                MidiMessage::NoteOn { ch: 0, key, .. }
+                | MidiMessage::NoteOff { ch: 0, key, .. } => on.remove(&key),
+                _ => false,
+            };
+        }
+        on.into_iter().collect::<Vec<_>>()
+    };
+    assert_eq!(r.chord(), Some(c(5)));
+    assert_eq!(sounding(&r), [72, 77], "C under F, not C major's E");
+}
+
+#[test]
+fn a_restart_keeps_the_style_editors_times_going_forward() {
+    let (mut r, mut h) = with_bass();
+    request(&mut h, Request::StartStop);
+    send(&mut h, RenderCommand::SetEditorTap(Some(2)));
+    quiet_run(&mut r, 2 * BEAT);
+    key(&mut h, 60, true);
+    quiet_run(&mut r, BLOCK);
+    request(&mut h, Request::RestartSection);
+    quiet_run(&mut r, BLOCK);
+    key(&mut h, 60, false);
+    quiet_run(&mut r, BLOCK);
+    let times: Vec<(u32, u32)> = std::iter::from_fn(|| h.events.pop().ok())
+        .filter_map(|e| match e {
+            RenderEvent::EditorNote { tick, lap, .. } => Some((lap, tick)),
+            _ => None,
+        })
+        .collect();
+    assert!(times.len() == 2 && times[0] < times[1], "{times:?}");
 }

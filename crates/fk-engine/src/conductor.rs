@@ -17,7 +17,7 @@ use arc_swap::ArcSwap;
 use crossbeam_channel::{Receiver, Sender, TrySendError};
 use fk_midi::{MidiMessage, Song};
 use fk_model::chord::{Chord, ChordType};
-use fk_model::chord_loop::{ChordLoop, LoopLight, LoopRequest};
+use fk_model::chord_loop::{ChordLoop, LoopRequest};
 use fk_model::config::Config;
 use fk_model::control::{
     ActionState, Binding, ControlAction, ControlEvent, PluginSound, Shortcut, SoundChoice,
@@ -433,6 +433,8 @@ pub struct Conductor {
     /// the last recall (R80).
     chord_loop: Option<Arc<ChordLoop>>,
     loop_fresh: bool,
+    /// Loops sent to the render so far.
+    loop_loads: u32,
     /// The loop waits: a preview or the style editor plays.
     loop_suspended: bool,
     setlists: Vec<Setlist>,
@@ -585,6 +587,7 @@ impl Conductor {
             recalled: None,
             chord_loop: None,
             loop_fresh: false,
+            loop_loads: 0,
             loop_suspended: false,
             setlists: Vec::new(),
             shown_setlists: Arc::new(Vec::new()),
@@ -697,7 +700,7 @@ impl Conductor {
         while let Ok(g) = self.link.garbage.pop() {
             match g {
                 crate::Garbage::PluginLink(link) => crate::plugins::discard_link(link),
-                crate::Garbage::RecordedLoop(l) => self.loop_recorded(l),
+                crate::Garbage::RecordedLoop(l, loads) => self.loop_recorded(l, loads),
                 _ => {}
             }
         }
@@ -1211,7 +1214,8 @@ impl Conductor {
                         .style
                         .as_ref()
                         .map_or_else(|| format!("Registration {}", slot + 1), |s| s.name.clone());
-                    self.store(slot, name, self.stores_loop());
+                    let keeps = self.stores_loop(slot);
+                    self.store(slot, name, keeps);
                 } else {
                     self.recall(slot);
                 }
@@ -1289,11 +1293,11 @@ impl Conductor {
                 return;
             }
             ControlAction::ChordRecord => {
-                self.send(RenderCommand::ChordLoop(LoopRequest::Record));
+                self.press_loop(LoopRequest::Record);
                 return;
             }
             ControlAction::ChordLoop => {
-                self.send(RenderCommand::ChordLoop(LoopRequest::Loop));
+                self.press_loop(LoopRequest::Loop);
                 return;
             }
             ControlAction::StylePreset(n) => {
@@ -2066,10 +2070,14 @@ impl Conductor {
 
     /// The chord loop the render just recorded and plays: kept for the
     /// registrations; the next recording needs a blank (R75).
-    fn loop_recorded(&mut self, l: Arc<ChordLoop>) {
-        self.chord_loop = Some(l);
-        self.loop_fresh = true;
-        self.changed = true;
+    /// A recording ended, unless a recall since then replaces it: `loads`
+    /// is the last loop the render had by then.
+    fn loop_recorded(&mut self, l: Arc<ChordLoop>, loads: u32) {
+        if loads == self.loop_loads {
+            self.chord_loop = Some(l);
+            self.loop_fresh = true;
+            self.changed = true;
+        }
         self.send_loop_blank(self.config.chord_loop.max_bars);
     }
 
@@ -2083,14 +2091,34 @@ impl Conductor {
         let l = Arc::new(l);
         self.chord_loop = Some(Arc::clone(&l));
         self.changed = true;
-        self.send(RenderCommand::LoadChordLoop(l));
+        self.loop_loads = self.loop_loads.wrapping_add(1);
+        self.send(RenderCommand::LoadChordLoop(l, self.loop_loads));
     }
 
     /// Whether storing a registration keeps the chord loop unless told
     /// otherwise (R80).
-    fn stores_loop(&self) -> bool {
-        self.loop_fresh
-            || LoopView::from_bits(self.link.telemetry.chord_loop()).looping != LoopLight::Off
+    fn stores_loop(&self, slot: usize) -> bool {
+        let looping = LoopView::from_bits(self.link.telemetry.chord_loop()).looping;
+        let slot = self
+            .banks
+            .get(self.bank)
+            .and_then(|b| b.slots.get(slot)?.as_ref());
+        self.loop_info().is_some_and(|l| l.stores(looping, slot))
+    }
+
+    fn loop_info(&self) -> Option<LoopInfo> {
+        self.chord_loop.as_ref().map(|l| LoopInfo {
+            chords: Arc::clone(l),
+            fresh: self.loop_fresh,
+        })
+    }
+
+    /// A press of one of the loop's keys; the loop is the style's, so with a
+    /// song in front they do nothing.
+    fn press_loop(&mut self, r: LoopRequest) {
+        if self.front == Front::Style {
+            self.send(RenderCommand::ChordLoop(r));
+        }
     }
 
     /// The chord loop waits while a preview or the style editor plays.
@@ -3182,10 +3210,7 @@ impl Conductor {
             memory: self.memory,
             banks_revision: self.banks_revision,
             recalled: self.recalled.clone(),
-            chord_loop: self.chord_loop.as_ref().map(|l| LoopInfo {
-                bars: l.bars,
-                fresh: self.loop_fresh,
-            }),
+            chord_loop: self.loop_info(),
             setlists: Arc::clone(&self.shown_setlists),
             setlist: self.setlist,
             setlist_entry: self.setlist_entry,
