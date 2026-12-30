@@ -53,7 +53,7 @@ screen). The window goes full screen and shows:
 - large Start/Stop, Main A–D, Fill and Break buttons (with a
   [MIDI song](songs.md) in front: the song's transport and position,
   and its lyrics large);
-- the chord, tempo and bar;
+- the chord, tempo and bar, and the [chord loop](getting-started.md#the-chord-loop) when there is one;
 - the setlist, with the current song marked, and beside it the current
   entry's text, large and scrollable (its size follows **Lyrics size on stage**
   in the interface settings); a MIDI song's own lyrics take its place

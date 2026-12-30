@@ -110,7 +110,7 @@ no sound library either:
 Close the app and open it again, and it is as you left it, stopped: the
 style with its tempo, variation and muted parts, the MIDI song if one was
 in front, the sounds (or drawbar organ), volumes, octaves and
-arpeggiators of the keyboard parts, the transpose, and the registration bank. You do not have to save anything;
+arpeggiators of the keyboard parts, the transpose, the [chord loop](#the-chord-loop) (switched off), and the registration bank. You do not have to save anything;
 what you changed is kept about a second after you stop touching the panel.
 Sync start and sync stop start as set in the settings. If the style's file
 is not there (on a drive that is not connected, say), a notice says so and
@@ -129,7 +129,7 @@ keep several set-ups, use [registrations](registrations.md).
   the **performance wing** at the right holds recording, the microphone,
   the registrations, the pads and the setlist; the **display** sits
   between them. Under them are the **transport block** (the switches,
-  START/STOP, tempo and transpose) and the **fader bank**; the on-screen
+  START/STOP, tempo, transpose and the chord loop) and the **fader bank**; the on-screen
   keyboard runs along the bottom. The panel grows with the window.
 - The **display** gathers the keyboard's state. Its top line shows the
   style and its meter, the [registration](registrations.md) last
@@ -173,6 +173,10 @@ keep several set-ups, use [registrations](registrations.md).
   main playing repeats it. With **AUTO FILL** on, pressing a MAIN plays
   the fill on its own, as before (it is off at first; also in
   [Settings › Arranger](settings.md#arranger)).
+- **REC CHORDS** records the chords you play into a
+  [loop](#the-chord-loop), **CHORD LOOP** plays it, and **SECTION** takes
+  the section that is playing back to its first beat at once, to come in
+  again with the singer.
 - **HARMONY** adds chord notes under each Right 1 note, or an echo;
   the type is chosen in [Settings › Arranger](settings.md#arranger) and
   kept in registrations.
@@ -266,6 +270,47 @@ keep several set-ups, use [registrations](registrations.md).
 ![The Right 1 organ: nine drawbars from 16′ to 1′, Percussion, Key click and Vibrato and chorus](../images/guide/organ.png)
 
 ![The Right 1 arpeggiator: the switch, Latch, the pattern, the rate, Octaves, Gate, Swing and Velocity](../images/guide/arpeggiator.png)
+
+## The chord loop
+
+Record the chords of a tune once, and let them go round while both hands
+play the melody.
+
+1. While the style plays, press **REC CHORDS**. Its light blinks until the
+   next bar, where recording starts with the chord that is sounding. While
+   the style is stopped, or in an intro, it waits for the first bar of a
+   main.
+2. Play the chords. The line under the chord on the display counts the
+   bars. A chord struck a little early or late is moved to the nearest
+   eighth note.
+3. Press **REC CHORDS** or **CHORD LOOP** in the last bar. At the end of
+   that bar the loop starts from its first chord.
+
+While the loop plays:
+
+- The left hand is free: its keys do not change the chord, and letting go
+  does not stop the style with SYNC STOP on. The **Left** sound plays under
+  the split point if it is on; if not, the right-hand sounds play on the
+  whole keyboard.
+- The display shows the bar, the length and the next chord: `LOOP 3/8 → F`.
+- Mains, fills and the break change as usual. An ending plays on the first
+  chord, and so does an intro.
+- Transposing moves the loop too.
+
+**CHORD LOOP** switches the loop off at once, and the last chord stays until
+you play another; pressed again, the loop starts at the next bar. If the
+style stops, the loop waits, blinking, and starts from its first chord with
+the next main. It never starts the style.
+
+If you stop the style or play an ending while recording, the whole bars you
+recorded are kept and the loop stays off. A recording lasts 64 bars at most
+(`chord_loop.max_bars` in `config.json`, where `chord_loop.quantise` sets
+what the chords snap to).
+A new one replaces the loop: to keep a loop with its tune, store it in a
+[registration](registrations.md#the-chord-loop).
+
+The three keys can be bound to a pedal, a MIDI control or a computer key in
+[Settings › Controls](settings.md#controls).
 
 ## Playing without a MIDI keyboard
 

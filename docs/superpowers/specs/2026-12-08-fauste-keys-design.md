@@ -198,6 +198,7 @@ The chord types are the ones the style format's chord mute masks index, in the f
 - **R27** **Panic** stops the style and the song, sends all-notes-off and all-sound-off to every channel, resets the controllers and the pedals' state, and clears held-key tracking. It never changes settings.
 - **R28** Nothing plays after start-up or a crash recovery until the user acts (Fauste Player rule 10): the style is loaded stopped, with sync start as configured.
 - **R74** **The panel is remembered** ([design](2026-12-30-remember-panel-design.md); `panel.restore_at_start`, on by default): at start-up the panel returns as it was last: the style with its tempo, variation and part mutes, the MIDI song when one was in front, accompaniment, transpose, left-hand chords, each keyboard part's volume, octave, on/off, organ and arpeggiator, the group faders and the registration bank; everything stopped (R28). What cannot be found is told and the rest returns.
+- **R75–R80** **Chord loop and section restart** ([design](2026-12-30-chord-loop-design.md)): the chords played over the style are recorded from bar line to bar line (R75), kept before the transpose and snapped to a grid (R76), and played round so the left hand is free (R77, R78); *Restart section* takes the playing section to its first beat at once (R79); registrations and the remembered panel keep the loop (R80).
 
 ### 3.5 Note transposition (accompaniment)
 
@@ -213,7 +214,7 @@ The exact meaning of each NTR, NTT and RTR value and the `Ctb2` layout are **for
 
 ### 3.6 Registrations (Phase 2; the model type exists in Phase 1)
 
-A `Registration` captures: style (path) and its tempo, variation, accompaniment and sync settings, transpose, every keyboard part's sound and settings, the split point, chord mode, part mutes, the style's and the song's part volume overrides (R71, part mixer design), and the master effects settings, and a freeze set, one setting for all registrations (`registration.freeze` in `Config`), names the groups recall leaves alone ("frozen"). Recalling a registration while running switches the style per R13 at the next bar line. Banks hold a configurable number of registrations (default 8 per bank); a setlist is an ordered list of (bank, slot) references with a free-text note.
+A `Registration` captures: style (path) and its tempo, variation, accompaniment and sync settings, transpose, every keyboard part's sound and settings, the split point, chord mode, part mutes, the style's and the song's part volume overrides (R71, part mixer design), the chord loop when asked to (R80), and the master effects settings, and a freeze set, one setting for all registrations (`registration.freeze` in `Config`), names the groups recall leaves alone ("frozen"). Recalling a registration while running switches the style per R13 at the next bar line. Banks hold a configurable number of registrations (default 8 per bank); a setlist is an ordered list of (bank, slot) references with a free-text note.
 
 ---
 

@@ -32,10 +32,22 @@ last recalled, and its bottom line the bank.
 The number of slots per bank is set in **Settings › Arranger** (1–16,
 default 8).
 
+## The chord loop
+
+When there is a [chord loop](getting-started.md#the-chord-loop), the Store
+window has a **Chord loop** tick with its length. It is on when the loop is
+on, or when you recorded it since you last recalled a registration, so that
+one tune's chords do not end up in another's. A slot stored from a MIDI
+control follows the same rule.
+
+Recalling a registration with a loop brings the loop ready: off if the loop
+was off; if one was playing, the new one takes over at the next bar. A
+registration without a loop leaves yours alone.
+
 ## Freeze
 
 **FREEZE** (lit while anything is frozen) lists the parts of a registration that recall can leave
-alone: *Style, tempo and variation* (with the part mutes and the MIDI
+alone: *Style, tempo, variation and chord loop* (with the part mutes and the MIDI
 song), *Keyboard
 sounds* (with their insert effects and plugins), *Split and chord mode*, *Transpose* and *Effects*. A ticked group
 stays as it is when you recall a slot; storing still keeps everything.

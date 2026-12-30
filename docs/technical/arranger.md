@@ -58,6 +58,32 @@ keeps a pending ending; `NextVariation` steps to the next main
 the style has; loading a style while running keeps what is pending when
 the new style has it (R13).
 
+`Request::RestartSection` (R79) returns `Action::Restart` while running:
+the sequencer takes the playing section to its first tick; what is pending
+stays pending.
+
+## Chord loop
+
+`fk_model::chord_loop` (R75–R80). A `ChordLoop` is a number of bars and its
+`LoopChord`s, each at a bar and a position in it (`LOOP_TPQ`, 960, per
+quarter note, whatever the style's resolution), as played before the
+transpose. `ChordLooper` is the state machine the render owns: two
+independent states, recording and playing (each off, waiting for a bar line,
+or on), that the render moves with `request` (the two keys), `struck` (a
+chord from the keys), `started`, `bar_line`, `restarted` and `stopped`. It
+answers `chord_at` and `next_change` for a position in the bar.
+
+- It never allocates. A recording is written in a *blank* loop with room for
+  `chord_loop.max_bars` made beforehand (`Arc::get_mut`: nobody else holds
+  it); with no blank yet, the recording goes on waiting. Finished, the blank
+  becomes the loop (`take_recorded` gives a clone once), and the conductor
+  sends another blank.
+- Loops it lets go of wait in `take_gone` for the render to send away.
+- `suspend` makes it wait while a preview or the style editor plays.
+- `sanitize` and the lenient reader bring a hand-edited loop into order: the
+  chords are sorted, the ones that cannot be read or lie past the bars are
+  dropped, and a loop left with none is no loop.
+
 ## Note transposition
 
 `fk_model::transpose` holds the rules (spec §3.5); the render calls them,
