@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::arpeggio::ArpSettings;
+use crate::chord_loop::ChordLoop;
 use crate::organ::OrganSettings;
 use crate::section::Variation;
 use crate::transport::{TEMPO_MAX, TEMPO_MIN};
@@ -66,6 +67,9 @@ pub struct Panel {
     /// Bit c: song channel c muted / soloed.
     pub song_mutes: u16,
     pub song_solos: u16,
+    /// The chord loop, off at the next start (R80).
+    #[serde(deserialize_with = "crate::chord_loop::lenient")]
+    pub chord_loop: Option<ChordLoop>,
 }
 
 impl Default for Panel {
@@ -89,6 +93,7 @@ impl Default for Panel {
             song_tempo_ratio: 100,
             song_mutes: 0,
             song_solos: 0,
+            chord_loop: None,
         }
     }
 }
@@ -106,6 +111,9 @@ impl Panel {
                 o.sanitize();
             }
             p.arp.sanitize();
+        }
+        if self.chord_loop.as_mut().is_some_and(|l| !l.sanitize()) {
+            self.chord_loop = None;
         }
         for g in &mut self.group_volumes {
             *g = if g.is_finite() {

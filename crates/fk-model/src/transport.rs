@@ -53,6 +53,8 @@ pub enum Request {
     /// Stops at once, with no ending, whatever plays (R34: a song
     /// starting stops the style).
     StopNow,
+    /// The playing section from its start, at once (R79).
+    RestartSection,
 }
 
 /// What the sequencer must do right now.
@@ -69,6 +71,8 @@ pub enum Action {
         section: Section,
         bar_fraction: f32,
     },
+    /// The playing section goes back to its start (R79).
+    Restart,
 }
 
 /// What happens at a bar line.
@@ -216,6 +220,13 @@ impl Transport {
                 }
                 self.halt();
                 Action::Stop
+            }
+            Request::RestartSection => {
+                if self.running() {
+                    Action::Restart
+                } else {
+                    Action::None
+                }
             }
             Request::SyncStart => {
                 if self.current.is_some() {

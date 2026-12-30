@@ -922,3 +922,15 @@ fn r73_fill_to_keeps_a_pending_ending() {
     assert_eq!(t.request(Request::FillTo(B), 0.1, &c), Action::None);
     assert_eq!(t.bar_line(false), BarLine::Switch(Ending(A)));
 }
+
+#[test]
+fn r79_restart_only_acts_while_running_and_keeps_what_waits() {
+    let c = cfg();
+    let mut t = Transport::new(full(), 12000, &c);
+    assert_eq!(t.request(Request::RestartSection, 0.0, &c), Action::None);
+    let mut t = running_in(A);
+    t.request(Request::Ending(A), 0.9, &c);
+    assert_eq!(t.request(Request::RestartSection, 0.9, &c), Action::Restart);
+    assert_eq!(t.pending(), Some(Ending(A)));
+    assert_eq!(t.current(), Some(Main(A)));
+}
