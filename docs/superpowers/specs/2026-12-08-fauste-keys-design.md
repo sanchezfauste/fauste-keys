@@ -24,6 +24,7 @@ The reference user plays a weighted-key digital piano with three pedals (damper 
 ### Non-goals
 
 - Vocal harmony (harmonizing a singer's voice from the chords). It is a field dense with patents; microphone effects are in scope (Phase 6), vocal harmony is not.
+- Playing audio files, two players with a crossfade between them, and styles with recorded audio tracks: the accompaniment is MIDI.
 - Being a DAW or a notation editor.
 - Mobile platforms (revisit later if ever).
 - Network features, telemetry.
