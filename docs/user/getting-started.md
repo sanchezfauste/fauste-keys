@@ -109,8 +109,8 @@ no sound library either:
 
 Close the app and open it again, and it is as you left it, stopped: the
 style with its tempo, variation and muted parts, the MIDI song if one was
-in front, the sounds, volumes and octaves of the keyboard parts, the
-transpose, and the registration bank. You do not have to save anything;
+in front, the sounds (or drawbar organ), volumes, octaves and
+arpeggiators of the keyboard parts, the transpose, and the registration bank. You do not have to save anything;
 what you changed is kept about a second after you stop touching the panel.
 Sync start and sync stop start as set in the settings. If the style's file
 is not there (on a drive that is not connected, say), a notice says so and
@@ -256,8 +256,8 @@ keep several set-ups, use [registrations](registrations.md).
   press new keys. Velocity is as you played or fixed. Right 1 plays no
   harmony while its arpeggiator is on. Switching the part off stops it.
   The button is lit when it is on.
-  Registrations keep the organ and the arpeggiator; both are off when
-  the app starts.
+  Registrations keep the organ and the arpeggiator, and both
+  [come back](#coming-back) when the app starts.
 - **PANIC** silences everything at once (and stops a latched
   arpeggiator).
 

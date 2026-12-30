@@ -25,7 +25,7 @@ loaded (stopped) at start-up.
   in `mixes.json`, so two files never disagree after a crash.
 - It is saved once the panel has rested for `tuning.mix_save_delay_ms`, and
   when quitting. It is not saved while a restored style or song is still
-  loading, while a style is previewed or while the style editor is open:
+  loading or the audio device has not opened yet, while a style is previewed or while the style editor is open:
   the last panel before them stays.
 - A style or song file that is gone gives the usual notice and the rest of
   the panel returns. The style's path is kept until another style is

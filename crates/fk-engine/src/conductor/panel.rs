@@ -22,9 +22,9 @@ pub(super) struct PanelKeeper {
     pub(super) revision: u64,
     /// The panel as last seen, and when it became so.
     seen: Option<(Panel, Instant)>,
-    /// When the panel was restored, or last seen still loading; nothing is
-    /// saved before.
-    restored: Option<Instant>,
+    /// When the panel was restored, or last seen on its way to the render,
+    /// and the blocks the render had played then; nothing is saved before.
+    restored: Option<(Instant, u64)>,
     /// The restored panel has loaded and rested: what the conductor and
     /// the render report is the player's from now on.
     settled: bool,
@@ -33,7 +33,7 @@ pub(super) struct PanelKeeper {
 impl Conductor {
     /// Puts back the panel left at the last start, everything stopped.
     pub(super) fn restore_panel(&mut self, panel: Option<Panel>, now: Instant) {
-        self.panel.restored = Some(now);
+        self.panel.restored = Some((now, self.link.telemetry.blocks()));
         self.panel.settled = false;
         self.panel.seen = None;
         let Some(mut p) = panel else {
@@ -146,7 +146,7 @@ impl Conductor {
 
     /// Notes the panel, and publishes it once it has rested.
     pub(super) fn save_panel_when_rested(&mut self, now: Instant) {
-        let Some(restored) = self.panel.restored else {
+        let Some((restored, blocks)) = self.panel.restored else {
             return;
         };
         if !self.config.panel.restore_at_start {
@@ -155,13 +155,18 @@ impl Conductor {
         }
         if !self.panel_is_the_players() {
             if !self.panel.settled {
-                self.panel.restored = Some(now);
+                self.panel.restored = Some((now, self.link.telemetry.blocks()));
             }
             return;
         }
         let delay = Duration::from_millis(u64::from(self.config.tuning.mix_save_delay_ms));
         if !self.panel.settled {
-            // The render reports what was restored a few blocks later.
+            // The render reports what was restored a few blocks later, and
+            // plays none until the audio device has opened.
+            if self.link.telemetry.blocks() == blocks || !self.retry.is_empty() {
+                self.panel.restored = Some((now, blocks));
+                return;
+            }
             self.panel.settled = now.saturating_duration_since(restored) >= delay;
             if !self.panel.settled {
                 return;

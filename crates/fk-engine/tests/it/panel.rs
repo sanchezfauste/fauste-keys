@@ -201,6 +201,31 @@ fn r74_closing_before_the_panel_is_back_keeps_the_saved_one() {
 }
 
 #[test]
+fn r74_an_audio_device_slow_to_open_does_not_cost_the_panel() {
+    let mut rig = Rig::new(Config::default());
+    let style = rig.file("R.sty", &two_mains_file());
+    let kept = Panel {
+        style: text(&style),
+        tempo: 14_000,
+        transpose: 3,
+        bank: "Bank 1.json".into(),
+        ..Panel::default()
+    };
+    rig.send(Command::RestorePanel(Some(Box::new(kept.clone()))));
+    // The conductor goes on; the render has not played a block yet.
+    let start = std::time::Instant::now();
+    for ms in (0..5_000).step_by(100) {
+        rig.c.step(start + std::time::Duration::from_millis(ms));
+    }
+    assert_eq!(rig.snap().panel_revision, 0);
+    rig.send(Command::Shutdown);
+    rig.c.step(start + std::time::Duration::from_millis(5_000));
+    let snap = rig.snap();
+    assert_eq!(snap.panel_revision, 0);
+    assert_eq!(*snap.panel, kept);
+}
+
+#[test]
 fn r74_a_style_that_is_gone_is_told_and_looked_for_again() {
     let mut rig = Rig::new(Config::default());
     let gone = PathBuf::from("/not/here/Gone.sty");
