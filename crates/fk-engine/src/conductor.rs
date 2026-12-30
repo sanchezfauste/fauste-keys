@@ -2460,6 +2460,9 @@ impl Conductor {
                             presets: u8::try_from(style.presets.len()).unwrap_or(u8::MAX),
                             time_signature: style.time_signature,
                         });
+                        if self.preview_loading.as_ref() != Some(&path) && self.editor.is_none() {
+                            self.panel.style = Some(path.to_string_lossy().into_owned());
+                        }
                         self.presets.clone_from(&style.presets);
                         self.loaded_style = Some(Arc::clone(&style));
                         self.style_sounds.clear();

@@ -253,6 +253,77 @@ fn r74_a_style_that_is_gone_is_told_and_looked_for_again() {
     assert_eq!(rig.snap().panel.style, text(&r));
 }
 
+/// The style of the drive that is not connected, restored and told.
+fn rig_with_a_gone_style() -> (Rig, Option<String>) {
+    let mut rig = Rig::new(Config::default());
+    let gone = text(Path::new("/not/here/Gone.sty"));
+    restore(
+        &mut rig,
+        Some(Panel {
+            style: gone.clone(),
+            ..Panel::default()
+        }),
+    );
+    rest(&mut rig);
+    (rig, gone)
+}
+
+#[test]
+fn r74_a_gone_style_is_kept_until_another_one_is_loaded() {
+    // A registration with no style.
+    let (mut rig, gone) = rig_with_a_gone_style();
+    rig.send(Command::StoreRegistration {
+        slot: 0,
+        name: "No style".into(),
+    });
+    rig.send(Command::Control(
+        fk_model::control::ControlAction::Registration(0),
+    ));
+    rest(&mut rig);
+    assert_eq!(rig.snap().panel.style, gone);
+    // A file that cannot be read.
+    let bad = rig.file("Bad.sty", b"not a style at all");
+    rig.send(Command::OpenStyle(bad));
+    rest(&mut rig);
+    assert_eq!(rig.snap().panel.style, gone);
+    // A preview, though its style stays loaded.
+    let a = rig.file("A.sty", &style_file());
+    rig.send(Command::Preview(Some(a)));
+    rest(&mut rig);
+    rig.send(Command::Preview(None));
+    rest(&mut rig);
+    assert_eq!(rig.snap().panel.style, gone);
+}
+
+#[test]
+fn r74_a_new_style_closed_in_the_editor_is_not_kept() {
+    let (mut rig, gone) = rig_with_a_gone_style();
+    rig.send(Command::EditorNew {
+        tempo: 12_000,
+        meter: (4, 4),
+        sections: vec![(fk_model::section::Section::Main(Variation::A), 1)],
+    });
+    rest(&mut rig);
+    assert!(rig.snap().editor.is_some());
+    rig.send(Command::EditorClose);
+    rest(&mut rig);
+    assert!(rig.snap().editor.is_none());
+    assert_eq!(rig.snap().panel.style, gone);
+}
+
+#[test]
+fn r74_restoring_does_not_save_the_configuration() {
+    let mut rig = Rig::new(Config::default());
+    rig.tick(10);
+    let before = rig.snap().config_revision;
+    let mut kept = Panel::default();
+    kept.parts[1].on = true;
+    restore(&mut rig, Some(kept));
+    rest(&mut rig);
+    assert!(rig.snap().zones.enabled.contains(KeyboardPart::Right2));
+    assert_eq!(rig.snap().config_revision, before);
+}
+
 #[test]
 fn r74_a_preview_and_the_style_editor_are_not_kept() {
     let mut rig = Rig::new(Config::default());

@@ -12,6 +12,7 @@ use fk_model::transport::Request;
 use fk_model::zones::KeyboardPart;
 
 use super::{Conductor, part_index};
+use crate::command::RenderCommand;
 use crate::snapshot::{DEFAULT_PART_VOLUME, Front};
 
 #[derive(Default)]
@@ -20,6 +21,9 @@ pub(super) struct PanelKeeper {
     pub(super) shown: Arc<Panel>,
     /// Grows when `shown` is to be saved.
     pub(super) revision: u64,
+    /// The style the player loaded last, or the restored one: kept while its
+    /// file is gone (its drive is not connected).
+    pub(super) style: Option<String>,
     /// The panel as last seen, and when it became so.
     seen: Option<(Panel, Instant)>,
     /// When the panel was restored, or last seen on its way to the render,
@@ -56,7 +60,8 @@ impl Conductor {
         for r in &then {
             self.request(*r);
         }
-        if let Some(path) = p.style.map(PathBuf::from) {
+        self.panel.style = p.style.filter(|s| !s.is_empty());
+        if let Some(path) = self.panel.style.as_ref().map(PathBuf::from) {
             self.on_load = Some((path.clone(), then));
             self.open_style(path);
         }
@@ -79,7 +84,10 @@ impl Conductor {
             }
         }
         if zones != self.zones {
-            self.set_zones(zones);
+            // Not `set_zones`: the split point, which the configuration keeps,
+            // is the same.
+            self.zones = zones;
+            self.send(RenderCommand::SetZones(zones));
         }
         for (group, gain) in (0u8..).zip(p.group_volumes) {
             self.set_group_volume(group, gain);
@@ -91,14 +99,7 @@ impl Conductor {
         let t = self.transport();
         let song = self.song.as_ref().filter(|_| self.front == Front::Song);
         let mut p = Panel {
-            // A style that could not be read (its drive is not connected)
-            // is looked for again at the next start.
-            style: self
-                .style
-                .as_ref()
-                .map(|s| &s.path)
-                .or(self.wanted_style.as_ref())
-                .map(|p| p.to_string_lossy().into_owned()),
+            style: self.panel.style.clone(),
             tempo: self.link.telemetry.tempo(),
             variation: Variation::from_index(t.variation).unwrap_or(Variation::A),
             mutes: t.mutes,

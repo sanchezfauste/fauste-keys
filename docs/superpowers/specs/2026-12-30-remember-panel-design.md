@@ -29,7 +29,9 @@ loaded (stopped) at start-up.
   the last panel before them stays.
 - A style or song file that is gone gives the usual notice and the rest of
   the panel returns. The style's path is kept until another style is
-  loaded, so a drive that was not connected is found the next time.
+  loaded, so a drive that was not connected is found the next time; a preview, a
+  file that cannot be read or a style never saved does not replace it. A
+  song that is gone is forgotten.
 - `panel.restore_at_start` (default true; Settings › Arranger, *Remember
   the panel when the app closes*). Off: the application starts as before
   and the panel is not saved.
