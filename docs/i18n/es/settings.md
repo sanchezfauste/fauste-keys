@@ -234,7 +234,8 @@ Los pedales, los controles y las teclas del ordenador se configuran en
 - **Idioma**: el del sistema, o una de las traducciones. La pantalla
   cambia en el acto.
 - **Escala de la interfaz**: texto y controles más grandes o más
-  pequeños, de 0,5 a 3.
+  pequeños, de 0,5 a 3. Todo crece ya con una ventana grande o a pantalla
+  completa; esto lo hace más grande o más pequeño a partir de ahí.
 - **Modo escenario (pantalla completa)**: la vista de escenario (consulta
   [repertorios y modo escenario](setlists.md)); también F11.
 - **Tamaño de la letra en el escenario**: lo grande que se muestra la
