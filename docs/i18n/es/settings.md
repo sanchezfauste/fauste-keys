@@ -8,6 +8,9 @@ ventana Mover / Mantener). Mientras los ajustes están abiertos, los
 atajos del teclado del ordenador están desactivados, pero el teclado MIDI
 y los pedales siguen tocando. Cada cambio se guarda solo.
 
+Cada página agrupa sus ajustes en tarjetas con título, unas al lado de
+otras en una ventana grande y una debajo de otra en una estrecha.
+
 La mayoría de los ajustes se aplican en el acto. Tres dimensionan el
 motor de sonido, se aplican en el siguiente arranque y lo indican a su
 lado: la frecuencia de muestreo, el tamaño del búfer y el número máximo
@@ -138,6 +141,9 @@ Los pedales, los controles y las teclas del ordenador se configuran en
   desactiva).
 - **Punto de división**: la tecla más grave de la zona de la mano
   derecha (también se arrastra en el teclado en pantalla).
+- Debajo, los interruptores para mantener el acorde al soltar la mano
+  izquierda y para la inversión del bajo (la tecla más grave de la zona
+  de acordes es la nota del bajo).
 - **Tipo de armonía**: lo que el interruptor ARMONÍA añade a cada nota de
   Derecha 1 mientras se mantiene un acorde: **Dúo** (la nota del acorde
   más cercana por debajo), **Trío** (las dos más cercanas, ninguna igual
@@ -156,21 +162,18 @@ Los pedales, los controles y las teclas del ordenador se configuran en
   defecto; desactívalo para una frase que deba sonar como está escrita).
   Un pad toca el primer canal de su archivo que tiene notas, con el
   sonido de ese canal.
-- **Punto de relleno tardío**: hasta qué punto del compás puede empezar
-  todavía un relleno; un relleno pedido más tarde espera al compás
-  siguiente.
+- **Rellenos y tempo**: el **punto de relleno tardío** es hasta qué punto
+  del compás puede empezar todavía un relleno (uno pedido más tarde espera
+  al compás siguiente); las **pulsaciones para marcar el tempo**; y los
+  interruptores para un relleno al cambiar de variación (*relleno
+  automático*, desactivado por defecto, también **RELLENO AUTOMÁTICO** en
+  el panel; una configuración guardada por una versión anterior lo
+  mantiene activado), para mantener el tempo al cargar otro estilo y para
+  que marcar el tempo con el estilo parado lo inicie.
+- **Parada**: parada sincronizada, y parar toca el final.
 - **Registros por banco**: cuántas posiciones muestran los registros
   (1–16, 8 por defecto). Reducirlo oculta posiciones; no borra
   lo que contienen.
-- **Pulsaciones para marcar el tempo**, y los interruptores: parada
-  sincronizada, un relleno al cambiar de variación (*relleno
-  automático*, desactivado por defecto, también **RELLENO AUTOMÁTICO**
-  en el panel; una configuración guardada por una versión anterior lo
-  mantiene activado), mantener el tempo al
-  cargar otro estilo, mantener el acorde al soltar la mano izquierda,
-  inversión del bajo (la tecla más grave de la zona de acordes es la nota
-  del bajo), marcar el tempo con el estilo parado lo inicia, y parar toca
-  el final.
 - **Recordar el panel al cerrar la aplicación** (activado por defecto): el
   siguiente arranque recupera el estilo, el tempo, los volúmenes y el
   resto del panel, parado
@@ -207,13 +210,13 @@ Los pedales, los controles y las teclas del ordenador se configuran en
   fuera; la línea de debajo dice cuántos se han encontrado. La lista se
   conserva entre ejecuciones (`plugins.json`) y aparece en el selector de
   sonidos en **Plugins**.
+- **Voces máximas** (siguiente arranque), y los tipos de
+  **Reverberación** y **Chorus**.
 - **Sonidos del estilo sustituidos**: los sonidos que ha pedido un estilo
   y que no tiene ninguna biblioteca, y lo que suena en su lugar. **Elegir
   sonido…** abre el selector de sonidos; el sonido elegido suena para esa
   petición a partir de entonces, en todos los estilos, y se guarda en
   `soundmap.json`.
-- **Voces máximas** (siguiente arranque), y los tipos de
-  **Reverberación** y **Chorus**.
 
 ## Biblioteca {#library}
 
