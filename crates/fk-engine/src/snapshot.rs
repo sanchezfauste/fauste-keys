@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use fk_model::chord_loop::LoopLight;
 use fk_model::config::{ArrangerConfig, Config};
 use fk_model::control::{Binding, ControlAction, SoundChoice};
 use fk_model::registration::Bank;
@@ -107,6 +108,8 @@ pub struct AppSnapshot {
     pub banks_revision: u64,
     /// The bank name and slot last recalled.
     pub recalled: Option<(String, u8)>,
+    /// The chord loop, if there is one.
+    pub chord_loop: Option<LoopInfo>,
     /// The setlists, and the one in use.
     pub setlists: Arc<Vec<Setlist>>,
     pub setlist: usize,
@@ -219,6 +222,7 @@ impl Default for AppSnapshot {
             memory: false,
             banks_revision: 0,
             recalled: None,
+            chord_loop: None,
             setlists: Arc::new(Vec::new()),
             setlist: 0,
             setlist_entry: None,
@@ -359,6 +363,64 @@ impl Default for TransportView {
             solos: 0,
             transpose: 0,
             variation: 0,
+        }
+    }
+}
+
+/// The chord loop as the conductor keeps it for the registrations.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LoopInfo {
+    pub bars: u32,
+    /// Recorded since the last recall (R80).
+    pub fresh: bool,
+}
+
+/// The chord loop as the render plays it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LoopView {
+    pub recording: LoopLight,
+    pub looping: LoopLight,
+    /// The bar recorded or played, from 1; 0 when neither.
+    pub bar: u32,
+    /// The loop's length in bars; 0 without a loop.
+    pub bars: u32,
+    /// The next chord that differs, as [`Telemetry::chord`] gives it; 0
+    /// for none.
+    ///
+    /// [`Telemetry::chord`]: crate::telemetry::Telemetry::chord
+    pub next: u32,
+}
+
+impl LoopView {
+    /// Packed for the render's telemetry: bits 0–1 and 2–3 the lights,
+    /// 4–19 the bar, 20–35 the length, 36–51 the next chord.
+    pub fn bits(self) -> u64 {
+        let light = |l: LoopLight| match l {
+            LoopLight::Off => 0u64,
+            LoopLight::Waiting => 1,
+            LoopLight::On => 2,
+        };
+        let field = |v: u32| u64::from(v.min(0xFFFF));
+        light(self.recording)
+            | light(self.looping) << 2
+            | field(self.bar) << 4
+            | field(self.bars) << 20
+            | field(self.next) << 36
+    }
+
+    pub fn from_bits(b: u64) -> LoopView {
+        let light = |b: u64| match b & 3 {
+            1 => LoopLight::Waiting,
+            2 => LoopLight::On,
+            _ => LoopLight::Off,
+        };
+        let field = |b: u64| (b & 0xFFFF) as u32;
+        LoopView {
+            recording: light(b),
+            looping: light(b >> 2),
+            bar: field(b >> 4),
+            bars: field(b >> 20),
+            next: field(b >> 36),
         }
     }
 }

@@ -9,7 +9,8 @@ use fk_plugins::link::Link;
 
 use fk_midi::{MidiMessage, Song};
 use fk_model::chord::Chord;
-use fk_model::config::ArrangerConfig;
+use fk_model::chord_loop::{ChordLoop, LoopRequest};
+use fk_model::config::{ArrangerConfig, ChordLoopConfig};
 use fk_model::section::Section;
 use fk_model::soundmap::{KeyRange, VelocityZone, apply_zones};
 use fk_model::touch::VelocityCurve;
@@ -146,6 +147,17 @@ pub enum RenderCommand {
         transpose: bool,
     },
     Pad(crate::pads::PadRequest),
+    /// A press of *Record chords* or *Chord loop* (R75, R77).
+    ChordLoop(LoopRequest),
+    /// A recalled chord loop (R80); the one it replaces leaves through the
+    /// garbage queue.
+    LoadChordLoop(Arc<ChordLoop>),
+    /// An empty loop with room for the next recording; the one it replaces
+    /// leaves through the garbage queue.
+    SetLoopBlank(Arc<ChordLoop>),
+    SetLoopConfig(ChordLoopConfig),
+    /// The chord loop waits while a preview or the style editor plays.
+    SuspendLoop(bool),
 }
 
 /// What the render tells the conductor.
@@ -180,7 +192,7 @@ pub enum RenderEvent {
 }
 
 /// Something the render let go of. The conductor drops it, never the
-/// audio thread.
+/// audio thread; a [`Garbage::RecordedLoop`] it keeps.
 #[derive(Debug)]
 pub enum Garbage {
     Style(Arc<Style>),
@@ -192,6 +204,10 @@ pub enum Garbage {
     PluginLink(Arc<Link>),
     Tap(Box<crate::recorder::RecordTap>),
     Mic(Box<crate::mic::MicInput>),
+    ChordLoop(Arc<ChordLoop>),
+    /// Not garbage: a chord loop just recorded, which the render plays from
+    /// now on (R75).
+    RecordedLoop(Arc<ChordLoop>),
 }
 
 /// A message the render sent to the synth, for tests and listening

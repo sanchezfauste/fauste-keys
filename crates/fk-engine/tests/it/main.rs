@@ -8,6 +8,7 @@ static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 mod arp;
 mod audio;
 mod bindings;
+mod chord_loop;
 mod conductor;
 mod editor;
 mod keyboard;

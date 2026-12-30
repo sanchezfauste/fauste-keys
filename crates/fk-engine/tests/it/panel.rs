@@ -275,6 +275,7 @@ fn r74_a_gone_style_is_kept_until_another_one_is_loaded() {
     rig.send(Command::StoreRegistration {
         slot: 0,
         name: "No style".into(),
+        chord_loop: false,
     });
     rig.send(Command::Control(
         fk_model::control::ControlAction::Registration(0),
