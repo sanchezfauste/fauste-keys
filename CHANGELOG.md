@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.5.0](https://github.com/sanchezfauste/fauste-keys/compare/v0.4.1...v0.5.0) (2026-12-30)
+
+
+### Features
+
+* **app:** fill the window with the settings and the style editor ([089a76b](https://github.com/sanchezfauste/fauste-keys/commit/089a76b92022927f2cdd06520560278954a5ae40))
+* **app:** fill the window with the settings and the style editor ([fda3dce](https://github.com/sanchezfauste/fauste-keys/commit/fda3dceb1d2378092b69a3cd051ec81fa2b7c69a))
+
+
+### Bug Fixes
+
+* **app:** keep the note grid still when a note is selected ([d68e2d2](https://github.com/sanchezfauste/fauste-keys/commit/d68e2d2a41eb3954aa39a1972a8ad7f1701bbdf3))
+
+
+### Documentation
+
+* design and plan for settings and an editor that fill the window ([c583b80](https://github.com/sanchezfauste/fauste-keys/commit/c583b80feb9e17e003d5c52b8742dbbdf7b46d2c))
+* retake screenshots ([4ba19e5](https://github.com/sanchezfauste/fauste-keys/commit/4ba19e5fe96190bd2eac4df28171be058373f75b))
+* retake screenshots ([6789b51](https://github.com/sanchezfauste/fauste-keys/commit/6789b5150c4d7ac85846db9fddf9e3a9b4702678))
+* **user:** regenerate the Spanish guide ([f8b4658](https://github.com/sanchezfauste/fauste-keys/commit/f8b4658168f93d161727c85939d305e18b466904))
+* **user:** regenerate the Spanish guide ([e1e3c1e](https://github.com/sanchezfauste/fauste-keys/commit/e1e3c1e97e8e5f28a56b4fb530617e27f870e03b))
+
 ## [0.4.1](https://github.com/sanchezfauste/fauste-keys/compare/v0.4.0...v0.4.1) (2026-12-30)
 
 
