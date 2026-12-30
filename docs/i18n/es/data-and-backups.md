@@ -12,6 +12,7 @@
 La carpeta contiene `config.json` (todos los ajustes), `soundmap.json`
 (las sustituciones de sonidos), `favourites.json` (los estilos
 favoritos), `mixes.json` (los faders de cada estilo y cada canción),
+`panel.json` (el panel tal como lo dejaste),
 `registrations/` (un archivo por banco de registros) y
 `setlists/` (un archivo por repertorio), cada uno con algunas copias de
 seguridad, `library.sqlite` (el índice de la biblioteca, que se
@@ -24,7 +25,7 @@ carpeta, la aplicación arranca con un estado aparte allí.
 ## Copias de seguridad {#backups}
 
 Todo se guarda solo. Los ajustes, las sustituciones de sonidos, los
-favoritos, las mezclas y cada banco de registros y cada repertorio
+favoritos, las mezclas, el panel y cada banco de registros y cada repertorio
 conservan sus versiones anteriores al lado, como `.bak1` (la más
 reciente), `.bak2`, etcétera. Si uno está dañado, la aplicación lo aparta
 con `.corrupt` en el nombre, abre la copia buena más reciente y un aviso

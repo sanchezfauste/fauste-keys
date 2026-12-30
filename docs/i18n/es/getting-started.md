@@ -83,6 +83,8 @@ versión.
 ## El primer arranque {#the-first-start}
 
 No suena nada al arrancar la aplicación, ni tras un reinicio o un fallo.
+A partir del segundo arranque, el panel
+[vuelve tal como lo dejaste](#coming-back).
 El primer arranque no tiene estilo. En Linux añade una SoundFont General
 MIDI instalada con el sistema, si la hay (en `/usr/share/sounds/sf2` o
 `/usr/share/soundfonts`); si no, y en Windows y macOS, tampoco tiene
@@ -117,6 +119,23 @@ biblioteca de sonidos:
    `.prs`, `.sst`, `.bcs`, `.pst`, `.pcs`). Se iluminan las secciones que
    tiene el estilo.
 
+## Volver a empezar donde lo dejaste {#coming-back}
+
+Cierra la aplicación y vuelve a abrirla: está como la dejaste, parada. El
+estilo con su tempo, su variación y sus partes silenciadas, la canción
+MIDI si había una delante, los sonidos (o el órgano de drawbars), los
+volúmenes, las octavas y los arpegiadores de las partes del teclado, la
+transposición, el [bucle de acordes](#the-chord-loop) (desactivado) y el
+banco de registros. No hace falta guardar nada: lo que cambias se conserva
+más o menos un segundo después de dejar de tocar el panel. El inicio y la
+parada sincronizados empiezan como digan los ajustes. Si el archivo del
+estilo no está (en una unidad que no está conectada, por ejemplo), un
+aviso lo dice y vuelve todo lo demás.
+
+Para empezar siempre con el panel vacío, desactiva **Recordar el panel al cerrar la aplicación** en
+[Ajustes › Acompañamiento](settings.md#arranger). Para tener varias
+configuraciones, usa los [registros](registrations.md).
+
 ## Tocar {#playing}
 
 ![La pantalla principal: el ala del estilo a la izquierda con Principal B iluminada, la pantalla en el centro con el estilo Pop Ballad, el registro 2 recuperado, un do mayor séptima, el compás y el tiempo, el tempo, las secciones y las tres partes del teclado, el ala de interpretación a la derecha con el banco Friday gig, los pads y el repertorio, el bloque de transporte y la mesa de faders debajo (el bajo bajado), y el teclado en pantalla con el punto de división](../../images/main-screen.png)
@@ -127,13 +146,14 @@ biblioteca de sonidos:
   interpretación**, a la derecha, tiene la grabación, el micrófono, los
   registros, los pads y el repertorio; la **pantalla** está entre las
   dos. Debajo están el **bloque de transporte** (los interruptores,
-  INICIO/PARADA, el tempo y la transposición) y la **mesa de faders**; el
+  INICIO/PARADA, el tempo, la transposición y el bucle de acordes) y la **mesa de faders**; el
   teclado en pantalla ocupa la parte inferior. El panel crece con la
   ventana.
 - La **pantalla** reúne el estado del teclado. Su línea superior muestra
   el estilo y su compás, el último [registro](registrations.md)
   recuperado y los puntos MIDI y Audio. A su izquierda están el acorde
-  que tocas en letras grandes, el compás y el tiempo con una luz por
+  que tocas en letras grandes, el [bucle de acordes](#the-chord-loop)
+  cuando lo hay, el compás y el tiempo con una luz por
   tiempo (la primera en naranja), el tempo, la transposición, y la
   sección que suena y la que espera (con una celda por cada sección que
   tiene el estilo). A su derecha, una tarjeta por cada parte del teclado
@@ -176,6 +196,10 @@ biblioteca de sonidos:
   **RELLENO AUTOMÁTICO** activado, pulsar una PRINCIPAL toca el relleno
   por sí sola, como antes (empieza desactivado; también en
   [Ajustes › Acompañamiento](settings.md#arranger)).
+- **GRABAR ACORDES** graba en un [bucle](#the-chord-loop) los acordes que
+  tocas, **BUCLE ACORDES** lo toca, y **SECCIÓN** devuelve en el acto la
+  sección que suena a su primer tiempo, para volver a entrar con quien
+  canta.
 - **ARMONÍA** añade notas del acorde bajo cada nota de Derecha 1, o un
   eco; el tipo se elige en
   [Ajustes › Acompañamiento](settings.md#arranger) y se guarda en los
@@ -267,8 +291,8 @@ biblioteca de sonidos:
   teclas nuevas. La velocidad es la que tocas o una fija. Derecha 1 no
   toca armonía mientras su arpegiador está activado. Desactivar la parte
   lo detiene. El botón se ilumina cuando está activado. Los registros
-  guardan el órgano y el arpegiador; los dos están desactivados al
-  arrancar la aplicación.
+  guardan el órgano y el arpegiador, y los dos
+  [vuelven](#coming-back) al arrancar la aplicación.
 - **PÁNICO** silencia todo de golpe (y detiene un arpegiador retenido).
 
 ![El selector de sonidos de Derecha 2: un campo de búsqueda, el órgano de drawbars y los sonidos de las bibliotecas agrupados por familia](../../images/guide/sound-picker.png)
@@ -276,6 +300,54 @@ biblioteca de sonidos:
 ![El órgano de Derecha 1: nueve drawbars de 16′ a 1′, Percusión, Clic de tecla y Vibrato y chorus](../../images/guide/organ.png)
 
 ![El arpegiador de Derecha 1: el interruptor, Retener, el patrón, la figura, Octavas, Duración, Swing y Velocidad](../../images/guide/arpeggiator.png)
+
+## El bucle de acordes {#the-chord-loop}
+
+Graba una vez los acordes de un tema y deja que den vueltas mientras las
+dos manos tocan la melodía.
+
+1. Con el estilo sonando, pulsa **GRABAR ACORDES**. Su luz parpadea hasta
+   el siguiente compás, donde empieza la grabación con el acorde que esté
+   sonando. Con el estilo parado, o en una intro, espera al primer compás
+   de una principal.
+2. Toca los acordes. La línea bajo el acorde, en la pantalla, cuenta los
+   compases. Un acorde tocado un poco antes o después se mueve a la
+   corchea más cercana.
+   Pulsar **GRABAR ACORDES** otra vez mientras aún parpadea la cancela.
+3. Pulsa **GRABAR ACORDES** o **BUCLE ACORDES** en el último compás. Al
+   final de ese compás empieza el bucle desde su primer acorde.
+
+Mientras suena el bucle:
+
+- La mano izquierda está libre: sus teclas no cambian el acorde, y
+  soltarlas no detiene el estilo con PARADA SINCRONIZADA activado. El
+  sonido **Izquierda** suena por debajo del punto de división si está
+  activado; si no, los sonidos de la mano derecha suenan en todo el
+  teclado.
+- La pantalla muestra el compás, la longitud y el acorde siguiente:
+  `BUCLE 3/8 → F`.
+- Las principales, los rellenos y la pausa cambian como siempre. Un final
+  suena sobre el primer acorde, y una intro también.
+- Transponer mueve también el bucle.
+
+**BUCLE ACORDES** desactiva el bucle en el acto, y el último acorde se
+queda hasta que tocas otro; si lo pulsas otra vez, el bucle empieza en el
+siguiente compás. Si el estilo se para, el bucle espera, parpadeando, y
+empieza desde su primer acorde con la siguiente principal. Nunca inicia el
+estilo.
+
+Si paras el estilo o tocas un final mientras grabas, se conservan los
+compases enteros que has grabado y el bucle se queda desactivado. Una
+grabación dura 64 compases como máximo (`chord_loop.max_bars` en
+`config.json`, donde `chord_loop.quantise` fija a qué se ajustan los
+acordes).
+Una nueva sustituye al bucle: para conservar un bucle con su tema,
+guárdalo en un [registro](registrations.md#the-chord-loop). Pulsar
+**GRABAR ACORDES** mientras suena un bucle lo desactiva, para que la mano
+izquierda dé los acordes del nuevo.
+
+Las tres teclas se pueden asignar a un pedal, a un control MIDI o a una
+tecla del ordenador en [Ajustes › Controles](settings.md#controls).
 
 ## Tocar sin teclado MIDI {#playing-without-a-midi-keyboard}
 

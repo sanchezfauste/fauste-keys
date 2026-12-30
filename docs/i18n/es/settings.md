@@ -126,7 +126,16 @@ Los pedales, los controles y las teclas del ordenador se configuran en
   completo, cuánto tiempo después de pulsar la última tecla se lee el
   acorde, para que un acorde pulsado a lo largo de unos milisegundos se
   lea una sola vez y el acompañamiento no tartamudee pasando por otros
-  acordes por el camino (0–500, 50 por defecto).
+  acordes por el camino (0–500, 50 por defecto). En el modo de un dedo,
+  una tríada completa se lee en el acto. Mientras se lee un acorde, las
+  notas del bajo y de los acordes que tocaban en ese momento lo esperan,
+  nunca la batería, así que un acorde tocado a tiempo suena bien desde su
+  primera nota.
+- **Acorde tardío (ms)**: cuando cambias de acorde un momento después del
+  tiempo, las notas que acaban de empezar vuelven a sonar con el acorde
+  nuevo en lugar de deslizarse hasta él o callarse. Es cuánto antes de tu
+  primera tecla pueden haber empezado (0–500, 80 por defecto; 0 lo
+  desactiva).
 - **Punto de división**: la tecla más grave de la zona de la mano
   derecha (también se arrastra en el teclado en pantalla).
 - **Tipo de armonía**: lo que el interruptor ARMONÍA añade a cada nota de
@@ -162,6 +171,12 @@ Los pedales, los controles y las teclas del ordenador se configuran en
   inversión del bajo (la tecla más grave de la zona de acordes es la nota
   del bajo), marcar el tempo con el estilo parado lo inicia, y parar toca
   el final.
+- **Recordar el panel al cerrar la aplicación** (activado por defecto): el
+  siguiente arranque recupera el estilo, el tempo, los volúmenes y el
+  resto del panel, parado
+  ([Volver a empezar donde lo dejaste](getting-started.md#coming-back)).
+  Desactivado, la aplicación arranca sin estilo y con el panel en sus
+  valores por defecto; los sonidos se conservan en los dos casos.
 
 ## Sonido {#sound}
 

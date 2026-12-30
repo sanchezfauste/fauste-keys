@@ -7,8 +7,9 @@ el acompañamiento activado o no, la transposición, el sonido de cada
 parte del teclado (o el plugin, con sus ajustes, o el órgano de
 drawbars, con sus drawbars), su volumen, octava, activación, efecto de
 inserción (FX) y arpegiador, el punto de división, los acordes de la mano
-izquierda, el modo de acordes, y la reverberación, el chorus y la
-ecualización; y, cuando se guarda con una canción MIDI delante, la
+izquierda, el modo de acordes, la reverberación, el chorus y la
+ecualización y, si lo marcas, el [bucle de acordes](#the-chord-loop); y,
+cuando se guarda con una canción MIDI delante, la
 canción con su proporción de tempo, silencios, solos y faders de los
 canales (consulta
 [Canciones MIDI](songs.md#songs-in-registrations-and-setlists)).
@@ -39,10 +40,24 @@ línea inferior el banco.
 El número de registros por banco se fija en **Ajustes › Acompañamiento**
 (1–16, 8 por defecto).
 
+## El bucle de acordes {#the-chord-loop}
+
+Cuando hay un [bucle de acordes](getting-started.md#the-chord-loop), la
+ventana de guardar tiene una casilla **Bucle de acordes** con su longitud.
+Está marcada cuando el bucle está activado, cuando lo has grabado después
+de recuperar el último registro, o cuando la posición ya guarda ese mismo
+bucle, para que los acordes de un tema no acaben en otro. Una posición
+guardada desde un control MIDI sigue la misma regla.
+
+Recuperar un registro con bucle lo deja listo: desactivado si el bucle
+estaba desactivado; si sonaba uno, el nuevo entra en el siguiente compás.
+Un registro sin bucle no toca el tuyo. Recuperar un bucle mientras grabas
+otro termina la grabación sin conservarla.
+
 ## Congelar {#freeze}
 
 **CONGELAR** (iluminado mientras haya algo congelado) lista las partes de un registro que la recuperación puede
-dejar como están: *Estilo, tempo y variación* (con las partes
+dejar como están: *Estilo, tempo, variación y bucle de acordes* (con las partes
 silenciadas y la canción MIDI), *Sonidos del teclado* (con sus efectos de
 inserción y plugins), *División y modo de acordes*, *Transposición* y
 *Efectos*. Un grupo marcado se queda como está al recuperar una posición;
