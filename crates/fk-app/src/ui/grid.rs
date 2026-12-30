@@ -11,6 +11,7 @@ use fk_engine::editor::{EditorEdit, RecordedNote};
 use fk_model::section::Section;
 
 use super::app::Frame;
+use super::fader::Ranged;
 use super::format::midi_note_name;
 use super::theme;
 use super::widgets::gesture_number;
@@ -174,11 +175,11 @@ pub(crate) fn show(ui: &mut Ui, f: &Frame<'_>, st: &mut GridState, g: &GridPart<
         if ui.button(t.tr("editor-higher-keys")).clicked() {
             st.low = st.low.saturating_add(12).min(127 - (ROWS - 1));
         }
-        ui.add(
-            egui::Slider::new(&mut st.zoom, 0.25..=4.0)
-                .logarithmic(true)
-                .text(t.tr("editor-zoom")),
-        );
+        let zoom = t.tr("editor-zoom");
+        Ranged::new(&zoom, 0.25..=4.0, 0.0)
+            .logarithmic()
+            .show(ui, &mut st.zoom);
+        ui.label(zoom);
         if let Some(first) = selected.first() {
             let name = t.tr("editor-velocity");
             if let Some(v) =

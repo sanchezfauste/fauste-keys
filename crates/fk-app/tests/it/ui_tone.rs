@@ -50,7 +50,10 @@ fn r59_a_part_playing_the_organ_opens_its_drawbars() {
     h.run_steps(2);
     h.get_by_label("Right 1 sound: Drawbar organ").click();
     h.run_steps(2);
-    h.get_by_role_and_label(Role::Slider, "16′").focus();
+    let drawbar = h.get_by_role_and_label(Role::Slider, "16′");
+    // The mixer's fader.
+    assert_eq!(drawbar.rect().width(), 28.0);
+    drawbar.focus();
     h.run_steps(1);
     h.key_press(egui::Key::ArrowDown);
     h.run_steps(2);

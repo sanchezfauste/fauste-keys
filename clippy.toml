@@ -1,3 +1,6 @@
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
+disallowed-types = [
+    { path = "egui::Slider", reason = "use the desk's fader (fk-app ui/fader.rs: Ranged)" },
+]

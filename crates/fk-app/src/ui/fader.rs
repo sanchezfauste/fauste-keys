@@ -1,7 +1,11 @@
 //! A mixing-desk fader (part mixer design): a recessed slot with a scale
 //! and a ridged cap. The part mixer's faders, the keyboard parts' volumes
-//! and the group volumes use it.
+//! and the group volumes use it; [`Ranged`] is the same fader over any
+//! range, for the panels and the settings.
 
+use std::ops::RangeInclusive;
+
+use egui::emath::Numeric;
 use egui::{Color32, CornerRadius, Pos2, Rect, Response, Sense, Stroke, Ui, pos2, vec2};
 
 use super::theme;
@@ -41,14 +45,209 @@ pub fn fader(
     marked: bool,
     name: &str,
 ) -> Response {
-    let size = match axis {
-        Axis::Vertical => vec2(WIDTH, length),
-        Axis::Horizontal => vec2(length, WIDTH),
-    };
-    let (rect, mut r) = ui.allocate_exact_size(size, Sense::click_and_drag());
     let before = value.clamp(0.0, 1.0);
+    let at = |v: f32| f64::from((v * STEPS).round());
+    let look = Look {
+        axis,
+        length,
+        marked,
+        sense: Sense::click_and_drag(),
+    };
+    let (mut r, v) = track(ui, before, &look, STEPS, PAGE);
+    if (v - before).abs() > f32::EPSILON {
+        *value = v;
+        r.mark_changed();
+    }
+    r.widget_info(|| egui::WidgetInfo::slider(true, at(v), name));
+    if r.hovered() || r.dragged() {
+        r = r.on_hover_text_at_pointer(format!("{}", at(v)));
+    }
+    r
+}
+
+/// A fader over `0..=127`, as [`fader`].
+pub fn fader_u8(
+    ui: &mut Ui,
+    value: &mut u8,
+    axis: Axis,
+    length: f32,
+    marked: bool,
+    name: &str,
+) -> Response {
+    let mut v = f32::from((*value).min(127)) / STEPS;
+    let r = fader(ui, &mut v, axis, length, marked, name);
+    if r.changed() {
+        *value = (v * STEPS).round().clamp(0.0, STEPS) as u8;
+    }
+    r
+}
+
+/// A fader over any range, for the panels and settings: the same fader as
+/// the desk's, with its number beside it (below, when vertical) to type or
+/// drag. The response is `dragged` from the press to the release.
+pub struct Ranged<'a> {
+    name: &'a str,
+    low: f64,
+    high: f64,
+    step: f64,
+    logarithmic: bool,
+    axis: Axis,
+    length: f32,
+    number: bool,
+    text: fn(f64) -> String,
+}
+
+/// The length of a fader in a panel.
+const PANEL_LENGTH: f32 = 140.0;
+
+impl<'a> Ranged<'a> {
+    /// A horizontal fader named `name`, over `range` in steps of `step`
+    /// (0: continuous).
+    pub fn new<T: Numeric>(name: &'a str, range: RangeInclusive<T>, step: f64) -> Ranged<'a> {
+        Ranged {
+            name,
+            low: range.start().to_f64(),
+            high: range.end().to_f64(),
+            step,
+            logarithmic: false,
+            axis: Axis::Horizontal,
+            length: PANEL_LENGTH,
+            number: true,
+            text: |v| format!("{v}"),
+        }
+    }
+
+    /// Up is more.
+    pub fn vertical(mut self) -> Self {
+        self.axis = Axis::Vertical;
+        self
+    }
+
+    pub fn length(mut self, length: f32) -> Self {
+        self.length = length;
+        self
+    }
+
+    /// Equal ratios take equal travel; the range starts above 0.
+    pub fn logarithmic(mut self) -> Self {
+        self.logarithmic = true;
+        self
+    }
+
+    /// No number beside it: `text` shows the value under the pointer.
+    pub fn bare(mut self, text: fn(f64) -> String) -> Self {
+        self.number = false;
+        self.text = text;
+        self
+    }
+
+    pub fn show<T: Numeric>(&self, ui: &mut Ui, value: &mut T) -> Response {
+        match self.axis {
+            Axis::Horizontal => ui.horizontal(|ui| self.contents(ui, value)).inner,
+            Axis::Vertical => ui.vertical(|ui| self.contents(ui, value)).inner,
+        }
+    }
+
+    fn contents<T: Numeric>(&self, ui: &mut Ui, value: &mut T) -> Response {
+        let count = if self.step > 0.0 {
+            ((self.high - self.low) / self.step).round().max(1.0) as f32
+        } else {
+            STEPS
+        };
+        let look = Look {
+            axis: self.axis,
+            length: self.length,
+            marked: false,
+            sense: Sense::drag(),
+        };
+        let before = self.travel(value.to_f64());
+        let page = (count / DIVISIONS as f32).round().max(1.0);
+        let (mut r, v) = track(ui, before, &look, count, page);
+        if (v - before).abs() > f32::EPSILON {
+            let new = T::from_f64(self.snap(self.value(v)));
+            if new != *value {
+                *value = new;
+                r.mark_changed();
+            }
+        }
+        let shown = value.to_f64();
+        r.widget_info(|| egui::WidgetInfo::slider(true, shown, self.name));
+        if !self.number {
+            if r.hovered() || r.dragged() {
+                r = r.on_hover_text_at_pointer((self.text)(shown));
+            }
+            return r;
+        }
+        let number = egui::DragValue::new(value)
+            .range(T::from_f64(self.low)..=T::from_f64(self.high))
+            .speed((self.high - self.low) / 200.0)
+            .max_decimals(if self.step >= 1.0 { 0 } else { 2 });
+        let n = match self.axis {
+            Axis::Horizontal => ui.add(number),
+            Axis::Vertical => ui.add_sized([WIDTH, 18.0], number),
+        };
+        n.clone().labelled_by(r.id);
+        if n.changed() {
+            *value = T::from_f64(self.snap(value.to_f64()));
+        }
+        // The number's identity while it is edited, so focus works.
+        if n.has_focus() || n.gained_focus() || n.lost_focus() {
+            n.union(r)
+        } else {
+            r.union(n)
+        }
+    }
+
+    /// Where `value` sits on the travel.
+    fn travel(&self, value: f64) -> f32 {
+        let v = value.clamp(self.low, self.high);
+        let at = if self.logarithmic {
+            (v / self.low).ln() / (self.high / self.low).ln()
+        } else {
+            (v - self.low) / (self.high - self.low)
+        };
+        // An empty range has nowhere to go.
+        if at.is_finite() { at as f32 } else { 0.0 }
+    }
+
+    fn value(&self, at: f32) -> f64 {
+        let at = f64::from(at);
+        if self.logarithmic {
+            self.low * (self.high / self.low).powf(at)
+        } else {
+            self.low + (self.high - self.low) * at
+        }
+    }
+
+    fn snap(&self, value: f64) -> f64 {
+        let v = if self.step > 0.0 {
+            self.low + ((value - self.low) / self.step).round() * self.step
+        } else {
+            value
+        };
+        v.clamp(self.low, self.high)
+    }
+}
+
+/// How a fader looks and what it answers to.
+struct Look {
+    axis: Axis,
+    length: f32,
+    marked: bool,
+    sense: Sense,
+}
+
+/// The fader itself, at `before` of its travel (`0.0..=1.0`): where the
+/// pointer or the keys take it. An arrow key moves it by one of `count`
+/// steps, Page Up and Page Down by `page` of them.
+fn track(ui: &mut Ui, before: f32, look: &Look, count: f32, page: f32) -> (Response, f32) {
+    let size = match look.axis {
+        Axis::Vertical => vec2(WIDTH, look.length),
+        Axis::Horizontal => vec2(look.length, WIDTH),
+    };
+    let (rect, r) = ui.allocate_exact_size(size, look.sense);
     let mut v = before;
-    let travel = Travel::new(rect, axis);
+    let travel = Travel::new(rect, look.axis);
     // A press on the cap grabs it where it is: the fader then moves by
     // the drag, never jumps; a press on the slot moves the cap there.
     let grab_id = r.id.with("grab");
@@ -79,48 +278,22 @@ pub fn fader(
                 },
             );
         });
-        let steps = ui.input(|i| {
+        let pressed = ui.input(|i| {
             let n = |k| i.num_presses(k) as f32;
             n(egui::Key::ArrowUp) + n(egui::Key::ArrowRight)
                 - n(egui::Key::ArrowDown)
                 - n(egui::Key::ArrowLeft)
-                + PAGE * (n(egui::Key::PageUp) - n(egui::Key::PageDown))
+                + page * (n(egui::Key::PageUp) - n(egui::Key::PageDown))
         });
-        if steps != 0.0 {
-            v = ((v * STEPS).round() + steps) / STEPS;
+        if pressed != 0.0 {
+            v = ((v * count).round() + pressed) / count;
         }
     }
     let v = v.clamp(0.0, 1.0);
-    if (v - before).abs() > f32::EPSILON {
-        *value = v;
-        r.mark_changed();
-    }
-    let shown = f64::from((v * STEPS).round());
-    r.widget_info(|| egui::WidgetInfo::slider(true, shown, name));
     if ui.is_rect_visible(rect) {
-        paint(ui, &travel, v, marked, r.has_focus());
+        paint(ui, &travel, v, look.marked, r.has_focus());
     }
-    if r.hovered() || r.dragged() {
-        r = r.on_hover_text_at_pointer(format!("{shown}"));
-    }
-    r
-}
-
-/// A fader over `0..=127`, as [`fader`].
-pub fn fader_u8(
-    ui: &mut Ui,
-    value: &mut u8,
-    axis: Axis,
-    length: f32,
-    marked: bool,
-    name: &str,
-) -> Response {
-    let mut v = f32::from((*value).min(127)) / STEPS;
-    let r = fader(ui, &mut v, axis, length, marked, name);
-    if r.changed() {
-        *value = (v * STEPS).round().clamp(0.0, STEPS) as u8;
-    }
-    r
+    (r, v)
 }
 
 /// Where the cap's centre runs: from `low` (silent) to `high` (full).

@@ -105,7 +105,10 @@ strip display of its name and value under the fader: Right 1, Right 2
 and Left (ON/OFF under the last two), the eight style parts with M and
 S (`ToggleMute`, `ToggleSolo`) or the song's channels, and the
 keyboard, style and master volumes with `format::db`. The panels the
-parts open (FX, organ, arpeggiator) are drawn by `parts::panels`. Panel
+parts open (FX, organ, arpeggiator) are drawn by `parts::panels`. Every
+value set by sliding, in the panels, the settings, the song position and
+the style editor, uses the same fader (`fader::Ranged`: any range and step,
+with its number to type); clippy refuses egui's own `Slider`. Panel
 keys (`ui/key.rs`) light only where they show a state
 (`widgets::button`; a key that only acts is `widgets::action` or
 `icon_action`); a key given a width shrinks its text to fit. The
@@ -144,7 +147,7 @@ next"), which the tests query.
 central area when the gear button is pressed: one module per tab (Audio,
 MIDI, Controls, Arranger, Sound, Library, Interface), each a function of the frame and a
 `SettingsState`. A change is a `SetConfig` built by `edit_config` from the
-snapshot's copy (sliders and drag values send once per gesture), or the
+snapshot's copy (faders and drag values send once per gesture), or the
 tab's own command: `RestartAudio` after a host or device change (the
 `AudioOut` drops its stream, hands the choice to `Device::configure`,
 forgets a refused rate and reopens), the **Controls** tab's

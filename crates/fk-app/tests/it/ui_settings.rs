@@ -737,3 +737,36 @@ fn r83_the_late_chord_is_set_in_arranger_settings() {
     assert_eq!(sent.len(), 1);
     assert_ne!(sent[0].arranger.late_chord_ms, 80);
 }
+
+#[test]
+fn settings_use_the_desk_faders() {
+    use egui::accesskit::Role;
+    let (mut h, fake) = harness();
+    open(&mut h, "Interface");
+    for name in ["Interface scale", "Lyrics size on stage", "Live staff bars"] {
+        let rect = h.get_by_role_and_label(Role::Slider, name).rect();
+        assert_eq!(rect.height(), 28.0, "{name}");
+    }
+    // One step per arrow key.
+    h.get_by_role_and_label(Role::Slider, "Lyrics size on stage")
+        .focus();
+    h.run_steps(1);
+    let before = Config::default().ui.lyrics_scale;
+    h.key_press(egui::Key::ArrowRight);
+    h.run_steps(2);
+    let sent = configs(&fake);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(sent[0].ui.lyrics_scale, before + 0.25);
+    // A press on the slot, held still, sends once, when let go.
+    let rect = h
+        .get_by_role_and_label(Role::Slider, "Live staff bars")
+        .rect();
+    h.drag_at(rect.right_center() - egui::vec2(2.0, 0.0));
+    h.run_steps(3);
+    assert_eq!(configs(&fake).len(), 1);
+    h.drop_at(rect.right_center() - egui::vec2(2.0, 0.0));
+    h.run_steps(2);
+    let sent = configs(&fake);
+    assert_eq!(sent.len(), 2, "{sent:?}");
+    assert_eq!(sent[1].score.live_bars, 16);
+}

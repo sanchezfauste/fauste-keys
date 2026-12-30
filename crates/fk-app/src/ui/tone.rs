@@ -1,13 +1,14 @@
 //! A keyboard part's drawbar organ and arpeggiator panels (Phase 7 design
 //! §7.3).
 
-use egui::{RichText, Slider, Ui, vec2};
+use egui::{RichText, Ui, vec2};
 use fk_engine::conductor::Command;
 use fk_model::arpeggio::{ArpPattern, ArpRate, ArpSettings};
 use fk_model::organ::{DRAWBAR_MAX, Decay, FOOTAGES, Harmonic, OrganSettings, Scanner};
 use fk_model::zones::KeyboardPart;
 
 use super::app::Frame;
+use super::fader::Ranged;
 use super::fonts;
 use super::parts::{part_index, part_key};
 use super::widgets::{Look, button, caption};
@@ -44,10 +45,7 @@ fn int_slider(
     range: std::ops::RangeInclusive<u8>,
     name: &str,
 ) -> bool {
-    let r = ui.add(Slider::new(value, range).show_value(true));
-    let v = f64::from(*value);
-    r.widget_info(|| egui::WidgetInfo::slider(true, v, name));
-    r.changed()
+    Ranged::new(name, range, 1.0).show(ui, value).changed()
 }
 
 /// The organ panel of `part`; returns whether it stays open. `pick`
@@ -80,14 +78,13 @@ pub fn organ_panel(
                         continue;
                     };
                     ui.vertical(|ui| {
-                        ui.label(RichText::new(*foot).font(fonts::regular(11.0)));
-                        let r = ui.add(
-                            Slider::new(level, 0..=DRAWBAR_MAX)
-                                .vertical()
-                                .show_value(true),
+                        ui.add_sized(
+                            [28.0, 14.0],
+                            egui::Label::new(RichText::new(*foot).font(fonts::regular(11.0))),
                         );
-                        let v = f64::from(*level);
-                        r.widget_info(|| egui::WidgetInfo::slider(true, v, *foot));
+                        Ranged::new(foot, 0..=DRAWBAR_MAX, 1.0)
+                            .vertical()
+                            .show(ui, level);
                     });
                 }
             });
