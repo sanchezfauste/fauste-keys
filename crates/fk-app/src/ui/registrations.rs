@@ -14,6 +14,9 @@ use super::widgets::{Look, action, button, caption, edit_config, two_line_key};
 pub struct RegistrationBar {
     /// The slot being stored and the name typed so far.
     naming: Option<(usize, String)>,
+    /// The chord loop goes in with it (R80).
+    /// As the tick was set; `None` until it is touched.
+    chord_loop: Option<bool>,
     focus_name: bool,
 }
 
@@ -38,6 +41,7 @@ impl RegistrationBar {
             |s| s.name.clone(),
         );
         self.naming = Some((slot, name));
+        self.chord_loop = None;
         self.focus_name = true;
     }
 
@@ -201,6 +205,14 @@ impl RegistrationBar {
         };
         let t = f.t;
         let mut done: Option<bool> = None;
+        // What is stored there now: over the same loop, it stays (R80).
+        let bank = f.snap.banks.get(f.snap.bank);
+        let there = bank.and_then(|b| b.slots.get(*slot)?.as_ref());
+        let info = f.snap.chord_loop.as_ref();
+        let mut keeps = info.is_some_and(|l| {
+            self.chord_loop
+                .unwrap_or_else(|| l.stores(f.loop_view().looping, there))
+        });
         let modal = egui::Modal::new(egui::Id::unique("registration-name")).show(ctx, |ui| {
             ui.set_width(320.0);
             let label = ui.label(t.tr("registration-name"));
@@ -209,6 +221,12 @@ impl RegistrationBar {
                 .labelled_by(label.id);
             if std::mem::take(&mut self.focus_name) {
                 r.request_focus();
+            }
+            if let Some(l) = info {
+                let text = t.tr_args("registration-chord-loop", &[("bars", l.chords.bars.into())]);
+                if ui.checkbox(&mut keeps, text).changed() {
+                    self.chord_loop = Some(keeps);
+                }
             }
             let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             ui.horizontal(|ui| {
@@ -226,7 +244,11 @@ impl RegistrationBar {
         match done {
             Some(true) => {
                 let name = name.trim().to_owned();
-                f.send(Command::StoreRegistration { slot: *slot, name });
+                f.send(Command::StoreRegistration {
+                    slot: *slot,
+                    name,
+                    chord_loop: keeps,
+                });
                 self.naming = None;
             }
             Some(false) => self.cancel(f),

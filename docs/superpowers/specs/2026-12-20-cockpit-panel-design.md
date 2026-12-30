@@ -55,7 +55,8 @@ display), the **cockpit**.
   bank ◀ ▶ +, STORE, FREEZE; PAD 1–4 and their stop; the setlist ◀ ▶
   and SETLISTS….
 - **Control strip under them:** a transport block (ACMP, SYNC START,
-  SYNC STOP, HARMONY; a large START/STOP; TEMPO − TAP +; TRANSPOSE − +)
+  SYNC STOP, HARMONY; a large START/STOP; TEMPO − TAP +; TRANSPOSE − +;
+  REC CHORDS, CHORD LOOP, SECTION)
   and a **fader bank** across the rest of the width: Right 1, Right 2,
   Left | the eight style parts | KBD, STYLE, MAIN. Every fader has the
   same length, the same column width and gap, and a small **strip

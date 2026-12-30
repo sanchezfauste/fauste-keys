@@ -354,6 +354,7 @@ fn banks_are_loaded_and_saved() {
     assert!(s.handle.send(Command::StoreRegistration {
         slot: 2,
         name: "Ballad".to_owned(),
+        chord_loop: false,
     }));
     let dir_path = s.paths.registrations_dir();
     assert!(until(|| {

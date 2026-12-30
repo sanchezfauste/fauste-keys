@@ -83,6 +83,12 @@ pub enum ControlAction {
     StyleVolume(u8),
     /// The volume of song channel 0–15, an override of the song's (R69).
     SongVolume(u8),
+    /// *Record chords*: records the chords played into a loop (R75).
+    ChordRecord,
+    /// The chord loop on or off (R77).
+    ChordLoop,
+    /// The playing section from its start (R79).
+    RestartSection,
 }
 
 /// The state the toggles and steps start from.
@@ -150,7 +156,10 @@ impl ControlAction {
             | Self::Drawbar(_)
             | Self::PartVolume(_)
             | Self::StyleVolume(_)
-            | Self::SongVolume(_) => return None,
+            | Self::SongVolume(_)
+            | Self::ChordRecord
+            | Self::ChordLoop => return None,
+            Self::RestartSection => Request::RestartSection,
             Self::TempoUp => Request::SetTempo(
                 s.tempo
                     .saturating_add(TEMPO_STEP)

@@ -49,6 +49,11 @@ pub(crate) struct KeyNews {
 pub(crate) struct Keyboard {
     router: KeyboardRouter,
     pub zones: ZoneSettings,
+    /// The chord loop plays: the keys leave the chord alone (R78).
+    pub chord_locked: bool,
+    /// The chord loop changed the chord: [`Self::tick`] voices the harmony
+    /// of the keys just pressed again.
+    revoice_due: bool,
     /// Octave shift per part (R3), −2..=2.
     octave: [i8; 4],
     input_transpose: i8,
@@ -95,6 +100,8 @@ impl Keyboard {
         Keyboard {
             router: KeyboardRouter::default(),
             zones: ZoneSettings::new(arranger.split_point),
+            chord_locked: false,
+            revoice_due: false,
             octave: [0; 4],
             input_transpose,
             sounding: [[NONE; 128]; 4],
@@ -206,6 +213,14 @@ impl Keyboard {
     pub fn set_chord(&mut self, c: Option<Chord>) -> bool {
         let changed = self.chord != c;
         self.chord = c;
+        changed
+    }
+
+    /// The chord loop changed the chord, in the middle of a pass; whether
+    /// it did. Harmony follows on the next pass.
+    pub fn follow_loop(&mut self, c: Option<Chord>) -> bool {
+        let changed = self.set_chord(c);
+        self.revoice_due |= changed;
         changed
     }
 
@@ -559,7 +574,7 @@ impl Keyboard {
                 return news;
             }
             news.chord_zone_released = true;
-            if !ctx.arranger.left_hold && self.chord.take().is_some() {
+            if !ctx.arranger.left_hold && !self.chord_locked && self.chord.take().is_some() {
                 news.chord_changed = true;
             }
             return news;
@@ -591,6 +606,9 @@ impl Keyboard {
     pub fn tick(&mut self, frames: u32, ctx: &mut Context<'_>) -> KeyNews {
         self.echo_repeats(frames, ctx);
         self.arpeggiate(frames, ctx);
+        if std::mem::take(&mut self.revoice_due) {
+            self.revoice(0, ctx);
+        }
         for m in &mut self.melody {
             m.1 = m.1.saturating_add(frames);
         }
@@ -626,7 +644,7 @@ impl Keyboard {
     /// `c`, read from the keys, becomes the chord; `true` when it changed.
     fn take_chord(&mut self, c: Chord, ctx: &Context<'_>) -> bool {
         let c = c.transposed(ctx.transpose);
-        if self.chord == Some(c) {
+        if self.chord_locked || self.chord == Some(c) {
             return false;
         }
         self.chord = Some(c);

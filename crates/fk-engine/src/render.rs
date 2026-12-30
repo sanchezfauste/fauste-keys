@@ -7,7 +7,8 @@ use std::time::Instant;
 use fk_backends::AudioCallback;
 use fk_midi::MidiMessage;
 use fk_model::chord::Chord;
-use fk_model::config::{ArrangerConfig, Config};
+use fk_model::chord_loop::{ChordLooper, LoopLight};
+use fk_model::config::{ArrangerConfig, ChordLoopConfig, Config};
 use fk_model::section::{Section, SectionSet};
 use fk_model::touch::VelocityCurve;
 use fk_model::transport::{Action, Request, Transport};
@@ -19,8 +20,8 @@ use crate::command::{Garbage, InputEvent, LoggedEvent, RenderCommand, RenderEven
 use crate::keyboard::{self, Context, KeyNews, Keyboard};
 use crate::output::Output;
 use crate::parts::{FIRST_CHANNEL, Feel};
-use crate::sequencer::Sequencer;
-use crate::snapshot::TransportView;
+use crate::sequencer::{Chords, Sequencer};
+use crate::snapshot::{LoopView, TransportView};
 use crate::song::{SongSequencer, SongState};
 use crate::stream::StreamReader;
 use crate::telemetry::{Telemetry, set};
@@ -69,6 +70,7 @@ pub struct RenderSettings {
     pub voice: fk_synth::fx::VoiceSettings,
     /// Keys each arpeggiator holds (Phase 7).
     pub arp_notes: usize,
+    pub chord_loop: ChordLoopConfig,
 }
 
 impl RenderSettings {
@@ -94,6 +96,7 @@ impl RenderSettings {
             midi_out_queue: cfg.midi_out.queue as usize,
             voice: fk_synth::fx::VoiceSettings::from(&cfg.mic),
             arp_notes: cfg.arpeggiator.max_notes as usize,
+            chord_loop: cfg.chord_loop,
         }
     }
 }
@@ -195,6 +198,9 @@ pub struct Render {
     touch: Box<VelocityCurve>,
     arranger: ArrangerConfig,
     keyboard: Keyboard,
+    looper: ChordLooper,
+    /// The number of the last loop loaded, for [`Garbage::RecordedLoop`].
+    loop_loads: u32,
     transport: Transport,
     plugin_deadline_ratio: f32,
     plugin_misses_to_drop: u32,
@@ -377,6 +383,8 @@ impl Render {
             touch: Box::new(s.touch.clone()),
             arranger: s.arranger.clone(),
             keyboard: Keyboard::new(&s.arranger, s.input_transpose, s.arp_notes),
+            looper: ChordLooper::new(s.chord_loop),
+            loop_loads: 0,
             transport: Transport::new(SectionSet::default(), DEFAULT_TEMPO, &s.arranger),
             plugin_deadline_ratio: s.plugin_deadline_ratio.clamp(0.0, 1.0),
             plugin_misses_to_drop: s.plugin_misses_to_drop.max(1),
@@ -460,8 +468,14 @@ impl Render {
             mutes: self.transport.silenced(),
             accompaniment: self.transport.accompaniment(),
         };
+        let mut chords = Chords {
+            looper: &mut self.looper,
+            keyboard: &mut self.keyboard,
+        };
         self.sequencer
-            .advance(len, feel, &mut self.transport, &mut self.out);
+            .advance(len, feel, &mut self.transport, &mut chords, &mut self.out);
+        self.sync_zones();
+        self.send_loops();
         self.sequencer.tidy(&mut self.out);
         self.song
             .advance(len, self.transport.transpose(), &mut self.out);
@@ -574,6 +588,8 @@ impl Render {
             // The tap it replaces, if any.
             RenderCommand::Record(_) => (1, false),
             RenderCommand::SetMicInput(_) => (1, false),
+            RenderCommand::LoadChordLoop(..) => (0, self.looper.has_unsent()),
+            RenderCommand::SetLoopBlank(_) => (1, self.looper.has_unsent()),
             _ => (0, false),
         }
     }
@@ -656,6 +672,24 @@ impl Render {
                 self.out.discard(Garbage::Touch(old));
             }
             RenderCommand::SetArranger(a) => self.arranger = a,
+            RenderCommand::ChordLoop(r) => {
+                self.looper.request(r);
+                self.sync_zones();
+            }
+            RenderCommand::LoadChordLoop(l, n) => {
+                self.looper.load(l);
+                self.loop_loads = n;
+            }
+            RenderCommand::SetLoopBlank(l) => {
+                if let Some(old) = self.looper.set_blank(l) {
+                    self.out.discard(Garbage::ChordLoop(old));
+                }
+            }
+            RenderCommand::SetLoopConfig(c) => self.looper.set_config(c),
+            RenderCommand::SuspendLoop(on) => {
+                self.looper.suspend(on);
+                self.sync_zones();
+            }
             RenderCommand::Record(tap) => self.out.set_tap(tap),
             RenderCommand::SetEditorTap(part) => {
                 // Keys still held on the old part end there.
@@ -716,7 +750,7 @@ impl Render {
                     let action = self
                         .transport
                         .request(Request::StopNow, fraction, &self.arranger);
-                    self.sequencer.act(action, 0, &mut self.out);
+                    self.act(action);
                 }
                 self.song.request(r, &mut self.out);
             }
@@ -752,7 +786,7 @@ impl Render {
                 let fraction = self.sequencer.bar_fraction();
                 let was_running = self.transport.running();
                 let action = self.transport.request(r, fraction, &self.arranger);
-                self.sequencer.act(action, 0, &mut self.out);
+                self.act(action);
                 if !was_running && self.transport.running() {
                     // The style and the song never play together.
                     self.song.pause(0, &mut self.out);
@@ -866,15 +900,86 @@ impl Render {
         let n = self.keyboard.tick(len as u32, &mut ctx);
         if n.chord_changed {
             self.chord_news(0);
+            self.record_chord();
         }
         if !self.song.playing() {
             self.transport_news(n);
         }
     }
 
-    /// The zones follow the transport's accompaniment switch (R2).
+    /// The zones follow the transport's accompaniment switch (R2); while
+    /// the chord loop plays the left hand is free (R78).
     fn sync_zones(&mut self) {
-        self.keyboard.zones.accompaniment = self.transport.accompaniment();
+        let looping = self.looper.is_playing();
+        self.keyboard.chord_locked = looping;
+        self.keyboard.zones.accompaniment = self.transport.accompaniment() && !looping;
+    }
+
+    /// Carries out what the transport decided now; the chord loop follows.
+    fn act(&mut self, action: Action) {
+        let fraction = self.sequencer.bar_fraction();
+        self.sequencer.act(action, 0, &mut self.out);
+        let chord = self.played_chord();
+        match action {
+            Action::Start(s) => self.looper.started(s, chord),
+            Action::Stop => self.looper.stopped(),
+            Action::Restart => {
+                if let Some((s, ..)) = self.sequencer.tick() {
+                    self.looper.restarted(s, fraction, chord);
+                }
+            }
+            Action::None | Action::Enter { .. } => return,
+        }
+        self.sync_zones();
+    }
+
+    /// The chord sounding, before the transpose.
+    fn played_chord(&mut self) -> Option<Chord> {
+        let chords = Chords {
+            looper: &mut self.looper,
+            keyboard: &mut self.keyboard,
+        };
+        chords.sounding(self.transport.transpose())
+    }
+
+    /// The keys gave a chord: a recording keeps it (R76).
+    fn record_chord(&mut self) {
+        if let Some(c) = self.played_chord() {
+            let (at, bar) = self.sequencer.loop_position();
+            self.looper.struck(c, at, bar);
+        }
+    }
+
+    /// Sends away the loops replaced and the one just recorded, while
+    /// there is room.
+    fn send_loops(&mut self) {
+        while self.out.garbage_room() > 0 {
+            if let Some(l) = self.looper.take_gone() {
+                self.out.discard(Garbage::ChordLoop(l));
+            } else if let Some(l) = self.looper.take_recorded() {
+                self.out.discard(Garbage::RecordedLoop(l, self.loop_loads));
+            } else {
+                break;
+            }
+        }
+    }
+
+    /// The chord loop for the screen.
+    fn loop_view(&self) -> LoopView {
+        let (at, bar_len) = self.sequencer.loop_position();
+        let (recording, looping) = (self.looper.recording(), self.looper.looping());
+        let on = [recording, looping].contains(&LoopLight::On);
+        LoopView {
+            recording,
+            looping,
+            bar: if on { self.looper.bar() + 1 } else { 0 },
+            bars: self.looper.bars(),
+            next: chord_code(
+                self.looper
+                    .next_chord(at, bar_len)
+                    .map(|c| c.transposed(self.transport.transpose())),
+            ),
+        }
     }
 
     /// Step 2: live input, each event at the start of the pass.
@@ -918,6 +1023,7 @@ impl Render {
             let n = self.keyboard.input(e.message, 0, &mut ctx);
             if n.chord_changed {
                 self.chord_news(0);
+                self.record_chord();
             }
             // While a song plays, keys never start the style (R34).
             if !self.song.playing() {
@@ -929,7 +1035,8 @@ impl Render {
     /// What the keys mean for the transport (R15, R18).
     fn transport_news(&mut self, n: KeyNews) {
         let mut actions = [Action::None; 3];
-        if n.chord_zone_released {
+        // While the loop plays, letting go stops nothing (R78).
+        if n.chord_zone_released && !self.looper.is_playing() {
             actions[0] = self.transport.chord_zone_released();
         }
         if n.chord_zone_pressed {
@@ -939,7 +1046,7 @@ impl Render {
             actions[2] = self.transport.key_pressed();
         }
         for a in actions {
-            self.sequencer.act(a, 0, &mut self.out);
+            self.act(a);
         }
     }
 
@@ -956,6 +1063,7 @@ impl Render {
         set::retire_overflows(t, self.out.synth.retire_overflows());
         set::chord(t, chord_code(self.keyboard.chord()));
         set::tempo(t, self.transport.tempo());
+        set::chord_loop(t, self.loop_view().bits());
         set::pads(t, self.pads.bits());
         set::record_dropped(t, c.record_dropped);
         set::midi_out_dropped(t, c.midi_out_dropped);

@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use fk_midi::MidiMessage;
 use fk_model::chord::Chord;
+use fk_model::chord_loop::{ChordLooper, LOOP_TPQ};
 use fk_model::config::ArrangerConfig;
 use fk_model::section::Section;
 use fk_model::transport::{Action, BarLine, Transport};
@@ -14,6 +15,7 @@ use fk_style::{SectionData, Style, StyleEvent, StyleEventKind};
 
 use crate::ACCOMPANIMENT;
 use crate::command::{Garbage, RenderEvent};
+use crate::keyboard::Keyboard;
 use crate::output::Output;
 use crate::parts::{FIRST_CHANNEL, Feel, PARTS, Sounding, is_rhythm};
 
@@ -31,6 +33,20 @@ struct Playing {
     len: f64,
     /// Times the section came round to its start.
     laps: u32,
+}
+
+/// The chord the accompaniment follows, and the loop that may play it.
+pub(crate) struct Chords<'a> {
+    pub looper: &'a mut ChordLooper,
+    pub keyboard: &'a mut Keyboard,
+}
+
+impl Chords<'_> {
+    /// The chord sounding, before the transpose.
+    pub fn sounding(&self, transpose: i8) -> Option<Chord> {
+        let back = transpose.saturating_neg();
+        self.keyboard.chord().map(|c| c.transposed(back))
+    }
 }
 
 pub(crate) struct Sequencer {
@@ -286,6 +302,7 @@ impl Sequencer {
                 self.begin(s, 0.0, 0.0, out);
             }
             Action::Stop => self.stop(frame, out),
+            Action::Restart => self.restart(frame, out),
             Action::Enter {
                 section,
                 bar_fraction,
@@ -328,6 +345,50 @@ impl Sequencer {
         out.event(RenderEvent::SectionChanged(Some(section)));
     }
 
+    /// The playing section from its first tick (R79).
+    fn restart(&mut self, frame: usize, out: &mut Output) {
+        self.sounding.release_all(frame, out);
+        if let Some(p) = &mut self.playing {
+            p.pos = 0.0;
+            p.next = 0;
+            // The style editor's times go on growing.
+            p.laps = p.laps.wrapping_add(1);
+        }
+    }
+
+    /// Where in its bar the section is and how long the bar lasts, as the
+    /// chord loop counts them.
+    pub fn loop_position(&self) -> (u32, u32) {
+        let (Some(p), Some(style)) = (self.playing, self.style.as_deref()) else {
+            return (0, 4 * LOOP_TPQ);
+        };
+        let (bar, unit) = (bar_ticks(style), loop_ticks(style));
+        // A millionth absorbs the rounding of summed ticks, so a chord's
+        // own position reads as reached.
+        let at = (p.pos % bar) / unit + 1e-6;
+        (at.max(0.0) as u32, (bar / unit).round() as u32)
+    }
+
+    /// The loop's chord at this position, if it differs (R77): the
+    /// sounding accompaniment follows it.
+    fn follow_loop(
+        &mut self,
+        chords: &mut Chords<'_>,
+        transpose: i8,
+        frame: usize,
+        out: &mut Output,
+    ) {
+        let (at, bar) = self.loop_position();
+        let Some(c) = chords.looper.chord_at(at, bar) else {
+            return;
+        };
+        let c = Some(c.transposed(transpose));
+        if chords.keyboard.follow_loop(c) {
+            out.event(RenderEvent::ChordChanged(c));
+            self.chord_changed(c, frame, out);
+        }
+    }
+
     fn stop(&mut self, frame: usize, out: &mut Output) {
         self.sounding.release_all(frame, out);
         let was = self.playing.take().is_some();
@@ -339,19 +400,46 @@ impl Sequencer {
     }
 
     /// Plays `len` frames of the running section at the transport's tempo.
-    pub fn advance(&mut self, len: usize, feel: Feel, t: &mut Transport, out: &mut Output) {
+    /// The chord loop changes the chord on its frame.
+    pub fn advance(
+        &mut self,
+        len: usize,
+        mut feel: Feel,
+        t: &mut Transport,
+        chords: &mut Chords<'_>,
+        out: &mut Output,
+    ) {
         let mut f = 0;
         while f < len {
+            if t.accompaniment() {
+                self.follow_loop(chords, t.transpose(), f, out);
+            }
+            feel.chord = chords.keyboard.chord();
+            let (at, loop_bar) = self.loop_position();
+            let change = chords.looper.next_change(at, loop_bar);
             let (Some(p), Some(style)) = (self.playing, self.style.as_deref()) else {
                 return;
             };
             let bar = bar_ticks(style);
             let tpf = f64::from(t.tempo()) / 6000.0 * f64::from(style.ticks_per_quarter.max(1))
                 / self.rate;
-            let boundary = ((p.pos / bar).floor() + 1.0) * bar;
+            let start = (p.pos / bar).floor() * bar;
+            let boundary = start + bar;
             let to_bar = ((boundary - p.pos) / tpf).ceil().max(1.0);
             let left = len - f;
             let data = p.data.and_then(|i| style.sections.get(i));
+            if let Some(change) = change {
+                let until = start + f64::from(change) * loop_ticks(style);
+                let frames = ((until - p.pos) / tpf).ceil().max(1.0);
+                if frames <= left as f64 && frames < to_bar {
+                    let mut p = p;
+                    walk(data, &mut p, until, (f, tpf), feel, &mut self.sounding, out);
+                    p.pos = (p.pos + frames * tpf).max(until);
+                    f += frames as usize;
+                    self.playing = Some(p);
+                    continue;
+                }
+            }
             if to_bar > left as f64 {
                 let end = p.pos + left as f64 * tpf;
                 let mut p = p;
@@ -376,18 +464,33 @@ impl Sequencer {
             p.pos = (p.pos + to_bar as f64 * tpf).max(boundary);
             f += to_bar;
             self.playing = Some(p);
-            self.bar_line(boundary, f, t, out);
+            self.bar_line(boundary, f, t, chords, out);
         }
     }
 
     /// The position crossed the bar line at `boundary` ticks, at `frame`.
-    fn bar_line(&mut self, boundary: f64, frame: usize, t: &mut Transport, out: &mut Output) {
+    fn bar_line(
+        &mut self,
+        boundary: f64,
+        frame: usize,
+        t: &mut Transport,
+        chords: &mut Chords<'_>,
+        out: &mut Output,
+    ) {
         let Some(mut p) = self.playing else {
             return;
         };
         let ended = boundary >= p.len - 0.5;
         let past = (p.pos - boundary).max(0.0);
-        match t.bar_line(ended) {
+        let decided = t.bar_line(ended);
+        let section = match decided {
+            BarLine::Continue => Some(p.section),
+            BarLine::Switch(s) => Some(s),
+            BarLine::Stop => None,
+        };
+        let sounding = chords.sounding(t.transpose());
+        chords.looper.bar_line(section, sounding);
+        match decided {
             BarLine::Continue => {
                 if ended {
                     p.pos = past;
@@ -529,6 +632,11 @@ fn bar_ticks(style: &Style) -> f64 {
     let (num, den) = style.time_signature;
     let q = f64::from(style.ticks_per_quarter.max(1));
     (q * 4.0 * f64::from(num.max(1)) / f64::from(den.max(1))).max(1.0)
+}
+
+/// The style's ticks in one unit of the chord loop.
+fn loop_ticks(style: &Style) -> f64 {
+    f64::from(style.ticks_per_quarter.max(1)) / f64::from(LOOP_TPQ)
 }
 
 fn beat_ticks(style: &Style) -> f64 {

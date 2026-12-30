@@ -53,6 +53,10 @@ The user guide is in English, with an AI translation into Español.
   stop, tap tempo, transpose, and a mixer: every style part muted, soloed
   or set with its own fader, remembered per style. See
   [getting started](docs/user/getting-started.md#playing).
+- **Chord loop:** record the chords of a tune over the style, let them go
+  round while both hands play, and keep them in a registration; a key takes
+  the section back to its first beat. See
+  [the chord loop](docs/user/getting-started.md#the-chord-loop).
 - **Keyboard parts:** Right 1, Right 2, Right 3 and Left, each with its
   own sound (stepped through with arrows while you play), volume,
   octave and insert effect (rotary speaker, amp,

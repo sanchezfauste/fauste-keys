@@ -6,6 +6,8 @@ use egui::{RichText, Ui, vec2};
 
 use fk_engine::conductor::Command;
 use fk_engine::snapshot::AppSnapshot;
+use fk_engine::snapshot::LoopView;
+use fk_model::chord_loop::LoopLight;
 
 use super::controller::Controller;
 use super::keyboard::KeyboardView;
@@ -27,6 +29,11 @@ pub(crate) struct Frame<'a> {
 }
 
 impl Frame<'_> {
+    /// The chord loop as the render plays it now.
+    pub fn loop_view(&self) -> LoopView {
+        LoopView::from_bits(self.c.telemetry().chord_loop())
+    }
+
     pub fn send(&self, cmd: Command) {
         if !self.c.send(cmd) {
             tracing::warn!("the conductor refused a command from the interface");
@@ -320,7 +327,10 @@ impl AppUi {
             f.t.tr("keyboard-pitch-wheel"),
         );
         let zones = f.snap.zones;
-        let chord_zone = zones.accompaniment && f.snap.transport.accompaniment;
+        // The keys give no chords while the loop plays (R78).
+        let chord_zone = zones.accompaniment
+            && f.snap.transport.accompaniment
+            && f.loop_view().looping != LoopLight::On;
         let controller = f.c;
         let mut play = |m| controller.play(m);
         let mut child = ui.new_child(

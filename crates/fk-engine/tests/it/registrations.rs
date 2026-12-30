@@ -90,6 +90,7 @@ fn store(rig: &mut Rig, slot: usize, name: &str) {
     rig.send(Command::StoreRegistration {
         slot,
         name: name.to_owned(),
+        chord_loop: false,
     });
     rig.tick(10);
 }
