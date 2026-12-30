@@ -18,7 +18,7 @@ use fk_engine::{SongRequest, SongState};
 use fk_model::config::Config;
 use fk_model::score::ScoreNote;
 
-use crate::fake::{FakeController, harness};
+use crate::fake::{FakeController, harness, harness_sized, settle};
 
 const Q: u64 = 480;
 
@@ -177,4 +177,72 @@ fn r58_the_live_staff_shows_with_the_chord_above() {
     set::keys_low(&fake.telemetry, 0);
     set::keys_high(&fake.telemetry, 0);
     h.run_steps(3);
+}
+
+/// Every staff is whole, with its clefs and stems, above the keyboard: the
+/// view's last row ends before the keyboard starts, and a bar's height is
+/// its staff's, not what a scroll area left of it.
+#[test]
+fn the_score_is_never_cut() {
+    let grand = || {
+        let mut s = four_bars();
+        s.channels[3] = quarters(48, 2);
+        s.channels[3].extend(quarters(72, 4).into_iter().skip(8));
+        s
+    };
+    for (w, height) in [
+        (960.0, 640.0),
+        (1280.0, 800.0),
+        (1920.0, 1040.0),
+        (2560.0, 1560.0),
+    ] {
+        for (what, score, least) in [("treble", four_bars(), 9.0), ("grand", grand(), 18.0)] {
+            for live in [false, true] {
+                let window = egui::vec2(w, height);
+                let (mut h, fake) = harness_sized("en-US", window);
+                with_song(&fake, Some(score.clone()), true);
+                fake.set(|s| {
+                    let mut c = (*s.config).clone();
+                    c.score.show_live = live;
+                    s.config = Arc::new(c);
+                });
+                settle(&mut h, window);
+                let case = format!("{what} at {w} x {height}, live staff {live}");
+                let bar = h.get_by_label("Bar 1").rect();
+                let head = h
+                    .get_by_role_and_label(egui::accesskit::Role::ComboBox, "Score channel")
+                    .rect();
+                let board = h.get_by_label("On-screen keyboard").rect();
+                assert!(bar.top() >= head.bottom(), "{case}: {bar:?} over {head:?}");
+                assert!(
+                    bar.bottom() <= board.top(),
+                    "{case}: {bar:?} over {board:?}"
+                );
+                assert!(bar.height() >= least * 5.0, "{case}: too small, {bar:?}");
+            }
+        }
+    }
+}
+
+/// A bar with more notes than a line has room for stays inside the line.
+#[test]
+fn a_crowded_bar_keeps_to_the_window() {
+    let (mut h, fake) = harness();
+    let mut score = four_bars();
+    score.channels[3] = (0..128u64)
+        .map(|i| ScoreNote {
+            start: i * Q / 8,
+            end: (i + 1) * Q / 8,
+            key: 72,
+        })
+        .collect();
+    with_song(&fake, Some(score), true);
+    fake.set(|s| {
+        let mut c = (*s.config).clone();
+        c.score.quantum = fk_model::config::Quantum::ThirtySecond;
+        s.config = Arc::new(c);
+    });
+    h.run_steps(4);
+    let bar = h.get_by_label("Bar 1").rect();
+    assert!(bar.right() <= 1280.0, "{bar:?}");
 }

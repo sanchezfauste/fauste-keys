@@ -79,7 +79,7 @@ fn run() -> Result<(), String> {
         // Matches the desktop entry, so the window gets its icon and name.
         .with_app_id(APP_ID)
         .with_inner_size([1280.0, 800.0])
-        .with_min_inner_size([960.0, 640.0]);
+        .with_min_inner_size(fk_app::ui::app::MIN_WINDOW);
     if let Some(icon) = cli::window_icon() {
         viewport = viewport.with_icon(icon);
     }

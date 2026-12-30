@@ -209,7 +209,8 @@ Pedals, controls and computer keys are set in **Controls**.
 - **Language**: the system's, or one of the translations. The screen
   changes at once.
 - **Interface scale**: larger or smaller text and controls, from 0.5 to
-  3.
+  3. Everything already grows with a large or full-screen window; this
+  makes it larger or smaller than that.
 - **Stage mode (full screen)**: the stage view (see
   [setlists and stage mode](setlists.md)); also F11.
 - **Lyrics size on stage**: how large a song's lyrics show on the stage

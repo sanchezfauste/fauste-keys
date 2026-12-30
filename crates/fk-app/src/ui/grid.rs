@@ -22,8 +22,10 @@ pub(crate) const LABEL_W: f32 = 110.0;
 pub(crate) const ROW_H: f32 = 14.0;
 /// Keys shown at once.
 pub(crate) const ROWS: u8 = 25;
-/// Points a quarter note takes at zoom 1.
+/// Points a quarter note takes at zoom 1 in a view `DESIGN_W` points wide,
+/// the least it takes.
 const QUARTER: f32 = 48.0;
+const DESIGN_W: f32 = 1248.0;
 /// The points at a note's end that resize it.
 const EDGE: f32 = 5.0;
 const VELOCITY: u8 = 100;
@@ -202,7 +204,9 @@ pub(crate) fn show(ui: &mut Ui, f: &Frame<'_>, st: &mut GridState, g: &GridPart<
             ui.label(name);
         }
     });
-    let px = QUARTER * st.zoom / tpq;
+    // Wider in a window wider than the design's.
+    let quarter = QUARTER * (ui.available_width() / DESIGN_W).max(1.0);
+    let px = quarter * st.zoom / tpq;
     let width = LABEL_W + g.len as f32 * px;
     let label = t.tr_args("editor-grid", &[("part", Arg::from(g.name))]);
     egui::ScrollArea::horizontal()

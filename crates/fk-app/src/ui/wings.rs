@@ -13,15 +13,20 @@ use super::setlists::SetlistPanel;
 use super::widgets::{Look, action, button};
 use super::{fonts, theme};
 
-/// The wings' width.
-pub const WING_W: f32 = 292.0;
-/// The transport block's width: wider than the wing above it, as the
-/// fader bank beside it has room to spare.
-pub const TRANSPORT_W: f32 = 352.0;
+/// The wings' width in a panel `width` points wide: their share of it,
+/// never under what their keys need.
+pub fn wing_width(width: f32) -> f32 {
+    (width * 0.234).clamp(292.0, 400.0)
+}
+/// The transport block's width under a wing `wing` points wide, at most:
+/// wider than it, as the fader bank beside it has room to spare.
+pub fn transport_width(wing: f32) -> f32 {
+    wing * 1.2
+}
 /// A wing key's height: the room the wing leaves, shared by its rows,
-/// kept between these.
+/// kept between these (from 56 a key's text is the stage's large one).
 const KEY_MIN: f32 = 32.0;
-const KEY_MAX: f32 = 50.0;
+const KEY_MAX: f32 = 55.0;
 
 /// What a key of a wing asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,6 +116,13 @@ pub fn style_wing(ui: &mut Ui, f: &Frame<'_>, rect: Rect) -> Option<Ask> {
     // The library keys, intros and endings, mains, fills, break, presets;
     // four captions.
     let key_h = key_height(rect.height(), 6.0, 4.0 * (CAPTION_H + CAPTION_GAP), gap);
+    // The song's keys are fewer: a caption, the title, the seek bar and
+    // four rows, a little larger.
+    let key_h = if song {
+        ((rect.height() - 90.0) / 4.0 - gap).clamp(key_h, KEY_MAX)
+    } else {
+        key_h
+    };
     let mut ui = column(ui, rect, gap);
     let ask = library_keys(&mut ui, f, rect.width(), key_h);
     if song {
@@ -272,7 +284,7 @@ pub fn transport_block(ui: &mut Ui, f: &Frame<'_>, rect: Rect) {
     super::parts::well(ui, rect);
     let inner = rect.shrink2(vec2(12.0, 8.0));
     let gap = 6.0;
-    let key_h = ((inner.height() - 3.0 * gap) / 4.0).clamp(30.0, 46.0);
+    let key_h = ((inner.height() - 3.0 * gap) / 4.0).clamp(30.0, 55.0);
     let col = share(inner.width(), 4);
     let cell = |c: usize, row: usize, span: usize| {
         Rect::from_min_size(

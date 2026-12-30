@@ -391,8 +391,8 @@ mod cockpit {
         for (lang, case, size, setup) in cases {
             let (mut h, fake) = harness_sized(lang, size);
             setup(&fake);
-            h.run_steps(4);
-            assert_no_overlap(&h, size, case);
+            let seen = crate::fake::settle(&mut h, size);
+            assert_no_overlap(&h, seen, case);
         }
     }
 }
@@ -401,15 +401,67 @@ mod cockpit {
 fn the_beat_lights_keep_a_visible_width() {
     use fk_app::ui::display::light_row;
     // Room beside the bar: thirty points each, five apart.
-    let r = light_row(300.0, 300.0, 4);
+    let r = light_row(300.0, 300.0, 4, 1.0);
     assert!(!r.below && r.width == 30.0 && r.gap == 5.0, "{r:?}");
     // No room beside it: they go under it, across the field.
-    let r = light_row(28.0, 138.0, 4);
+    let r = light_row(28.0, 138.0, 4, 1.0);
     assert!(r.below && r.width == 30.0, "{r:?}");
     for (beside, below, n) in [(28.0, 138.0, 12), (10.0, 40.0, 12), (0.0, 60.0, 7)] {
-        let r = light_row(beside, below, n);
+        let r = light_row(beside, below, n, 1.0);
         let used = n as f32 * r.width + (n as f32 - 1.0) * r.gap;
         assert!(r.width >= 2.0, "{beside} {below} {n}: {r:?}");
         assert!(used <= if r.below { below } else { beside } + 0.01, "{r:?}");
+    }
+}
+
+mod window_size {
+    use egui_kittest::kittest::Queryable;
+    use fk_app::ui::app::{Shown, zoom_for};
+
+    use crate::fake::{harness_sized, settle};
+
+    #[test]
+    fn a_large_window_draws_everything_larger() {
+        // The size the panel is designed for, and smaller ones, as it is.
+        assert_eq!(zoom_for(egui::vec2(1280.0, 800.0), 1.0, Shown::Panel), 1.0);
+        assert_eq!(zoom_for(egui::vec2(960.0, 640.0), 1.0, Shown::Panel), 1.0);
+        assert!(zoom_for(egui::vec2(1920.0, 1040.0), 1.0, Shown::Panel) >= 1.15);
+        assert!(zoom_for(egui::vec2(2560.0, 1560.0), 1.0, Shown::Panel) >= 1.7);
+        // A window large one way only gains nothing from larger keys.
+        assert_eq!(zoom_for(egui::vec2(3000.0, 800.0), 1.0, Shown::Panel), 1.0);
+        // The staves need the room of the design size.
+        assert!((zoom_for(egui::vec2(960.0, 640.0), 1.0, Shown::Staves) - 0.8).abs() < 0.01);
+        // The stage view is read from farther.
+        let stage = zoom_for(egui::vec2(1920.0, 1080.0), 1.0, Shown::Stage);
+        assert!(stage >= 1.5, "{stage}");
+        // The player's own scale multiplies it...
+        assert_eq!(zoom_for(egui::vec2(1280.0, 800.0), 1.5, Shown::Panel), 1.5);
+        assert!(
+            zoom_for(egui::vec2(2560.0, 1560.0), 0.7, Shown::Panel)
+                < zoom_for(egui::vec2(2560.0, 1560.0), 1.0, Shown::Panel)
+        );
+        // ...but the two together never leave less than the least window.
+        let z = zoom_for(egui::vec2(2560.0, 1560.0), 2.0, Shown::Panel);
+        assert!(1560.0 / z >= 640.0 && 2560.0 / z >= 960.0, "{z}");
+        // A window of no size (minimised) changes nothing.
+        assert_eq!(zoom_for(egui::Vec2::ZERO, 1.0, Shown::Staves), 1.0);
+    }
+
+    #[test]
+    fn the_panel_fills_a_full_screen_window() {
+        for size in [egui::vec2(1920.0, 1040.0), egui::vec2(2560.0, 1560.0)] {
+            let (mut h, _fake) = harness_sized("en-US", size);
+            let seen = settle(&mut h, size);
+            let rect = |l: &str| h.get_by_label(l).rect();
+            // The wings reach the fader bank: no band under their keys.
+            let gap = rect("Accompaniment").top() - rect("Style preset 4").bottom();
+            assert!(gap < 45.0, "{size:?}: {gap} points under the wing");
+            // The bank's columns do not drift apart.
+            let (a, b) = (rect("Rhythm 1 volume"), rect("Rhythm 2 volume"));
+            assert!(b.left() - a.left() < 110.0, "{size:?}: {a:?} {b:?}");
+            // The wings take their share of the width.
+            let wing = rect("Fill D").right() - rect("Fill A").left();
+            assert!(wing / seen.x > 0.2, "{size:?}: a wing {wing} of {}", seen.x);
+        }
     }
 }

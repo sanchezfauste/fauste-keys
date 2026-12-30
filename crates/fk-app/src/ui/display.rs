@@ -41,22 +41,24 @@ pub struct LightRow {
 
 /// The beat lights' row for `count` lights: beside the bar and beat when
 /// `beside` points leave each light at least six wide, else under them
-/// across `below` points; never wider than thirty, never under two.
-pub fn light_row(beside: f32, below: f32, count: usize) -> LightRow {
+/// across `below` points; never wider than thirty (times `k`), never
+/// under two.
+pub fn light_row(beside: f32, below: f32, count: usize, k: f32) -> LightRow {
+    let widest = 30.0 * k.max(1.0);
     let n = count.max(1) as f32;
     let each = |room: f32, gap: f32| (room - gap * (n - 1.0)) / n;
     let w = each(beside, 5.0);
     if w >= 6.0 {
         return LightRow {
             below: false,
-            width: w.min(30.0),
+            width: w.min(widest),
             gap: 5.0,
         };
     }
     let gap = if each(below, 3.0) >= 2.0 { 3.0 } else { 1.0 };
     LightRow {
         below: true,
-        width: each(below, gap).clamp(2.0, 30.0),
+        width: each(below, gap).clamp(2.0, widest),
         gap,
     }
 }
@@ -84,12 +86,15 @@ pub fn section_cells(sections: &[Section]) -> Vec<Section> {
 const BAR_H: f32 = 28.0;
 /// The bezel around the glass.
 const BEZEL: f32 = 7.0;
-/// The tiles' column.
+/// The tiles' column: its share of the display, between these.
 const TILES_W: f32 = 300.0;
+const TILES_MAX: f32 = 440.0;
 const CELL: f32 = 22.0;
 /// A tile's small keys: the sound arrows, the octave steps, FX and ARP.
 const ARROW: f32 = 26.0;
 const CHIP_H: f32 = 18.0;
+/// The tile size its contents are drawn at their least size for.
+const TILE: egui::Vec2 = egui::Vec2::new(282.0, 84.0);
 
 /// Draws `text` from `at` (left, vertical centre), each ASCII digit in a
 /// cell as wide as the widest digit; returns the width drawn.
@@ -125,12 +130,12 @@ fn name(ui: &mut Ui, rect: Rect, id: &str, text: &str) {
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
 }
 
-fn caption_at(ui: &Ui, at: Pos2, text: &str) {
+fn caption_at(ui: &Ui, at: Pos2, k: f32, text: &str) {
     ui.painter().text(
         at,
         Align2::LEFT_TOP,
         text,
-        fonts::semibold(9.5),
+        fonts::semibold(9.5 * k),
         theme::GLASS_LABEL,
     );
 }
@@ -466,24 +471,32 @@ fn bottom_bar(ui: &mut Ui, f: &Frame<'_>, rect: Rect) {
 /// The chord side's least height with a line of its own for the loop.
 const LOOP_LINE_MIN: f32 = 290.0;
 
+/// How much larger than its least the chord side is drawn over `size`: as
+/// its height and width allow, so a large display is not left empty.
+fn read_out_scale(size: egui::Vec2) -> f32 {
+    (size.x / 320.0).min(size.y / 300.0).clamp(1.0, 2.2)
+}
+
 fn chord_area(ui: &mut Ui, f: &Frame<'_>, rect: Rect) {
+    let k = read_out_scale(rect.size());
     let t = f.t;
     let tel = f.c.telemetry();
     let song = song_in_front(f);
     let x = rect.left() + 14.0;
     let h = rect.height();
     // The chord.
-    caption_at(ui, pos2(x, rect.top() + 10.0), &t.tr("header-chord"));
+    caption_at(ui, pos2(x, rect.top() + 10.0), k, &t.tr("header-chord"));
     let chord =
         format::chord_from_code(tel.chord()).map_or_else(|| "–".to_owned(), format::chord_name);
     let (main, bass) = match chord.split_once('/') {
         Some((m, b)) => (m.to_owned(), Some(format!("/{b}"))),
         None => (chord.clone(), None),
     };
-    let base = (h * 0.3).clamp(54.0, 96.0);
+    // Never so large that the section line under it has no room.
+    let base = (h * 0.3).min(h - 179.0 * k).clamp(54.0, 96.0 * k);
     let room = rect.width() - 28.0 - if bass.is_some() { base * 0.45 } else { 0.0 };
     let size = chord_size(text_width(ui, &main, &fonts::semibold(base)), room, base);
-    let chord_y = rect.top() + 26.0 + base * 0.5;
+    let chord_y = rect.top() + 14.0 + 12.0 * k + base * 0.5;
     let painter = ui.painter().with_clip_rect(rect);
     let w = painter
         .text(
@@ -514,9 +527,9 @@ fn chord_area(ui: &mut Ui, f: &Frame<'_>, rect: Rect) {
     let short = h < LOOP_LINE_MIN;
     let under = chord_y + base * 0.5;
     let (loop_x, loop_y, loop_font) = if short {
-        (x + 46.0, rect.top() + 16.0, fonts::semibold(11.0))
+        (x + 46.0 * k, rect.top() + 16.0, fonts::semibold(11.0))
     } else {
-        (x, under + 9.0, fonts::semibold(13.0))
+        (x, under + 9.0 * k, fonts::semibold(13.0 * k))
     };
     let view = f.loop_view();
     if !song && let Some(line) = format::loop_line(t, &view) {
@@ -535,7 +548,10 @@ fn chord_area(ui: &mut Ui, f: &Frame<'_>, rect: Rect) {
         );
         name(
             ui,
-            Rect::from_min_max(pos2(loop_x, loop_y - 8.0), pos2(rect.right(), loop_y + 8.0)),
+            Rect::from_min_max(
+                pos2(loop_x, loop_y - 8.0 * k),
+                pos2(rect.right(), loop_y + 8.0 * k),
+            ),
             "loop",
             &line,
         );
@@ -546,8 +562,8 @@ fn chord_area(ui: &mut Ui, f: &Frame<'_>, rect: Rect) {
     } else {
         (tel.bar(), tel.beat())
     };
-    let row = under + if short { 18.0 } else { 34.0 };
-    let font = fonts::semibold(28.0);
+    let row = under + if short { 18.0 } else { 34.0 * k };
+    let font = fonts::semibold(28.0 * k);
     let accessible = if bar == 0 {
         digits(ui, pos2(x, row), "–", &font, theme::TEXT);
         t.tr("header-bar-stopped")
@@ -557,7 +573,7 @@ fn chord_area(ui: &mut Ui, f: &Frame<'_>, rect: Rect) {
             ui,
             pos2(x + w, row),
             " · ",
-            &fonts::semibold(18.0),
+            &fonts::semibold(18.0 * k),
             theme::GLASS_DIM,
         );
         digits(
@@ -575,19 +591,19 @@ fn chord_area(ui: &mut Ui, f: &Frame<'_>, rect: Rect) {
     );
     let (count, lit) = beat_lights(numerator, beat);
     let right = rect.right() - 14.0;
-    let lights = light_row(right - (x + 110.0), right - x, count);
+    let lights = light_row(right - (x + 110.0 * k), right - x, count, k);
     let (lights_x, lights_y) = if lights.below {
-        (x, row + 20.0)
+        (x, row + 20.0 * k)
     } else {
-        (x + 110.0, row)
+        (x + 110.0 * k, row)
     };
     for i in 0..count {
         let r = Rect::from_min_size(
             pos2(
                 lights_x + i as f32 * (lights.width + lights.gap),
-                lights_y - 3.5,
+                lights_y - 3.5 * k,
             ),
-            vec2(lights.width, 7.0),
+            vec2(lights.width, 7.0 * k),
         );
         let c = match lit {
             Some(l) if i <= l && i == 0 => theme::BEAT_FIRST,
@@ -598,34 +614,40 @@ fn chord_area(ui: &mut Ui, f: &Frame<'_>, rect: Rect) {
     }
     name(
         ui,
-        Rect::from_min_max(pos2(x, row - 14.0), pos2(rect.right(), row + 14.0)),
+        Rect::from_min_max(pos2(x, row - 14.0 * k), pos2(rect.right(), row + 14.0 * k)),
         "bar",
         &accessible,
     );
     // Tempo and transpose, under the lights when they moved down.
-    let fields = row + if lights.below { 36.0 } else { 24.0 };
+    let fields = row + if lights.below { 36.0 * k } else { 24.0 * k };
     let half = (rect.width() - 28.0) / 2.0;
-    caption_at(ui, pos2(x, fields), &t.tr("readout-tempo"));
+    caption_at(ui, pos2(x, fields), k, &t.tr("readout-tempo"));
     let tempo = if song { tel.song_tempo() } else { tel.tempo() };
     let text = format::tempo(tempo);
     let number = text.trim_end_matches(" BPM");
-    let vy = fields + 28.0;
-    let w = digits(ui, pos2(x, vy), number, &fonts::semibold(26.0), theme::TEXT);
+    let vy = fields + 28.0 * k;
+    let w = digits(
+        ui,
+        pos2(x, vy),
+        number,
+        &fonts::semibold(26.0 * k),
+        theme::TEXT,
+    );
     ui.painter().text(
-        pos2(x + w + 4.0, vy + 4.0),
+        pos2(x + w + 4.0, vy + 4.0 * k),
         Align2::LEFT_CENTER,
         "BPM",
-        fonts::medium(11.0),
+        fonts::medium(11.0 * k),
         theme::GLASS_LABEL,
     );
     name(
         ui,
-        Rect::from_min_max(pos2(x, fields), pos2(x + half, vy + 14.0)),
+        Rect::from_min_max(pos2(x, fields), pos2(x + half, vy + 14.0 * k)),
         "tempo",
         &text,
     );
     let tx = x + half;
-    caption_at(ui, pos2(tx, fields), &t.tr("header-transpose"));
+    caption_at(ui, pos2(tx, fields), k, &t.tr("header-transpose"));
     let tr = f.snap.transport.transpose;
     let text = if tr == 0 {
         "0".to_owned()
@@ -641,27 +663,28 @@ fn chord_area(ui: &mut Ui, f: &Frame<'_>, rect: Rect) {
         ui,
         pos2(tx, vy),
         &shown,
-        &fonts::semibold(26.0),
+        &fonts::semibold(26.0 * k),
         theme::TEXT,
     );
     name(
         ui,
-        Rect::from_min_max(pos2(tx, fields), pos2(rect.right(), vy + 14.0)),
+        Rect::from_min_max(pos2(tx, fields), pos2(rect.right(), vy + 14.0 * k)),
         "transpose",
         &text,
     );
     // The section line and its cells, or the song and its lyrics.
-    let bottom = Rect::from_min_max(pos2(rect.left(), vy + 20.0), rect.max);
+    let bottom = Rect::from_min_max(pos2(rect.left(), vy + 20.0 * k), rect.max);
     if song {
-        song_lines(ui, f, bottom);
+        song_lines(ui, f, bottom, k);
     } else {
-        section_lines(ui, f, bottom);
+        section_lines(ui, f, bottom, k);
     }
 }
 
-fn section_lines(ui: &mut Ui, f: &Frame<'_>, rect: Rect) {
+fn section_lines(ui: &mut Ui, f: &Frame<'_>, rect: Rect, k: f32) {
     let t = f.t;
     let tel = f.c.telemetry();
+    let cell = CELL * k;
     let x = rect.left() + 14.0;
     let current = section_at(tel.section());
     let next = section_at(tel.pending());
@@ -669,10 +692,10 @@ fn section_lines(ui: &mut Ui, f: &Frame<'_>, rect: Rect) {
     if let Some(n) = next {
         line = format!("{line}  →  {}", section_name(f, n));
     }
-    let cells_y = rect.bottom() - 12.0 - CELL;
-    let line_y = cells_y - 14.0;
-    caption_at(ui, pos2(x, line_y - 22.0), &t.tr("readout-section"));
-    let font = fonts::semibold(16.0);
+    let cells_y = rect.bottom() - 12.0 - cell;
+    let line_y = cells_y - 14.0 * k;
+    caption_at(ui, pos2(x, line_y - 22.0 * k), k, &t.tr("readout-section"));
+    let font = fonts::semibold(16.0 * k);
     let shown = fit(ui, &line, &font, rect.width() - 28.0);
     ui.painter().text(
         pos2(x, line_y),
@@ -684,7 +707,10 @@ fn section_lines(ui: &mut Ui, f: &Frame<'_>, rect: Rect) {
     let accessible = t.tr_args("readout-section-now", &[("sections", line.as_str().into())]);
     name(
         ui,
-        Rect::from_min_max(pos2(x, line_y - 22.0), pos2(rect.right(), line_y + 10.0)),
+        Rect::from_min_max(
+            pos2(x, line_y - 22.0 * k),
+            pos2(rect.right(), line_y + 10.0 * k),
+        ),
         "section",
         &accessible,
     );
@@ -696,10 +722,10 @@ fn section_lines(ui: &mut Ui, f: &Frame<'_>, rect: Rect) {
         .unwrap_or_default();
     let mut cx = x;
     for s in cells {
-        if cx + CELL > rect.right() - 10.0 {
+        if cx + cell > rect.right() - 10.0 {
             break;
         }
-        let r = Rect::from_min_size(pos2(cx, cells_y), vec2(CELL, CELL));
+        let r = Rect::from_min_size(pos2(cx, cells_y), vec2(cell, cell));
         let (fill, text) = if Some(s) == current {
             (theme::LIT.gamma_multiply(0.45), theme::TEXT)
         } else if Some(s) == next {
@@ -712,14 +738,14 @@ fn section_lines(ui: &mut Ui, f: &Frame<'_>, rect: Rect) {
             r.center(),
             Align2::CENTER_CENTER,
             cell_text(s),
-            fonts::semibold(10.5),
+            fonts::semibold(10.5 * k),
             text,
         );
-        cx += CELL + 3.0;
+        cx += cell + 3.0 * k;
     }
 }
 
-fn song_lines(ui: &mut Ui, f: &Frame<'_>, rect: Rect) {
+fn song_lines(ui: &mut Ui, f: &Frame<'_>, rect: Rect, k: f32) {
     let t = f.t;
     let x = rect.left() + 14.0;
     let title = f.snap.song.as_ref().map_or_else(String::new, |s| {
@@ -734,7 +760,7 @@ fn song_lines(ui: &mut Ui, f: &Frame<'_>, rect: Rect) {
                 .layout(egui::Layout::top_down(egui::Align::Min)),
         );
         child.set_clip_rect(rect);
-        super::lyrics::show(&mut child, f, 0.75);
+        super::lyrics::show(&mut child, f, 0.75 * k);
         name(
             ui,
             Rect::from_min_size(rect.min, vec2(4.0, 4.0)),
@@ -743,11 +769,11 @@ fn song_lines(ui: &mut Ui, f: &Frame<'_>, rect: Rect) {
         );
         return;
     }
-    caption_at(ui, pos2(x, rect.top() + 6.0), &t.tr("readout-song"));
-    let font = fonts::semibold(16.0);
+    caption_at(ui, pos2(x, rect.top() + 6.0), k, &t.tr("readout-song"));
+    let font = fonts::semibold(16.0 * k);
     let shown = fit(ui, &title, &font, rect.width() - 28.0);
     ui.painter().text(
-        pos2(x, rect.top() + 34.0),
+        pos2(x, rect.top() + 34.0 * k),
         Align2::LEFT_CENTER,
         &shown,
         font,
@@ -778,10 +804,11 @@ fn chip(ui: &mut Ui, rect: Rect, id: &str, text: &str, label: &str, lit: bool, o
     } else {
         theme::GLASS_DIM
     };
+    let k = (rect.height() / CHIP_H).clamp(1.0, 1.6);
     let font = if text.chars().count() > 1 && text.is_ascii() {
-        fonts::semibold(9.5)
+        fonts::semibold(9.5 * k)
     } else {
-        fonts::medium(13.0)
+        fonts::medium(13.0 * k)
     };
     p.text(rect.center(), Align2::CENTER_CENTER, text, font, color);
     r.clicked()
@@ -793,6 +820,11 @@ const LINE_H: f32 = 14.0;
 fn tile(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, part: KeyboardPart, rect: Rect) {
     let t = f.t;
     let index = parts::part_index(part);
+    // A larger tile draws its contents larger.
+    let k = (rect.width() / TILE.x)
+        .min(rect.height() / TILE.y)
+        .clamp(1.0, 1.6);
+    let (arrow, chip_h) = (ARROW * k, CHIP_H * k);
     let part_name = t.tr(parts::part_key(part));
     let (icon, color, shown, line) = parts::display_of(f, part);
     let enabled = part == KeyboardPart::Right1 || f.snap.zones.enabled.contains(part);
@@ -838,7 +870,7 @@ fn tile(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, part: KeyboardPart, 
         },
         dim(color),
     );
-    let icon_size = (rect.height() - 24.0).clamp(28.0, 40.0);
+    let icon_size = (rect.height() - 24.0).clamp(28.0, 40.0 * k);
     let icon_rect = Rect::from_center_size(
         pos2(rect.left() + 14.0 + icon_size / 2.0, rect.center().y),
         vec2(icon_size, icon_size),
@@ -853,10 +885,10 @@ fn tile(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, part: KeyboardPart, 
     );
     // The arrows at the top right, beside the name; the keys row under
     // them takes the tile's whole width.
-    let arrows_x = rect.right() - 8.0 - 2.0 * ARROW - 4.0;
+    let arrows_x = rect.right() - 8.0 - 2.0 * arrow - 4.0;
     let ay = rect.top() + 7.0;
-    let prev = Rect::from_min_size(pos2(arrows_x, ay), vec2(ARROW, ARROW));
-    let next = prev.translate(vec2(ARROW + 4.0, 0.0));
+    let prev = Rect::from_min_size(pos2(arrows_x, ay), vec2(arrow, arrow));
+    let next = prev.translate(vec2(arrow + 4.0, 0.0));
     // The text column.
     let tx = icon_rect.right() + 10.0;
     let room = arrows_x - tx - 6.0;
@@ -869,24 +901,24 @@ fn tile(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, part: KeyboardPart, 
         pos2(tx, top),
         Align2::LEFT_TOP,
         part_name.to_uppercase(),
-        fonts::semibold(9.0),
+        fonts::semibold(9.0 * k),
         theme::GLASS_LABEL,
     );
-    let font = fonts::semibold(14.5);
+    let font = fonts::semibold(14.5 * k);
     let title = fit(ui, &shown, &font, room);
     painter.text(
-        pos2(tx, top + 12.0),
+        pos2(tx, top + 12.0 * k),
         Align2::LEFT_TOP,
         title,
         font,
         dim(theme::TEXT),
     );
-    let ky = rect.bottom() - 7.0 - CHIP_H;
+    let ky = rect.bottom() - 7.0 - chip_h;
     if !line.is_empty() {
-        let lf = fonts::medium(10.5);
+        let lf = fonts::medium(10.5 * k);
         // Under the name; beside the part's name in a tile too low for it.
-        let line_y = top + 32.0;
-        let (at, align, right) = if line_y + LINE_H <= ky {
+        let line_y = top + 32.0 * k;
+        let (at, align, right) = if line_y + LINE_H * k <= ky {
             (pos2(tx, line_y), Align2::LEFT_TOP, rect.right() - 8.0)
         } else {
             let at = pos2(caption.right() + 8.0, caption.center().y);
@@ -901,15 +933,15 @@ fn tile(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, part: KeyboardPart, 
     let mut kx = tx;
     let octave = f.snap.octaves.get(index).copied().unwrap_or(0);
     ui.painter().text(
-        pos2(kx, ky + CHIP_H / 2.0),
+        pos2(kx, ky + chip_h / 2.0),
         Align2::LEFT_CENTER,
         t.tr("strip-octave"),
-        fonts::semibold(9.0),
+        fonts::semibold(9.0 * k),
         theme::GLASS_LABEL,
     );
-    kx += 26.0;
+    kx += 26.0 * k;
     let down = t.tr_args("strip-octave-down", &[("part", part_name.as_str().into())]);
-    let sq = vec2(CHIP_H, CHIP_H);
+    let sq = vec2(chip_h, chip_h);
     if chip(
         ui,
         Rect::from_min_size(pos2(kx, ky), sq),
@@ -924,20 +956,20 @@ fn tile(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, part: KeyboardPart, 
             octave: octave - 1,
         });
     }
-    kx += CHIP_H + 2.0;
+    kx += chip_h + 2.0;
     let oct_text = match octave {
         0 => "0".to_owned(),
         o if o < 0 => format!("−{}", o.unsigned_abs()),
         o => format!("+{o}"),
     };
     ui.painter().text(
-        pos2(kx + 11.0, ky + CHIP_H / 2.0),
+        pos2(kx + 11.0 * k, ky + chip_h / 2.0),
         Align2::CENTER_CENTER,
         oct_text,
-        fonts::semibold(11.0),
+        fonts::semibold(11.0 * k),
         theme::TEXT,
     );
-    kx += 22.0 + 2.0;
+    kx += 22.0 * k + 2.0;
     let up = t.tr_args("strip-octave-up", &[("part", part_name.as_str().into())]);
     if chip(
         ui,
@@ -953,11 +985,11 @@ fn tile(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, part: KeyboardPart, 
             octave: octave + 1,
         });
     }
-    kx += CHIP_H + 10.0;
-    let chip_w = 34.0;
+    kx += chip_h + 10.0;
+    let chip_w = 34.0 * k;
     let end = rect.right() - 8.0;
     if kx + chip_w <= end {
-        let fx_rect = Rect::from_min_size(pos2(kx, ky), vec2(chip_w, CHIP_H));
+        let fx_rect = Rect::from_min_size(pos2(kx, ky), vec2(chip_w, chip_h));
         effect_chip(ui, f, state, part, &part_name, fx_rect);
         kx += chip_w + 4.0;
     }
@@ -975,7 +1007,7 @@ fn tile(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, part: KeyboardPart, 
                 ("state", state_text.as_str().into()),
             ],
         );
-        let r = Rect::from_min_size(pos2(kx, ky), vec2(chip_w, CHIP_H));
+        let r = Rect::from_min_size(pos2(kx, ky), vec2(chip_w, chip_h));
         if chip(
             ui,
             r,
@@ -1087,7 +1119,9 @@ pub(crate) fn show(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, rect: Rec
     );
     top_bar(ui, f, top);
     bottom_bar(ui, f, bottom);
-    let tiles_w = TILES_W.min(main.width() * 0.5);
+    let tiles_w = (main.width() * 0.38)
+        .clamp(TILES_W, TILES_MAX)
+        .min(main.width() * 0.5);
     let left = Rect::from_min_max(main.min, pos2(main.right() - tiles_w, main.bottom()));
     let right = Rect::from_min_max(pos2(left.right(), main.top()), main.max);
     ui.painter().line_segment(

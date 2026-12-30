@@ -296,6 +296,15 @@ const COLUMN_MIN: f32 = 28.0;
 /// room beside it (what the transport block may take beyond the wing).
 pub const BANK_WIDTH: f32 =
     2.0 * (3.0 * COLUMN_W + 2.0 * GAP) + 2.0 * GROUP_GAP + 8.0 * COLUMN_W + 7.0 * GAP + 24.0 + 14.0;
+/// The widest a column grows in a wide bank.
+const COLUMN_MAX: f32 = 68.0;
+/// The columns' width in a bank `width` points wide: the fourteen of
+/// them share what is over the bank's width in the design's window,
+/// keeping some for the gaps.
+fn column_width(width: f32) -> f32 {
+    const DESIGN: f32 = 890.0;
+    (COLUMN_W + (width - DESIGN) * 0.7 / 14.0).clamp(COLUMN_W, COLUMN_MAX)
+}
 const GAP: f32 = 8.0;
 const GROUP_GAP: f32 = 24.0;
 /// The bank's header, the strip display under each fader, and the keys
@@ -508,13 +517,13 @@ pub(crate) fn column(
 fn quiet_column(
     ui: &mut Ui,
     area: egui::Rect,
-    x: f32,
+    (x, width): (f32, f32),
     name: &str,
     value: &str,
     fader: impl FnOnce(&mut Ui, f32),
     keys: impl FnOnce(&mut Ui),
 ) {
-    strip(ui, area, x, COLUMN_W, (name, value, true), fader, keys);
+    strip(ui, area, x, width, (name, value, true), fader, keys);
 }
 
 fn strip(
@@ -584,6 +593,7 @@ pub fn fader_bank(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, rect: egui
     let t = f.t;
     well(ui, rect);
     let inner = rect.shrink2(vec2(12.0, 8.0));
+    let col = column_width(rect.width());
     let song = f.snap.front == fk_engine::snapshot::Front::Song && f.snap.song.is_some();
     let channels: Vec<u8> = match (&f.snap.song, song) {
         (Some(s), true) => (0u8..)
@@ -594,7 +604,7 @@ pub fn fader_bank(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, rect: egui
         _ => Vec::new(),
     };
     // The song channels that fit at a fader's width, a page at a time.
-    let room_guess = rect.width() - 24.0 - 2.0 * (3.0 * COLUMN_W + 2.0 * GAP) - 2.0 * GROUP_GAP;
+    let room_guess = rect.width() - 24.0 - 2.0 * (3.0 * col + 2.0 * GAP) - 2.0 * GROUP_GAP;
     let per_page = (((room_guess + 2.0) / (COLUMN_MIN + 2.0)).floor() as usize).max(1);
     let paged = song && channels.len() > per_page;
     let last_first = channels.len().saturating_sub(per_page);
@@ -610,14 +620,14 @@ pub fn fader_bank(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, rect: egui
         .take(if paged { per_page } else { channels.len() })
         .collect();
     let middle = if song { page.len() } else { STYLE_PARTS.len() };
-    let side_w = 3.0 * COLUMN_W + 2.0 * GAP;
+    let side_w = 3.0 * col + 2.0 * GAP;
     let middle_room = inner.width() - 2.0 * side_w - 2.0 * GROUP_GAP;
     // The middle group's columns narrow to share its room, never under a
     // fader's width.
     let widest = if song && middle > 8 {
-        NARROW_W
+        NARROW_W.max(col - 10.0)
     } else {
-        COLUMN_W
+        col
     };
     let fit = (middle_room - 2.0 * (middle as f32 - 1.0)) / middle.max(1) as f32;
     let middle_w = fit.clamp(COLUMN_MIN, widest);
@@ -670,7 +680,7 @@ pub fn fader_bank(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, rect: egui
         quiet_column(
             ui,
             body,
-            x,
+            (x, col),
             &name,
             &volume_text(current),
             |ui, length| {
@@ -691,7 +701,7 @@ pub fn fader_bank(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, rect: egui
                 } else {
                     (t.tr("part-off"), Look::Plain)
                 };
-                if button(ui, &text, &name, true, look, vec2(COLUMN_W, KEYS_H)).clicked() {
+                if button(ui, &text, &name, true, look, vec2(col, KEYS_H)).clicked() {
                     let mut zones = f.snap.zones;
                     if on {
                         zones.enabled.remove(part);
@@ -702,7 +712,7 @@ pub fn fader_bank(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, rect: egui
                 }
             },
         );
-        x += COLUMN_W + GAP;
+        x += col + GAP;
     }
     x += GROUP_GAP - GAP;
     divider(ui, x - GROUP_GAP / 2.0);
@@ -784,7 +794,7 @@ pub fn fader_bank(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, rect: egui
     let x = middle_x + middle_room + GROUP_GAP;
     divider(ui, x - GROUP_GAP / 2.0);
     header(ui, f, header_rect(x, side_w), &t.tr("volume"), None);
-    group_columns(ui, f, state, body, x);
+    group_columns(ui, f, state, body, (x, col));
 }
 
 fn style_column(
@@ -796,7 +806,10 @@ fn style_column(
     (x, width): (f32, f32),
 ) {
     // M and S share the column: 20 points each, less when it is narrow.
-    let ms = vec2(MS.x.min((width - 2.0) / 2.0), MS.y);
+    let ms = vec2(
+        ((width - 4.0) / 2.0).clamp((width - 2.0).min(2.0 * MS.x) / 2.0, 28.0),
+        MS.y,
+    );
     let t = f.t;
     let short = t.tr(&format!("{key}-short"));
     let name = t.tr(key);
@@ -847,7 +860,13 @@ fn style_column(
 }
 
 /// The keyboard, style and master volumes, each with its level in dB.
-fn group_columns(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, body: egui::Rect, x: f32) {
+fn group_columns(
+    ui: &mut Ui,
+    f: &Frame<'_>,
+    state: &mut PartsState,
+    body: egui::Rect,
+    (x, col): (f32, f32),
+) {
     let t = f.t;
     let mut x = x;
     for (group, key) in [(0u8, "volume-keyboard-short"), (1u8, "volume-style-short")] {
@@ -866,7 +885,7 @@ fn group_columns(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, body: egui:
             ui,
             body,
             x,
-            COLUMN_W,
+            col,
             &t.tr(key),
             &super::format::db(gain),
             |ui, length| {
@@ -878,7 +897,7 @@ fn group_columns(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, body: egui:
             },
             |_| {},
         );
-        x += COLUMN_W + GAP;
+        x += col + GAP;
     }
     let full = t.tr("volume-master");
     let saved = f.snap.config.sound.master_volume;
@@ -890,7 +909,7 @@ fn group_columns(ui: &mut Ui, f: &Frame<'_>, state: &mut PartsState, body: egui:
         ui,
         body,
         x,
-        COLUMN_W,
+        col,
         &t.tr("volume-master-short"),
         &super::format::db(shown),
         |ui, length| {

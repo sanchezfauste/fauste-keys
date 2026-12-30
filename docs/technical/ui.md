@@ -55,10 +55,33 @@ panic shows a recovery banner and leaves the audio alone. Each frame
 reads the snapshot once (`Frame`) and draws the **cockpit**
 (`AppUi::cockpit`, the cockpit panel design): the top block takes the
 height the others leave; under it the transport block and the fader
-bank, the staves when shown (their height remembered from the last
-frame; the faders give way first, then the keyboard), and the 88-key
+bank, the staves when shown, and the 88-key
 on-screen keyboard at the bottom (`keyboard::view_height`). The top
-block is three columns. The **style wing** (`ui/wings.rs`,
+block is three columns; the wings (`wings::wing_width`), the transport
+block, the bank's columns, the display's read-out (`read_out_scale`) and
+its tiles grow with their room.
+
+`app::zoom_for` fits the interface to the window: `apply_interface` sets
+egui's zoom each frame from the window's size at zoom 1, `ui.scale` and
+what is shown (`Shown`), in steps of 0.05. A window larger than 1360 × 850
+draws everything larger, the stage view from 1120 × 700; with the staves
+shown a window under 800 points high draws everything smaller, down to
+three quarters. `ui.scale` multiplies it, but the two never leave less than
+`MIN_WINDOW` points. eframe saves the window's size in zoomed points and
+opens the next window before the zoom is set, so `Shell::save` writes the
+size at zoom 1 over it (`with_window_size`).
+
+**The staves** (`ui/score.rs`) are never cut. A view says the height it can
+use (`Want`: one line at the usual staff space at least; two lines at the
+largest at most) from the reach of its notes over and under the staff
+(`Reach`). The cockpit gives them what is to spare, and to reach the least
+takes from the faders, then the top block, then the keyboard. The view then
+picks the staff space that shows whole lines (`fit_lines`, 4 to 11 points).
+The song's score and the live staff together sit side by side. A bar's
+symbols are spaced by time but never closer than each needs
+(`Columns::spaced`).
+
+The **style wing** (`ui/wings.rs`,
 `style_wing`): the style and song keys that open the library, then the
 section keys (`ui/sections.rs::grid`: INTRO and ENDING 1–3, MAIN A–D
 with `Look::Selected` on the variation chosen while stopped, FILL A–D
