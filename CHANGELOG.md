@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.1](https://github.com/sanchezfauste/fauste-keys/compare/v0.5.0...v0.5.1) (2026-12-30)
+
+
+### Documentation
+
+* retake screenshots ([5439e97](https://github.com/sanchezfauste/fauste-keys/commit/5439e97bb7ef267f7a9490ab150971058bb40abb))
+* retake screenshots ([9c0beb5](https://github.com/sanchezfauste/fauste-keys/commit/9c0beb5b9b8885f059e421a2bceb6a0382c8763c))
+
 ## [0.5.0](https://github.com/sanchezfauste/fauste-keys/compare/v0.4.1...v0.5.0) (2026-12-30)
 
 
