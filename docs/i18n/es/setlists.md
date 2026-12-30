@@ -55,7 +55,8 @@ pantalla principal). La ventana pasa a pantalla completa y muestra:
 - botones grandes de Inicio/Parada, Principal A–D, Relleno y Pausa (con
   una [canción MIDI](songs.md) delante: el transporte y la posición de la
   canción, y su letra en grande);
-- el acorde, el tempo y el compás;
+- el acorde, el tempo y el compás, y el
+  [bucle de acordes](getting-started.md#the-chord-loop) cuando lo hay;
 - el repertorio, con la canción actual marcada, y a su lado el texto de
   la entrada actual, grande y desplazable (su tamaño sigue a **Tamaño de
   la letra en el escenario** en los ajustes de la interfaz); la letra
