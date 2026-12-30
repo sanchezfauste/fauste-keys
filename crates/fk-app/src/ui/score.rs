@@ -19,25 +19,110 @@ use super::app::Frame;
 use super::widgets::{Look, button, edit_config};
 use super::{fonts, format, theme};
 
-/// The staff space, points.
-const SP: f32 = 8.0;
+/// The staff space, points: what the staves ask for when room is short,
+/// the least they shrink to, and the most they grow to.
+const SPACE: f32 = 8.0;
+const SPACE_MIN: f32 = 4.0;
+const SPACE_MAX: f32 = 11.0;
+/// The least staff space two lines of the score are drawn at; under it,
+/// one larger line.
+const SPACE_TWO: f32 = 7.5;
+/// A view's own line over its staves: the channel, or the chord.
+const HEAD: f32 = 32.0;
+/// The room between two lines.
+const LINE_GAP: f32 = 6.0;
 /// Where the font centres a note's glyphs above their baseline, in staff
 /// spaces (134 of the 250 units of a space).
 const GLYPH_CENTRE: f32 = 0.536;
 const INK: Color32 = theme::TEXT;
 const LINES: Color32 = theme::NEUTRAL_500;
 
-/// The bottom lines of a row's staves (from the row's top) and its height.
-fn geometry(staves: Staves) -> (Option<f32>, Option<f32>, f32) {
-    match staves {
-        Staves::Treble => (Some(8.0 * SP), None, 12.0 * SP),
-        Staves::Bass => (None, Some(8.0 * SP), 12.0 * SP),
-        Staves::Grand => (Some(8.0 * SP), Some(17.0 * SP), 21.0 * SP),
+/// How far a row reaches over its top staff and under its bottom one, in
+/// staff spaces.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Reach {
+    above: f32,
+    below: f32,
+}
+
+/// The live staff's: fixed, so it stays still while the notes change.
+const LIVE_REACH: Reach = Reach {
+    above: 4.0,
+    below: 3.5,
+};
+
+impl Reach {
+    /// What the notes of `score` need, ledger lines, stems and beams
+    /// included, within limits: one stray note does not shrink the rest.
+    fn of(score: &Score) -> Reach {
+        const LEAST: f32 = 2.5;
+        const MOST: f32 = 8.0;
+        let (mut above, mut below) = (LEAST, LEAST);
+        for bar in &score.bars {
+            let (over, under) = match score.staves {
+                Staves::Treble => (&bar.treble, &bar.treble),
+                Staves::Bass => (&bar.bass, &bar.bass),
+                Staves::Grand => (&bar.treble, &bar.bass),
+            };
+            for (hi, _, up) in over.iter().filter_map(span) {
+                let stem = if up { 3.7 } else { 0.8 };
+                above = above.max((hi - 8) as f32 / 2.0 + stem);
+            }
+            if over.iter().any(|s| s.value.triplet) {
+                above = above.max(5.0);
+            }
+            for (_, lo, up) in under.iter().filter_map(span) {
+                let stem = if up { 0.8 } else { 3.7 };
+                below = below.max(-lo as f32 / 2.0 + stem);
+            }
+        }
+        Reach {
+            above: above.min(MOST),
+            below: below.min(MOST),
+        }
     }
 }
 
-fn y_of(bottom: f32, step: i32) -> f32 {
-    bottom - step as f32 * SP / 2.0
+/// A symbol's highest and lowest steps and whether its stem points up;
+/// `None` for a rest.
+fn span(s: &Symbol) -> Option<(i32, i32, bool)> {
+    let steps = || s.heads.iter().map(|h| i32::from(h.step));
+    let (lo, hi) = (steps().min()?, steps().max()?);
+    Some((hi, lo, lo + hi < 8))
+}
+
+/// The bottom lines of a row's staves (from the row's top) and its
+/// height, in staff spaces.
+fn geometry(staves: Staves, reach: Reach) -> (Option<f32>, Option<f32>, f32) {
+    let first = reach.above + 4.0;
+    match staves {
+        Staves::Treble => (Some(first), None, first + reach.below),
+        Staves::Bass => (None, Some(first), first + reach.below),
+        Staves::Grand => (Some(first), Some(first + 9.0), first + 9.0 + reach.below),
+    }
+}
+
+/// Where the staves are drawn and the size of their staff space.
+struct Pen<'a> {
+    painter: &'a Painter,
+    sp: f32,
+}
+
+impl std::ops::Deref for Pen<'_> {
+    type Target = Painter;
+    fn deref(&self) -> &Painter {
+        self.painter
+    }
+}
+
+impl Pen<'_> {
+    fn y_of(&self, bottom: f32, step: i32) -> f32 {
+        bottom - step as f32 * self.sp / 2.0
+    }
+
+    fn music_size(&self) -> f32 {
+        4.0 * self.sp
+    }
 }
 
 /// What a bar starts with: a clef, a key signature, a time signature.
@@ -49,23 +134,23 @@ struct Header {
 }
 
 impl Header {
-    fn width(self, bar: &Bar) -> f32 {
+    fn width(self, bar: &Bar, sp: f32) -> f32 {
         let mut w = 0.0;
         if self.clef {
-            w += 3.5 * SP;
+            w += 3.5 * sp;
         }
         if self.key && bar.fifths != 0 {
-            w += f32::from(bar.fifths.unsigned_abs()) * 1.1 * SP + 0.5 * SP;
+            w += f32::from(bar.fifths.unsigned_abs()) * 1.1 * sp + 0.5 * sp;
         }
         if self.time {
-            w += 2.5 * SP;
+            w += 2.5 * sp;
         }
         w
     }
 }
 
 /// A bar's place in its line.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct Placed {
     header: Header,
     /// The bar's left edge, from the line's left.
@@ -73,17 +158,82 @@ struct Placed {
     /// Where its notes start, and their width.
     x0: f32,
     w: f32,
+    columns: Columns,
+}
+
+/// Where the symbols of a bar go across it: moments with their places, in
+/// parts of the bar's width, from its start to its end.
+#[derive(Clone, Debug, Default)]
+struct Columns(Vec<(u32, f32)>);
+
+impl Columns {
+    /// By time alone, so nothing moves when a note comes in (the live
+    /// staff).
+    fn even(length: u32) -> Columns {
+        Columns(vec![(0, 0.04), (length.max(1), 0.94)])
+    }
+
+    /// By time, but never closer than each symbol needs, its accidental
+    /// included; and the width that takes, in staff spaces.
+    fn spaced(bar: &Bar) -> (Columns, f32) {
+        /// The room a symbol takes and what an accidental adds before it.
+        const SYMBOL: f32 = 2.1;
+        const ACCIDENTAL: f32 = 1.4;
+        const PER_UNIT: f32 = 0.16;
+        let symbols = || bar.treble.iter().chain(&bar.bass);
+        let mut moments: Vec<u32> = symbols().map(|s| s.at).collect();
+        moments.sort_unstable();
+        moments.dedup();
+        let before = |at: u32| {
+            let marked = |s: &Symbol| s.at == at && s.heads.iter().any(|h| h.accidental.is_some());
+            if symbols().any(marked) {
+                ACCIDENTAL
+            } else {
+                0.0
+            }
+        };
+        let mut columns = Vec::with_capacity(moments.len() + 1);
+        let mut x = 1.0;
+        let mut last: Option<u32> = None;
+        for at in moments {
+            if let Some(l) = last {
+                x += ((at - l) as f32 * PER_UNIT).max(SYMBOL);
+            }
+            x += before(at);
+            columns.push((at, x));
+            last = Some(at);
+        }
+        let end = bar.length.max(last.map_or(1, |l| l + 1));
+        x += ((end - last.unwrap_or(0)) as f32 * PER_UNIT).max(SYMBOL);
+        columns.push((end, x));
+        let total = x + 0.5;
+        for c in &mut columns {
+            c.1 /= total;
+        }
+        (Columns(columns), total)
+    }
+
+    /// The place of `at`, between its neighbours when it is no column.
+    fn at(&self, at: u32) -> f32 {
+        let mut before = (0u32, 0.0f32);
+        for &(t, x) in &self.0 {
+            if t == at {
+                return x;
+            }
+            if t > at {
+                let part = (at - before.0) as f32 / (t - before.0).max(1) as f32;
+                return before.1 + (x - before.1) * part;
+            }
+            before = (t, x);
+        }
+        before.1
+    }
 }
 
 #[derive(Clone, Debug)]
 struct Line {
     first: usize,
     bars: Vec<Placed>,
-}
-
-fn content_width(bar: &Bar) -> f32 {
-    let n = bar.treble.len().max(bar.bass.len()) as f32;
-    (bar.length as f32 * SP * 0.16).max(n * SP * 2.4) + 2.0 * SP
 }
 
 fn header_for(bars: &[Bar], i: usize, line_start: bool) -> Header {
@@ -96,9 +246,9 @@ fn header_for(bars: &[Bar], i: usize, line_start: bool) -> Header {
     }
 }
 
-/// Bars packed into lines of `width`, each line but the last stretched
-/// to fill it.
-fn lines(bars: &[Bar], width: f32) -> Vec<Line> {
+/// Bars packed into lines of `width`, each stretched to fill it (the last
+/// one only when it nearly does), and a bar too full for a line squeezed into one.
+fn lines(bars: &[Bar], width: f32, sp: f32) -> Vec<Line> {
     let mut out: Vec<Line> = Vec::new();
     let mut i = 0;
     while i < bars.len() {
@@ -109,22 +259,28 @@ fn lines(bars: &[Bar], width: f32) -> Vec<Line> {
         let mut x = 0.0;
         while let Some(bar) = bars.get(i) {
             let header = header_for(bars, i, line.bars.is_empty());
-            let hw = header.width(bar);
-            let w = content_width(bar);
+            let hw = header.width(bar, sp);
+            let (columns, spaces) = Columns::spaced(bar);
+            let mut w = spaces * sp;
             if !line.bars.is_empty() && x + hw + w > width {
                 break;
+            }
+            if line.bars.is_empty() {
+                w = w.min((width - hw).max(4.0 * sp));
             }
             line.bars.push(Placed {
                 header,
                 x,
                 x0: x + hw,
                 w,
+                columns,
             });
             x += hw + w;
             i += 1;
         }
         let last = i >= bars.len();
-        if !last && x > 0.0 && x < width {
+        // The last line too, once it is nearly full.
+        if x > 0.0 && x < width && (!last || x > 0.7 * width) {
             let extra = (width - x) / line.bars.len() as f32;
             let mut shift = 0.0;
             for p in &mut line.bars {
@@ -140,7 +296,7 @@ fn lines(bars: &[Bar], width: f32) -> Vec<Line> {
 }
 
 /// A glyph of the music font with its baseline at `baseline`.
-fn glyph(p: &Painter, c: char, x: f32, baseline: f32, size: f32, color: Color32) {
+fn glyph(p: &Pen<'_>, c: char, x: f32, baseline: f32, size: f32, color: Color32) {
     let g = p.layout_no_wrap(c.to_string(), FontId::new(size, fonts::music()), color);
     let base = g
         .rows
@@ -150,20 +306,16 @@ fn glyph(p: &Painter, c: char, x: f32, baseline: f32, size: f32, color: Color32)
     p.galley(pos2(x, baseline - base), g, color);
 }
 
-fn music_size() -> f32 {
-    4.0 * SP
-}
-
 /// Treble-staff steps of the sharps and the flats of a key signature.
 const SHARP_STEPS: [i32; 7] = [8, 5, 9, 6, 3, 7, 4];
 const FLAT_STEPS: [i32; 7] = [4, 7, 3, 6, 2, 5, 1];
 
-fn draw_header(p: &Painter, h: Header, bar: &Bar, x: f32, bottom: f32, treble: bool) {
-    let mut x = x + 0.5 * SP;
+fn draw_header(p: &Pen<'_>, h: Header, bar: &Bar, x: f32, bottom: f32, treble: bool) {
+    let mut x = x + 0.5 * p.sp;
     if h.clef {
         let c = if treble { '\u{1D11E}' } else { '\u{1D122}' };
-        glyph(p, c, x, bottom, music_size(), INK);
-        x += 3.5 * SP;
+        glyph(p, c, x, bottom, p.music_size(), INK);
+        x += 3.5 * p.sp;
     }
     if h.key && bar.fifths != 0 {
         let shift = if treble { 0 } else { -2 };
@@ -173,24 +325,24 @@ fn draw_header(p: &Painter, h: Header, bar: &Bar, x: f32, bottom: f32, treble: b
             (&FLAT_STEPS, '\u{266D}')
         };
         for s in steps.iter().take(usize::from(bar.fifths.unsigned_abs())) {
-            let y = y_of(bottom, s + shift);
-            glyph(p, c, x, y + GLYPH_CENTRE * SP, music_size(), INK);
-            x += 1.1 * SP;
+            let y = p.y_of(bottom, s + shift);
+            glyph(p, c, x, y + GLYPH_CENTRE * p.sp, p.music_size(), INK);
+            x += 1.1 * p.sp;
         }
-        x += 0.5 * SP;
+        x += 0.5 * p.sp;
     }
     if h.time {
-        let font = fonts::semibold(2.6 * SP);
-        let cx = x + 1.0 * SP;
+        let font = fonts::semibold(2.6 * p.sp);
+        let cx = x + 1.0 * p.sp;
         p.text(
-            pos2(cx, y_of(bottom, 6)),
+            pos2(cx, p.y_of(bottom, 6)),
             Align2::CENTER_CENTER,
             bar.meter.0.to_string(),
             font.clone(),
             INK,
         );
         p.text(
-            pos2(cx, y_of(bottom, 2)),
+            pos2(cx, p.y_of(bottom, 2)),
             Align2::CENTER_CENTER,
             bar.meter.1.to_string(),
             font,
@@ -199,9 +351,9 @@ fn draw_header(p: &Painter, h: Header, bar: &Bar, x: f32, bottom: f32, treble: b
     }
 }
 
-fn staff_lines(p: &Painter, x0: f32, x1: f32, bottom: f32) {
+fn staff_lines(p: &Pen<'_>, x0: f32, x1: f32, bottom: f32) {
     for l in 0..5 {
-        let y = bottom - l as f32 * SP;
+        let y = bottom - l as f32 * p.sp;
         p.line_segment([pos2(x0, y), pos2(x1, y)], Stroke::new(1.0, LINES));
     }
 }
@@ -222,8 +374,8 @@ struct Ties {
     from: Vec<(Pos2, u8)>,
 }
 
-fn tie_arc(p: &Painter, a: Pos2, b: Pos2, below: bool) {
-    let lift = if below { 0.8 * SP } else { -0.8 * SP };
+fn tie_arc(p: &Pen<'_>, a: Pos2, b: Pos2, below: bool) {
+    let lift = if below { 0.8 * p.sp } else { -0.8 * p.sp };
     let mid = pos2((a.x + b.x) / 2.0, (a.y + b.y) / 2.0 + lift);
     p.add(egui::epaint::QuadraticBezierShape::from_points_stroke(
         [a, mid, b],
@@ -243,18 +395,18 @@ fn rest_glyph(base: Base) -> Option<char> {
     }
 }
 
-/// One bar of one staff.
+/// One bar of one staff, from `left`.
 fn draw_staff_bar(
-    p: &Painter,
+    p: &Pen<'_>,
     syms: &[Symbol],
     bar: &Bar,
-    x0: f32,
-    w: f32,
+    placed: &Placed,
+    left: f32,
     bottom: f32,
     ties: &mut Ties,
 ) {
-    let len = bar.length.max(1) as f32;
-    let x_of = |at: u32| x0 + SP + at as f32 / len * (w - 2.5 * SP);
+    let (x0, w) = (left + placed.x0, placed.w);
+    let x_of = |at: u32| x0 + placed.columns.at(at) * w;
     let mut drawn: Vec<Option<Drawn>> = Vec::with_capacity(syms.len());
     for (i, s) in syms.iter().enumerate() {
         let x = x_of(s.at);
@@ -269,11 +421,11 @@ fn draw_staff_bar(
         let pending = std::mem::take(&mut ties.from);
         for h in &s.heads {
             if let Some((from, _)) = pending.iter().find(|(_, k)| *k == h.key) {
-                let y = y_of(bottom, i32::from(h.step));
+                let y = p.y_of(bottom, i32::from(h.step));
                 tie_arc(
                     p,
-                    pos2(from.x + 0.8 * SP, from.y),
-                    pos2(x - 0.2 * SP, y),
+                    pos2(from.x + 0.8 * p.sp, from.y),
+                    pos2(x - 0.2 * p.sp, y),
                     !d.up,
                 );
             }
@@ -282,7 +434,7 @@ fn draw_staff_bar(
             ties.from = s
                 .heads
                 .iter()
-                .map(|h| (pos2(x, y_of(bottom, i32::from(h.step))), h.key))
+                .map(|h| (pos2(x, p.y_of(bottom, i32::from(h.step))), h.key))
                 .collect();
         }
         // A triplet's "3", over the first of its run in a beat.
@@ -293,15 +445,15 @@ fn draw_staff_bar(
                 }));
         if starts_run {
             let y = if d.up {
-                d.tip - 0.8 * SP
+                d.tip - 0.8 * p.sp
             } else {
-                y_of(bottom, 10)
+                p.y_of(bottom, 10)
             };
             p.text(
-                pos2(x + 0.6 * SP, y),
+                pos2(x + 0.6 * p.sp, y),
                 Align2::CENTER_BOTTOM,
                 "3",
-                fonts::medium(1.4 * SP),
+                fonts::medium(1.4 * p.sp),
                 INK,
             );
         }
@@ -310,53 +462,53 @@ fn draw_staff_bar(
     draw_beams_and_flags(p, syms, &drawn, bottom);
 }
 
-fn draw_rest(p: &Painter, s: &Symbol, bar: &Bar, x: f32, x0: f32, w: f32, bottom: f32) {
+fn draw_rest(p: &Pen<'_>, s: &Symbol, bar: &Bar, x: f32, x0: f32, w: f32, bottom: f32) {
     let whole_bar = s.at == 0 && s.value.units == bar.length;
     match (whole_bar, s.value.base) {
         (true, _) | (_, Base::Whole) => {
             let cx = if whole_bar {
                 x0 + w / 2.0
             } else {
-                x + 0.6 * SP
+                x + 0.6 * p.sp
             };
-            let top = y_of(bottom, 6);
+            let top = p.y_of(bottom, 6);
             p.rect_filled(
                 Rect::from_min_max(
-                    pos2(cx - 0.6 * SP, top),
-                    pos2(cx + 0.6 * SP, top + 0.5 * SP),
+                    pos2(cx - 0.6 * p.sp, top),
+                    pos2(cx + 0.6 * p.sp, top + 0.5 * p.sp),
                 ),
                 0.0,
                 INK,
             );
         }
         (_, Base::Half) => {
-            let y = y_of(bottom, 4);
+            let y = p.y_of(bottom, 4);
             p.rect_filled(
-                Rect::from_min_max(pos2(x, y - 0.5 * SP), pos2(x + 1.2 * SP, y)),
+                Rect::from_min_max(pos2(x, y - 0.5 * p.sp), pos2(x + 1.2 * p.sp, y)),
                 0.0,
                 INK,
             );
         }
         (_, base) => {
             if let Some(c) = rest_glyph(base) {
-                glyph(p, c, x, bottom, music_size(), INK);
+                glyph(p, c, x, bottom, p.music_size(), INK);
             }
         }
     }
     if !whole_bar && s.value.dots > 0 {
-        p.circle_filled(pos2(x + 1.8 * SP, y_of(bottom, 5)), 0.18 * SP, INK);
+        p.circle_filled(pos2(x + 1.8 * p.sp, p.y_of(bottom, 5)), 0.18 * p.sp, INK);
     }
 }
 
-fn draw_note(p: &Painter, s: &Symbol, x: f32, bottom: f32) -> Drawn {
+fn draw_note(p: &Pen<'_>, s: &Symbol, x: f32, bottom: f32) -> Drawn {
     let steps: Vec<i32> = s.heads.iter().map(|h| i32::from(h.step)).collect();
     let lo = steps.iter().copied().min().unwrap_or(4);
     let hi = steps.iter().copied().max().unwrap_or(4);
     // Ledger lines.
     let ledger = |step: i32| {
-        let y = y_of(bottom, step);
+        let y = p.y_of(bottom, step);
         p.line_segment(
-            [pos2(x - 0.4 * SP, y), pos2(x + 1.7 * SP, y)],
+            [pos2(x - 0.4 * p.sp, y), pos2(x + 1.7 * p.sp, y)],
             Stroke::new(1.0, LINES),
         );
     };
@@ -371,15 +523,18 @@ fn draw_note(p: &Painter, s: &Symbol, x: f32, bottom: f32) -> Drawn {
         l += 2;
     }
     let filled = !matches!(s.value.base, Base::Whole | Base::Half);
-    let radius = vec2(0.65 * SP, 0.45 * SP);
-    let hx = x + 0.65 * SP;
+    let radius = vec2(0.65 * p.sp, 0.45 * p.sp);
+    let hx = x + 0.65 * p.sp;
     let mut previous: Option<i32> = None;
     for h in &s.heads {
         let step = i32::from(h.step);
         // A second apart from the head under it goes to the side.
         let side = previous.is_some_and(|q| step - q == 1);
         previous = if side { None } else { Some(step) };
-        let c = pos2(if side { hx + 1.25 * SP } else { hx }, y_of(bottom, step));
+        let c = pos2(
+            if side { hx + 1.25 * p.sp } else { hx },
+            p.y_of(bottom, step),
+        );
         if filled {
             p.add(egui::Shape::ellipse_filled(c, radius, INK));
         } else {
@@ -398,34 +553,34 @@ fn draw_note(p: &Painter, s: &Symbol, x: f32, bottom: f32) -> Drawn {
             glyph(
                 p,
                 g,
-                x - 1.3 * SP,
-                c.y + GLYPH_CENTRE * SP,
-                music_size(),
+                x - 1.3 * p.sp,
+                c.y + GLYPH_CENTRE * p.sp,
+                p.music_size(),
                 INK,
             );
         }
         if s.value.dots > 0 {
-            let dy = if step % 2 == 0 { -SP / 2.0 } else { 0.0 };
-            p.circle_filled(pos2(hx + 1.3 * SP, c.y + dy), 0.18 * SP, INK);
+            let dy = if step % 2 == 0 { -p.sp / 2.0 } else { 0.0 };
+            p.circle_filled(pos2(hx + 1.3 * p.sp, c.y + dy), 0.18 * p.sp, INK);
         }
     }
     let up = (lo + hi) < 8;
-    let stem_x = if up { hx + 0.6 * SP } else { hx - 0.6 * SP };
+    let stem_x = if up { hx + 0.6 * p.sp } else { hx - 0.6 * p.sp };
     let tip = if up {
-        y_of(bottom, hi) - 3.5 * SP
+        p.y_of(bottom, hi) - 3.5 * p.sp
     } else {
-        y_of(bottom, lo) + 3.5 * SP
+        p.y_of(bottom, lo) + 3.5 * p.sp
     };
     Drawn { x, stem_x, tip, up }
 }
 
 /// Stems, then beams for beamed runs and flags for the rest.
-fn draw_beams_and_flags(p: &Painter, syms: &[Symbol], drawn: &[Option<Drawn>], bottom: f32) {
+fn draw_beams_and_flags(p: &Pen<'_>, syms: &[Symbol], drawn: &[Option<Drawn>], bottom: f32) {
     let stem = |d: &Drawn, end: f32, s: &Symbol| {
         let heads: Vec<f32> = s
             .heads
             .iter()
-            .map(|h| y_of(bottom, i32::from(h.step)))
+            .map(|h| p.y_of(bottom, i32::from(h.step)))
             .collect();
         let from = if d.up {
             heads.iter().copied().fold(f32::MIN, f32::max)
@@ -451,9 +606,12 @@ fn draw_beams_and_flags(p: &Painter, syms: &[Symbol], drawn: &[Option<Drawn>], b
             stem(d, d.tip, s);
             let dir = if d.up { 1.0 } else { -1.0 };
             for f in 0..s.value.base.flags() {
-                let y = d.tip + f as f32 * 0.8 * SP * dir;
+                let y = d.tip + f as f32 * 0.8 * p.sp * dir;
                 p.line_segment(
-                    [pos2(d.stem_x, y), pos2(d.stem_x + SP, y + 1.4 * SP * dir)],
+                    [
+                        pos2(d.stem_x, y),
+                        pos2(d.stem_x + p.sp, y + 1.4 * p.sp * dir),
+                    ],
                     Stroke::new(1.6, INK),
                 );
             }
@@ -472,12 +630,16 @@ fn draw_beams_and_flags(p: &Painter, syms: &[Symbol], drawn: &[Option<Drawn>], b
         let tips: Vec<(f32, f32)> = run
             .iter()
             .map(|(s, d)| {
-                let ys = s.heads.iter().map(|h| y_of(bottom, i32::from(h.step)));
-                let x = if up { d.x + 1.25 * SP } else { d.x + 0.05 * SP };
-                let y = if up {
-                    ys.fold(f32::MAX, f32::min) - 3.5 * SP
+                let ys = s.heads.iter().map(|h| p.y_of(bottom, i32::from(h.step)));
+                let x = if up {
+                    d.x + 1.25 * p.sp
                 } else {
-                    ys.fold(f32::MIN, f32::max) + 3.5 * SP
+                    d.x + 0.05 * p.sp
+                };
+                let y = if up {
+                    ys.fold(f32::MAX, f32::min) - 3.5 * p.sp
+                } else {
+                    ys.fold(f32::MIN, f32::max) + 3.5 * p.sp
                 };
                 (x, y)
             })
@@ -496,9 +658,9 @@ fn draw_beams_and_flags(p: &Painter, syms: &[Symbol], drawn: &[Option<Drawn>], b
             stem(&d, level, s);
         }
         let dir = if up { 1.0 } else { -1.0 };
-        let thick = 0.45 * SP;
+        let thick = 0.45 * p.sp;
         let beam_at = |x0: f32, x1: f32, n: u8| {
-            let y = level + f32::from(n) * 0.75 * SP * dir;
+            let y = level + f32::from(n) * 0.75 * p.sp * dir;
             let r = Rect::from_min_max(
                 pos2(x0, y.min(y + thick * dir)),
                 pos2(x1, y.max(y + thick * dir)),
@@ -526,25 +688,27 @@ fn draw_beams_and_flags(p: &Painter, syms: &[Symbol], drawn: &[Option<Drawn>], b
 
 /// Draws one line of bars at `origin`; gives each bar's rectangle.
 fn draw_line(
-    p: &Painter,
+    p: &Pen<'_>,
     origin: Pos2,
     score: &Score,
     line: &Line,
     width: f32,
     current: Option<usize>,
+    reach: Reach,
 ) -> Vec<(usize, Rect)> {
-    let (treble, bass, height) = geometry(score.staves);
+    let (treble, bass, height) = geometry(score.staves, reach);
+    let height = height * p.sp;
     let staves: Vec<(f32, bool)> = treble
-        .map(|b| (origin.y + b, true))
+        .map(|b| (origin.y + b * p.sp, true))
         .into_iter()
-        .chain(bass.map(|b| (origin.y + b, false)))
+        .chain(bass.map(|b| (origin.y + b * p.sp, false)))
         .collect();
     let right = line
         .bars
         .last()
         .map_or(origin.x, |b| origin.x + b.x0 + b.w)
         .min(origin.x + width);
-    let top = staves.first().map_or(origin.y, |s| s.0 - 4.0 * SP);
+    let top = staves.first().map_or(origin.y, |s| s.0 - 4.0 * p.sp);
     let low = staves.last().map_or(origin.y, |s| s.0);
     let mut rects = Vec::new();
     for (k, placed) in line.bars.iter().enumerate() {
@@ -584,7 +748,7 @@ fn draw_line(
             );
             let syms = if *is_treble { &bar.treble } else { &bar.bass };
             if let Some(t) = ties.get_mut(n) {
-                draw_staff_bar(p, syms, bar, origin.x + placed.x0, placed.w, *bottom, t);
+                draw_staff_bar(p, syms, bar, placed, origin.x, *bottom, t);
             }
         }
         let x = origin.x + placed.x0 + placed.w;
@@ -595,7 +759,7 @@ fn draw_line(
         for (from, _) in &t.from {
             tie_arc(
                 p,
-                pos2(from.x + 0.8 * SP, from.y),
+                pos2(from.x + 0.8 * p.sp, from.y),
                 pos2(right, from.y),
                 true,
             );
@@ -605,13 +769,78 @@ fn draw_line(
 }
 
 /// The song's score: which channel, what it was engraved from, its
-/// lines for the width they were laid out for.
+/// lines for the width and the staff space they were laid out for.
 #[derive(Default)]
 pub struct ScoreView {
     song: Option<PathBuf>,
     channel: Option<u8>,
-    engraved: Option<(u8, Quantum, Arc<Score>)>,
-    laid: Option<(f32, Vec<Line>)>,
+    engraved: Option<Engraved>,
+    laid: Option<(f32, f32, Vec<Line>)>,
+}
+
+struct Engraved {
+    channel: u8,
+    quantum: Quantum,
+    score: Arc<Score>,
+    reach: Reach,
+}
+
+/// The height a view would take: the least that reads well, and the most
+/// it has a use for.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Want {
+    pub least: f32,
+    pub most: f32,
+}
+
+impl Want {
+    fn of(units: f32, lines: usize) -> Want {
+        let lines = lines.max(1) as f32;
+        Want {
+            least: HEAD + units * SPACE,
+            most: HEAD + lines * units * SPACE_MAX + (lines - 1.0) * LINE_GAP,
+        }
+    }
+
+    /// Two views side by side.
+    pub fn beside(self, other: Want) -> Want {
+        Want {
+            least: self.least.max(other.least),
+            most: self.most.max(other.most),
+        }
+    }
+}
+
+/// How many lines (one or two, at most `lines`) of `units` staff spaces
+/// `height` shows whole, and their staff space.
+fn fit_lines(height: f32, units: f32, lines: usize) -> (usize, f32) {
+    let each = |n: f32| (height - (n - 1.0) * LINE_GAP) / (n * units);
+    let (n, sp) = if lines > 1 && each(2.0) >= SPACE_TWO {
+        (2, each(2.0))
+    } else {
+        (1, each(1.0))
+    };
+    // In quarters of a point, so a resize lays the lines out less often.
+    (n, ((sp * 4.0).floor() / 4.0).clamp(SPACE_MIN, SPACE_MAX))
+}
+
+/// A view's own line and the room for its staves, inside `room`.
+fn split(ui: &mut Ui, room: Rect) -> (Ui, Ui) {
+    let at = (room.top() + HEAD).min(room.bottom());
+    let mut part = |rect: Rect, layout| {
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(layout));
+        child.set_clip_rect(rect.intersect(ui.clip_rect()));
+        child
+    };
+    let head = part(
+        Rect::from_min_max(room.min, pos2(room.right(), at)),
+        egui::Layout::left_to_right(egui::Align::Center),
+    );
+    let body = part(
+        Rect::from_min_max(pos2(room.left(), at), room.max),
+        egui::Layout::top_down(egui::Align::Min),
+    );
+    (head, body)
 }
 
 fn channel_name(f: &Frame<'_>, ch: u8, melody: Option<u8>) -> String {
@@ -624,11 +853,11 @@ fn channel_name(f: &Frame<'_>, ch: u8, melody: Option<u8>) -> String {
 }
 
 /// The Score toggle of the song panel.
-pub fn song_toggle(ui: &mut Ui, f: &Frame<'_>) {
+pub fn song_toggle(ui: &mut Ui, f: &Frame<'_>, height: f32) {
     let on = f.snap.config.score.show_song;
     let name = f.t.tr("song-score");
     let look = if on { Look::On } else { Look::Plain };
-    if button(ui, &name, &name, true, look, vec2(0.0, 28.0)).clicked() {
+    if button(ui, &name, &name, true, look, vec2(0.0, height)).clicked() {
         edit_config(f, |c| c.score.show_song = !on);
     }
 }
@@ -669,10 +898,20 @@ fn row_offset(line: usize, row_h: f32, spacing: f32) -> f32 {
     line as f32 * (row_h + spacing)
 }
 
-/// The song's score under the song panel (R55–R57).
-pub fn show_song(ui: &mut Ui, f: &Frame<'_>, view: &mut ScoreView) {
+/// The channels with notes.
+fn with_notes(data: &SongScore) -> impl Iterator<Item = u8> + '_ {
+    (0u8..16).filter(|c| {
+        data.channels
+            .get(usize::from(*c))
+            .is_some_and(|n| !n.is_empty())
+    })
+}
+
+/// Follows the song, the channel chosen and the shortest note, and says
+/// what height the score in `width` would take.
+pub fn prepare_song(f: &Frame<'_>, view: &mut ScoreView, width: f32) -> Want {
     let Some(song) = f.snap.song.as_ref() else {
-        return;
+        return Want::default();
     };
     if view.song.as_ref() != Some(&song.path) {
         *view = ScoreView {
@@ -681,87 +920,133 @@ pub fn show_song(ui: &mut Ui, f: &Frame<'_>, view: &mut ScoreView) {
         };
     }
     let Some(data) = song.score.as_ref() else {
-        ui.label(f.t.tr("score-none"));
-        return;
+        return Want {
+            least: HEAD,
+            most: HEAD,
+        };
     };
-    let with_notes: Vec<u8> = (0u8..16)
-        .filter(|c| {
-            data.channels
-                .get(usize::from(*c))
-                .is_some_and(|n| !n.is_empty())
-        })
-        .collect();
     let channel = view
         .channel
         .or(data.melody)
-        .or(with_notes.first().copied())
+        .or_else(|| with_notes(data).next())
         .unwrap_or(0);
-    let mut chosen = channel;
-    egui::ComboBox::new("score-channel", f.t.tr("score-channel"))
-        .selected_text(channel_name(f, channel, data.melody))
-        .show_ui(ui, |ui| {
-            for c in &with_notes {
-                ui.selectable_value(&mut chosen, *c, channel_name(f, *c, data.melody));
-            }
-        });
-    if chosen != channel {
-        view.channel = Some(chosen);
-    }
     let quantum = f.snap.config.score.quantum;
-    let fresh = view
+    if view
         .engraved
         .as_ref()
-        .is_some_and(|(c, q, _)| *c == chosen && *q == quantum);
-    let max_bars = f.snap.config.score.max_bars;
-    if !fresh {
-        let score = engrave_song(data, chosen, quantum, max_bars);
+        .is_none_or(|e| e.channel != channel || e.quantum != quantum)
+    {
+        let max_bars = f.snap.config.score.max_bars;
+        let score = engrave_song(data, channel, quantum, max_bars);
         if score.truncated {
             tracing::warn!(
                 "{}: the score stops after {max_bars} bars (score.max_bars)",
                 song.path.display()
             );
         }
-        view.engraved = Some((chosen, quantum, Arc::new(score)));
+        view.engraved = Some(Engraved {
+            channel,
+            quantum,
+            reach: Reach::of(&score),
+            score: Arc::new(score),
+        });
         view.laid = None;
     }
-    let Some((_, _, score)) = view.engraved.as_ref() else {
+    let Some(e) = view.engraved.as_ref() else {
+        return Want::default();
+    };
+    let (_, _, units) = geometry(e.score.staves, e.reach);
+    Want::of(units, line_count(&e.score.bars, width))
+}
+
+/// One when the bars fit a line of `width` at the usual staff space, else
+/// two (the most the view shows at a time).
+fn line_count(bars: &[Bar], width: f32) -> usize {
+    let mut x = 0.0;
+    for (i, bar) in bars.iter().enumerate() {
+        x += header_for(bars, i, i == 0).width(bar, SPACE) + Columns::spaced(bar).1 * SPACE;
+        if x > width {
+            return 2;
+        }
+    }
+    1
+}
+
+/// The song's score over `room` (R55–R57), after [`prepare_song`]: the
+/// staves as large as show whole.
+pub fn show_song(ui: &mut Ui, f: &Frame<'_>, view: &mut ScoreView, room: Rect) {
+    let Some(song) = f.snap.song.as_ref() else {
         return;
     };
-    let score = Arc::clone(score);
-    if score.truncated {
-        ui.label(f.t.tr_args("score-truncated", &[("bars", max_bars.into())]));
+    let (mut head, mut ui) = split(ui, room);
+    let Some(data) = song.score.as_ref() else {
+        head.label(f.t.tr("score-none"));
+        return;
+    };
+    let Some(e) = view.engraved.as_ref() else {
+        return;
+    };
+    let (score, reach) = (Arc::clone(&e.score), e.reach);
+    let mut chosen = e.channel;
+    egui::ComboBox::new("score-channel", f.t.tr("score-channel"))
+        .selected_text(channel_name(f, chosen, data.melody))
+        .show_ui(&mut head, |ui| {
+            for c in with_notes(data) {
+                ui.selectable_value(&mut chosen, c, channel_name(f, c, data.melody));
+            }
+        });
+    if chosen != e.channel {
+        // Engraved with the next frame's layout.
+        view.channel = Some(chosen);
+        head.ctx().request_repaint();
     }
-    let width = ui.available_width().max(20.0 * SP);
+    if score.truncated {
+        let max_bars = f.snap.config.score.max_bars;
+        head.add_space(12.0);
+        head.label(f.t.tr_args("score-truncated", &[("bars", max_bars.into())]));
+    }
+    let body = ui.max_rect();
+    ui.spacing_mut().item_spacing.y = LINE_GAP;
+    let (_, _, units) = geometry(score.staves, reach);
+    let width = body.width();
+    let (shown, sp) = fit_lines(body.height(), units, line_count(&score.bars, width));
+    let width = width.max(20.0 * sp);
     if view
         .laid
         .as_ref()
-        .is_none_or(|(w, _)| (*w - width).abs() > 0.5)
+        .is_none_or(|(w, s, _)| (*w - width).abs() > 0.5 || *s != sp)
     {
-        view.laid = Some((width, lines(&score.bars, width)));
+        view.laid = Some((width, sp, lines(&score.bars, width, sp)));
     }
-    let Some((_, laid)) = view.laid.as_ref() else {
+    let Some((_, _, laid)) = view.laid.as_ref() else {
         return;
     };
     let tel = f.c.telemetry();
     let playing = SongState::from_u32(tel.song_state()) == SongState::Playing;
     let current = tel.song_bar().checked_sub(1).map(|b| b as usize);
-    let (_, _, row_h) = geometry(score.staves);
+    let row_h = units * sp;
+    let height = shown as f32 * row_h + (shown as f32 - 1.0) * LINE_GAP;
     let mut area = egui::ScrollArea::vertical()
         .id_salt("song-score")
-        .max_height(2.0 * row_h)
+        .max_height(height)
+        .min_scrolled_height(0.0)
         .auto_shrink([false, true]);
     if playing && let Some(cur) = current {
         let beats = score.bars.get(cur).map_or(4, |b| u32::from(b.meter.0));
         let show = line_to_show(laid, cur, tel.song_beat(), beats);
-        area = area.vertical_scroll_offset(row_offset(show, row_h, ui.spacing().item_spacing.y));
+        area = area.vertical_scroll_offset(row_offset(show, row_h, LINE_GAP));
     }
-    area.show_rows(ui, row_h, laid.len(), |ui, range| {
+    area.show_rows(&mut ui, row_h, laid.len(), |ui, range| {
         for k in range {
             let Some(line) = laid.get(k) else {
                 continue;
             };
             let (rect, _) = ui.allocate_exact_size(vec2(width, row_h), Sense::hover());
-            let rects = draw_line(ui.painter(), rect.min, &score, line, width, current);
+            let pen = Pen {
+                painter: ui.painter(),
+                sp,
+            };
+            let rects = draw_line(&pen, rect.min, &score, line, width, current, reach);
             for (i, r) in rects {
                 let label = f.t.tr_args("score-bar", &[("bar", (i as u32 + 1).into())]);
                 let resp = ui.interact(r, ui.scope_id().with(("score-bar", i)), Sense::click());
@@ -821,8 +1106,14 @@ impl LiveStaff {
     }
 }
 
-/// The live staff above the keyboard (R58).
-pub fn show_live(ui: &mut Ui, f: &Frame<'_>, live: &mut LiveStaff) {
+/// The height the live staff would take.
+pub fn live_want() -> Want {
+    Want::of(geometry(Staves::Grand, LIVE_REACH).2, 1)
+}
+
+/// The live staff over `room`, above the keyboard (R58), as large as
+/// shows whole.
+pub fn show_live(ui: &mut Ui, f: &Frame<'_>, live: &mut LiveStaff, room: Rect) {
     let tel = f.c.telemetry();
     let now = ui.input(|i| i.time);
     live.follow(tel.keys(), now);
@@ -867,23 +1158,23 @@ pub fn show_live(ui: &mut Ui, f: &Frame<'_>, live: &mut LiveStaff) {
         max_bars: bars,
     });
     let chord = format::chord_from_code(tel.chord()).map(format::chord_name);
-    ui.horizontal(|ui| {
-        ui.label(
-            egui::RichText::new(f.t.tr("live-staff"))
-                .font(fonts::semibold(11.0))
-                .color(theme::NEUTRAL_500),
+    let (mut head, mut ui) = split(ui, room);
+    head.label(
+        egui::RichText::new(f.t.tr("live-staff"))
+            .font(fonts::semibold(11.0))
+            .color(theme::NEUTRAL_500),
+    );
+    if let Some(c) = chord {
+        head.label(
+            egui::RichText::new(c)
+                .font(fonts::semibold(18.0))
+                .color(INK),
         );
-        if let Some(c) = chord {
-            ui.label(
-                egui::RichText::new(c)
-                    .font(fonts::semibold(18.0))
-                    .color(INK),
-            );
-        }
-    });
-    let width = ui.available_width().max(20.0 * SP);
-    let (_, _, row_h) = geometry(Staves::Grand);
-    let (rect, _) = ui.allocate_exact_size(vec2(width, row_h), Sense::hover());
+    }
+    let (_, _, units) = geometry(Staves::Grand, LIVE_REACH);
+    let (_, sp) = fit_lines(ui.max_rect().height(), units, 1);
+    let width = ui.available_width().max(20.0 * sp);
+    let (rect, _) = ui.allocate_exact_size(vec2(width, units * sp), Sense::hover());
     // One line of exactly `bars` bars, sharing the width left by the
     // headers.
     let headers: Vec<Header> = (0..score.bars.len())
@@ -892,18 +1183,19 @@ pub fn show_live(ui: &mut Ui, f: &Frame<'_>, live: &mut LiveStaff) {
     let header_w: f32 = headers
         .iter()
         .zip(&score.bars)
-        .map(|(h, b)| h.width(b))
+        .map(|(h, b)| h.width(b, sp))
         .sum();
-    let each = ((width - header_w) / score.bars.len().max(1) as f32).max(4.0 * SP);
+    let each = ((width - header_w) / score.bars.len().max(1) as f32).max(4.0 * sp);
     let mut x = 0.0;
     let mut placed = Vec::new();
     for (h, b) in headers.iter().zip(&score.bars) {
-        let hw = h.width(b);
+        let hw = h.width(b, sp);
         placed.push(Placed {
             header: *h,
             x,
             x0: x + hw,
             w: each,
+            columns: Columns::even(b.length),
         });
         x += hw + each;
     }
@@ -911,7 +1203,11 @@ pub fn show_live(ui: &mut Ui, f: &Frame<'_>, live: &mut LiveStaff) {
         first: 0,
         bars: placed,
     };
-    let _ = draw_line(ui.painter(), rect.min, &score, &line, width, None);
+    let pen = Pen {
+        painter: ui.painter(),
+        sp,
+    };
+    let _ = draw_line(&pen, rect.min, &score, &line, width, None, LIVE_REACH);
 }
 
 #[cfg(test)]
@@ -924,6 +1220,7 @@ mod tests {
             x: 0.0,
             x0: 0.0,
             w: 1.0,
+            columns: Columns::default(),
         };
         Line {
             first,
@@ -946,5 +1243,34 @@ mod tests {
     fn r57_the_followed_line_counts_the_space_between_rows() {
         assert_eq!(row_offset(0, 96.0, 4.0), 0.0);
         assert_eq!(row_offset(30, 96.0, 4.0), 3000.0);
+    }
+
+    #[test]
+    fn crowded_symbols_keep_their_room() {
+        let notes: Vec<ScoreNote> = (0..16)
+            .map(|i| ScoreNote {
+                start: i * 120,
+                end: (i + 1) * 120,
+                key: if i % 2 == 0 { 72 } else { 73 },
+            })
+            .collect();
+        let score = engrave(&ScoreInput {
+            notes: &notes,
+            ticks_per_quarter: 480,
+            meters: &[(0, 4, 4)],
+            keys: &[(0, 0)],
+            quantum: Quantum::Sixteenth,
+            length: 1920,
+            staves: None,
+            max_bars: 1,
+        });
+        let bar = score.bars.first().expect("a bar");
+        let (columns, spaces) = Columns::spaced(bar);
+        for pair in bar.treble.windows(2) {
+            let gap = (columns.at(pair[1].at) - columns.at(pair[0].at)) * spaces;
+            let marked = pair[1].heads.iter().any(|h| h.accidental.is_some());
+            assert!(gap >= if marked { 3.4 } else { 2.0 }, "{gap} {marked}");
+        }
+        assert!(columns.at(bar.length) < 1.0);
     }
 }

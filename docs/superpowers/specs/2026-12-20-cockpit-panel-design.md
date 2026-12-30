@@ -141,8 +141,15 @@ and grow with it.
   the control strip and the keyboard; the fader bank's faders shorten
   first (to a floor), then the top block (down to what its wings need
   with their keys at 32 points), then the keyboard (to its floor), and
-  last the staves are cut. At 1280 × 800 a grand staff does not fit with
+  last the staves are drawn smaller; they are never cut. The song's score
+  and the live staff together sit side by side. At 1280 × 800 a grand staff does not fit with
   every floor met, so the keyboard gives way to it.
+- A larger window (from 1360 × 850 points; the stage view from
+  1120 × 700) draws everything larger, so a full screen is filled rather
+  than left empty; the user's scale multiplies that. What is still to
+  spare goes to the wings, the fader columns and the display's read-out.
+  With the staves shown, a window under 800 points high draws everything
+  smaller.
 - Narrower than 1280 points (the window is resizable, scale may be
   above 1): the wings keep their width, the display shrinks; the
   section cells drop first, then the tiles' FX/ARP chips.

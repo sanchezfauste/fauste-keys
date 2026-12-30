@@ -47,6 +47,59 @@ impl Frame<'_> {
     }
 }
 
+/// Whether the main view shows the song's score and the live staff.
+fn staves_shown(f: &Frame<'_>) -> (bool, bool) {
+    let song = f.snap.front == fk_engine::snapshot::Front::Song && f.snap.song.is_some();
+    let score = &f.snap.config.score;
+    (song && score.show_song, score.show_live)
+}
+
+/// What the window's size has to hold ([`zoom_for`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shown {
+    /// The main view, or one that takes its place.
+    Panel,
+    /// The main view with the score or the live staff.
+    Staves,
+    Stage,
+}
+
+/// How much larger the interface is drawn in a window of `window` points
+/// (at zoom 1), for the player's own `scale`. A window larger than the
+/// panel was designed for draws it larger, rather than leaving room
+/// empty; the staves need the design's height, so a smaller window draws
+/// it smaller while they show.
+pub fn zoom_for(window: egui::Vec2, scale: f32, shown: Shown) -> f32 {
+    /// The points a grown panel is laid out in, at least: a little more
+    /// than the design's, for longer faders and the staves.
+    const GROWN: egui::Vec2 = vec2(1360.0, 850.0);
+    /// The stage view shows less, to be read from farther.
+    const STAGE: egui::Vec2 = vec2(1120.0, 700.0);
+    const DESIGN_H: f32 = 800.0;
+    const SMALLEST: f32 = 0.75;
+    /// In steps, so a window being resized is not redrawn at every size.
+    const STEP: f32 = 0.05;
+    if window.x < 1.0 || window.y < 1.0 {
+        return scale;
+    }
+    let least = if shown == Shown::Stage { STAGE } else { GROWN };
+    let grow = (window.x / least.x).min(window.y / least.y);
+    let fit = if grow > 1.0 {
+        ((grow / STEP + 1e-3).floor() * STEP).max(1.0)
+    } else if shown == Shown::Staves {
+        (window.y / DESIGN_H).clamp(SMALLEST, 1.0)
+    } else {
+        1.0
+    };
+    // Growing on top of the player's scale never leaves the panel less
+    // than the least window.
+    let most = (window.x / MIN_WINDOW.x).min(window.y / MIN_WINDOW.y);
+    (scale * fit).min(scale.max(most))
+}
+
+/// The least window the interface fits, points.
+pub const MIN_WINDOW: egui::Vec2 = vec2(960.0, 640.0);
+
 /// What the central area shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum View {
@@ -74,7 +127,7 @@ pub struct AppUi {
     about_open: bool,
     view: View,
     settings: SettingsState,
-    /// The language and scale last applied (`None` before the first
+    /// The language and zoom last applied (`None` before the first
     /// frame, which takes them as the app started with them).
     applied: Option<(Option<String>, f32)>,
     /// The gear asked to leave the settings.
@@ -225,24 +278,39 @@ impl AppUi {
         const GAP: f32 = 8.0;
         /// The top block's height below which the wings' keys would not fit.
         const TOP_MIN: f32 = 372.0;
-        const FADER_MAX: f32 = 150.0;
+        const FADER_MAX: f32 = 190.0;
+        /// Between the song's score and the live staff.
+        const STAVES_GAP: f32 = 24.0;
         let area = ui.available_rect_before_wrap();
         let width = area.width();
-        let staff_id = ui.scope_id().with("staff-height");
-        let song = f.snap.front == fk_engine::snapshot::Front::Song && f.snap.song.is_some();
-        let staves = f.snap.config.score.show_live || (song && f.snap.config.score.show_song);
-        let staff_h = if staves {
-            ui.data(|d| d.get_temp::<f32>(staff_id)).unwrap_or(0.0)
+        let (show_song, show_live) = staves_shown(f);
+        // Both side by side, so each keeps the height it needs.
+        let staff_w = if show_song && show_live {
+            (width - STAVES_GAP) / 2.0
         } else {
-            0.0
+            width
         };
-        let staff_want = if staves { staff_h + GAP } else { 0.0 };
+        let mut staff = super::score::Want::default();
+        if show_song {
+            staff = staff.beside(super::score::prepare_song(f, c.score, staff_w));
+        }
+        if show_live {
+            staff = staff.beside(super::score::live_want());
+        }
+        let staves = show_song || show_live;
         let keyboard_want = super::keyboard::view_height(width);
         let keyboard_min = super::keyboard::view_height(0.0);
         let bank_min = parts::bank_height(parts::FADER_MIN);
-        // The faders give way first; then the top block, down to what its
-        // wings need; then the keyboard, down to its floor; last the
-        // staves are cut.
+        // The staves take what is to spare, and never less than reads well
+        // while the others can give it: the faders first; then the top
+        // block, down to what its wings need; then the keyboard, down to
+        // its floor. Last the staves are drawn smaller.
+        let staff_want = if staves {
+            let spare = area.height() - TOP_MIN - 3.0 * GAP - keyboard_want - bank_min;
+            spare.clamp(staff.least, staff.most.max(staff.least)) + GAP
+        } else {
+            0.0
+        };
         let spare = area.height() - TOP_MIN - 2.0 * GAP - staff_want - keyboard_want - bank_min;
         let fader = (parts::FADER_MIN + spare.max(0.0) * 0.5).min(FADER_MAX);
         let bank_h = parts::bank_height(fader);
@@ -260,7 +328,7 @@ impl AppUi {
         }
         let top_h = area.height() - 2.0 * GAP - staff_room - bank_h - keyboard_h;
         let top = egui::Rect::from_min_size(area.min, vec2(width, top_h));
-        let wing_w = wings::WING_W;
+        let wing_w = wings::wing_width(width);
         let left = egui::Rect::from_min_size(top.min, vec2(wing_w, top_h));
         let right = egui::Rect::from_min_max(egui::pos2(top.right() - wing_w, top.top()), top.max);
         let screen = egui::Rect::from_min_max(
@@ -281,7 +349,7 @@ impl AppUi {
             vec2(width, bank_h),
         );
         // Wider when the fader bank has the room to spare.
-        let transport_w = (width - parts::BANK_WIDTH).clamp(wing_w, wings::TRANSPORT_W);
+        let transport_w = (width - parts::BANK_WIDTH).clamp(wing_w, wings::transport_width(wing_w));
         let transport = egui::Rect::from_min_size(controls.min, vec2(transport_w, bank_h));
         wings::transport_block(ui, f, transport);
         let bank = egui::Rect::from_min_max(
@@ -296,26 +364,21 @@ impl AppUi {
                 egui::pos2(area.left(), y),
                 egui::pos2(area.right(), y + (staff_room - GAP).max(0.0)),
             );
-            let mut child = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(room)
-                    .layout(egui::Layout::top_down(egui::Align::Min)),
-            );
-            child.set_clip_rect(room);
-            if song && f.snap.config.score.show_song {
-                super::score::show_song(&mut child, f, c.score);
+            let (left, right) = if show_song && show_live {
+                (
+                    room.with_max_x(room.left() + staff_w),
+                    room.with_min_x(room.right() - staff_w),
+                )
+            } else {
+                (room, room)
+            };
+            if show_song {
+                super::score::show_song(ui, f, c.score, left);
             }
-            if f.snap.config.score.show_live {
-                super::score::show_live(&mut child, f, c.live);
-            }
-            let used = child.min_rect().height();
-            if (used - staff_h).abs() > 0.5 {
-                ui.data_mut(|d| d.insert_temp(staff_id, used));
-                ui.ctx().request_repaint();
+            if show_live {
+                super::score::show_live(ui, f, c.live, right);
             }
             y += staff_room;
-        } else {
-            ui.data_mut(|d| d.remove::<f32>(staff_id));
         }
         let board = egui::Rect::from_min_max(
             egui::pos2(area.left(), y.max(area.bottom() - keyboard_h)),
@@ -584,22 +647,33 @@ impl AppUi {
     }
 
     /// Follows the configured language and scale, so a change in the
-    /// settings shows at once.
+    /// settings shows at once, and the window's size ([`zoom_for`]).
     fn apply_interface(&mut self, ctx: &egui::Context) {
-        let snap = self.controller.snapshot();
-        let now = (snap.config.ui.language.clone(), snap.config.ui.scale);
+        let f = Frame {
+            t: &self.i18n,
+            c: self.controller.as_ref(),
+            snap: self.controller.snapshot(),
+        };
+        let ui = &f.snap.config.ui;
+        let (song, live) = staves_shown(&f);
+        let shown = match self.view {
+            View::Main if ui.stage_mode => Shown::Stage,
+            View::Main if song || live => Shown::Staves,
+            _ => Shown::Panel,
+        };
+        let window = ctx.viewport_rect().size() * ctx.zoom_factor();
+        let zoom = zoom_for(window, ui.scale, shown);
+        let now = (ui.language.clone(), zoom);
         match &self.applied {
-            None => {
-                ctx.set_zoom_factor(now.1);
-            }
-            Some((lang, scale)) => {
+            Some((lang, was)) => {
+                if (*was - zoom).abs() > 1e-3 {
+                    ctx.set_zoom_factor(zoom);
+                }
                 if *lang != now.0 {
                     self.i18n = I18n::new(now.0.as_deref());
                 }
-                if (*scale - now.1).abs() > f32::EPSILON {
-                    ctx.set_zoom_factor(now.1);
-                }
             }
+            None => ctx.set_zoom_factor(zoom),
         }
         self.applied = Some(now);
     }

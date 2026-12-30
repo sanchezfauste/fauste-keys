@@ -101,3 +101,47 @@ fn eframe_is_built_to_open_links() {
         .expect("eframe in the workspace dependencies");
     assert!(eframe.contains("\"links\""), "{eframe}");
 }
+
+/// A zoomed window's size is kept as the window's own, not in the larger
+/// points it is drawn in.
+#[test]
+fn the_window_comes_back_at_its_size() {
+    #[derive(Default)]
+    struct Kept(std::collections::HashMap<String, String>);
+    impl eframe::Storage for Kept {
+        fn get_string(&self, key: &str) -> Option<String> {
+            self.0.get(key).cloned()
+        }
+        fn set_string(&mut self, key: &str, value: String) {
+            self.0.insert(key.to_owned(), value);
+        }
+        fn remove_string(&mut self, key: &str) {
+            self.0.remove(key);
+        }
+        fn flush(&mut self) {}
+    }
+    const SAVED: &str = "(normal_geometry:(outer_position_pixels:Some((x:3.0,y:4.0)),\
+        scale_factor:1.0,inner_size_points:(x:1280.0,y:800.0)),fullscreen:false,maximized:false)";
+    let (mut h, _) = shell();
+    let window = egui::vec2(2560.0, 1560.0);
+    for _ in 0..6 {
+        let zoom = h.ctx.zoom_factor();
+        h.set_size(window / zoom);
+        h.run_steps(1);
+    }
+    assert!(h.ctx.zoom_factor() > 1.5);
+    let mut kept = Kept::default();
+    kept.0.insert("window".to_owned(), SAVED.to_owned());
+    eframe::App::save(h.state_mut(), &mut kept);
+    let text = &kept.0["window"];
+    let size = text.split("inner_size_points:(x:").nth(1).unwrap();
+    let x: f32 = size.split(',').next().unwrap().parse().unwrap();
+    assert!((x - 2560.0).abs() < 1.0, "{text}");
+    assert!(text.starts_with("(normal_geometry:(outer_position_pixels:Some((x:3.0,y:4.0))"));
+    assert!(
+        text.ends_with("),fullscreen:false,maximized:false)"),
+        "{text}"
+    );
+    // Anything else is left as it is.
+    assert_eq!(fk_app::ui::shell::with_window_size("(none)", window), None);
+}

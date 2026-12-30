@@ -105,3 +105,15 @@ pub fn harness_sized(
     h.run_steps(2);
     (h, fake)
 }
+
+/// Runs frames as a real window of `window` points (at zoom 1) does: the
+/// interface sees fewer points the more it is zoomed. Returns the size it
+/// sees in the end.
+pub fn settle(h: &mut Harness<'static, AppUi>, window: egui::Vec2) -> egui::Vec2 {
+    for _ in 0..6 {
+        let zoom = h.ctx.zoom_factor();
+        h.set_size(window / zoom);
+        h.run_steps(1);
+    }
+    window / h.ctx.zoom_factor()
+}

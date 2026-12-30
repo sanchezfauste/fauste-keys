@@ -107,10 +107,10 @@ pub fn wing(ui: &mut Ui, f: &Frame<'_>, key_h: f32) {
         }
     });
     ui.horizontal(|ui| {
-        super::score::song_toggle(ui, f);
+        super::score::song_toggle(ui, f, key_h);
         let back = t.tr("song-style");
         let w = ui.available_width();
-        if super::widgets::action(ui, &back, &back, true, vec2(w, 28.0)).clicked() {
+        if super::widgets::action(ui, &back, &back, true, vec2(w, key_h)).clicked() {
             f.send(Command::ShowStyle);
         }
     });
