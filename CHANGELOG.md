@@ -1,5 +1,49 @@
 # Changelog
 
+## [0.4.0](https://github.com/sanchezfauste/fauste-keys/compare/v0.3.2...v0.4.0) (2026-12-30)
+
+
+### Features
+
+* **app:** chord loop keys, display line and registration tick ([dbf48b5](https://github.com/sanchezfauste/fauste-keys/commit/dbf48b56c999c75c4ef405c95d43fc5cb1338776))
+* **app:** the same faders on every screen ([9c77408](https://github.com/sanchezfauste/fauste-keys/commit/9c7740859fc649c95c584678022cf1788e81ed7f))
+* **app:** the same faders on every screen ([9b85b53](https://github.com/sanchezfauste/fauste-keys/commit/9b85b53459e2440573f5d07daa7a677d35364b71))
+* chord changes sound with the beat ([18fc0d4](https://github.com/sanchezfauste/fauste-keys/commit/18fc0d4d6d56315a4c1df0b849ac6078339d562f))
+* chord loop and section restart ([6867802](https://github.com/sanchezfauste/fauste-keys/commit/68678026a75438077eecb7af1afad0412bdfb490))
+* **engine:** chord changes sound with the beat ([e4eb716](https://github.com/sanchezfauste/fauste-keys/commit/e4eb71634b2bc7c73878d47904722a3708ae7c4c))
+* **engine:** chord loop and section restart ([176b2f6](https://github.com/sanchezfauste/fauste-keys/commit/176b2f62a0e9e688d837648857485e0f5bc27bd0))
+* **engine:** the panel comes back as it was left ([63fb9d3](https://github.com/sanchezfauste/fauste-keys/commit/63fb9d36d256f48b2446368d82fb12a01a14f12b))
+* **engine:** the panel comes back as it was left ([a5d3e8d](https://github.com/sanchezfauste/fauste-keys/commit/a5d3e8d24d638e71a73f7007f16c47d746980c58)), refs [#86](https://github.com/sanchezfauste/fauste-keys/issues/86)
+* **model:** chord loop rules ([69f35f9](https://github.com/sanchezfauste/fauste-keys/commit/69f35f9a271826fa0857303678520f20f38c5ed2))
+
+
+### Bug Fixes
+
+* **deps:** update zbus and zvariant ([77dca32](https://github.com/sanchezfauste/fauste-keys/commit/77dca3221ca03087320f45fe33faba980d5bf592))
+* **engine:** a slow audio device does not cost the remembered panel ([bf9031b](https://github.com/sanchezfauste/fauste-keys/commit/bf9031b060e8de82d169adbdcaf57a23a2f99158))
+* **engine:** chord loop recalls, harmony and store defaults ([b65da88](https://github.com/sanchezfauste/fauste-keys/commit/b65da888caac5074ff5da0161c2ce5f6f89f9ff2))
+* **engine:** only a style the player loaded is remembered ([4c1ed1b](https://github.com/sanchezfauste/fauste-keys/commit/4c1ed1b94dd97032760313fef9cda9b48947a59b))
+* **engine:** review findings on chord changes in time ([124cd4c](https://github.com/sanchezfauste/fauste-keys/commit/124cd4c8dabf441db02df29b9a6a084919202370))
+
+
+### Documentation
+
+* chord loop and section restart ([b86bccc](https://github.com/sanchezfauste/fauste-keys/commit/b86bccc59a0adef2705d8c4f9028b33d38d1928f))
+* design of the chord loop and section restart ([13e7554](https://github.com/sanchezfauste/fauste-keys/commit/13e7554160e8643aa71f5ec4cf992274d8025024))
+* plan of the chord loop ([65d95ee](https://github.com/sanchezfauste/fauste-keys/commit/65d95ee83d711320715c6bfe116dba1fdb8ea6cc))
+* retake screenshots ([83afad0](https://github.com/sanchezfauste/fauste-keys/commit/83afad02bf6682c05aff34a3a60c6cee4ebdc11c))
+* retake screenshots ([8d32b68](https://github.com/sanchezfauste/fauste-keys/commit/8d32b682f95bd754c22d0a20214c0d2b9e1f9395))
+* retake screenshots ([2b9213f](https://github.com/sanchezfauste/fauste-keys/commit/2b9213ff35405553900dcb3767001590d8b24b52))
+* retake screenshots ([50a6fa4](https://github.com/sanchezfauste/fauste-keys/commit/50a6fa423b402f3b015d9401a130ea33e8021af0))
+* **user:** regenerate the Spanish guide ([949dc63](https://github.com/sanchezfauste/fauste-keys/commit/949dc63653bef7ab17c6c76c962bef8950906359))
+* **user:** regenerate the Spanish guide ([c56a373](https://github.com/sanchezfauste/fauste-keys/commit/c56a37390859e80beab9e57da206887bf8a82fcb))
+
+
+### Build System
+
+* **deps:** Bump the cargo-patch group across 1 directory with 2 updates ([f4f4e98](https://github.com/sanchezfauste/fauste-keys/commit/f4f4e98d3ca69d345de8395894d18289fdac9a6b))
+* **deps:** Bump the cargo-patch group across 1 directory with 2 updates ([bd402d3](https://github.com/sanchezfauste/fauste-keys/commit/bd402d3c36bc7c603121b949af5455915a94c4ca))
+
 ## [0.3.2](https://github.com/sanchezfauste/fauste-keys/compare/v0.3.1...v0.3.2) (2026-12-29)
 
 
