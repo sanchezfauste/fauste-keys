@@ -519,6 +519,10 @@ pub struct ArrangerConfig {
     /// key-down the held keys are read, so a chord struck over a few
     /// milliseconds is read once (R8, R9). Default 50 ms; 0..=500.
     pub chord_window_ms: u16,
+    /// How long before the first key of a chord an accompaniment note may
+    /// have attacked and still attack again on the new chord (R83).
+    /// Default 80 ms; 0..=500, 0 for never.
+    pub late_chord_ms: u16,
     /// Harmony and echo on Right 1 (Phase 5, R35–R37).
     pub harmony: HarmonyConfig,
 }
@@ -567,6 +571,7 @@ impl Default for ArrangerConfig {
             bass_inversion: false,
             stop_with_ending: false,
             chord_window_ms: 50,
+            late_chord_ms: 80,
             harmony: HarmonyConfig::default(),
         }
     }
@@ -1001,6 +1006,13 @@ impl Config {
             0,
             500,
             "arranger.chord_window_ms",
+            &mut w,
+        );
+        clamp_to(
+            &mut r.late_chord_ms,
+            0,
+            500,
+            "arranger.late_chord_ms",
             &mut w,
         );
         clamp_to(

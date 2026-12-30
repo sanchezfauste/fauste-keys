@@ -313,6 +313,7 @@ chord-mode-single = Un dedo
 chord-mode-fingered = Digitado
 chord-mode-full = Teclado completo
 settings-chord-window = Ventana de acordes (ms)
+settings-late-chord = Acorde tardío (ms)
 transport-harmony = Armonía
 transport-auto-fill = Relleno automático
 transport-chord-record = Grabar acordes

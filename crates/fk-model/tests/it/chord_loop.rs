@@ -63,7 +63,7 @@ fn recording(more: &[(u32, u8)]) -> ChordLooper {
     p.request(Record);
     p.started(MAIN, Some(c(0)));
     for (at, root) in more {
-        p.struck(c(*root), *at, BAR);
+        p.struck(c(*root), *at, 0, BAR);
     }
     p
 }
@@ -74,10 +74,10 @@ fn r75_recording_starts_at_the_bar_line_with_the_sounding_chord() {
     p.started(MAIN, Some(c(0)));
     p.request(Record);
     assert_eq!(p.recording(), LoopLight::Waiting);
-    p.struck(c(5), Q, BAR);
+    p.struck(c(5), Q, 0, BAR);
     p.bar_line(Some(MAIN), Some(c(5)));
     assert_eq!(p.recording(), LoopLight::On);
-    p.struck(c(7), 2 * Q, BAR);
+    p.struck(c(7), 2 * Q, 0, BAR);
     p.request(Loop);
     assert_eq!(p.recording(), LoopLight::On, "until the bar line");
     p.bar_line(Some(MAIN), Some(c(7)));
@@ -129,7 +129,7 @@ fn r75_recording_ends_and_plays_at_the_most_bars() {
 fn r75_a_stop_or_an_ending_keeps_the_whole_bars_and_the_loop_off() {
     let mut p = recording(&[]);
     p.bar_line(Some(MAIN), Some(c(0)));
-    p.struck(c(7), Q, BAR);
+    p.struck(c(7), Q, 0, BAR);
     p.stopped();
     assert_eq!(p.looping(), LoopLight::Off);
     assert_eq!(*p.take_recorded().unwrap(), *chords(1, &[at(0, 0, 0)]));
@@ -188,7 +188,7 @@ fn r76_chords_snap_to_the_grid() {
         (BAR - 100, 7),
     ]);
     p.bar_line(Some(MAIN), Some(c(7)));
-    p.struck(c(9), BAR - 100, BAR);
+    p.struck(c(9), BAR - 100, 0, BAR);
     p.request(Record);
     p.bar_line(Some(MAIN), Some(c(9)));
     assert_eq!(
@@ -205,7 +205,7 @@ fn r76_with_the_grid_off_chords_stay_where_they_were_played() {
         quantise: ChordGrid::Off,
         ..ChordLoopConfig::default()
     });
-    p.struck(c(2), 1234, BAR);
+    p.struck(c(2), 1234, 0, BAR);
     p.request(Record);
     p.bar_line(Some(MAIN), None);
     assert_eq!(p.take_recorded().unwrap().chords[1], at(0, 1234, 2));
@@ -295,7 +295,7 @@ fn r79_the_loop_goes_to_the_nearest_bar_line() {
 fn r79_the_recording_goes_to_the_nearest_bar_line() {
     let mut p = recording(&[(Q, 5)]);
     p.restarted(MAIN, 0.3, Some(c(5)));
-    p.struck(c(7), 2 * Q, BAR);
+    p.struck(c(7), 2 * Q, 0, BAR);
     p.restarted(MAIN, 0.7, Some(c(7)));
     assert_eq!(p.bar(), 1);
     p.request(Record);
@@ -386,7 +386,7 @@ fn a_recording_never_allocates_however_many_chords() {
         p.request(Record);
         p.started(MAIN, Some(c(0)));
         for n in 1..200u32 {
-            p.struck(c((n % 12) as u8), n, BAR);
+            p.struck(c((n % 12) as u8), n, 0, BAR);
         }
         p.bar_line(Some(MAIN), Some(c(0)));
     });
@@ -455,4 +455,28 @@ fn r80_a_loop_from_a_file_has_no_more_chords_than_one_recorded() {
     };
     assert!(l.sanitize());
     assert_eq!(l.chords.len(), 4096);
+}
+
+#[test]
+fn r76_a_chord_counts_from_when_it_was_struck() {
+    let mut p = ChordLooper::new(ChordLoopConfig {
+        quantise: ChordGrid::Off,
+        ..ChordLoopConfig::default()
+    });
+    p.request(Record);
+    p.started(MAIN, Some(c(0)));
+    // Ahead of the first bar line.
+    p.struck(c(2), 20, 100, BAR);
+    p.struck(c(5), Q + 50, 60, BAR);
+    p.bar_line(Some(MAIN), Some(c(5)));
+    p.struck(c(7), 40, 50, BAR);
+    p.request(Loop);
+    p.bar_line(Some(MAIN), Some(c(7)));
+    assert_eq!(
+        p.take_recorded().as_deref(),
+        Some(&*chords(
+            2,
+            &[at(0, 0, 2), at(0, Q - 10, 5), at(0, BAR - 10, 7)]
+        ))
+    );
 }

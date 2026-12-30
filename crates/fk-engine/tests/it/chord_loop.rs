@@ -318,12 +318,12 @@ fn r78_keys_around_the_bar_line_change_nothing_after_it() {
     quiet_run(&mut r, 4 * BEAT - 2 * BLOCK);
     send(&mut h, RenderCommand::ChordLoop(LoopRequest::Loop));
     // Read a chord window later: the loop plays by then.
-    for k in [36, 40, 43] {
+    for k in [36, 38] {
         key(&mut h, k, true);
     }
     quiet_run(&mut r, 40 * BLOCK);
     assert_eq!(news(&mut h), [Some(c(5))]);
-    for k in [36, 40, 43] {
+    for k in [36, 38] {
         key(&mut h, k, false);
     }
     quiet_run(&mut r, 4 * BLOCK);

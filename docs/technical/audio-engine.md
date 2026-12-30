@@ -51,8 +51,9 @@ the synth up to the message's frame, so style events are sample-accurate.
   held key sends the note-off to the right part and key whatever changed
   in between. Pedals (CC64/66/67) go to the four keyboard channels; every
   other message goes to Right 1's channel. Chords are recognised when a
-  chord-zone key goes down (never on release; in full-keyboard mode when
-  the window after the last key-down ends); with `left_hold` off,
+  chord-zone key goes down (never on release; in single-finger and
+  full-keyboard modes when the window after the last key-down ends, but a
+  full triad in single finger at once, R81); with `left_hold` off,
   releasing every chord-zone key clears the chord.
 - **Arpeggiators (R60).** A key on Right 1–3 with its arpeggiator on
   (`RenderCommand::SetArp`) goes to that part's `Arp` instead of
@@ -385,6 +386,12 @@ and publishes an `AppSnapshot` through `ArcSwap` when something changed.
   recalled, by any means). Each `Setlist` carries its file and a
   `revision`, like a bank.
 - **Stage mode**: the `StageMode` action toggles `ui.stage_mode`.
+- **Chord changes in time** (R81–R83): `Keyboard::reading` says whether the
+  hand is landing on another chord; `Feel::wait` then makes the parts' note
+  table (`Sounding`) hold back the transposed notes due, in storage made
+  beforehand, until the chord is read or two windows have passed. Each sounding
+  note has an age, which `chord_changed` compares with how long ago the
+  hand's first key came (`KeyNews::read_after`) to correct the late ones.
 - **The chord loop** (R75–R80): `ChordRecord` and `ChordLoop` become
   `RenderCommand::ChordLoop`. In the render the sequencer asks the
   `ChordLooper` for the chord at each segment of a pass and splits the pass

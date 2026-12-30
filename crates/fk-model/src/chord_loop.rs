@@ -300,10 +300,17 @@ impl ChordLooper {
         self.suspended = on;
     }
 
-    /// The left hand played `chord` at `at` of a bar of `bar_len` (R76).
-    pub fn struck(&mut self, chord: Chord, at: u32, bar_len: u32) {
+    /// The left hand played `chord`, read at `at` of a bar of `bar_len`, and
+    /// struck `ago` before (R76).
+    pub fn struck(&mut self, chord: Chord, at: u32, ago: u32, bar_len: u32) {
         let Recording::On { bar, .. } = self.recording else {
             return;
+        };
+        let (bar, at) = match (at.checked_sub(ago), bar.checked_sub(1)) {
+            (Some(at), _) => (bar, at),
+            (None, Some(before)) => (before, (bar_len + at).saturating_sub(ago)),
+            // Struck ahead of the first bar line.
+            (None, None) => (0, 0),
         };
         let at = match self.config.quantise.step() {
             0 => at,

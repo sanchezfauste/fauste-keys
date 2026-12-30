@@ -313,6 +313,7 @@ chord-mode-single = Single finger
 chord-mode-fingered = Fingered
 chord-mode-full = Full keyboard
 settings-chord-window = Chord window (ms)
+settings-late-chord = Late chord (ms)
 transport-harmony = Harmony
 transport-auto-fill = Auto fill
 transport-chord-record = Rec chords

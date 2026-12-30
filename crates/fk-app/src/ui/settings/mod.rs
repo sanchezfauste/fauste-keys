@@ -69,6 +69,7 @@ pub(crate) struct SettingsState {
     /// The tap count and fixed velocity while dragged.
     pub taps: Option<u8>,
     pub chord_window: Option<u16>,
+    pub late_chord: Option<u16>,
     /// The harmony volume and echo repeats while dragged.
     pub harmony_volume: Option<u8>,
     pub echo_repeats: Option<u8>,

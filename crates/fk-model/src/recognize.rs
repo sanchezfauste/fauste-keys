@@ -103,6 +103,11 @@ fn full_triad(keys: KeySet) -> Option<Chord> {
         .find_map(|root| fits(root).map(|t| major(PitchClass::new(root), t)))
 }
 
+/// Whether `keys` make a chord there is nothing to wait for (R81).
+pub fn is_full_triad(keys: KeySet) -> bool {
+    full_triad(keys).is_some()
+}
+
 /// `pcs` (bit n = pitch class n) seen from `root`: bit 0 is the root.
 fn relative(pcs: u16, root: u8) -> u16 {
     ((pcs >> root) | (pcs << (12 - root))) & ALL_PITCH_CLASSES
@@ -190,19 +195,23 @@ pub fn recognize_full(held: KeySet, fresh: KeySet, bass_inversion: bool) -> Reco
 pub struct ChordWindow {
     remaining: Option<u32>,
     fresh: KeySet,
+    age: u32,
+    /// Its keys were read already (R81).
+    settled: bool,
 }
 
 impl ChordWindow {
     /// `key` went down: the window ends `frames` from now.
     pub fn key_down(&mut self, key: u8, frames: u32) {
         self.remaining = Some(frames);
+        self.settled = false;
         self.fresh.insert(key);
     }
 
     /// Ends a pending window now: the keys that went down in it, if one
     /// was pending.
     pub fn flush(&mut self) -> Option<KeySet> {
-        let fresh = self.pending().then_some(self.fresh);
+        let fresh = self.unread().then_some(self.fresh);
         self.cancel();
         fresh
     }
@@ -210,6 +219,27 @@ impl ChordWindow {
     /// Forgets a pending window (every key released, R11).
     pub fn cancel(&mut self) {
         *self = Self::default();
+    }
+
+    /// The keys so far were read before the window ended: unless another key
+    /// comes, there is nothing left to read.
+    pub fn settle(&mut self) {
+        self.settled = true;
+    }
+
+    /// Whether keys wait to be read.
+    pub fn unread(&self) -> bool {
+        self.pending() && !self.settled
+    }
+
+    /// Frames since the first key of the pending window went down.
+    pub fn age(&self) -> u32 {
+        self.age
+    }
+
+    /// The keys that went down in the pending window.
+    pub fn fresh(&self) -> KeySet {
+        self.fresh
     }
 
     pub fn pending(&self) -> bool {
@@ -220,13 +250,10 @@ impl ChordWindow {
     /// window has elapsed.
     pub fn advance(&mut self, frames: u32) -> Option<KeySet> {
         match self.remaining {
-            Some(left) if left <= frames => {
-                let fresh = self.fresh;
-                self.cancel();
-                Some(fresh)
-            }
+            Some(left) if left <= frames => self.flush(),
             Some(left) => {
                 self.remaining = Some(left - frames);
+                self.age = self.age.saturating_add(frames);
                 None
             }
             None => None,

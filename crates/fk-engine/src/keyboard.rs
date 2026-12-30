@@ -7,7 +7,7 @@ use fk_model::chord::Chord;
 use fk_model::config::{ArrangerConfig, ChordMode};
 use fk_model::harmony::{HarmonyType, echo_velocity, harmony_notes, harmony_velocity};
 use fk_model::note::KeySet;
-use fk_model::recognize::{ChordWindow, Recognition, recognize, recognize_full};
+use fk_model::recognize::{ChordWindow, Recognition, is_full_triad, recognize, recognize_full};
 use fk_model::touch::VelocityCurve;
 use fk_model::zones::{KeyboardPart, KeyboardRouter, ZoneSettings};
 
@@ -44,6 +44,11 @@ pub(crate) struct KeyNews {
     pub chord_zone_released: bool,
     /// The chord changed.
     pub chord_changed: bool,
+    /// Frames from the first key of that chord to its reading (R83).
+    pub read_after: u32,
+    /// The hand may still be landing: a note is not to attack again for
+    /// each finger (R83).
+    pub landing: bool,
 }
 
 pub(crate) struct Keyboard {
@@ -560,12 +565,14 @@ impl Keyboard {
             return news;
         }
         if now.is_empty() {
+            let age = self.read_after(ctx);
             let fresh = self.window.flush();
             if ctx.arranger.chord_mode == ChordMode::SingleFinger
                 && let Some(fresh) = fresh
             {
                 // A tap shorter than the window still plays its chord:
                 // read the keys it struck (R8).
+                news.read_after = age;
                 news.chord_changed = self.read_chord(fresh, ctx);
                 news.chord_zone_pressed = std::mem::take(&mut self.zone_pending);
             }
@@ -595,8 +602,19 @@ impl Keyboard {
                 self.window.key_down(key, ctx.window_frames);
             }
             self.zone_pending |= std::mem::take(&mut news.chord_zone_pressed);
+            let fresh = self.window.fresh();
+            let together = now.iter().all(|k| fresh.contains(k));
+            if ctx.arranger.chord_mode == ChordMode::SingleFinger && together && is_full_triad(now)
+            {
+                // Struck together: nothing to wait for (R81).
+                news.read_after = self.read_after(ctx);
+                self.window.settle();
+                news.chord_zone_pressed = std::mem::take(&mut self.zone_pending);
+                news.chord_changed = self.read_chord(now, ctx);
+            }
             return news;
         }
+        news.landing = now.pitch_classes().count_ones() < 3;
         news.chord_changed = self.read_chord(now, ctx);
         news
     }
@@ -613,7 +631,9 @@ impl Keyboard {
             m.1 = m.1.saturating_add(frames);
         }
         let mut news = KeyNews::default();
+        let age = self.read_after(ctx);
         if let Some(fresh) = self.window.advance(frames) {
+            news.read_after = age;
             let keys = self.router.chord_keys();
             let (mode, inversion) = (ctx.arranger.chord_mode, ctx.arranger.bass_inversion);
             let read = match mode {
@@ -629,6 +649,32 @@ impl Keyboard {
             news.chord_zone_pressed = std::mem::take(&mut self.zone_pending);
         }
         news
+    }
+
+    /// How long ago the chord being read began: a run of melody notes before
+    /// it does not count for ever.
+    fn read_after(&self, ctx: &Context<'_>) -> u32 {
+        self.window.age().min(ctx.window_frames.saturating_mul(2))
+    }
+
+    /// Whether the hand is landing on a chord other than the one that
+    /// sounds: the accompaniment's notes wait for it (R82).
+    pub fn reading(&self, arranger: &ArrangerConfig, transpose: i8) -> bool {
+        if self.chord_locked || !self.window.unread() {
+            return false;
+        }
+        let keys = self.router.chord_keys();
+        let (mode, inversion) = (arranger.chord_mode, arranger.bass_inversion);
+        let so_far = match mode {
+            ChordMode::Fingered => return false,
+            ChordMode::SingleFinger => recognize(keys, mode, inversion),
+            ChordMode::FullKeyboard => recognize_full(keys, self.window.fresh(), inversion),
+        };
+        match so_far {
+            Recognition::Chord(c) => self.chord != Some(c.transposed(transpose)),
+            // Part of a larger chord, or just a melody.
+            Recognition::NoChange => mode == ChordMode::SingleFinger,
+        }
     }
 
     /// Recognizes `keys`; `true` when the chord changed.

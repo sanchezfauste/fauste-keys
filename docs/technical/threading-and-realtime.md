@@ -48,9 +48,9 @@ The tests wrap the render in `assert_no_alloc`; see [Testing](testing.md).
 ## Real-time functions
 
 The [render](audio-engine.md#the-render) runs on the audio thread, and with it
-`recognize`, `VelocityCurve::apply`, `KeyboardRouter`, `KeySet`,
+`recognize`, `is_full_triad`, `VelocityCurve::apply`, `KeyboardRouter`, `KeySet`,
 `Transport` (`TapTempo` runs on the conductor) and `fk_model::transpose`
-(`transpose_note`, `ChannelRules::plays` and `rules_for`, `retrigger`),
+(`transpose_note`, `ChannelRules::plays` and `rules_for`, `retrigger`, `correct`),
 and `fk-synth`'s `Synth::handle`, `shift_note`,
 `set_instrument`, `render`, `retire_into` and `keep`, `Voice`, `ChannelState` and the `dsp` units
 (see [Synth](synth.md)). They use fixed-size data (`KeySet` is two `u64`s, the
