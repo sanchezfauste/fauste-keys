@@ -1,6 +1,6 @@
 # Fauste Keys — Guía del usuario
 
-<div class="ai-notice" role="note">Esta guía se ha traducido con IA a partir de la guía en inglés (v0.3.0-20-g797ac14, commit 797ac14) y puede contener errores. Ante cualquier diferencia, vale la versión en inglés. <a href="../index.html" hreflang="en">Leer el original en inglés</a></div>
+<div class="ai-notice" role="note">Esta guía se ha traducido con IA a partir de la guía en inglés (v0.3.2-16-g18fc0d4, commit 18fc0d4) y puede contener errores. Ante cualquier diferencia, vale la versión en inglés. <a href="../index.html" hreflang="en">Leer el original en inglés</a></div>
 
 Fauste Keys convierte un ordenador y cualquier teclado MIDI, incluso un
 piano digital sencillo sin funciones de acompañamiento, en un **teclado
