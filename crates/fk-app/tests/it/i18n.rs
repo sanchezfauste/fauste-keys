@@ -271,6 +271,7 @@ fn every_action_has_a_name() {
     all.extend((0..8).map(A::ToggleMute));
     all.extend([V::A, V::B, V::C, V::D].map(A::FillTo));
     all.push(A::AutoFill);
+    all.extend([A::ChordRecord, A::ChordLoop, A::RestartSection]);
     all.extend([0, 1, 3].map(A::PartVolume));
     all.extend((0..8).map(A::StyleVolume));
     all.extend((0..16).map(A::SongVolume));
@@ -299,6 +300,9 @@ fn every_action_has_a_name() {
     assert!(bindable.contains(&A::StyleVolume(7)));
     assert!(bindable.contains(&A::FillTo(V::D)));
     assert!(bindable.contains(&A::AutoFill));
+    assert!(bindable.contains(&A::ChordRecord));
+    assert!(bindable.contains(&A::ChordLoop));
+    assert!(bindable.contains(&A::RestartSection));
     assert!(bindable.contains(&A::SongVolume(15)));
     assert!(bindable.contains(&A::PartVolume(0)));
     assert!(

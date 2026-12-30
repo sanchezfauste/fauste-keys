@@ -26,12 +26,13 @@ use fk_engine::audio::{AudioReport, AudioStatus};
 use fk_engine::editor::{EditorView, PartSetup, RecordedNote, SectionView};
 use fk_engine::score::SongScore;
 use fk_engine::snapshot::{
-    AudioHost, Front, PartSound, SongChannel, SongInfo, SourceInfo, StyleInfo,
+    AudioHost, Front, LoopView, PartSound, SongChannel, SongInfo, SourceInfo, StyleInfo,
 };
 use fk_engine::telemetry_set as set;
 use fk_library::{FileKind, LibraryView, StyleHit};
 use fk_midi::{LyricLine, Lyrics, Syllable};
 use fk_model::chord::ChordType;
+use fk_model::chord_loop::LoopLight;
 use fk_model::config::Config;
 use fk_model::control::SoundChoice;
 use fk_model::organ::OrganSettings;
@@ -432,6 +433,14 @@ fn stage_the_scene(fake: &FakeController) {
     set::bar(tel, 9);
     set::beat(tel, 2);
     set::section(tel, u32::from(Section::Main(Variation::B).index()));
+    let chords = LoopView {
+        looping: LoopLight::On,
+        bar: 3,
+        bars: 8,
+        next: 5 * 64 + ChordType::Major as u32 + 1,
+        ..LoopView::default()
+    };
+    set::chord_loop(tel, chords.bits());
     set::pending(tel, u32::MAX);
     set::chord(tel, ChordType::Maj7 as u32 + 1);
     // C, E, G and B in the left hand; E and G above.

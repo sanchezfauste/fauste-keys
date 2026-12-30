@@ -68,6 +68,15 @@ pub fn show(ui: &mut Ui, f: &Frame<'_>) {
             ui.label(RichText::new(text).font(fonts::semibold(32.0)));
             ui.add_space(32.0);
         }
+        if f.snap.front != fk_engine::snapshot::Front::Song
+            && let Some(line) = format::loop_line(t, &f.loop_view())
+        {
+            ui.label(
+                RichText::new(line)
+                    .font(fonts::semibold(24.0))
+                    .color(theme::NEUTRAL_400),
+            );
+        }
     });
     ui.add_space(16.0);
     let playing = section_at(tel.section());

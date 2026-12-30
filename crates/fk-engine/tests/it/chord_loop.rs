@@ -7,7 +7,7 @@ use assert_no_alloc::assert_no_alloc;
 use fk_engine::conductor::Command;
 use fk_engine::snapshot::LoopView;
 use fk_engine::{
-    ACCOMPANIMENT, Garbage, InputEvent, KEYBOARD, Render, RenderCommand, RenderHandle,
+    ACCOMPANIMENT, Garbage, InputEvent, KEYBOARD, Render, RenderCommand, RenderEvent, RenderHandle,
 };
 use fk_midi::MidiMessage;
 use fk_model::chord::{Chord, ChordType};
@@ -291,6 +291,46 @@ fn r78_the_left_hand_is_free_while_the_loop_plays() {
         quiet_run(&mut r, 40 * BLOCK);
         assert_eq!(r.chord(), Some(c(7)), "{mode:?}");
     }
+}
+
+/// The chords the render told of since the last call.
+fn news(h: &mut RenderHandle) -> Vec<Option<Chord>> {
+    std::iter::from_fn(|| h.events.pop().ok())
+        .filter_map(|e| match e {
+            RenderEvent::ChordChanged(c) => Some(c),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn r78_keys_around_the_bar_line_change_nothing_after_it() {
+    let mut s = settings();
+    s.arranger.chord_mode = ChordMode::SingleFinger;
+    s.arranger.left_hold = false;
+    let (mut r, mut h) = Render::new(&s);
+    send(
+        &mut h,
+        RenderCommand::LoadStyle(style(vec![(MAIN, BAR, Vec::new())])),
+    );
+    send(
+        &mut h,
+        RenderCommand::LoadChordLoop(a_loop(1, &[(0, 0, 5)])),
+    );
+    request(&mut h, Request::StartStop);
+    quiet_run(&mut r, 4 * BEAT - 2 * BLOCK);
+    send(&mut h, RenderCommand::ChordLoop(LoopRequest::Loop));
+    // Read a chord window later: the loop plays by then.
+    for k in [36, 40, 43] {
+        key(&mut h, k, true);
+    }
+    quiet_run(&mut r, 40 * BLOCK);
+    assert_eq!(news(&mut h), [Some(c(5))]);
+    for k in [36, 40, 43] {
+        key(&mut h, k, false);
+    }
+    quiet_run(&mut r, 4 * BLOCK);
+    assert_eq!(news(&mut h), []);
 }
 
 #[test]

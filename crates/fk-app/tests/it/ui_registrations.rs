@@ -10,11 +10,15 @@ use std::sync::Arc;
 
 use egui_kittest::kittest::Queryable;
 use fk_engine::conductor::Command;
-use fk_engine::snapshot::StyleInfo;
+use fk_engine::snapshot::{LoopInfo, LoopView, StyleInfo};
+use fk_engine::telemetry_set as set;
+use fk_model::chord_loop::LoopLight;
 use fk_model::control::ControlAction;
 use fk_model::registration::{Bank, FreezeGroup, Registration};
 
 use crate::fake::{FakeController, harness};
+
+type H = egui_kittest::Harness<'static, fk_app::ui::app::AppUi>;
 
 fn with_bank(fake: &FakeController) {
     let mut b = Bank::new("Gig");
@@ -82,7 +86,7 @@ fn memory_then_slot_asks_a_name_and_stores() {
     assert!(
         fake.commands().iter().any(|c| matches!(
             c,
-            Command::StoreRegistration { slot: 2, name } if name == "Swing"
+            Command::StoreRegistration { slot: 2, name, chord_loop: false } if name == "Swing"
         )),
         "{:?}",
         fake.commands()
@@ -120,7 +124,8 @@ fn freeze_menu_sets_config() {
     h.run_steps(2);
     h.get_by_label("Freeze").click();
     h.run_steps(2);
-    h.get_by_label("Style, tempo and variation").click();
+    h.get_by_label("Style, tempo, variation and chord loop")
+        .click();
     h.run_steps(2);
     assert!(
         fake.commands().iter().any(|c| matches!(
@@ -184,4 +189,56 @@ fn the_recalled_slot_is_marked() {
     fake.set(|s| s.bank = 1);
     h.run_steps(2);
     assert!(h.query_by_label_contains("current").is_none());
+}
+
+fn ask_to_store(info: Option<LoopInfo>, looping: LoopLight) -> (H, Arc<FakeController>) {
+    let (mut h, fake) = harness();
+    with_bank(&fake);
+    fake.set(|s| {
+        s.memory = true;
+        s.chord_loop = info;
+    });
+    let view = LoopView {
+        looping,
+        bars: info.map_or(0, |l| l.bars),
+        ..LoopView::default()
+    };
+    set::chord_loop(&fake.telemetry, view.bits());
+    h.run_steps(2);
+    h.get_by_label("Registration 3 (empty)").click();
+    h.run_steps(2);
+    (h, fake)
+}
+
+fn kept(h: &mut H, fake: &FakeController) -> bool {
+    h.get_by_label("Store").click();
+    h.run_steps(2);
+    fake.commands()
+        .iter()
+        .find_map(|c| match c {
+            Command::StoreRegistration { chord_loop, .. } => Some(*chord_loop),
+            _ => None,
+        })
+        .unwrap()
+}
+
+#[test]
+fn r80_the_store_window_offers_the_loop() {
+    let info = |fresh| Some(LoopInfo { bars: 8, fresh });
+    for (fresh, looping, want) in [
+        (true, LoopLight::Off, true),
+        (false, LoopLight::On, true),
+        (false, LoopLight::Waiting, true),
+        (false, LoopLight::Off, false),
+    ] {
+        let (mut h, fake) = ask_to_store(info(fresh), looping);
+        assert_eq!(kept(&mut h, &fake), want, "{fresh} {looping:?}");
+    }
+    let (mut h, fake) = ask_to_store(info(false), LoopLight::Off);
+    h.get_by_label("Chord loop (8 bars)").click();
+    h.run_steps(2);
+    assert!(kept(&mut h, &fake));
+    let (mut h, fake) = ask_to_store(None, LoopLight::Off);
+    assert!(h.query_by_label_contains("Chord loop (").is_none());
+    assert!(!kept(&mut h, &fake));
 }

@@ -15,6 +15,7 @@ mod ui_fader;
 mod ui_key;
 mod ui_lamps;
 mod ui_library;
+mod ui_loop;
 mod ui_lyrics;
 mod ui_main;
 mod ui_mixer;

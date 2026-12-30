@@ -1,6 +1,8 @@
 //! Pure formatting for the interface: chord names, tempo.
 
+use fk_engine::snapshot::LoopView;
 use fk_model::chord::{Chord, ChordType};
+use fk_model::chord_loop::LoopLight;
 use fk_model::note::PitchClass;
 
 /// Note names with flats for most black keys, in the ASCII spelling chord
@@ -183,6 +185,9 @@ pub fn action_name(t: &crate::i18n::I18n, a: fk_model::control::ControlAction) -
         A::PadsStop => "action-pads-stop",
         A::Record => "action-record",
         A::Mic => "action-mic",
+        A::ChordRecord => "action-chord-record",
+        A::ChordLoop => "action-chord-loop",
+        A::RestartSection => "action-restart-section",
         A::Drawbar(d) => {
             let foot = fk_model::organ::FOOTAGES
                 .get(usize::from(d))
@@ -242,6 +247,26 @@ pub fn action_name(t: &crate::i18n::I18n, a: fk_model::control::ControlAction) -
     t.tr(key)
 }
 
+/// The chord loop's line under the chord: the bars recorded so far, or the
+/// bar playing, the length and the next chord; nothing without a loop.
+pub fn loop_line(t: &crate::i18n::I18n, v: &LoopView) -> Option<String> {
+    use crate::i18n::Arg;
+    let (bar, bars) = (("bar", Arg::from(v.bar)), ("bars", Arg::from(v.bars)));
+    Some(match (v.recording, v.looping) {
+        (LoopLight::On, _) => t.tr_args("readout-loop-recording", &[bar]),
+        (LoopLight::Waiting, _) => t.tr("readout-loop-record-waiting"),
+        (_, LoopLight::On) => {
+            let line = t.tr_args("readout-loop-playing", &[bar, bars]);
+            match chord_from_code(v.next) {
+                Some(next) => format!("{line}  →  {}", chord_name(next)),
+                None => line,
+            }
+        }
+        _ if v.bars > 0 => t.tr_args("readout-loop-ready", &[bars]),
+        _ => return None,
+    })
+}
+
 /// Every action a control can be bound to, in the order the settings list
 /// them (intros and endings 1–3, spec §4.6).
 pub fn bindable_actions() -> Vec<fk_model::control::ControlAction> {
@@ -252,6 +277,7 @@ pub fn bindable_actions() -> Vec<fk_model::control::ControlAction> {
     all.extend([A::NextVariation, A::Fill]);
     all.extend([V::A, V::B, V::C, V::D].map(A::FillTo));
     all.extend([A::Break, A::AutoFill]);
+    all.extend([A::ChordRecord, A::ChordLoop, A::RestartSection]);
     all.extend([V::A, V::B, V::C].map(A::Intro));
     all.extend([V::A, V::B, V::C].map(A::Ending));
     all.extend([

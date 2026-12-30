@@ -12,6 +12,7 @@ use egui::{
 };
 use fk_engine::audio::AudioStatus;
 use fk_engine::conductor::Command;
+use fk_model::chord_loop::LoopLight;
 use fk_model::insert::InsertKind;
 use fk_model::section::{BREAK, Section, Variation};
 use fk_model::zones::KeyboardPart;
@@ -462,6 +463,9 @@ fn bottom_bar(ui: &mut Ui, f: &Frame<'_>, rect: Rect) {
     name(ui, rect, "setlist-line", &line);
 }
 
+/// The chord side's least height with a line of its own for the loop.
+const LOOP_LINE_MIN: f32 = 290.0;
+
 fn chord_area(ui: &mut Ui, f: &Frame<'_>, rect: Rect) {
     let t = f.t;
     let tel = f.c.telemetry();
@@ -505,13 +509,44 @@ fn chord_area(ui: &mut Ui, f: &Frame<'_>, rect: Rect) {
         "chord",
         &chord,
     );
+    // The chord loop's line keeps its place, so nothing moves with it:
+    // under the chord, or beside its caption on a short display.
+    let short = h < LOOP_LINE_MIN;
+    let under = chord_y + base * 0.5;
+    let (loop_x, loop_y, loop_font) = if short {
+        (x + 46.0, rect.top() + 16.0, fonts::semibold(11.0))
+    } else {
+        (x, under + 9.0, fonts::semibold(13.0))
+    };
+    let view = f.loop_view();
+    if !song && let Some(line) = format::loop_line(t, &view) {
+        let color = match (view.recording, view.looping) {
+            (LoopLight::Off, LoopLight::Off) => theme::GLASS_DIM,
+            (LoopLight::Waiting, _) | (_, LoopLight::Waiting) => theme::PENDING,
+            _ => theme::TEXT,
+        };
+        let shown = fit(ui, &line, &loop_font, rect.right() - 8.0 - loop_x);
+        ui.painter().text(
+            pos2(loop_x, loop_y),
+            Align2::LEFT_CENTER,
+            shown,
+            loop_font,
+            color,
+        );
+        name(
+            ui,
+            Rect::from_min_max(pos2(loop_x, loop_y - 8.0), pos2(rect.right(), loop_y + 8.0)),
+            "loop",
+            &line,
+        );
+    }
     // Bar · beat and the beat lights.
     let (bar, beat) = if song {
         (tel.song_bar(), tel.song_beat())
     } else {
         (tel.bar(), tel.beat())
     };
-    let row = chord_y + base * 0.5 + 18.0;
+    let row = under + if short { 18.0 } else { 34.0 };
     let font = fonts::semibold(28.0);
     let accessible = if bar == 0 {
         digits(ui, pos2(x, row), "–", &font, theme::TEXT);

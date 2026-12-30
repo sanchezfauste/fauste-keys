@@ -3,6 +3,7 @@
 
 use egui::{Ui, vec2};
 use fk_engine::conductor::Command;
+use fk_model::chord_loop::LoopLight;
 use fk_model::control::ControlAction;
 use fk_model::registration::FreezeGroup;
 
@@ -14,6 +15,8 @@ use super::widgets::{Look, action, button, caption, edit_config, two_line_key};
 pub struct RegistrationBar {
     /// The slot being stored and the name typed so far.
     naming: Option<(usize, String)>,
+    /// The chord loop goes in with it (R80).
+    chord_loop: bool,
     focus_name: bool,
 }
 
@@ -38,6 +41,11 @@ impl RegistrationBar {
             |s| s.name.clone(),
         );
         self.naming = Some((slot, name));
+        // The loop of this tune: playing, or recorded since the last recall.
+        self.chord_loop = f
+            .snap
+            .chord_loop
+            .is_some_and(|l| l.fresh || f.loop_view().looping != LoopLight::Off);
         self.focus_name = true;
     }
 
@@ -210,6 +218,10 @@ impl RegistrationBar {
             if std::mem::take(&mut self.focus_name) {
                 r.request_focus();
             }
+            if let Some(l) = f.snap.chord_loop {
+                let text = t.tr_args("registration-chord-loop", &[("bars", l.bars.into())]);
+                ui.checkbox(&mut self.chord_loop, text);
+            }
             let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             ui.horizontal(|ui| {
                 if ui.button(t.tr("registration-store")).clicked() || enter {
@@ -226,7 +238,11 @@ impl RegistrationBar {
         match done {
             Some(true) => {
                 let name = name.trim().to_owned();
-                f.send(Command::StoreRegistration { slot: *slot, name });
+                f.send(Command::StoreRegistration {
+                    slot: *slot,
+                    name,
+                    chord_loop: self.chord_loop && f.snap.chord_loop.is_some(),
+                });
                 self.naming = None;
             }
             Some(false) => self.cancel(f),
